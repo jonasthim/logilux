@@ -22,8 +22,8 @@ Interfaces title/mono, support badge/button/card/stage; draw(ui,kind,size) and d
 ## Task 2: UI state, support, catalogue and search models
 Files src/desktop/{presentation,catalogue}.rs, tests or module tests.
 Interfaces typed SupportLevel and feature support derived from device/runtime; last-read metadata only on explicit read responses; local Tile/List preference; change count from saved/draft; catalogue filter/search results return typed routes.
-- [ ] Meaningful tests for support/read timestamps/dirty counts/catalogue filters/search; observe RED then implement GREEN.
-- [ ] Full suite and commit.
+- [x] Meaningful tests for support/read timestamps/dirty counts/catalogue filters/search; observe RED then implement GREEN.
+- [x] Full suite and commit.
 
 ## Task 3: Window shell, home, device overview and dock
 Files src/desktop/{mod,shell,devices,overview}.rs.
