@@ -5,7 +5,7 @@ Date: 2026-12-07
 
 ## Intent and scope
 
-Build a complete Linux desktop equivalent of Logitech G HUB, using REA to recover and verify behavior from the supplied vendor software. The user explicitly requested the **full app**, not a headset utility, UI mockup, or reduced MVP. The connected PRO X 2 LIGHTSPEED is an available validation device, not the scope boundary.
+Build a complete Linux desktop equivalent of Logitech G HUB, using REA to recover and verify behavior from the supplied vendor software. The user explicitly requested the **full app**, not a headset utility, UI mockup, or reduced MVP. The connected PRO X 2 LIGHTSPEED is an available validation device, not the scope boundary. The user requires the application to be built in Rust: application-owned desktop UI, core logic and services will use Rust.
 
 The delivery target is functional parity with the application version associated with the supplied 2026.8 installer. Its exact downloaded payload version must be pinned during discovery; a bootstrapper version is not proof of the installed application version. Newer releases require explicit version comparisons rather than silently changing the baseline.
 
@@ -26,17 +26,17 @@ See ../../research/2026-12-07-installer-findings.md for identities and evidence 
 ## Approaches
 
 1. **Native Linux implementation informed by REA (recommended; builder's proposal).** Build a maintained Linux UI and native services around recovered behavioral contracts. Integrate existing Linux device backends where their capabilities and licenses fit; implement missing protocols from verified evidence. This can address Linux input, audio, hotplug and background operation directly, but requires substantial reconstruction and device validation.
-2. **Port the vendor frontend and replace its backend.** Potentially preserves more UI fidelity if the downloaded payload has portable resources. Packaging, native bindings, licensing, authentication and service coupling remain unknown. Inspect those boundaries before deciding whether any redistributable component can be reused. Do not assume the installer proves an Electron frontend.
+2. **Port the vendor frontend and replace its backend.** This was considered for UI fidelity, but adopting a non-Rust frontend would conflict with the user's Rust requirement. Treat any vendor frontend as behavioral reference material for a native Rust implementation. Do not assume the installer proves an Electron frontend.
 3. **Run the Windows app through Wine.** May help inspect behavior, but leaves Windows driver, audio processing and input integration unresolved. It is not the proposed full Linux delivery architecture.
 
-Proceed with approach 1 as the proposed design. Approach 2 remains a discovery optimization requiring evidence and compatible reuse rights, rather than a promise to ship vendor code.
+Proceed with approach 1 as the proposed design, implemented in Rust throughout. Vendor frontend analysis can inform behavior, schemas and workflows; it does not change the required implementation language.
 
 ## Proposed implementation architecture
 
-These are builder choices for review, not choices already approved by the user.
+Rust is an explicit user requirement. The architecture and toolkit details below are builder proposals for review.
 
-- **Desktop:** Tauri 2 with React/TypeScript, a Rust core, tray operation, single-instance behavior, desktop integration and keyboard-accessible controls. First supported host is this Linux x86-64 workstation; keep distribution packaging separate from device support.
-- **Session service:** Rust process owning profiles, capability discovery, device communication, macro scheduling and events. It continues when the UI closes and exposes typed IPC over an owner-only Unix socket. UI-to-service communication uses a narrow Tauri bridge; there is no unauthenticated localhost control API.
+- **Desktop:** Native desktop UI written in Rust, with tray operation, single-instance behavior, desktop integration and keyboard-accessible controls. The implementation planner will select a Rust UI toolkit against the required device visualizations, editable curves, accessibility and Linux session support. First supported host is this Linux x86-64 workstation; keep distribution packaging separate from device support.
+- **Session service:** Rust process owning profiles, capability discovery, device communication, macro scheduling and events. It continues when the UI closes and exposes typed IPC over an owner-only Unix socket. The native Rust UI and service share versioned Rust request/event types and communicate directly over that socket; there is no unauthenticated localhost control API.
 - **Device adapters:** capability-based interfaces for inventory, configuration, assignments, lighting, battery, onboard memory, pairing and firmware. Use hidraw/hidapi and udev for vendor protocols; evaluate libratbag, Solaar, HeadsetControl and kernel interfaces as integrations, respecting their actual scope and licenses. Their existence is not proof of coverage.
 - **Input:** evdev/uinput for supported remapping and macro execution, with per-device access rules and explicit collision handling. The UI runs as the normal user. Permission installation must be narrowly scoped; no globally world-writable device nodes.
 - **Audio:** PipeWire/WirePlumber integration for routing, virtual processing nodes, playback EQ, microphone effects, metering and application selection. Preserve output levels, latency bounds, and bypass recovery. Vendor DSP equivalence requires measured reference results.
@@ -119,4 +119,4 @@ The builder should investigate these first and update this design with evidence.
 
 ## Approval
 
-The full-app scope is confirmed by the user. This implementation design remains proposed. Approval authorizes writing the implementation plan and then building toward the complete scope, while host access restrictions and operation-specific irreversible changes remain separate.
+The full-app scope and Rust implementation language are confirmed by the user. This implementation design remains proposed. Approval authorizes writing the implementation plan and then building toward the complete scope, while host access restrictions and operation-specific irreversible changes remain separate.
