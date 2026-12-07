@@ -1,0 +1,186 @@
+use crate::model::{MacroDefinition, Profile};
+use std::path::Path;
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("Profile was changed elsewhere; reload before saving")]
+    Conflict,
+    #[error("Item not found")]
+    NotFound,
+    #[error("Invalid data: {0}")]
+    Invalid(String),
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Model(#[from] crate::model::ModelError),
+}
+pub type Result<T> = std::result::Result<T, StoreError>;
+pub struct Store {
+    connection: rusqlite::Connection,
+}
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        let connection = rusqlite::Connection::open(path)?;
+        connection.busy_timeout(std::time::Duration::from_secs(2))?;
+        let version: u32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > 1 {
+            return Err(StoreError::Invalid(
+                "Database was created by a newer application".into(),
+            ));
+        }
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        connection.execute_batch("BEGIN IMMEDIATE;
+            CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS macros(id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            PRAGMA user_version=1; COMMIT;")?;
+        Ok(Self { connection })
+    }
+    pub fn profiles(&self) -> Result<Vec<Profile>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT body FROM profiles ORDER BY name COLLATE NOCASE, id")?;
+        let bodies = query
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        bodies
+            .into_iter()
+            .map(|body| {
+                let p: Profile = serde_json::from_str(&body)?;
+                p.validate()?;
+                Ok(p)
+            })
+            .collect()
+    }
+    pub fn profile(&self, id: Uuid) -> Result<Profile> {
+        use rusqlite::OptionalExtension;
+        let body: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT body FROM profiles WHERE id=?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let p: Profile = serde_json::from_str(&body.ok_or(StoreError::NotFound)?)?;
+        p.validate()?;
+        Ok(p)
+    }
+    pub fn save_profile(&mut self, profile: &Profile, expected_revision: u64) -> Result<Profile> {
+        profile.validate()?;
+        if expected_revision >= i64::MAX as u64 || profile.revision != expected_revision {
+            return Err(StoreError::Conflict);
+        }
+        let mut saved = profile.clone();
+        saved.revision = expected_revision + 1;
+        let body = serde_json::to_string(&saved)?;
+        if body.len() > 1048576 {
+            return Err(StoreError::Invalid("Profile exceeds 1 MiB".into()));
+        }
+        let transaction = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let changed = if expected_revision == 0 {
+            transaction.execute("INSERT INTO profiles(id,name,revision,body) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",rusqlite::params![saved.id.to_string(),saved.name,saved.revision as i64,body])?
+        } else {
+            transaction.execute(
+                "UPDATE profiles SET name=?2,revision=?3,body=?4 WHERE id=?1 AND revision=?5",
+                rusqlite::params![
+                    saved.id.to_string(),
+                    saved.name,
+                    saved.revision as i64,
+                    body,
+                    expected_revision as i64
+                ],
+            )?
+        };
+        if changed != 1 {
+            return Err(StoreError::Conflict);
+        }
+        transaction.commit()?;
+        Ok(saved)
+    }
+    pub fn delete_profile(&mut self, id: Uuid) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if transaction.execute("DELETE FROM profiles WHERE id=?1", [id.to_string()])? != 1 {
+            return Err(StoreError::NotFound);
+        }
+        transaction.execute(
+            "DELETE FROM metadata WHERE key='selected_profile' AND value=?1",
+            [id.to_string()],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+    pub fn select_profile(&mut self, id: Uuid) -> Result<()> {
+        self.profile(id)?;
+        self.connection.execute("INSERT INTO metadata(key,value) VALUES('selected_profile',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[id.to_string()])?;
+        Ok(())
+    }
+    pub fn selected_profile(&self) -> Result<Option<Uuid>> {
+        use rusqlite::OptionalExtension;
+        let id: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT value FROM metadata WHERE key='selected_profile'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        id.map(|id| Uuid::parse_str(&id).map_err(|e| StoreError::Invalid(e.to_string())))
+            .transpose()
+    }
+    pub fn export_profile(&self, id: Uuid) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec_pretty(&self.profile(id)?)?)
+    }
+    pub fn import_profile(&mut self, bytes: &[u8]) -> Result<Profile> {
+        if bytes.len() > 1048576 {
+            return Err(StoreError::Invalid("Import exceeds 1 MiB".into()));
+        }
+        let mut profile: Profile = serde_json::from_slice(bytes)?;
+        profile.validate()?;
+        profile.revision = 0;
+        self.save_profile(&profile, 0)
+    }
+    pub fn save_macro(&mut self, definition: &MacroDefinition) -> Result<()> {
+        definition.validate()?;
+        let body = serde_json::to_string(definition)?;
+        if body.len() > 1048576 {
+            return Err(StoreError::Invalid("Macro exceeds 1 MiB".into()));
+        }
+        self.connection.execute("INSERT INTO macros(id,name,body) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET name=excluded.name,body=excluded.body",rusqlite::params![definition.id.to_string(),definition.name,body])?;
+        Ok(())
+    }
+    pub fn macros(&self) -> Result<Vec<MacroDefinition>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT body FROM macros ORDER BY name COLLATE NOCASE,id")?;
+        let bodies = query
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        bodies
+            .into_iter()
+            .map(|body| {
+                let m: MacroDefinition = serde_json::from_str(&body)?;
+                m.validate()?;
+                Ok(m)
+            })
+            .collect()
+    }
+    pub fn delete_macro(&mut self, id: Uuid) -> Result<()> {
+        if self
+            .connection
+            .execute("DELETE FROM macros WHERE id=?1", [id.to_string()])?
+            != 1
+        {
+            return Err(StoreError::NotFound);
+        }
+        Ok(())
+    }
+}

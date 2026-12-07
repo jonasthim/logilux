@@ -11,7 +11,7 @@ Spec: docs/superpowers/specs/2026-12-07-linux-ghub-design.md
 - Ruling: native egui/eframe selected for custom device visualization and Rust-owned rendering. GUI work stays off the service thread. Linux distribution/compositor acceptance remains evidence-specific.
 
 Task 1: complete — cargo test --no-default-features: 18 domain tests pass. RED: 16 behavior tests failed against validation stubs, then GREEN after implementation.
-Task 2: pending
+Task 2: complete — cargo test --no-default-features: 26 tests pass. Eight SQLite lifecycle/conflict/import tests failed against stubs, then passed against real transactions.
 Task 3: pending
 Task 4: pending
 Task 5: pending
