@@ -335,6 +335,16 @@ pub(super) fn value_slider<T: egui::emath::Numeric>(
     suffix: &str,
     log: bool,
 ) -> bool {
+    value_slider_step(ui, value, range, suffix, log, None)
+}
+pub(super) fn value_slider_step<T: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut T,
+    range: std::ops::RangeInclusive<T>,
+    suffix: &str,
+    log: bool,
+    step: Option<f64>,
+) -> bool {
     ui.horizontal(|ui| {
         let response = ui
             .scope(|ui| {
@@ -347,17 +357,22 @@ pub(super) fn value_slider<T: egui::emath::Numeric>(
                 v.widgets.inactive.fg_stroke = Stroke::NONE;
                 v.widgets.hovered.fg_stroke = Stroke::NONE;
                 v.widgets.active.fg_stroke = Stroke::NONE;
-                ui.add(
-                    egui::Slider::new(value, range.clone())
-                        .show_value(false)
-                        .logarithmic(log),
-                )
+                let slider = egui::Slider::new(value, range.clone())
+                    .show_value(false)
+                    .logarithmic(log);
+                ui.add(if let Some(step) = step {
+                    slider.step_by(step)
+                } else {
+                    slider
+                })
             })
             .inner;
         let min = range.start().to_f64();
         let max = range.end().to_f64();
         let current = value.to_f64();
-        let t = if log && min > 0. {
+        let t = if max <= min {
+            0.
+        } else if log && min > 0. {
             (current.ln() - min.ln()) / (max.ln() - min.ln())
         } else {
             (current - min) / (max - min)
@@ -399,6 +414,27 @@ pub(super) fn action(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui::Resp
                 .stroke(Stroke::NONE)
         },
     )
+}
+
+pub(super) fn meter(ui: &mut egui::Ui, peak: f32) {
+    let (r, response) = ui.allocate_exact_size(Vec2::new(160., 14.), egui::Sense::hover());
+    for i in 0..32 {
+        let x = r.left() + i as f32 * 5.;
+        let active = (i as f32 + 1.) / 32. <= peak.clamp(0., 1.);
+        let color = if !active {
+            LINE_STRONG
+        } else if i > 27 {
+            CAUTION
+        } else {
+            ACCENT
+        };
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(Pos2::new(x, r.top()), Vec2::new(3., 14.)),
+            1,
+            color,
+        );
+    }
+    response.on_hover_text(format!("Peak {:.3}", peak));
 }
 
 #[cfg(test)]

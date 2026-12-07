@@ -6,9 +6,12 @@ Logilux is an independent project. G HUB is its compatibility target; this is no
 
 ![Logilux device view](docs/images/logilux-home.png)
 
+Native Logilux 0.6 interface shown with synthetic device fixture data.
+
 ## Available now
 
-- Native desktop interface, local profiles, duplication, JSON import/export and a persistent profile override.
+- Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation.
+- Local profiles, duplication, JSON import/export, a persistent profile override and editors for every saved assignment type.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
@@ -18,6 +21,8 @@ Logilux is an independent project. G HUB is its compatibility target; this is no
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
 ![Logilux voice controls](docs/images/logilux-voice.png)
+
+Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
 
 ## Build and run
 
@@ -43,7 +48,7 @@ The installer adds the binary, desktop entry, original icon, license notices and
 
 Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, Stop and Start again to use edited settings. A Stop mic button stays in the header while processing is active.
+On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active.
 
 Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, in addition to audio-server/device latency. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
 

@@ -43,28 +43,48 @@ ui.label(RichText::new("Playback needs /dev/uinput. Physical recording and while
             .frame(egui::Frame::new().fill(BASE).inner_margin(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(if self.macro_dirty {
-                        "● Unsaved macro edits"
-                    } else {
-                        "No unsaved edits"
-                    });
-                    if ui.button("Discard").clicked() {
-                        self.macro_draft = self
-                            .macro_draft
-                            .as_ref()
-                            .and_then(|d| self.editor.snapshot.macros.iter().find(|m| m.id == d.id))
-                            .cloned();
-                        self.macro_dirty = false;
-                    }
-                    if widgets::action(ui, self.macro_dirty && self.pending == 0, "Save macro")
-                        .clicked()
-                        && let Some(d) = self.macro_draft.clone()
-                    {
-                        match d.validate() {
-                            Ok(()) => self.send(Request::SaveMacro { definition: d }),
-                            Err(e) => self.notice = Some((e.to_string(), true)),
-                        }
-                    }
+                    ui.add_space(((ui.available_width() - 430.) / 2.).max(0.));
+                    egui::Frame::new()
+                        .fill(FLOAT)
+                        .stroke(egui::Stroke::new(1., LINE_STRONG))
+                        .corner_radius(14)
+                        .inner_margin(egui::Margin::symmetric(16, 10))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(if self.macro_dirty {
+                                    "● Unsaved macro edits"
+                                } else {
+                                    "No unsaved edits"
+                                });
+                                if ui.button("Discard").clicked() {
+                                    self.macro_draft = self
+                                        .macro_draft
+                                        .as_ref()
+                                        .and_then(|d| {
+                                            self.editor
+                                                .snapshot
+                                                .macros
+                                                .iter()
+                                                .find(|m| m.id == d.id)
+                                        })
+                                        .cloned();
+                                    self.macro_dirty = false;
+                                }
+                                if widgets::action(
+                                    ui,
+                                    self.macro_dirty && self.pending == 0,
+                                    "Save macro",
+                                )
+                                .clicked()
+                                    && let Some(d) = self.macro_draft.clone()
+                                {
+                                    match d.validate() {
+                                        Ok(()) => self.send(Request::SaveMacro { definition: d }),
+                                        Err(e) => self.notice = Some((e.to_string(), true)),
+                                    }
+                                }
+                            });
+                        });
                 });
             });
     }

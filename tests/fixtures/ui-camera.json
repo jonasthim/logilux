@@ -1,0 +1,213 @@
+[
+  {
+    "id": 9963776,
+    "name": "Brightness",
+    "kind": 1,
+    "minimum": 0,
+    "maximum": 255,
+    "step": 1,
+    "default": 128,
+    "current": 128,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 9963777,
+    "name": "Contrast",
+    "kind": 1,
+    "minimum": 0,
+    "maximum": 255,
+    "step": 1,
+    "default": 128,
+    "current": 128,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 9963778,
+    "name": "Saturation",
+    "kind": 1,
+    "minimum": 0,
+    "maximum": 255,
+    "step": 1,
+    "default": 128,
+    "current": 128,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 9963788,
+    "name": "White Balance, Automatic",
+    "kind": 2,
+    "minimum": 0,
+    "maximum": 1,
+    "step": 1,
+    "default": 1,
+    "current": 1,
+    "flags": 0,
+    "menu": {}
+  },
+  {
+    "id": 9963795,
+    "name": "Gain",
+    "kind": 1,
+    "minimum": 0,
+    "maximum": 255,
+    "step": 1,
+    "default": 0,
+    "current": 0,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 9963800,
+    "name": "Power Line Frequency",
+    "kind": 3,
+    "minimum": 0,
+    "maximum": 2,
+    "step": 1,
+    "default": 2,
+    "current": 2,
+    "flags": 0,
+    "menu": {
+      "0": "Disabled",
+      "1": "50 Hz",
+      "2": "60 Hz"
+    }
+  },
+  {
+    "id": 9963802,
+    "name": "White Balance Temperature",
+    "kind": 1,
+    "minimum": 2000,
+    "maximum": 7500,
+    "step": 1,
+    "default": 4000,
+    "current": 4000,
+    "flags": 4112,
+    "menu": {}
+  },
+  {
+    "id": 9963803,
+    "name": "Sharpness",
+    "kind": 1,
+    "minimum": 0,
+    "maximum": 255,
+    "step": 1,
+    "default": 128,
+    "current": 128,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 9963804,
+    "name": "Backlight Compensation",
+    "kind": 1,
+    "minimum": 0,
+    "maximum": 1,
+    "step": 1,
+    "default": 0,
+    "current": 0,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 10094849,
+    "name": "Auto Exposure",
+    "kind": 3,
+    "minimum": 0,
+    "maximum": 3,
+    "step": 1,
+    "default": 3,
+    "current": 3,
+    "flags": 0,
+    "menu": {
+      "1": "Manual Mode",
+      "3": "Aperture Priority Mode"
+    }
+  },
+  {
+    "id": 10094850,
+    "name": "Exposure Time, Absolute",
+    "kind": 1,
+    "minimum": 3,
+    "maximum": 2047,
+    "step": 1,
+    "default": 250,
+    "current": 250,
+    "flags": 4112,
+    "menu": {}
+  },
+  {
+    "id": 10094851,
+    "name": "Exposure, Dynamic Framerate",
+    "kind": 2,
+    "minimum": 0,
+    "maximum": 1,
+    "step": 1,
+    "default": 0,
+    "current": 0,
+    "flags": 0,
+    "menu": {}
+  },
+  {
+    "id": 10094856,
+    "name": "Pan, Absolute",
+    "kind": 1,
+    "minimum": -36000,
+    "maximum": 36000,
+    "step": 3600,
+    "default": 0,
+    "current": 0,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 10094857,
+    "name": "Tilt, Absolute",
+    "kind": 1,
+    "minimum": -36000,
+    "maximum": 36000,
+    "step": 3600,
+    "default": 0,
+    "current": 0,
+    "flags": 4096,
+    "menu": {}
+  },
+  {
+    "id": 10094858,
+    "name": "Focus, Absolute",
+    "kind": 1,
+    "minimum": 0,
+    "maximum": 255,
+    "step": 1,
+    "default": 0,
+    "current": 0,
+    "flags": 4112,
+    "menu": {}
+  },
+  {
+    "id": 10094860,
+    "name": "Focus, Automatic Continuous",
+    "kind": 2,
+    "minimum": 0,
+    "maximum": 1,
+    "step": 1,
+    "default": 1,
+    "current": 1,
+    "flags": 0,
+    "menu": {}
+  },
+  {
+    "id": 10094861,
+    "name": "Zoom, Absolute",
+    "kind": 1,
+    "minimum": 100,
+    "maximum": 400,
+    "step": 1,
+    "default": 100,
+    "current": 100,
+    "flags": 4096,
+    "menu": {}
+  }
+]

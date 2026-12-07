@@ -1,19 +1,13 @@
-# Native desktop visual direction
+# Native desktop design
 
-Build an equipment workspace centered on the user's actual devices. G HUB's device-first workflow is the reference; the interface and illustrations are original Rust rendering.
+Logilux 0.6 implements the project owner's supplied [design handoff](superpowers/specs/2026-12-07-design-handoff.md) in Rust/egui. The earlier slate/cyan prototype is superseded.
 
-Palette: deep slate #10151c canvas, blue slate #18202a panels, raised slate #202b38 controls, cyan #5dc8db focus/accent, mist #e4edf3 text, steel #91a4b5 secondary text. Cyan reflects configurable device illumination rather than generic dashboard metrics. Large device silhouettes carry the visual emphasis; navigation and forms stay quiet.
+The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar, 68 px global rail and 232 px device pane stay fixed while content panes scroll. Profiles and macros use a 300 px list pane. The theme uses near-black chrome, layered dark cards and a lime accent. Inter and JetBrains Mono fonts, original device SVGs and icons are bundled; runtime loading does not require a CDN.
 
-Type: packaged egui proportional fonts, 28px page headings, 20px device names, 15px controls, small muted diagnostic text. Use sentence case and clear Save profile/Apply to device distinctions.
+Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart waits for Stop acknowledgement; global Stop cancels a queued restart.
 
-Layout: fixed top connection bar, 194px left navigation, spacious device gallery, focused configuration tabs, scrolling forms. Left-align copy and labels; center only device illustrations. Separate panels only where they group a device or saved preset.
+Device readings and their timestamps change only after an explicit read response. Support labels distinguish verified reads, implemented paths, saved preferences, recognised models and unbuilt features. The catalogue's 150 definitions do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and zone-lighting controls remain available even though they were absent from the older handoff.
 
-    G HUB Linux                         Service / Refresh
-    Devices          Your gear
-    Games & profiles [headset illustration] [camera illustration]
-    Macros           [Configure]            [Configure]
-    Presets
-    Community        Profile creation / active profile
-    Settings
+The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
-Review: avoid fictitious devices or fabricated battery numbers; live detection drives the gallery. Use original vector illustrations, no vendor fonts or artwork. Pending capabilities explain their concrete state, and save/apply are never conflated. Inspect actual rendered frames before delivery.
+See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.

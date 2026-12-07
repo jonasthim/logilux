@@ -1,3 +1,7 @@
+## 0.6 — supplied design handoff
+
+Implemented the native desktop redesign, catalogue/search and full saved-assignment editor. Added frozen reading timestamps, explicit microphone restart ordering and reviewed draft/dock/modal regressions. See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md). Device/DSP compatibility boundaries remain unchanged from 0.5.
+
 # Rust application progress
 
 Plan: docs/superpowers/plans/2026-12-07-rust-application.md

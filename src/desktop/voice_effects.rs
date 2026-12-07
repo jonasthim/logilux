@@ -49,11 +49,17 @@ pub(super) fn more(
     index: usize,
     selected: &mut Option<usize>,
 ) -> egui::Response {
-    let r = ui.button(if *selected == Some(index) {
-        "More ▾"
-    } else {
-        "More ›"
-    });
+    let r = ui.add(
+        egui::Button::new(
+            RichText::new(if *selected == Some(index) {
+                "Less"
+            } else {
+                "More"
+            })
+            .size(11.5),
+        )
+        .wrap_mode(egui::TextWrapMode::Extend),
+    );
     if r.clicked() {
         *selected = if *selected == Some(index) {
             None
@@ -191,8 +197,14 @@ pub(super) fn controls(
                             ),
                         };
                         ui.push_id(i, |ui| {
-                            changed |= widgets::toggle(ui, enabled, names[*i]).changed();
-                            more(ui, *i, selected);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.;
+                                changed |= widgets::toggle(ui, enabled, names[*i]).changed();
+                                ui.scope(|ui| {
+                                    ui.spacing_mut().button_padding = egui::vec2(6., 4.);
+                                    more(ui, *i, selected);
+                                });
+                            });
                             ui.add_enabled_ui(*enabled, |ui| {
                                 changed |= parameter(ui, label, value, range, unit);
                             });

@@ -30,6 +30,15 @@ impl App {
                 );
             });
         });
+        if d.usb_id == "046d:0af7" || d.kind == "CAMERA" || d.hidpp.is_some() {
+            let saved = self
+                .editor
+                .draft
+                .as_ref()
+                .filter(|p| p.devices.contains_key(&d.id))
+                .map(|p| p.id);
+            if ui.add_enabled(!self.editor.dirty&&self.pending==0&&saved.is_some(),egui::Button::new("Apply saved settings")).on_hover_text("Writes the supported saved hardware settings for this device. Physical write verification may still be pending.").clicked()&&let Some(profile_id)=saved{self.send(Request::ApplyDevice{device_id:d.id.clone(),profile_id});}
+        }
         ui.add_space(18.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());

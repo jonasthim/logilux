@@ -21,34 +21,42 @@ fn control(ui: &mut egui::Ui, c: &CameraControl, settings: &mut DeviceSettings) 
         .unwrap_or(c.default);
     let before = value;
     ui.push_id(c.id, |ui| {
-        ui.label(&c.name);
-        ui.add_enabled_ui(c.writable(), |ui| {
-            if c.kind == 2 {
-                let mut checked = value != 0;
-                if widgets::toggle(ui, &mut checked, "Enabled").changed() {
-                    value = i32::from(checked);
+        ui.spacing_mut().item_spacing.y = 4.;
+        ui.horizontal_wrapped(|ui| {
+            let label_width = (ui.available_width() * 0.38).clamp(130., 220.);
+            ui.add_sized([label_width, 32.], egui::Label::new(&c.name).truncate());
+            ui.add_enabled_ui(c.writable(), |ui| {
+                if c.kind == 2 {
+                    let mut checked = value != 0;
+                    if widgets::toggle(ui, &mut checked, "Enabled").changed() {
+                        value = i32::from(checked);
+                    }
+                } else if matches!(c.kind, 3 | 9) {
+                    egui::ComboBox::from_id_salt("value")
+                        .width(ui.available_width().min(250.))
+                        .selected_text(
+                            c.menu
+                                .get(&value)
+                                .map(String::as_str)
+                                .unwrap_or("Choose value"),
+                        )
+                        .show_ui(ui, |ui| {
+                            for (option, label) in &c.menu {
+                                ui.selectable_value(&mut value, *option, label);
+                            }
+                        });
+                } else {
+                    ui.spacing_mut().slider_width = (ui.available_width() - 90.).clamp(70., 220.);
+                    widgets::value_slider_step(
+                        ui,
+                        &mut value,
+                        c.minimum..=c.maximum,
+                        "",
+                        false,
+                        Some(f64::from(c.step.max(1))),
+                    );
                 }
-            } else if matches!(c.kind, 3 | 9) {
-                egui::ComboBox::from_id_salt("value")
-                    .width(ui.available_width().min(250.))
-                    .selected_text(
-                        c.menu
-                            .get(&value)
-                            .map(String::as_str)
-                            .unwrap_or("Choose value"),
-                    )
-                    .show_ui(ui, |ui| {
-                        for (option, label) in &c.menu {
-                            ui.selectable_value(&mut value, *option, label);
-                        }
-                    });
-            } else {
-                ui.spacing_mut().slider_width = (ui.available_width() - 90.).clamp(90., 220.);
-                ui.add(
-                    egui::Slider::new(&mut value, c.minimum..=c.maximum)
-                        .step_by(f64::from(c.step.max(1))),
-                );
-            }
+            });
         });
         if !c.writable() {
             ui.label(

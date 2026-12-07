@@ -193,12 +193,21 @@ ui.label(RichText::new("Automatic switching by application is not connected yet.
                 egui::ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 250.).max(120.))
                     .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.json_buffer)
-                                .code_editor()
-                                .desired_rows(16)
-                                .desired_width(f32::INFINITY),
-                        );
+                        if self.json_export {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.json_buffer.as_str())
+                                    .code_editor()
+                                    .desired_rows(16)
+                                    .desired_width(f32::INFINITY),
+                            );
+                        } else {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.json_buffer)
+                                    .code_editor()
+                                    .desired_rows(16)
+                                    .desired_width(f32::INFINITY),
+                            );
+                        }
                     });
                 ui.horizontal(|ui| {
                     if self.json_export {
@@ -220,14 +229,23 @@ ui.label(RichText::new("Automatic switching by application is not connected yet.
             }
         }
         if let Some(id) = self.delete_profile {
+            let focus = self.dialog_focus != Some(id);
+            self.dialog_focus = Some(id);
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("delete_profile")).show(ctx, |ui| {
+            let response = egui::Modal::new(egui::Id::unique("delete_profile")).show(ctx, |ui| {
                 ui.set_width(420.);
                 ui.heading("Delete profile?");
                 ui.label(
                     "This removes the saved local profile. Export it first if you need a backup.",
                 );
                 ui.horizontal(|ui| {
+                    let keep = ui.button("Keep profile");
+                    if focus {
+                        keep.request_focus();
+                    }
+                    if keep.clicked() {
+                        close = true;
+                    }
                     if ui
                         .add_enabled(
                             self.pending == 0,
@@ -238,21 +256,28 @@ ui.label(RichText::new("Automatic switching by application is not connected yet.
                         self.send(Request::DeleteProfile { id });
                         close = true;
                     }
-                    if ui.button("Keep profile").clicked() {
-                        close = true;
-                    }
                 });
             });
-            if close {
+            if close || response.should_close() {
                 self.delete_profile = None;
+                self.dialog_focus = None;
             }
         }
         if let Some(id) = self.delete_macro {
+            let focus = self.dialog_focus != Some(id);
+            self.dialog_focus = Some(id);
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("delete_macro")).show(ctx, |ui| {
+            let response = egui::Modal::new(egui::Id::unique("delete_macro")).show(ctx, |ui| {
                 ui.heading("Delete macro?");
                 ui.label("Existing assignments to this macro will need updating.");
                 ui.horizontal(|ui| {
+                    let keep = ui.button("Keep macro");
+                    if focus {
+                        keep.request_focus();
+                    }
+                    if keep.clicked() {
+                        close = true;
+                    }
                     if ui
                         .button(RichText::new("Delete macro").color(DANGER))
                         .clicked()
@@ -260,13 +285,11 @@ ui.label(RichText::new("Automatic switching by application is not connected yet.
                         self.send(Request::DeleteMacro { id });
                         close = true;
                     }
-                    if ui.button("Keep macro").clicked() {
-                        close = true;
-                    }
                 });
             });
-            if close {
+            if close || response.should_close() {
                 self.delete_macro = None;
+                self.dialog_focus = None;
             }
         }
     }

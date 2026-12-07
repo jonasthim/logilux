@@ -54,6 +54,6 @@ Files src/desktop/{catalogue,palette}.rs and shell.
 - [x] Verify routes preserve dirty drafts and never invoke writes/capture; full suite, commit.
 
 ## Task 8: Acceptance, fresh review and delivery
-- [ ] Native reference/actual1280x800 and940x640 matrix including all page families, empty/disconnected/error/long-name states.
-- [ ] Full suite, strict clippy/fmt/release; one fresh review and one material fix pass with meaningful regressions.
-- [ ] Record real coverage/deviations; package/install/uninstall; publish reviewable branch/PR and leave existing running sessions/data intact.
+- [x] Native reference/actual1280x800 and940x640 matrix including all page families, empty/disconnected/error/long-name states.
+- [x] Full suite, strict clippy/fmt/release; one fresh review and one material fix pass with meaningful regressions.
+- [x] Record real coverage/deviations; package/install/uninstall; publish reviewable branch/PR and leave existing running sessions/data intact.

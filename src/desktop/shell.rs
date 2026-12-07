@@ -23,6 +23,7 @@ impl App {
             json_export: false,
             delete_profile: None,
             delete_macro: None,
+            dialog_focus: None,
             state_dir: state,
             live_headset: None,
             live_camera: None,
@@ -150,7 +151,9 @@ impl App {
                 self.open_device(device_id, Section::Microphone);
             }
             Destination::Macro { id } => {
-                if self.macro_dirty && self.macro_draft.as_ref().is_some_and(|m| m.id != id) {
+                if self.macro_draft.as_ref().is_some_and(|m| m.id == id) {
+                    self.page = Page::Macros;
+                } else if self.macro_dirty {
                     self.notice = Some((
                         "Save or discard the current macro before switching.".into(),
                         true,
@@ -572,8 +575,32 @@ impl App {
                     });
             });
     }
+    pub(super) fn device_dock_visible(&self) -> bool {
+        if self.editor.draft.is_none() {
+            return false;
+        }
+        if self.page == Page::Profiles {
+            return true;
+        }
+        if self.page != Page::Device {
+            return false;
+        }
+        if self.tab == DeviceTab::Microphone {
+            return self.editor.dirty || self.voice_saved_while_live;
+        }
+        if self.tab == DeviceTab::SoftwareEq || self.tab == DeviceTab::Assignments {
+            return self.editor.dirty;
+        }
+        self.editor.dirty
+            || self
+                .editor
+                .draft
+                .as_ref()
+                .zip(self.editor.selected_device.as_ref())
+                .is_some_and(|(p, id)| self.pending_apply.contains(&(p.id, id.clone())))
+    }
     pub(super) fn device_footer(&mut self, ui: &mut egui::Ui) {
-        if !matches!(self.page, Page::Device | Page::Profiles) {
+        if !self.device_dock_visible() {
             return;
         }
         let Some(profile) = self.editor.draft.clone() else {
@@ -581,6 +608,9 @@ impl App {
         };
         let device = self.current_device();
         let microphone = self.page == Page::Device && self.tab == DeviceTab::Microphone;
+        let pending = device
+            .as_ref()
+            .is_some_and(|d| self.pending_apply.contains(&(profile.id, d.id.clone())));
         egui::Panel::bottom("floating_dock_space")
             .exact_size(84.)
             .resizable(false)
@@ -625,7 +655,11 @@ impl App {
                                 } else if microphone && self.voice_saved_while_live {
                                     "Saved · restart to hear changes".into()
                                 } else {
-                                    format!("Saved to {}", profile.name)
+                                    format!(
+                                        "Saved to {}{}",
+                                        profile.name,
+                                        if pending { "\nNot yet applied" } else { "" }
+                                    )
                                 };
                                 ui.add_sized(
                                     [if width < 700. { 150. } else { 220. }, 32.],
@@ -829,6 +863,88 @@ mod tests {
         app.microphone_selection = "synthetic".into();
         app.editor.snapshot.voice.phase = "Processing".into();
         (app, requests, events, t)
+    }
+    #[test]
+    fn dock_hides_when_done_and_partial_apply_retains_pending_state() {
+        let (mut a, _, events, _t) = app();
+        a.page = Page::Device;
+        a.tab = DeviceTab::Acoustics;
+        let id = a.editor.draft.as_ref().unwrap().id;
+        let pair = (id, "headset".into());
+        assert!(!a.device_dock_visible());
+        a.pending_apply.insert(pair.clone());
+        assert!(a.device_dock_visible());
+        for errors in [vec!["one setting failed".into()], vec![]] {
+            events
+                .send(worker::Event {
+                    request: Some(Request::ApplyDevice {
+                        profile_id: id,
+                        device_id: "headset".into(),
+                    }),
+                    result: Ok(Response::Applied(crate::devices::ApplyReport {
+                        device_id: "headset".into(),
+                        applied: vec!["Sidetone".into()],
+                        unavailable: vec![],
+                        errors: errors.clone(),
+                    })),
+                })
+                .unwrap();
+            a.receive();
+            assert_eq!(a.device_dock_visible(), !errors.is_empty());
+        }
+        a.page = Page::Profiles;
+        assert!(a.device_dock_visible());
+    }
+    #[test]
+    fn reselecting_dirty_macro_preserves_draft_and_other_macro_is_guarded() {
+        let (mut a, requests, _, _t) = app();
+        let mut saved = MacroDefinition::new("Saved");
+        saved.revision = 1;
+        let other = MacroDefinition::new("Other");
+        a.editor.snapshot.macros = vec![saved.clone(), other.clone()];
+        let mut draft = saved.clone();
+        draft.name = "Unsaved".into();
+        a.macro_draft = Some(draft.clone());
+        a.macro_dirty = true;
+        a.navigate(Destination::Macro { id: saved.id });
+        assert_eq!(a.macro_draft, Some(draft.clone()));
+        assert!(a.macro_dirty);
+        a.navigate(Destination::Macro { id: other.id });
+        assert_eq!(a.macro_draft, Some(draft));
+        assert!(a.macro_dirty);
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn escape_dismisses_each_delete_modal_without_deleting() {
+        let (mut a, requests, _, _t) = app();
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let id = a.editor.draft.as_ref().unwrap().id;
+        for profile in [true, false] {
+            if profile {
+                a.delete_profile = Some(id);
+            } else {
+                a.delete_macro = Some(id);
+            }
+            let mut output = ctx.run_ui(Default::default(), |ui| a.dialogs(ui.ctx()));
+            output.textures_delta.clear();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key: egui::Key::Escape,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                },
+                |ui| a.dialogs(ui.ctx()),
+            );
+            output.textures_delta.clear();
+            assert!(a.delete_profile.is_none() && a.delete_macro.is_none());
+        }
+        assert!(requests.try_recv().is_err());
     }
     #[test]
     fn save_tracks_changes_for_devices_other_than_the_open_page() {

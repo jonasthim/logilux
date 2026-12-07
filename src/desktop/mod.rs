@@ -71,6 +71,7 @@ struct App {
     json_export: bool,
     delete_profile: Option<uuid::Uuid>,
     delete_macro: Option<uuid::Uuid>,
+    dialog_focus: Option<uuid::Uuid>,
     state_dir: PathBuf,
     live_headset: Option<(String, crate::devices::centurion::HeadsetState)>,
     live_camera: Option<(String, Vec<crate::camera::CameraControl>)>,

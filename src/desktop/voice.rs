@@ -87,7 +87,7 @@ impl App {
                     ui.set_max_width(320.);
                     for source in &sources { ui.selectable_value(&mut self.microphone_selection, source.name.clone(), &source.description); }
                 });
-                if running { ui.add_sized([100., 12.], egui::ProgressBar::new(status.peak.clamp(0., 1.))); }
+                if running { widgets::meter(ui,status.peak); }
                 let phase = if status.phase.is_empty() { "Stopped" } else { &status.phase };
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
                 let saved = self.editor.snapshot.profiles.iter().any(|p| p.id == profile_id && p.devices.contains_key(device_id));
@@ -116,6 +116,7 @@ impl App {
                 .id_salt("voice_presets")
                 .max_height(420.)
                 .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
                     let mut presets = crate::dsp::bluevoice::presets().iter().collect::<Vec<_>>();
                     presets.sort_by(|a, b| a.name.cmp(&b.name));
                     for p in presets {
