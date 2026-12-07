@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Snapshot {
@@ -15,6 +15,9 @@ pub struct Snapshot {
     pub persistent_profile: Option<Uuid>,
     pub macros: Vec<MacroDefinition>,
     pub devices: Vec<Device>,
+    #[serde(default)]
+    pub hidpp_states:
+        std::collections::BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
     pub audio: Vec<AudioSink>,
     #[serde(default)]
     pub audio_sources: Vec<crate::audio::AudioSource>,
@@ -69,6 +72,10 @@ pub enum Request {
     ProbeDevice {
         device_id: String,
     },
+    SetHostControl {
+        device_id: String,
+        enabled: bool,
+    },
     RunMacro {
         id: Uuid,
     },
@@ -85,10 +92,11 @@ pub enum Request {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Response {
-    Snapshot(Snapshot),
+    Snapshot(Box<Snapshot>),
     ProfileExport(String),
     ProfileCreated(Profile),
     Applied(ApplyReport),
+    HidppStates(Vec<crate::devices::registry::ProbedDevice>),
     CameraControls {
         device_id: String,
         controls: Vec<crate::camera::CameraControl>,

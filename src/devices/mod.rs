@@ -1,4 +1,7 @@
 pub mod centurion;
+pub mod hidpp;
+pub mod hidpp_controls;
+pub mod registry;
 pub mod transport;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -13,6 +16,8 @@ pub struct Device {
     pub capabilities: Vec<String>,
     pub status: String,
     pub battery: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidpp: Option<registry::HidppAddress>,
 }
 #[derive(Deserialize)]
 struct Catalog {
@@ -34,6 +39,7 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
         return vec![];
     };
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();
+    let mut scores: BTreeMap<String, u8> = BTreeMap::new();
     for entry in entries.flatten() {
         let Ok(text) = fs::read_to_string(entry.path().join("device/uevent")) else {
             continue;
@@ -76,7 +82,13 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
         let path = Path::new("/dev").join(entry.file_name());
         let descriptor =
             fs::read(entry.path().join("device/report_descriptor")).unwrap_or_default();
-        let centurion = descriptor.windows(2).any(|p| p == [0x85, 0x51]);
+        let centurion = usb_id == "046d:0af7" && descriptor.windows(2).any(|p| p == [0x85, 0x51]);
+        let reports = hidpp::ReportSupport::from_descriptor(&descriptor);
+        let score = if centurion {
+            10
+        } else {
+            u8::from(reports.short) + 2 * u8::from(reports.long) + 3 * u8::from(reports.very_long)
+        };
         let readable = path.exists();
         let candidate = Device {
             id: id.clone(),
@@ -102,8 +114,19 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
                 "Detected; model-specific Linux controls require verification".into()
             },
             battery: None,
+            hidpp: reports.available().then_some(registry::HidppAddress {
+                index: 255,
+                bluetooth: fields[0] == "0005" || fields[0] == "00000005",
+                reports,
+                parent_id: None,
+                identity: None,
+            }),
         };
-        if centurion || !devices.contains_key(&id) {
+        if !devices.contains_key(&id)
+            || score > scores[&id]
+            || (score == scores[&id] && candidate.hid_path < devices[&id].hid_path)
+        {
+            scores.insert(id.clone(), score);
             devices.insert(id, candidate);
         }
     }

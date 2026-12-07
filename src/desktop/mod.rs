@@ -146,6 +146,7 @@ impl App {
                     self.connected = true;
                     match response {
                         Response::Snapshot(snapshot) => {
+                            let snapshot = *snapshot;
                             if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                                 self.editor.acknowledge_save(profile, snapshot);
                                 self.notice = Some(("Profile saved".into(), false));
@@ -211,6 +212,13 @@ impl App {
                             lines.extend(report.unavailable);
                             lines.extend(report.errors);
                             self.notice = Some((lines.join("\n"), failed));
+                            self.send(Request::Snapshot);
+                        }
+                        Response::HidppStates(entries) => {
+                            self.notice = Some((
+                                format!("Read {} HID++ device endpoint(s)", entries.len()),
+                                false,
+                            ));
                             self.send(Request::Snapshot);
                         }
                         Response::HeadsetState { device_id, state } => {
@@ -286,10 +294,11 @@ impl App {
                         .find(|d| Some(&d.id) == self.editor.selected_device.as_ref())
                         .map(|d| d.kind.as_str())
                         .unwrap_or("");
-                    let tabs = match kind {
+                    let mut tabs = match kind {
                         "HEADSET" | "SPEAKER" | "MICROPHONE" => vec![
                             (DeviceTab::Acoustics, Icon::Headphones, "Headphones"),
                             (DeviceTab::Microphone, Icon::Microphone, "Microphone"),
+                            (DeviceTab::Lighting, Icon::Lighting, "Lighting preferences"),
                             (DeviceTab::Overview, Icon::Device, "Device settings"),
                         ],
                         "MOUSE" => vec![
@@ -303,8 +312,21 @@ impl App {
                             (DeviceTab::Lighting, Icon::Lighting, "LIGHTSYNC"),
                             (DeviceTab::Overview, Icon::Device, "Device settings"),
                         ],
-                        _ => vec![(DeviceTab::Overview, Icon::Device, "Device settings")],
+                        _ => vec![
+                            (DeviceTab::Overview, Icon::Device, "Device settings"),
+                            (DeviceTab::Lighting, Icon::Lighting, "Lighting preferences"),
+                        ],
                     };
+                    if kind != "MOUSE"
+                        && self
+                            .editor
+                            .selected_device
+                            .as_ref()
+                            .and_then(|id| self.editor.snapshot.hidpp_states.get(id))
+                            .is_some_and(|s| s.report_rate.is_some())
+                    {
+                        tabs.insert(0, (DeviceTab::Sensitivity, Icon::Device, "Report rate"));
+                    }
                     for (tab, icon, label) in tabs {
                         if icon_button(ui, icon, label, self.tab == tab).clicked() {
                             self.tab = tab;

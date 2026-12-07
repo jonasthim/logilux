@@ -45,7 +45,7 @@ impl Store {
         let connection = rusqlite::Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_secs(2))?;
         let version: u32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > 3 {
+        if version > 4 {
             return Err(StoreError::Invalid(
                 "Database was created by a newer application".into(),
             ));
@@ -56,7 +56,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS macros(id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            PRAGMA user_version=3; COMMIT;")?;
+            PRAGMA user_version=4; COMMIT;")?;
         Ok(Self { connection })
     }
     pub fn profiles(&self) -> Result<Vec<Profile>> {

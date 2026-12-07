@@ -25,7 +25,7 @@ fn older_background_service_returns_actionable_upgrade_error() {
     let (t, worker) = fake_server(|wire| WireResponse {
         version: 1,
         id: wire.id,
-        result: Ok(Response::Snapshot(Snapshot::default())),
+        result: Ok(Response::Snapshot(Box::default())),
     });
     let error = Client::new(t.path())
         .request(Request::Snapshot)
@@ -54,7 +54,7 @@ fn version_two_service_cannot_silently_drop_highpass_configuration() {
     let (t, worker) = fake_server(|wire| WireResponse {
         version: 2,
         id: wire.id,
-        result: Ok(Response::Snapshot(Snapshot::default())),
+        result: Ok(Response::Snapshot(Box::default())),
     });
     let error = Client::new(t.path())
         .request(Request::Snapshot)
@@ -69,7 +69,22 @@ fn version_three_service_cannot_silently_drop_full_voice_configuration() {
     let (t, worker) = fake_server(|wire| WireResponse {
         version: 3,
         id: wire.id,
-        result: Ok(Response::Snapshot(Snapshot::default())),
+        result: Ok(Response::Snapshot(Box::default())),
+    });
+    let error = Client::new(t.path())
+        .request(Request::Snapshot)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("older build"), "{error}");
+    worker.join().unwrap();
+}
+
+#[test]
+fn version_four_service_cannot_accept_receiver_controls_without_identity_routing() {
+    let (t, worker) = fake_server(|wire| WireResponse {
+        version: 4,
+        id: wire.id,
+        result: Ok(Response::Snapshot(Box::default())),
     });
     let error = Client::new(t.path())
         .request(Request::Snapshot)
