@@ -3,3 +3,5 @@ packaging/dependency-licenses.txt -whitespace
 LICENSE -whitespace
 
 *.f32le binary
+
+assets/fonts/OFL.txt -whitespace
