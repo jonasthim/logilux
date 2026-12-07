@@ -29,6 +29,7 @@ impl App {
             audio_volume: 0,
             microphone_selection: String::new(),
             voice_cleanup: false,
+            voice_advanced: None,
             readings: Default::default(),
             preferences,
             last_device: None,

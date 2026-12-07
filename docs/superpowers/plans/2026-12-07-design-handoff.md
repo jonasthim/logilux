@@ -40,8 +40,8 @@ Interfaces existing settings and actual adapter ranges; software EQ separate; ge
 ## Task 5: Microphone interface
 Files src/desktop/{voice,voice_effects}.rs.
 Interfaces existing VoiceConfig/presets/StartStop; single selected advanced stage; highpass/log frequency EQ graph; transport/status uses real frames/peak.
-- [ ] Implement preset list, EQ/cleanup grids, single detail strip and explicit restart after saved edits; preserve independent numeric processing contracts.
-- [ ] Update deliberate disclosure behavior test with pointer selection; verify global Stop and restart only from saved profile; full suite, commit.
+- [x] Implement preset list, EQ/cleanup grids, single detail strip and explicit restart after saved edits; preserve independent numeric processing contracts.
+- [x] Update deliberate disclosure behavior test with pointer selection; verify global Stop and restart only from saved profile; full suite, commit.
 
 ## Task 6: Profiles, macros, presets and settings
 Files src/desktop/{profiles,macros,settings}.rs, dialogs.

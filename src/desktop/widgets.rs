@@ -215,16 +215,6 @@ pub(super) fn profile_picker(
         .inner;
     (response, choice)
 }
-pub(super) fn advanced<R>(
-    ui: &mut egui::Ui,
-    stage: &str,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::CollapsingResponse<R> {
-    egui::CollapsingHeader::new("Advanced")
-        .id_salt(("voice_advanced", stage))
-        .show(ui, body)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,78 +260,50 @@ mod tests {
             );
         }
     }
-    fn disclosures(
-        ctx: &egui::Context,
-        events: Vec<egui::Event>,
-    ) -> Vec<(egui::Id, egui::Rect, bool)> {
-        let mut result = vec![];
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                for names in [
-                    ["Noise reduction", "Noise gate"],
-                    ["Compressor", "De-esser"],
-                    ["De-popper", "Limiter"],
-                ] {
-                    ui.columns(2, |cols| {
-                        for (col, name) in cols.iter_mut().zip(names) {
-                            egui::Frame::new().show(col, |ui| {
-                                ui.vertical(|ui| {
-                                    let r = advanced(ui, name, |ui| {
-                                        ui.label("Parameters");
-                                    });
-                                    result.push((
-                                        r.header_response.id,
-                                        r.header_response.rect,
-                                        r.body_response.is_some(),
-                                    ));
-                                });
-                            });
-                        }
-                    });
-                }
-            },
-        );
-        out.textures_delta.clear();
-        result
-    }
-    fn click(ctx: &egui::Context, rect: egui::Rect) -> Vec<(egui::Id, egui::Rect, bool)> {
-        let pos = rect.center();
-        disclosures(
-            ctx,
-            vec![
-                egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::NONE,
-                },
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        )
-    }
     #[test]
-    fn advanced_voice_disclosures_open_independently() {
+    fn advanced_voice_strip_selects_one_stage_at_a_time() {
         let ctx = egui::Context::default();
-        ctx.all_styles_mut(|s| s.animation_time = 0.);
-        let first = disclosures(&ctx, vec![]);
-        let ids: std::collections::HashSet<_> = first.iter().map(|x| x.0).collect();
-        assert_eq!(ids.len(), 6, "effect cards share disclosure state");
-        let opened = click(&ctx, first[0].1);
-        assert!(opened[0].2);
-        assert!(opened[1..].iter().all(|x| !x.2));
-        let two = click(&ctx, opened[1].1);
-        assert!(two[0].2 && two[1].2);
-        assert!(two[2..].iter().all(|x| !x.2));
+        let mut selected = None;
+        let draw = |events: Vec<egui::Event>, selected: &mut Option<usize>| {
+            let mut rects = vec![];
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    for i in 0..6 {
+                        rects.push(super::super::voice_effects::more(ui, i, selected).rect);
+                    }
+                },
+            );
+            out.textures_delta.clear();
+            rects
+        };
+        let rects = draw(vec![], &mut selected);
+        for (i, expected) in [(0, Some(0)), (1, Some(1)), (1, None), (5, Some(5))] {
+            let pos = rects[i].center();
+            draw(
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                &mut selected,
+            );
+            assert_eq!(selected, expected);
+        }
+        assert_eq!(selected, Some(5));
     }
 }
 

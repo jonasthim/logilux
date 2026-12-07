@@ -74,6 +74,7 @@ struct App {
     audio_volume: u8,
     microphone_selection: String,
     voice_cleanup: bool,
+    voice_advanced: Option<usize>,
     readings: presentation::Readings,
     preferences: presentation::Preferences,
     last_device: Option<crate::devices::Device>,
