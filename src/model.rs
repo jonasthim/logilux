@@ -1,0 +1,300 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+pub type Result<T> = std::result::Result<T, ModelError>;
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct ModelError(pub String);
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Profile {
+    pub schema_version: u32,
+    pub id: Uuid,
+    pub name: String,
+    pub application: Option<String>,
+    pub persistent: bool,
+    pub revision: u64,
+    pub devices: BTreeMap<String, DeviceSettings>,
+    pub bindings: BTreeMap<u16, Assignment>,
+}
+impl Profile {
+    pub fn new(name: &str) -> Result<Self> {
+        validate_name(name.trim())?;
+        Ok(Self {
+            schema_version: 1,
+            id: Uuid::new_v4(),
+            name: name.trim().into(),
+            application: None,
+            persistent: false,
+            revision: 0,
+            devices: BTreeMap::new(),
+            bindings: BTreeMap::new(),
+        })
+    }
+    pub fn validate(&self) -> Result<()> {
+        validate_name(&self.name)?;
+        require(self.schema_version == 1, "Unsupported profile schema")?;
+        require(!self.id.is_nil(), "Profile identity is missing")?;
+        if let Some(app) = &self.application {
+            require(
+                !app.trim().is_empty() && app.len() <= 4096 && !app.contains('\0'),
+                "Invalid application path",
+            )?;
+        }
+        require(
+            self.devices.len() <= 256 && self.bindings.len() <= 768,
+            "Profile exceeds supported size",
+        )?;
+        for (id, settings) in &self.devices {
+            require(
+                !id.is_empty() && id.len() <= 512 && !id.contains('\0'),
+                "Invalid device identity",
+            )?;
+            settings.validate()?;
+        }
+        for (code, assignment) in &self.bindings {
+            validate_key(*code)?;
+            assignment.validate()?;
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum Assignment {
+    Key(u16),
+    Chord(Vec<u16>),
+    Macro(Uuid),
+    Text(String),
+    Launch { program: String, args: Vec<String> },
+    Disabled,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct DeviceSettings {
+    pub dpi: Vec<u16>,
+    pub active_dpi: usize,
+    pub report_rate: u16,
+    pub lighting: Lighting,
+    pub headset: HeadsetSettings,
+    pub eq: [f32; 10],
+}
+impl Default for DeviceSettings {
+    fn default() -> Self {
+        Self {
+            dpi: vec![400, 800, 1600, 3200],
+            active_dpi: 1,
+            report_rate: 1000,
+            lighting: Lighting::default(),
+            headset: HeadsetSettings::default(),
+            eq: [0.0; 10],
+        }
+    }
+}
+impl DeviceSettings {
+    pub fn validate(&self) -> Result<()> {
+        require(
+            !self.dpi.is_empty()
+                && self.dpi.len() <= 5
+                && self.dpi.iter().all(|n| (50..=44000).contains(n)),
+            "DPI must have 1–5 stages between 50 and 44000",
+        )?;
+        require(
+            self.active_dpi < self.dpi.len(),
+            "Selected DPI stage does not exist",
+        )?;
+        require(
+            [125, 250, 500, 1000, 2000, 4000, 8000].contains(&self.report_rate),
+            "Unsupported report rate",
+        )?;
+        require(
+            self.eq
+                .iter()
+                .all(|v| v.is_finite() && (-12.0..=12.0).contains(v)),
+            "EQ gain must be finite and between -12 and +12 dB",
+        )?;
+        require(
+            self.headset.sidetone <= 100
+                && self.headset.volume <= 100
+                && self.headset.microphone_gain <= 100
+                && self.headset.sleep_minutes <= 60,
+            "Headset setting is out of range",
+        )?;
+        require(
+            self.lighting.brightness <= 100 && (100..=60000).contains(&self.lighting.period_ms),
+            "Lighting brightness or period is out of range",
+        )
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Lighting {
+    pub effect: LightingEffect,
+    pub color: [u8; 3],
+    pub brightness: u8,
+    pub period_ms: u32,
+}
+impl Default for Lighting {
+    fn default() -> Self {
+        Self {
+            effect: LightingEffect::Static,
+            color: [0, 190, 224],
+            brightness: 100,
+            period_ms: 3000,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum LightingEffect {
+    Off,
+    Static,
+    Breathing,
+    Cycle,
+    Wave,
+    Reactive,
+    Audio,
+    Screen,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct HeadsetSettings {
+    pub sidetone: u8,
+    pub sleep_minutes: u16,
+    pub volume: u8,
+    pub microphone_gain: u8,
+    pub microphone_muted: bool,
+}
+impl Default for HeadsetSettings {
+    fn default() -> Self {
+        Self {
+            sidetone: 0,
+            sleep_minutes: 30,
+            volume: 70,
+            microphone_gain: 70,
+            microphone_muted: false,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MacroDefinition {
+    pub id: Uuid,
+    pub name: String,
+    pub mode: RepeatMode,
+    pub steps: Vec<MacroStep>,
+}
+impl MacroDefinition {
+    pub fn new(name: &str) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            mode: RepeatMode::Once,
+            steps: vec![],
+        }
+    }
+    pub fn validate(&self) -> Result<()> {
+        validate_name(&self.name)?;
+        require(!self.id.is_nil(), "Macro identity is missing")?;
+        require(
+            !self.steps.is_empty() && self.steps.len() <= 4096,
+            "A macro requires 1–4096 steps",
+        )?;
+        if let RepeatMode::Count(count) = self.mode {
+            require(
+                (1..=1000).contains(&count),
+                "Repeat count must be between 1 and 1000",
+            )?;
+        }
+        let mut pressed = std::collections::BTreeSet::new();
+        let mut total_delay = 0u64;
+        for step in &self.steps {
+            match step {
+                MacroStep::KeyDown(code) => {
+                    validate_key(*code)?;
+                    require(pressed.insert(*code), "Key is already pressed")?;
+                }
+                MacroStep::KeyUp(code) => {
+                    validate_key(*code)?;
+                    require(
+                        pressed.remove(code),
+                        "Cannot release a key that was not pressed",
+                    )?;
+                }
+                MacroStep::Delay(ms) => {
+                    require(*ms <= 60000, "A delay cannot exceed 60 seconds")?;
+                    total_delay += u64::from(*ms);
+                }
+                MacroStep::Text(text) => require(
+                    text.len() <= 8192 && !text.contains('\0'),
+                    "Invalid macro text",
+                )?,
+            }
+        }
+        require(
+            total_delay <= 600000,
+            "A macro cycle cannot exceed ten minutes",
+        )
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RepeatMode {
+    Once,
+    Count(u16),
+    WhileHeld,
+    Toggle,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum MacroStep {
+    KeyDown(u16),
+    KeyUp(u16),
+    Delay(u32),
+    Text(String),
+}
+
+fn require(condition: bool, message: &str) -> Result<()> {
+    if condition {
+        Ok(())
+    } else {
+        Err(ModelError(message.into()))
+    }
+}
+fn validate_name(name: &str) -> Result<()> {
+    require(
+        !name.trim().is_empty()
+            && name.chars().count() <= 80
+            && !name.chars().any(char::is_control),
+        "Name must contain 1–80 printable characters",
+    )
+}
+fn validate_key(code: u16) -> Result<()> {
+    require((1..=767).contains(&code), "Invalid Linux input key code")
+}
+impl Assignment {
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Key(code) => validate_key(*code),
+            Self::Chord(codes) => {
+                require(
+                    !codes.is_empty() && codes.len() <= 8,
+                    "A chord needs 1–8 keys",
+                )?;
+                let mut unique = std::collections::BTreeSet::new();
+                for code in codes {
+                    validate_key(*code)?;
+                    require(unique.insert(*code), "Duplicate key in chord")?;
+                }
+                Ok(())
+            }
+            Self::Macro(id) => require(!id.is_nil(), "Macro identity is missing"),
+            Self::Text(text) => require(
+                text.len() <= 8192 && !text.contains('\0'),
+                "Invalid assignment text",
+            ),
+            Self::Launch { program, args } => require(
+                !program.trim().is_empty()
+                    && program.len() <= 4096
+                    && !program.contains('\0')
+                    && args.len() <= 64
+                    && args.iter().all(|s| s.len() <= 8192 && !s.contains('\0')),
+                "Invalid program or arguments",
+            ),
+            Self::Disabled => Ok(()),
+        }
+    }
+}

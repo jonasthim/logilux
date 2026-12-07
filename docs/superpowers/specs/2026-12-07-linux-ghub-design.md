@@ -1,6 +1,6 @@
 # Linux G HUB — full application design
 
-Status: proposed, awaiting user design approval. No product implementation exists yet.
+Status: implementation in progress following the user's direction to build the full app in Rust.
 Date: 2026-12-07
 
 ## Intent and scope
@@ -119,4 +119,4 @@ The builder should investigate these first and update this design with evidence.
 
 ## Approval
 
-The full-app scope and Rust implementation language are confirmed by the user. This implementation design remains proposed. Approval authorizes writing the implementation plan and then building toward the complete scope, while host access restrictions and operation-specific irreversible changes remain separate.
+The full-app scope and Rust implementation language are confirmed by the user. Implementation proceeds following the user's renewed direction to build. Host access restrictions and operation-specific irreversible changes remain separate.
