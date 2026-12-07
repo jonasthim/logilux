@@ -1,6 +1,6 @@
 # Full-parity continuation plan
 
-Full Linux G HUB remains the target. This plan continues after the shared Rust infrastructure/device increment; no approval pause is required for work already requested. Every new adapter requires source/capture evidence and failure tests before writes. No Windows environment is available, so source conformance and Linux hardware acceptance must remain distinct from vendor behavior equivalence.
+Full Linux G HUB remains the target. This plan continues after the shared Rust infrastructure/device increment; no approval pause is required for work already requested. Every new adapter requires source/capture evidence and failure tests before writes. Windows 11 now runs the matching G HUB reference with Guest Additions and a clean baseline snapshot. Source conformance, synthetic native DSP comparison, Linux hardware acceptance and full vendor behavior equivalence remain distinct evidence boundaries.
 
 ## 1. Complete connected-device audio and camera paths
 

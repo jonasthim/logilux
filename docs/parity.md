@@ -1,6 +1,6 @@
 # G HUB Linux feature ledger
 
-User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. No Windows environment is available for behavior comparison.
+User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. A Windows 11 reference VM now runs G HUB2026.8; its installed app.asar matches the previously analyzed artifact by SHA-256. Guest Additions7.2.22 and resolution changes are verified. No physical Logitech USB device has been transferred to the VM.
 
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
@@ -19,7 +19,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Camera capture/preview / HDR / EIS | Unfinished | No video captured during QA; capture and vendor-specific controls need implementation |
 | Linux output audio volume | Implemented | Typed bounded pactl adapter, structured inventory parsing; host inventory read, no volume changes during QA |
 | Live playback/microphone DSP | Partial | Live independent Rust microphone EQ/gate/compressor through PipeWire virtual source verified using synthetic PCM; playback routing unfinished |
-| Blue VO!CE / DTS / surround equivalence | In reconstruction | Exact APO binaries, protobuf schemas and guarded native default-getter results recovered; vendor PCM comparison and spatial playback unfinished |
+| Blue VO!CE / DTS / surround equivalence | In reconstruction | Exact APO binaries/protobuf schemas recovered; guarded synthetic native PCM baseline and bypass/HP/gate/limiter comparisons passed. Bypass and baseline repeat are byte-identical to their references. Rust algorithm equivalence and spatial playback remain unfinished; see the [measured reference](research/2026-12-07-native-dsp-reference.md) |
 | Macro editor/storage | Implemented | Step/repeat validation, optimistic revisions, clean/dirty drafts; source-grounded constraints |
 | Manual macro playback / stop | Implemented, desktop input acceptance pending | uinput adapter, persistent output, cancellation, release cleanup and error status; fake-sink failure tests; no host input injected |
 | Physical macro recording / while-held triggers | Unfinished | Needs evdev ownership, trigger lifecycle and user-visible permission flow |
