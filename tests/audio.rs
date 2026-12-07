@@ -23,3 +23,14 @@ fn malformed_audio_output_is_not_empty_success() {
     assert!(parse_sinks(b"not json").is_err());
     assert!(parse_sinks(br#"{}"#).is_err());
 }
+
+#[test]
+fn prototype_and_logilux_outputs_cannot_be_selected_as_raw_microphones() {
+    let rows=logilux::audio::parse_sources(br#"[{"name":"ghub_linux_microphone_old"},{"name":"logilux_microphone_new"},{"name":"ordinary-input"}]"#).unwrap();
+    assert!(
+        rows[0].processed,
+        "prototype output exposed as raw capture input"
+    );
+    assert!(rows[1].processed);
+    assert!(!rows[2].processed);
+}

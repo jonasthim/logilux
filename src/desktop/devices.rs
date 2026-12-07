@@ -389,6 +389,6 @@ impl App {
             });
     }
 }
-pub(super) fn illustration(ui: &mut egui::Ui, kind: &str, _color: Color32, size: Vec2) {
-    super::artwork::draw(ui, kind, size);
+pub(super) fn illustration(ui: &mut egui::Ui, kind: &str, color: Color32, size: Vec2) {
+    super::artwork::draw_tinted(ui, kind, size, Some(color));
 }

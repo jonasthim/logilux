@@ -759,3 +759,28 @@ fn configuration_ranges_are_validated_even_when_stages_are_disabled() {
     s.de_popper.width = f32::NAN;
     assert!(BlueVoiceStream::new(48000., &s).is_err());
 }
+
+#[test]
+fn calibrated_noise_reduction_survives_mute_and_return_of_the_same_noise() {
+    let mut s = disabled();
+    s.noise_reduction.enabled = true;
+    s.noise_reduction.sensitivity = 15.;
+    s.noise_reduction.max_attenuation = -25.;
+    let mut seed = 21;
+    let segment = noise(96_000, &mut seed, 0.02);
+    let mut input = segment.clone();
+    input.extend(vec![0.; 144_000]);
+    for _ in 0..4 {
+        input.extend(&segment);
+    }
+    let output = run(&s, input.clone());
+    for second in [1, 6, 9, 12] {
+        let start = second * 48_000;
+        let end = start + 24_000;
+        let db = 20. * (rms(&output[start..end]) / rms(&input[start..end])).log10();
+        assert!(
+            db < -15.,
+            "noise suppression lost after mute at {second}s: {db}dB"
+        );
+    }
+}

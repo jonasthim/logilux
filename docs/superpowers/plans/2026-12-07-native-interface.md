@@ -37,7 +37,7 @@ Theme/icon/artwork functions accept Ui/available geometry and do not touch devic
 - [x] Bundle OFL fonts and build black/charcoal/cyan typography, named icons and detailed original device artwork.
 - [x] Rebuild shell, profile selector and contextual rail; retain dirty guards and all global pages.
 - [x] Rebuild gallery and headphones EQ/settings; make microphone a focused separate workspace using existing processing controls.
-- [ ] Build and inspect native screens, exercise profile save/navigation/disable/stop at1180x780 and940x640 without physical recording or Apply.
-- [ ] Run existing suite, strict clippy/fmt/release build; get one fresh review and fix material findings; package and open the revised app while preserving old drafts.
+- [x] Build and inspect native screens, exercise profile save/navigation/disable/stop at1180x780 and940x640 without physical recording or Apply.
+- [x] Run existing suite, strict clippy/fmt/release build; get one fresh review and fix material findings; package and open the revised app while preserving old drafts.
 
 Expected checks: cargo test --locked; cargo clippy --locked --all-targets --all-features -- -D warnings; cargo fmt --check; cargo build --release --locked --all-features. Native screenshots and actual interaction establish the visual acceptance boundary.

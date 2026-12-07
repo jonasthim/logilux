@@ -14,6 +14,14 @@ fn ellipse(p: &egui::Painter, c: Pos2, r: Vec2, center: Color32, edge: Color32) 
     p.add(Shape::mesh(mesh));
 }
 pub(super) fn draw(ui: &mut egui::Ui, kind: &str, size: Vec2) -> egui::Response {
+    draw_tinted(ui, kind, size, None)
+}
+pub(super) fn draw_tinted(
+    ui: &mut egui::Ui,
+    kind: &str,
+    size: Vec2,
+    tint: Option<Color32>,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let p = ui.painter_at(rect);
     let scale = size.x.min(size.y * 1.35);
@@ -193,7 +201,7 @@ pub(super) fn draw(ui: &mut egui::Ui, kind: &str, size: Vec2) -> egui::Response 
             p.rect_filled(
                 Rect::from_center_size(pt(0.5, 0.23), Vec2::new(scale * 0.026, scale * 0.07)),
                 5,
-                gray(90),
+                tint.unwrap_or_else(|| gray(90)),
             );
         }
         "KEYBOARD" => {
@@ -209,7 +217,7 @@ pub(super) fn draw(ui: &mut egui::Ui, kind: &str, size: Vec2) -> egui::Response 
                     p.rect_filled(
                         Rect::from_min_size(top, Vec2::splat(scale * 0.043)),
                         2,
-                        gray(63),
+                        tint.unwrap_or_else(|| gray(63)),
                     );
                 }
             }
@@ -223,4 +231,27 @@ pub(super) fn draw(ui: &mut egui::Ui, kind: &str, size: Vec2) -> egui::Response 
         }
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lighting_preview_contains_the_selected_mouse_and_keyboard_color() {
+        let chosen = Color32::from_rgb(233, 45, 177);
+        for kind in ["MOUSE", "KEYBOARD"] {
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                super::super::devices::illustration(ui, kind, chosen, Vec2::new(300., 240.));
+            });
+            let shapes = std::mem::take(&mut out.shapes);
+            out.textures_delta.clear();
+            let primitives = ctx.tessellate(shapes, out.pixels_per_point);
+            let has_color = primitives.iter().any(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(m) => m.vertices.iter().any(|v| v.color == chosen),
+                _ => false,
+            });
+            assert!(has_color, "{kind} preview ignored selected RGB");
+        }
+    }
 }

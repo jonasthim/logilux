@@ -33,7 +33,7 @@ impl App {
                 ui.add_space(12.);
                 if ui.add_enabled(self.pending==0&&device.usb_id=="046d:0af7",egui::Button::new("Read headset settings")).clicked() { self.send(Request::ProbeDevice{device_id:device.id.clone()}); }
                 if let Some(state)=&live {
-                    ui.add_space(10.); ui.colored_label(ACCENT,format!("Battery {}%",state.battery));
+                    ui.add_space(10.); ui.colored_label(ACCENT,format!("Battery {}%{}",state.battery,if state.charging{" · Charging"}else{""}));
                     if let Some(v)=state.sidetone {ui.label(RichText::new(format!("Last reading: sidetone {v}%")).small().color(MUTED));}
                     if let Some(v)=state.sleep_minutes {ui.label(RichText::new(format!("Sleep after {v} minutes")).small().color(MUTED));}
                     if ui.small_button("Use live values in draft").clicked() { if let Some(v)=state.sidetone {settings.headset.sidetone=v;}
@@ -86,6 +86,7 @@ impl App {
                 ui.collapsing("Software equalizer preferences",|ui| {
                     ui.label(RichText::new("Saved preferences; playback processing is not connected yet.").small().color(MUTED));
                     for (i,frequency) in crate::dsp::FREQUENCIES.iter().enumerate() { *changed|=ui.add(egui::Slider::new(&mut settings.eq[i],-12.0..=12.0).text(format!("{frequency} Hz")).suffix(" dB")).changed(); }
+                    if ui.button("Reset software curve").clicked(){settings.eq=[0.;10];*changed=true;}
                 });
                 ui.collapsing("Surround sound",|ui| {ui.label("Spatial playback is still in development.");});
             });

@@ -8,6 +8,9 @@ pub struct AudioSource {
     pub processed: bool,
     pub target: String,
 }
+pub(crate) fn is_processed_source(name: &str) -> bool {
+    name.starts_with("logilux_microphone_") || name.starts_with("ghub_linux_microphone_")
+}
 pub fn parse_sources(json: &[u8]) -> Result<Vec<AudioSource>> {
     let data: serde_json::Value = serde_json::from_slice(json)?;
     let rows = data
@@ -34,7 +37,7 @@ pub fn parse_sources(json: &[u8]) -> Result<Vec<AudioSource>> {
                     .pointer("/properties/device.class")
                     .and_then(|v| v.as_str())
                     == Some("monitor");
-            let processed = name.starts_with("logilux_microphone_");
+            let processed = is_processed_source(&name);
             let target = row
                 .pointer("/properties/node.name")
                 .and_then(|v| v.as_str())

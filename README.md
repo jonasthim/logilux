@@ -16,6 +16,8 @@ Logilux is an independent project. G HUB is its compatibility target; this is no
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, lighting transport, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
+![Logilux voice controls](docs/images/logilux-voice.png)
+
 ## Build and run
 
 Rust 1.95 or newer, a C compiler and Linux desktop graphics libraries are required. Dependencies are pinned in Cargo.lock. Ubuntu build dependencies are listed in the [CI workflow](.github/workflows/ci.yml).

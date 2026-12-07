@@ -98,7 +98,20 @@ fn run() -> Result<()> {
                 )?
             );
         }
-        "profiles" | "macros" | "stop" => {
+        "stop" => match Client::new(&state).request(Request::Shutdown) {
+            Ok(Response::Message(message)) => println!("{message}"),
+            Ok(_) => return Err(Error::Protocol("Unexpected shutdown response".into())),
+            Err(Error::Io(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                println!("Logilux service is already stopped")
+            }
+            Err(error) => return Err(error),
+        },
+        "profiles" | "macros" => {
             ensure_service(&state)?;
             let client = Client::new(&state);
             let action = args.get(1).map(String::as_str).unwrap_or("list");
@@ -109,9 +122,7 @@ fn run() -> Result<()> {
                 )
                 .map_err(|e| Error::Protocol(e.to_string()))
             };
-            let request = if command == "stop" {
-                Request::Shutdown
-            } else if command == "macros" {
+            let request = if command == "macros" {
                 match action {
                     "list" => Request::Snapshot,
                     "run" => Request::RunMacro { id: id()? },

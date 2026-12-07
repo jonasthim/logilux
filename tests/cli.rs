@@ -72,3 +72,60 @@ fn shipping_cli_creates_and_reloads_profile_without_database_seeding() {
     assert!(stop.status.success());
     assert!(daemon.0.wait().unwrap().success());
 }
+
+#[test]
+fn stopping_absent_service_does_not_create_state_or_upgrade_legacy_database() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("absent");
+    let call = || {
+        Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .arg("stop")
+            .arg("--state-dir")
+            .arg(&state)
+            .output()
+            .unwrap()
+    };
+    let result = call();
+    assert!(result.status.success());
+    assert!(!state.exists(), "stop created new application state");
+}
+#[test]
+fn stopping_missing_or_stale_legacy_service_preserves_database_version() {
+    use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("legacy");
+    let call = || {
+        Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .arg("stop")
+            .arg("--state-dir")
+            .arg(&state)
+            .output()
+            .unwrap()
+    };
+    std::fs::create_dir(&state).unwrap();
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let db = rusqlite::Connection::open(state.join("profiles.db")).unwrap();
+    db.pragma_update(None, "user_version", 2).unwrap();
+    drop(db);
+    // Both missing and stale/refused socket paths must remain a shutdown-only operation.
+    for stale in [false, true] {
+        if stale {
+            drop(UnixListener::bind(state.join("service.sock")).unwrap());
+        }
+        let result = call();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let db = rusqlite::Connection::open(state.join("profiles.db")).unwrap();
+        let version: u32 = db
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2, "stop migrated legacy data");
+        assert!(
+            !state.join("instance.lock").exists(),
+            "stop started a daemon"
+        );
+    }
+}

@@ -44,7 +44,7 @@ impl App {
                 });
                 ui.add_space(12.);
                 ui.label(RichText::new(if status.phase.is_empty(){"Stopped"}else{&status.phase}).color(if running{ACCENT}else{MUTED}));
-                if running {ui.add(egui::ProgressBar::new(status.peak.clamp(0.,1.)).show_percentage());ui.label(RichText::new("Choose Logilux Microphone in your calling app.").small().color(MUTED));}
+                if running {ui.label(RichText::new("Save, then Stop and Start to update effects.").small().color(MUTED));ui.add(egui::ProgressBar::new(status.peak.clamp(0.,1.)).show_percentage());ui.label(RichText::new("Choose Logilux Microphone in your calling app.").small().color(MUTED));}
                 if let Some(error)=&status.error{ui.label(RichText::new(error).small().color(egui::Color32::LIGHT_RED));}
                 ui.add_space(12.);
                 ui.horizontal(|ui| {
@@ -109,7 +109,7 @@ impl App {
                 }
 
                 ui.add_space(14.);
-                ui.collapsing("Processing compatibility",|ui|{ui.label("The presets use recovered PRO X2 settings. High-pass matches captured native output. Other effects use independent Rust processing and are still being compared with G HUB. Noise reduction adds about 10.7 ms of processing delay.");});
+                ui.collapsing("Processing compatibility",|ui|{ui.label("The presets use recovered PRO X2 settings. High-pass and default limiter match captured native tests. Other stages and nondefault limiter settings are still being compared with G HUB. Noise reduction and limiting together add 14 ms of processing delay.");});
             });
         });
     }

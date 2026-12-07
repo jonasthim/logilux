@@ -145,15 +145,20 @@ impl NoiseReducer {
                 self.noise[i] = observed;
             } else {
                 self.power[i] = observed + self.power_smoothing * (self.power[i] - observed);
-                if self.frames < 32 {
-                    // Brief noise-only calibration; later large spectral rises
-                    // are treated as speech and do not enter the noise profile.
-                    self.noise[i] += (observed - self.noise[i]) / (self.frames + 1) as f64;
-                } else if self.power[i] < self.noise[i] {
-                    self.noise[i] =
-                        self.power[i] + self.learn_down * (self.noise[i] - self.power[i]);
-                } else if self.power[i] < self.noise[i] * 4. {
-                    self.noise[i] = self.power[i] + self.learn_up * (self.noise[i] - self.power[i]);
+                // Digital mute must not erase the noise profile: otherwise
+                // resumed noise is rejected as a large spectral speech rise.
+                if has_signal {
+                    if self.frames < 32 {
+                        // Brief noise-only calibration; later large spectral rises
+                        // are treated as speech and do not enter the noise profile.
+                        self.noise[i] += (observed - self.noise[i]) / (self.frames + 1) as f64;
+                    } else if self.power[i] < self.noise[i] {
+                        self.noise[i] =
+                            self.power[i] + self.learn_down * (self.noise[i] - self.power[i]);
+                    } else if self.power[i] < self.noise[i] * 4. {
+                        self.noise[i] =
+                            self.power[i] + self.learn_up * (self.noise[i] - self.power[i]);
+                    }
                 }
             }
             let target = (1. - self.subtraction * self.noise[i] / self.power[i].max(1e-30))

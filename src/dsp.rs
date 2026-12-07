@@ -1,4 +1,4 @@
-//! Rust audio processing. Only the high-pass stage has captured native comparisons.
+//! Rust audio processing. High-pass and default limiter have captured native comparisons.
 pub mod bluevoice;
 mod highpass;
 pub mod native_limiter;

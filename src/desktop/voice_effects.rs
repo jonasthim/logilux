@@ -25,12 +25,13 @@ fn band_cleanup(
         .corner_radius(6)
         .show(ui, |ui| {
             ui.vertical(|ui| {
+                ui.set_min_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.;
                 changed |= ui.checkbox(&mut settings.enabled, label).changed();
                 ui.add_enabled_ui(settings.enabled, |ui| {
                     changed |=
                         parameter(ui, "Threshold", &mut settings.threshold, -50.0..=0.0, " dB");
-                    ui.collapsing("Advanced", |ui| {
+                    super::widgets::advanced(ui, label, |ui| {
                         changed |=
                             parameter(ui, "Frequency", &mut settings.frequency, frequency, " Hz");
                         changed |= parameter(ui, "Width", &mut settings.width, 0.25..=20.0, "");
@@ -150,13 +151,14 @@ pub(super) fn controls(ui: &mut egui::Ui, settings: &mut BlueVoiceSettings, clea
                 .corner_radius(6)
                 .show(&mut cols[0], |ui| {
                     ui.vertical(|ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 6.;
                         let c = &mut settings.noise_reduction;
                         changed |= ui.checkbox(&mut c.enabled, "Noise reduction").changed();
                         ui.add_enabled_ui(c.enabled, |ui| {
                             changed |=
                                 parameter(ui, "Sensitivity", &mut c.sensitivity, 0.0..=40.0, " dB");
-                            ui.collapsing("Advanced", |ui| {
+                            super::widgets::advanced(ui, "noise_reduction", |ui| {
                                 changed |= parameter(ui, "Bias", &mut c.bias, 0.0..=5.0, " dB");
                                 changed |= parameter(
                                     ui,
@@ -177,6 +179,7 @@ pub(super) fn controls(ui: &mut egui::Ui, settings: &mut BlueVoiceSettings, clea
                 .corner_radius(6)
                 .show(&mut cols[1], |ui| {
                     ui.vertical(|ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 6.;
                         let c = &mut settings.gating_compressor;
                         changed |= ui
@@ -190,7 +193,7 @@ pub(super) fn controls(ui: &mut egui::Ui, settings: &mut BlueVoiceSettings, clea
                                 -80.0..=-6.0,
                                 " dB",
                             );
-                            ui.collapsing("Advanced", |ui| {
+                            super::widgets::advanced(ui, "noise_gate", |ui| {
                                 changed |= parameter(
                                     ui,
                                     "Maximum attenuation",
@@ -232,6 +235,7 @@ pub(super) fn controls(ui: &mut egui::Ui, settings: &mut BlueVoiceSettings, clea
                 .corner_radius(6)
                 .show(&mut cols[0], |ui| {
                     ui.vertical(|ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 6.;
                         let c = &mut settings.gating_compressor;
                         changed |= ui
@@ -245,7 +249,7 @@ pub(super) fn controls(ui: &mut egui::Ui, settings: &mut BlueVoiceSettings, clea
                                 -40.0..=0.0,
                                 " dB",
                             );
-                            ui.collapsing("Advanced", |ui| {
+                            super::widgets::advanced(ui, "compressor", |ui| {
                                 changed |=
                                     parameter(ui, "Ratio", &mut c.compressor_ratio, 1.0..=20.0, "");
                                 changed |= parameter(
@@ -301,12 +305,13 @@ pub(super) fn controls(ui: &mut egui::Ui, settings: &mut BlueVoiceSettings, clea
                 .corner_radius(6)
                 .show(&mut cols[1], |ui| {
                     ui.vertical(|ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 6.;
                         let c = &mut settings.hard_limiter;
                         changed |= ui.checkbox(&mut c.enabled, "Limiter").changed();
                         ui.add_enabled_ui(c.enabled, |ui| {
                             changed |= parameter(ui, "Boost", &mut c.boost, -20.0..=20.0, " dB");
-                            ui.collapsing("Advanced", |ui| {
+                            super::widgets::advanced(ui, "limiter", |ui| {
                                 changed |=
                                     parameter(ui, "Attack", &mut c.attack, 0.0..=10.0, " ms");
                                 changed |=

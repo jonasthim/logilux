@@ -65,7 +65,7 @@ fn cleanup_path(
     for source in inventory()? {
         if source["name"]
             .as_str()
-            .is_some_and(|n| n.starts_with("logilux_microphone_"))
+            .is_some_and(audio::is_processed_source)
             && source
                 .pointer("/properties/device.string")
                 .and_then(|v| v.as_str())
@@ -455,6 +455,38 @@ mod tests {
         fs::write(&path, []).unwrap();
         let own = serde_json::json!({"name":"logilux_microphone_own","owner_module":5,"properties":{"device.string":path}});
         let other = serde_json::json!({"name":"logilux_microphone_other","owner_module":6,"properties":{"device.string":"/unrelated/path"}});
+        let mut removed = vec![];
+        cleanup_path(
+            &path,
+            || Ok(vec![own, other]),
+            |id| {
+                removed.push(id);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(removed, vec![5]);
+        assert!(!path.exists());
+    }
+    #[test]
+    fn prototype_export_recovery_is_path_scoped_and_keeps_failed_marker() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("marker.fifo");
+        fs::write(&path, []).unwrap();
+        let own = serde_json::json!({"name":"ghub_linux_microphone_own","owner_module":5,"properties":{"device.string":path}});
+        let other = serde_json::json!({"name":"ghub_linux_microphone_other","owner_module":6,"properties":{"device.string":"/another/state/marker.fifo"}});
+        assert!(
+            cleanup_path(
+                &path,
+                || Ok(vec![own.clone(), other.clone()]),
+                |_| Err(Error::Timeout)
+            )
+            .is_err()
+        );
+        assert!(
+            path.exists(),
+            "failed old export recovery discarded its retry marker"
+        );
         let mut removed = vec![];
         cleanup_path(
             &path,

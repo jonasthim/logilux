@@ -409,25 +409,15 @@ impl App {
                             .as_ref()
                             .map(|p| p.name.as_str())
                             .unwrap_or("Choose profile");
-                        egui::ComboBox::from_id_salt("header_profile")
-                            .width(210.)
-                            .selected_text(format!("Profile: {label}"))
-                            .show_ui(ui, |ui| {
-                                for p in profiles {
-                                    if ui
-                                        .selectable_label(
-                                            self.editor
-                                                .draft
-                                                .as_ref()
-                                                .is_some_and(|d| d.id == p.id),
-                                            &p.name,
-                                        )
-                                        .clicked()
-                                    {
-                                        self.switch_profile(p.id);
-                                    }
-                                }
-                            });
+                        let (_, choice) = widgets::profile_picker(
+                            ui,
+                            label,
+                            &profiles,
+                            self.editor.draft.as_ref().map(|p| p.id),
+                        );
+                        if let Some(id) = choice {
+                            self.switch_profile(id);
+                        }
                         if matches!(
                             self.editor.snapshot.voice.phase.as_str(),
                             "Processing" | "Waiting for audio"
