@@ -1,95 +1,73 @@
 use super::*;
-use widgets::{primary, section};
+use presentation::{Feature, Support};
 impl App {
     pub(super) fn headphone_controls(
         &mut self,
         ui: &mut egui::Ui,
-        device: &crate::devices::Device,
-        settings: &mut DeviceSettings,
+        d: &crate::devices::Device,
+        s: &mut DeviceSettings,
         changed: &mut bool,
     ) {
-        let live = self
-            .live_headset
-            .as_ref()
-            .filter(|(id, _)| id == &device.id)
-            .map(|(_, s)| s.clone());
+        ui.spacing_mut().item_spacing.y = 6.;
+        let live = self.readings.headsets.get(&d.id).cloned();
         let width = ui.available_width();
-        let left = if width > 900. { 280. } else { 240. };
-        ui.horizontal_top(|ui| {
-            egui::Frame::new().fill(PANEL).inner_margin(22).corner_radius(10).show(ui,|ui| {
- ui.vertical(|ui| {
-                ui.set_width(left-44.); ui.set_min_height(460.);
-                ui.label(title("Headphones",24.));
-                ui.add_space(12.); ui.label(RichText::new("Acoustics").color(ACCENT)); ui.separator();
-                section(ui,"Sidetone");
-                ui.add_enabled_ui(device.usb_id=="046d:0af7", |ui| {
-                    *changed|=ui.add(egui::Slider::new(&mut settings.headset.sidetone,0..=100).suffix("%" )).changed();
-                });
-                ui.label(RichText::new("Hear your microphone in the headset.").small().color(MUTED));
-                section(ui,"Auto-sleep");
-                ui.add_enabled_ui(device.usb_id=="046d:0af7", |ui| {
-                    *changed|=ui.add(egui::Slider::new(&mut settings.headset.sleep_minutes,0..=60).suffix(" min")).changed();
-                });
-                ui.add_space(12.);
-                if ui.add_enabled(self.pending==0&&device.usb_id=="046d:0af7",egui::Button::new("Read headset settings")).clicked() { self.send(Request::ProbeDevice{device_id:device.id.clone()}); }
-                if let Some(state)=&live {
-                    ui.add_space(10.); ui.colored_label(ACCENT,format!("Battery {}%{}",state.battery,if state.charging{" · Charging"}else{""}));
-                    if let Some(v)=state.sidetone {ui.label(RichText::new(format!("Last reading: sidetone {v}%")).small().color(MUTED));}
-                    if let Some(v)=state.sleep_minutes {ui.label(RichText::new(format!("Sleep after {v} minutes")).small().color(MUTED));}
-                    if ui.small_button("Use live values in draft").clicked() { if let Some(v)=state.sidetone {settings.headset.sidetone=v;}
- if let Some(v)=state.sleep_minutes {settings.headset.sleep_minutes=v.min(60);} *changed=true; }
-                    if state.onboard_eq.is_some() {
-                        section(ui,"Equalizer");
-                        let mut included=settings.onboard_eq.is_some();
-                        if ui.checkbox(&mut included,"Include EQ when applying").changed() { settings.onboard_eq=included.then(||state.onboard_eq.as_ref().unwrap().each_ref().map(|b|b.gain)); *changed=true; }
-                    }
-                } else { ui.add_space(10.); ui.label(RichText::new("Read the headset to load its current values.").small().color(MUTED)); }
-                ui.add_space(20.);
-                ui.label(RichText::new("Save changes, then Apply to device.").small().color(MUTED));
-
- });
-});
-            ui.add_space(18.);
-            ui.vertical(|ui| {
-                ui.set_width((width-left-38.).max(320.));
-                ui.add_space(18.); ui.label(title("Onboard equalizer",26.));
-                ui.label(RichText::new("Five bands. Stored in your profile.").color(MUTED));
-                ui.add_space(22.);
-                if let Some(bands)=live.as_ref().and_then(|s|s.onboard_eq.as_ref()) {
-                    let mut shown=settings.onboard_eq.unwrap_or_else(||bands.each_ref().map(|b|b.gain));
-                    ui.horizontal(|ui| {
-                        for (i,band) in bands.iter().enumerate() {
-                            let column=(ui.available_width()/(5-i) as f32-12.).max(40.);
-                            ui.allocate_ui_with_layout(egui::vec2(column,295.),egui::Layout::top_down(egui::Align::Center),|ui| {
-                                ui.label(RichText::new(format!("{}",band.frequency)).color(MUTED));
-                                ui.add_space(12.);
-                                ui.add_enabled_ui(settings.onboard_eq.is_some(),|ui| {
-                                    if ui.add_sized([32.,220.],egui::Slider::new(&mut shown[i],-12..=12).vertical().show_value(false)).changed() { settings.onboard_eq=Some(shown); *changed=true; }
-                                });
-                                ui.label(format!("{:+} dB",shown[i]));
-                            });
-                        }
+        let inspector = if width > 800. { 244. } else { 208. };
+        let main = (width - inspector - 24.).max(260.);
+        ui.horizontal_top(|ui|{ui.allocate_ui_with_layout(egui::vec2(main,520.),egui::Layout::top_down(egui::Align::LEFT),|ui|{ui.set_width(main);
+ ui.horizontal(|ui|{ui.heading("Headphones");if ui.add_enabled(self.pending==0&&d.usb_id=="046d:0af7",egui::Button::new("Read headset")).clicked(){self.read_device(d);}});ui.label(RichText::new("Playback tuning stored in your profile.").color(MUTED));
+ ui.add_space(16.);ui.label(label("01 · ONBOARD EQUALIZER"));widgets::badge(ui,presentation::feature_support(d,Feature::OnboardEq,&self.readings,&self.editor.snapshot));
+ if let Some(bands)=live.as_ref().and_then(|h|h.onboard_eq.as_ref()){
+ let mut included=s.onboard_eq.is_some();if ui.checkbox(&mut included,"Include when applying").changed(){s.onboard_eq=included.then(||bands.each_ref().map(|b|b.gain));*changed=true;}
+ let mut gains=s.onboard_eq.unwrap_or_else(||bands.each_ref().map(|b|b.gain));graphs::eq(ui,&bands.iter().zip(gains).map(|(b,g)|(f32::from(b.frequency),f32::from(g))).collect::<Vec<_>>(),240.);
+ ui.add_enabled_ui(included,|ui|{ui.horizontal_wrapped(|ui|{for(i,g)in gains.iter_mut().enumerate(){ui.push_id(i,|ui|{ui.vertical(|ui|{ui.label(label(format!("{} HZ",bands[i].frequency)));if ui.add(egui::DragValue::new(g).range(-12..=12).suffix(" dB")).changed(){*changed=true;}});});}});});if included&&*changed{s.onboard_eq=Some(gains);}
+ ui.horizontal_wrapped(|ui|{if ui.button("Flat").clicked(){s.onboard_eq=Some([0;5]);*changed=true;}if ui.button("Use current gains").clicked(){s.onboard_eq=Some(bands.each_ref().map(|b|b.gain));*changed=true;}});
+ ui.label(RichText::new("Band gain guides · ±12 dB. Apply changes active EQ; headset flash persistence is not available.").small().color(MUTED));
+ }else{card().show(ui,|ui|{ui.set_min_height(210.);ui.label(title("Read your headset first",18.));ui.label("The headset supplies its five band frequencies and current gains.");if ui.add_enabled(d.usb_id=="046d:0af7"&&self.pending==0,widgets::primary("Read headset")).clicked(){self.read_device(d);}});}
+ ui.add_space(16.);ui.separator();if ui.button("02   Software equalizer  ›").clicked(){self.tab=DeviceTab::SoftwareEq;}widgets::badge(ui,Support::SavedOnly);ui.separator();ui.label("03   Surround sound");widgets::badge(ui,Support::NotBuilt);
+ });ui.add_space(14.);card().show(ui,|ui|{ui.vertical(|ui| {ui.set_width(inspector-32.);ui.spacing_mut().slider_width=(inspector-120.).max(80.);
+ ui.label(label("SIDETONE"));widgets::badge(ui,presentation::feature_support(d,Feature::Sidetone,&self.readings,&self.editor.snapshot));ui.label(RichText::new("Hear your microphone in the headset.").small().color(MUTED));ui.add_enabled_ui(d.usb_id=="046d:0af7",|ui|{*changed|=ui.add(egui::Slider::new(&mut s.headset.sidetone,0..=100).suffix(" %")).changed();});
+ ui.separator();ui.label(label("AUTO-SLEEP"));ui.label(RichText::new("Power down when idle. 0 keeps it on.").small().color(MUTED));ui.add_enabled_ui(d.usb_id=="046d:0af7",|ui|{*changed|=ui.add(egui::Slider::new(&mut s.headset.sleep_minutes,0..=60).suffix(" min")).changed();});
+ ui.separator();ui.label(label(format!("LAST READ · {}",self.readings.time_label(&d.id))));if let Some(h)=&live{ui.label(mono(format!("Sidetone  {}",h.sidetone.map(|v|format!("{v}%")).unwrap_or("Unavailable".into())),11.5));ui.label(mono(format!("Sleep     {}",h.sleep_minutes.map(|v|format!("{v} min")).unwrap_or("Unavailable".into())),11.5));ui.label(mono(format!("Battery   {}%",h.battery),11.5));if ui.button("Use live values in draft").clicked(){if let Some(v)=h.sidetone{s.headset.sidetone=v;}if let Some(v)=h.sleep_minutes{s.headset.sleep_minutes=v.min(60);}*changed=true;}}else{ui.label("Not read");}ui.label(RichText::new("A snapshot of the headset, not a continuous sync.").small().color(MUTED));});});});
+    }
+    pub(super) fn software_eq(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        ui.heading("Software equalizer");
+        widgets::badge(ui, Support::SavedOnly);
+        ui.label(
+            RichText::new(
+                "Ten bands stored in the profile. Playback processing is not connected yet.",
+            )
+            .color(MUTED),
+        );
+        ui.add_space(20.);
+        graphs::eq(
+            ui,
+            &crate::dsp::FREQUENCIES
+                .iter()
+                .zip(s.eq)
+                .map(|(f, g)| (*f as f32, g))
+                .collect::<Vec<_>>(),
+            260.,
+        );
+        ui.horizontal_wrapped(|ui| {
+            for (i, g) in s.eq.iter_mut().enumerate() {
+                ui.push_id(i, |ui| {
+                    ui.vertical(|ui| {
+                        ui.label(label(format!("{} HZ", crate::dsp::FREQUENCIES[i])));
+                        *changed |= ui
+                            .add(egui::DragValue::new(g).range(-12.0..=12.0).suffix(" dB"))
+                            .changed();
                     });
-                    ui.add_space(10.);
-                    ui.horizontal(|ui| {
-                        if ui.button("Flat").clicked() {settings.onboard_eq=Some([0;5]);*changed=true;}
-                        if ui.button("Use current gains").clicked() {settings.onboard_eq=Some(bands.each_ref().map(|b|b.gain));*changed=true;}
-                    });
-                    ui.add_space(16.); ui.label(RichText::new("Apply updates the active EQ. Headset flash persistence is not available yet.").small().color(MUTED));
-                } else {
-                    ui.add_space(32.);
-                    super::artwork::draw(ui,"HEADSET",egui::vec2(ui.available_width(),245.));
-                    ui.label("Load the headset’s current curve to adjust its EQ.");
-                    if ui.add_enabled(self.pending==0&&device.usb_id=="046d:0af7",primary("Read headset")).clicked() {self.send(Request::ProbeDevice{device_id:device.id.clone()});}
-                }
-                ui.add_space(20.);
-                ui.collapsing("Software equalizer preferences",|ui| {
-                    ui.label(RichText::new("Saved preferences; playback processing is not connected yet.").small().color(MUTED));
-                    for (i,frequency) in crate::dsp::FREQUENCIES.iter().enumerate() { *changed|=ui.add(egui::Slider::new(&mut settings.eq[i],-12.0..=12.0).text(format!("{frequency} Hz")).suffix(" dB")).changed(); }
-                    if ui.button("Reset software curve").clicked(){settings.eq=[0.;10];*changed=true;}
                 });
-                ui.collapsing("Surround sound",|ui| {ui.label("Spatial playback is still in development.");});
-            });
+            }
         });
+        if ui.button("Reset curve").clicked() {
+            s.eq = [0.; 10];
+            *changed = true;
+        }
     }
 }

@@ -34,8 +34,8 @@ Interfaces fixed title/global rail/device pane; existing App.send/save/switch_pr
 ## Task 4: Headphone, camera, mouse and keyboard pages
 Files src/desktop/{headphones,camera,devices,assignments}.rs.
 Interfaces existing settings and actual adapter ranges; software EQ separate; generic identity inspector; all Assignment variants.
-- [ ] Rebuild EQ graph/inspector, grouped V4L2 cards with automatic-mode guards, sensitivity/rate/lighting and complete saved assignment editor.
-- [ ] Exercise graph/assignment validation and real saved-request paths without hardware setters; full suite, commit.
+- [x] Rebuild EQ graph/inspector, grouped V4L2 cards with automatic-mode guards, sensitivity/rate/lighting and complete saved assignment editor.
+- [x] Exercise graph/assignment validation and real saved-request paths without hardware setters; full suite, commit.
 
 ## Task 5: Microphone interface
 Files src/desktop/{voice,voice_effects}.rs.

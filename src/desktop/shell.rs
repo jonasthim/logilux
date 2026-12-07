@@ -17,6 +17,7 @@ impl App {
             macro_draft: None,
             macro_dirty: false,
             key_code: 57,
+            assignment_draft: Default::default(),
             json_open: false,
             json_buffer: String::new(),
             json_export: false,

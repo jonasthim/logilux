@@ -1,130 +1,177 @@
 use super::*;
-impl App {
-    pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        ui.horizontal(|ui| {
-            super::devices::illustration(ui, "CAMERA", ACCENT, egui::vec2(210., 145.));
-            ui.vertical(|ui| {
-                ui.heading("Image & camera");
-                ui.label("Read the camera's current settings and supported ranges.");
-                if ui
-                    .add_enabled(self.pending == 0, egui::Button::new("Read camera controls"))
-                    .clicked()
-                {
-                    self.send(Request::CameraControls {
-                        device_id: device.id.clone(),
-                    });
+use crate::camera::CameraControl;
+fn group(c: &CameraControl) -> usize {
+    let n = c.name.to_lowercase();
+    if n.contains("exposure") || n == "gain" {
+        1
+    } else if n.contains("white") || n.contains("focus") || n.contains("temperature") {
+        2
+    } else if n.contains("zoom") || n.contains("power") || n.contains("pan") || n.contains("tilt") {
+        3
+    } else {
+        0
+    }
+}
+fn control(ui: &mut egui::Ui, c: &CameraControl, settings: &mut DeviceSettings) -> bool {
+    let mut value = settings
+        .camera
+        .get(&c.id)
+        .copied()
+        .or(c.current)
+        .unwrap_or(c.default);
+    let before = value;
+    ui.push_id(c.id, |ui| {
+        ui.label(&c.name);
+        ui.add_enabled_ui(c.writable(), |ui| {
+            if c.kind == 2 {
+                let mut checked = value != 0;
+                if ui.checkbox(&mut checked, "Enabled").changed() {
+                    value = i32::from(checked);
                 }
-                ui.label(
-                    RichText::new("Reading controls does not capture video or change settings.")
-                        .small()
-                        .color(MUTED),
-                );
-            });
-        });
-        let Some(controls) = self
-            .live_camera
-            .as_ref()
-            .filter(|(id, _)| id == &device.id)
-            .map(|(_, controls)| controls.clone())
-        else {
-            ui.label("Read camera controls to show available settings.");
-            return;
-        };
-        let Some(mut profile) = self.editor.draft.clone() else {
-            ui.label("Create a profile to edit camera preferences.");
-            if ui.button("Create Desktop profile").clicked() {
-                self.new_profile = "Desktop".into();
-                self.new_profile();
-            }
-            return;
-        };
-        let settings = profile.devices.entry(device.id.clone()).or_default();
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            if ui.button("Use current controls in draft").clicked() {
-                for c in &controls {
-                    if c.writable()
-                        && let Some(value) = c.current
-                    {
-                        settings.camera.insert(c.id, value);
-                    }
-                }
-                changed = true;
-            }
-            if ui.button("Use camera defaults in draft").clicked() {
-                for c in &controls {
-                    if c.writable() {
-                        settings.camera.insert(c.id, c.default);
-                    }
-                }
-                changed = true;
-            }
-        });
-        ui.add_space(10.);
-        ui.label(RichText::new("Values below are the last readings. Change an automatic setting, save and apply it, then read again to unlock its manual controls.").small().color(MUTED));
-        ui.separator();
-        for control in &controls {
-            let mut value = settings
-                .camera
-                .get(&control.id)
-                .copied()
-                .or(control.current)
-                .unwrap_or(control.default);
-            let before = value;
-            ui.push_id(control.id, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_sized([245., 34.], egui::Label::new(&control.name));
-                    ui.add_enabled_ui(control.writable(), |ui| {
-                        if control.kind == 2 {
-                            let mut checked = value != 0;
-                            if ui.checkbox(&mut checked, "Enabled").changed() {
-                                value = i32::from(checked);
-                            }
-                        } else if matches!(control.kind, 3 | 9) {
-                            egui::ComboBox::from_id_salt(("camera_control", control.id))
-                                .selected_text(
-                                    control
-                                        .menu
-                                        .get(&value)
-                                        .cloned()
-                                        .unwrap_or_else(|| "Choose value".into()),
-                                )
-                                .width(230.)
-                                .show_ui(ui, |ui| {
-                                    for (option, label) in &control.menu {
-                                        ui.selectable_value(&mut value, *option, label);
-                                    }
-                                });
-                        } else {
-                            ui.add(
-                                egui::Slider::new(&mut value, control.minimum..=control.maximum)
-                                    .step_by(f64::from(control.step.max(1))),
-                            );
+            } else if matches!(c.kind, 3 | 9) {
+                egui::ComboBox::from_id_salt("value")
+                    .width(ui.available_width().min(250.))
+                    .selected_text(
+                        c.menu
+                            .get(&value)
+                            .map(String::as_str)
+                            .unwrap_or("Choose value"),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (option, label) in &c.menu {
+                            ui.selectable_value(&mut value, *option, label);
                         }
                     });
-                    if !control.writable() {
-                        ui.label(
-                            RichText::new(if control.flags & 0x10 != 0 {
-                                "Automatic"
-                            } else {
-                                "Unavailable"
-                            })
-                            .small()
-                            .color(MUTED),
-                        );
+            } else {
+                ui.spacing_mut().slider_width = (ui.available_width() - 90.).clamp(90., 220.);
+                ui.add(
+                    egui::Slider::new(&mut value, c.minimum..=c.maximum)
+                        .step_by(f64::from(c.step.max(1))),
+                );
+            }
+        });
+        if !c.writable() {
+            ui.label(
+                RichText::new(if c.flags & 0x10 != 0 {
+                    "Automatic"
+                } else {
+                    "Unavailable"
+                })
+                .small()
+                .color(FAINT),
+            );
+        }
+        ui.separator();
+    });
+    if value != before {
+        settings.camera.insert(c.id, value);
+        true
+    } else {
+        false
+    }
+}
+impl App {
+    pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Image");
+            if ui
+                .add_enabled(self.pending == 0, egui::Button::new("Read controls"))
+                .clicked()
+            {
+                self.read_device(d);
+            }
+        });
+        widgets::badge(
+            ui,
+            presentation::feature_support(
+                d,
+                presentation::Feature::Image,
+                &self.readings,
+                &self.editor.snapshot,
+            ),
+        );
+        let Some(controls) = self.readings.cameras.get(&d.id).cloned() else {
+            ui.add_space(24.);
+            card().show(ui,|ui|{ui.set_min_height(200.);ui.label(title("Read your camera first",18.));ui.label("The camera supplies its controls, current values and supported ranges. Reading does not capture video.");if ui.add_enabled(self.pending==0,widgets::primary("Read camera controls")).clicked(){self.read_device(d);}});
+            return;
+        };
+        ui.label(
+            RichText::new(format!(
+                "{} controls read at {}. Ranges come from the camera itself.",
+                controls.len(),
+                self.readings.time_label(&d.id)
+            ))
+            .color(MUTED),
+        );
+        let Some(mut profile) = self.editor.draft.clone() else {
+            ui.label("Create a profile to edit camera preferences.");
+            return;
+        };
+        let s = profile.devices.entry(d.id.clone()).or_default();
+        let mut changed = false;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Use current values").clicked() {
+                for c in &controls {
+                    if c.writable()
+                        && let Some(v) = c.current
+                    {
+                        s.camera.insert(c.id, v);
                     }
-                });
-            });
-            if value != before {
-                settings.camera.insert(control.id, value);
+                }
                 changed = true;
             }
+            if ui.button("Use defaults").clicked() {
+                for c in &controls {
+                    if c.writable() {
+                        s.camera.insert(c.id, c.default);
+                    }
+                }
+                changed = true;
+            }
+        });
+        ui.add_space(8.);
+        let names = [
+            "IMAGE",
+            "EXPOSURE",
+            "WHITE BALANCE AND FOCUS",
+            "FRAMING AND POWER",
+        ];
+        let wide = ui.available_width() > 760.;
+        if wide {
+            ui.columns(2, |cols| {
+                for (column, groups) in [[0, 3], [1, 2]].iter().enumerate() {
+                    for g in groups {
+                        card().show(&mut cols[column], |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(label(names[*g]));
+                            for c in controls.iter().filter(|c| group(c) == *g) {
+                                changed |= control(ui, c, s);
+                            }
+                        });
+                        cols[column].add_space(12.);
+                    }
+                }
+            });
+        } else {
+            for (g, name) in names.iter().enumerate() {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(label(*name));
+                    for c in controls.iter().filter(|c| group(c) == g) {
+                        changed |= control(ui, c, s);
+                    }
+                });
+                ui.add_space(12.);
+            }
         }
+        ui.label(RichText::new("Automatic controls unlock after you turn the automatic mode off, save, apply and read again. Reading never captures video.").small().color(MUTED));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Preview · HDR · stabilization");
+            widgets::badge(ui, presentation::Support::NotBuilt);
+        });
         if changed {
             self.editor.draft = Some(profile);
             self.editor.dirty = true;
         }
-        ui.add_space(10.);
-        ui.label(RichText::new("Camera preview, HDR and electronic stabilization still need separate implementation.").small().color(MUTED));
     }
 }

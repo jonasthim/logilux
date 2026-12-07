@@ -104,7 +104,7 @@ impl App {
         }
     }
     fn hidpp_device_status(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        let live = self.editor.snapshot.hidpp_states.get(&device.id).cloned();
+        let live = self.readings.hidpp.get(&device.id).cloned();
         ui.horizontal_wrapped(|ui| {
             if let Some(parent_id) = device.hidpp.as_ref().and_then(|a| a.parent_id.as_ref())
                 && ui
@@ -256,43 +256,7 @@ impl App {
             self.hidpp_device_status(ui, &device);
         }
         if self.tab == DeviceTab::Identity {
-            ui.horizontal(|ui| {
-                illustration(ui, &device.kind, ACCENT, Vec2::new(280., 240.));
-                ui.vertical(|ui| {
-                    ui.label(format!("USB {}", device.usb_id));
-                    ui.label(format!("Model {}", device.model_id));
-                    if let Some(path) = &device.hid_path {
-                        ui.label(
-                            RichText::new(path.display().to_string())
-                                .small()
-                                .color(MUTED),
-                        );
-                    }
-                    if ui
-                        .add_enabled(
-                            device.usb_id == "046d:0af7" && self.pending == 0,
-                            egui::Button::new("Read live settings"),
-                        )
-                        .clicked()
-                    {
-                        self.send(Request::ProbeDevice {
-                            device_id: device.id.clone(),
-                        });
-                    }
-                    ui.label(
-                        RichText::new(
-                            "Firmware updates and pairing are not enabled in this build.",
-                        )
-                        .small()
-                        .color(MUTED),
-                    );
-                });
-            });
-            ui.collapsing("Device capability definitions", |ui| {
-                for capability in &device.capabilities {
-                    ui.label(capability);
-                }
-            });
+            self.identity(ui, &device);
             return;
         }
         let Some(mut profile) = self.editor.draft.clone() else {
@@ -316,195 +280,11 @@ impl App {
                 &mut settings.voice,
                 &mut changed,
             ),
-            DeviceTab::Sensitivity => {
-                ui.heading(if device.kind == "MOUSE" {
-                    "Sensitivity"
-                } else {
-                    "Report rate"
-                });
-                let live = self.editor.snapshot.hidpp_states.get(&device.id);
-                if device.kind == "MOUSE" {
-                    let dpi = live.and_then(|s| s.dpi.as_ref());
-                    if let Some(dpi) = dpi {
-                        ui.label(format!(
-                            "Last read: {} DPI · {}–{} advertised ({} values)",
-                            dpi.current,
-                            dpi.values.first().unwrap_or(&0),
-                            dpi.values.last().unwrap_or(&0),
-                            dpi.values.len()
-                        ));
-                        ui.label(RichText::new("Apply sets the selected stage as active DPI. Onboard stage storage is not programmed.").small().color(MUTED));
-                        if ui.button("Use current DPI").clicked() {
-                            settings.dpi[settings.active_dpi] = dpi.current;
-                            changed = true;
-                        }
-                        if !dpi.values.contains(&settings.dpi[settings.active_dpi]) {
-                            ui.colored_label(
-                                egui::Color32::YELLOW,
-                                "Selected DPI is outside this device’s advertised values.",
-                            );
-                        }
-                    } else {
-                        ui.label(RichText::new("Read live settings to discover hardware DPI support. Saved stages remain available as preferences.").color(MUTED));
-                    }
-                    for (i, dpi) in settings.dpi.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            if ui
-                                .radio(settings.active_dpi == i, format!("Stage {}", i + 1))
-                                .clicked()
-                            {
-                                settings.active_dpi = i;
-                                changed = true;
-                            }
-                            changed |= ui
-                                .add(
-                                    egui::DragValue::new(dpi)
-                                        .range(50..=44000)
-                                        .speed(50.)
-                                        .suffix(" DPI"),
-                                )
-                                .changed();
-                        });
-                    }
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(settings.dpi.len() < 5, egui::Button::new("Add stage"))
-                            .clicked()
-                        {
-                            settings.dpi.push(3200);
-                            changed = true;
-                        }
-                        if ui
-                            .add_enabled(
-                                settings.dpi.len() > 1,
-                                egui::Button::new("Remove last stage"),
-                            )
-                            .clicked()
-                        {
-                            settings.dpi.pop();
-                            settings.active_dpi = settings.active_dpi.min(settings.dpi.len() - 1);
-                            changed = true;
-                        }
-                    });
-                }
-                egui::ComboBox::from_id_salt("report_rate")
-                    .selected_text(format!("{} Hz", settings.report_rate))
-                    .show_ui(ui, |ui| {
-                        for rate in [125, 142, 166, 200, 250, 333, 500, 1000, 2000, 4000, 8000] {
-                            if live
-                                .and_then(|s| s.report_rate.as_ref())
-                                .is_some_and(|s| !s.values.contains(&rate))
-                            {
-                                continue;
-                            }
-                            changed |= ui
-                                .selectable_value(
-                                    &mut settings.report_rate,
-                                    rate,
-                                    format!("{rate} Hz"),
-                                )
-                                .changed();
-                        }
-                    });
-            }
-            DeviceTab::Lighting => {
-                ui.heading("LIGHTSYNC profile");
-                if let Some(lighting) = self
-                    .editor
-                    .snapshot
-                    .hidpp_states
-                    .get(&device.id)
-                    .and_then(|s| s.lighting.as_ref())
-                {
-                    ui.label(format!(
-                        "{} lighting zones discovered · Apply writes active RAM only",
-                        lighting.zones.len()
-                    ));
-                    ui.label(RichText::new("Enable software control first. Off, Static, Breathing and Cycle can be applied when every zone advertises the effect. Other effects remain preferences.").small().color(MUTED));
-                } else {
-                    ui.label(RichText::new("Read live settings to discover zone lighting support. These preferences are saved until Apply.").color(MUTED));
-                }
-                let before = settings.lighting.effect;
-                egui::ComboBox::from_id_salt("lighting_effect")
-                    .selected_text(format!("{:?}", settings.lighting.effect))
-                    .show_ui(ui, |ui| {
-                        for effect in [
-                            LightingEffect::Off,
-                            LightingEffect::Static,
-                            LightingEffect::Breathing,
-                            LightingEffect::Cycle,
-                            LightingEffect::Wave,
-                            LightingEffect::Reactive,
-                            LightingEffect::Audio,
-                            LightingEffect::Screen,
-                        ] {
-                            ui.selectable_value(
-                                &mut settings.lighting.effect,
-                                effect,
-                                format!("{effect:?}"),
-                            );
-                        }
-                    });
-                changed |= before != settings.lighting.effect;
-                changed |= ui
-                    .color_edit_button_srgb(&mut settings.lighting.color)
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut settings.lighting.brightness, 0..=100)
-                            .text("Brightness")
-                            .suffix("%"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut settings.lighting.period_ms, 100..=10000)
-                            .text("Period")
-                            .suffix(" ms"),
-                    )
-                    .changed();
-                illustration(
-                    ui,
-                    &device.kind,
-                    Color32::from_rgb(
-                        settings.lighting.color[0],
-                        settings.lighting.color[1],
-                        settings.lighting.color[2],
-                    ),
-                    Vec2::new(340., 220.),
-                );
-                ui.label(RichText::new("Color preview").small().color(MUTED));
-            }
-            DeviceTab::Assignments => {
-                ui.heading("Assignments");
-                ui.label("Saved bindings are part of this profile. Physical button diversion and G-SHIFT are not connected yet.");
-                let bindings: Vec<_> = profile
-                    .bindings
-                    .iter()
-                    .map(|(k, v)| (*k, v.clone()))
-                    .collect();
-                for (key, action) in bindings {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("Key {key}: {action:?}"));
-                        if ui.small_button("Remove").clicked() {
-                            profile.bindings.remove(&key);
-                            changed = true;
-                        }
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Key");
-                    ui.add(egui::DragValue::new(&mut self.key_code).range(1..=767));
-                    if ui.button("Add Space assignment").clicked() {
-                        profile.bindings.insert(self.key_code, Assignment::Key(57));
-                        changed = true;
-                    }
-                });
-            }
-            DeviceTab::Overview
-            | DeviceTab::Identity
-            | DeviceTab::Image
-            | DeviceTab::SoftwareEq => {}
+            DeviceTab::Sensitivity => self.sensitivity(ui, &device, settings, &mut changed),
+            DeviceTab::Lighting => self.lighting(ui, &device, settings, &mut changed),
+            DeviceTab::Assignments => self.assignments(ui, &mut profile, &mut changed),
+            DeviceTab::SoftwareEq => self.software_eq(ui, settings, &mut changed),
+            DeviceTab::Overview | DeviceTab::Identity | DeviceTab::Image => {}
         }
         if changed {
             self.editor.draft = Some(profile);

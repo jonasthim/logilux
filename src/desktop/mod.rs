@@ -1,6 +1,9 @@
 mod artwork;
+mod assignments;
 mod camera;
+mod device_controls;
 mod devices;
+mod graphs;
 mod headphones;
 mod macros;
 mod overview;
@@ -59,6 +62,7 @@ struct App {
     macro_draft: Option<MacroDefinition>,
     macro_dirty: bool,
     key_code: u16,
+    assignment_draft: assignments::AssignmentDraft,
     json_open: bool,
     json_buffer: String,
     json_export: bool,

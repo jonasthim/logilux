@@ -1,0 +1,258 @@
+use super::*;
+use presentation::{Feature, Support};
+impl App {
+    fn feature_badge(&self, ui: &mut egui::Ui, d: &crate::devices::Device, f: Feature) {
+        widgets::badge(
+            ui,
+            presentation::feature_support(d, f, &self.readings, &self.editor.snapshot),
+        );
+    }
+    pub(super) fn identity(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
+        ui.heading("Device");
+        ui.label(RichText::new("Identity and available support for this interface.").color(MUTED));
+        ui.add_space(16.);
+        ui.horizontal_top(|ui| {
+            artwork::draw(
+                ui,
+                &d.kind,
+                egui::vec2(ui.available_width().min(280.), 250.),
+            );
+            ui.vertical(|ui| {
+                ui.label(title(&d.name, 18.));
+                ui.label(mono(format!("USB {}", d.usb_id), 12.));
+                ui.add(egui::Label::new(mono(&d.model_id, 11.5)).wrap());
+                if let Some(path) = &d.hid_path {
+                    ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());
+                }
+                widgets::badge(
+                    ui,
+                    presentation::device_support(d, &self.readings, &self.editor.snapshot),
+                );
+            });
+        });
+        ui.add_space(18.);
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (name, f) in [
+                ("Device identity", Feature::Identity),
+                ("Firmware updates", Feature::Firmware),
+                ("Device pairing", Feature::Pairing),
+            ] {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(name);
+                    self.feature_badge(ui, d, f);
+                });
+                ui.separator();
+            }
+            ui.label(label("CATALOGUE CAPABILITIES"));
+            ui.label(
+                RichText::new(
+                    "Definitions describe the model; they do not prove working controls.",
+                )
+                .small()
+                .color(MUTED),
+            );
+            for cap in &d.capabilities {
+                ui.label(cap);
+            }
+        });
+    }
+    pub(super) fn sensitivity(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &crate::devices::Device,
+        s: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        let mouse = d.kind == "MOUSE";
+        ui.heading(if mouse { "Sensitivity" } else { "Report rate" });
+        ui.label(RichText::new("Saved in the selected profile.").color(MUTED));
+        self.feature_badge(
+            ui,
+            d,
+            if mouse {
+                Feature::Dpi
+            } else {
+                Feature::ReportRate
+            },
+        );
+        ui.add_space(12.);
+        let live = self.readings.hidpp.get(&d.id);
+        if mouse {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(title("DPI stages", 14.));
+                    ui.label(
+                        RichText::new("Up to five · 50 to 44,000")
+                            .small()
+                            .color(MUTED),
+                    );
+                    if ui
+                        .add_enabled(s.dpi.len() < 5, egui::Button::new("+ Add stage"))
+                        .clicked()
+                    {
+                        s.dpi.push(3200);
+                        *changed = true;
+                    }
+                    if ui
+                        .add_enabled(s.dpi.len() > 1, egui::Button::new("Remove last"))
+                        .clicked()
+                    {
+                        s.dpi.pop();
+                        s.active_dpi = s.active_dpi.min(s.dpi.len() - 1);
+                        *changed = true;
+                    }
+                });
+                if let Some(dpi) = live.and_then(|l| l.dpi.as_ref()) {
+                    ui.label(mono(
+                        format!(
+                            "LAST READ · {} DPI · {}",
+                            dpi.current,
+                            self.readings.time_label(&d.id)
+                        ),
+                        11.5,
+                    ));
+                    if ui.button("Use current DPI").clicked() {
+                        s.dpi[s.active_dpi] = dpi.current;
+                        *changed = true;
+                    }
+                    if !dpi.values.contains(&s.dpi[s.active_dpi]) {
+                        ui.colored_label(
+                            CAUTION,
+                            "Selected DPI is outside this device’s advertised values.",
+                        );
+                    }
+                } else {
+                    ui.label(
+                        RichText::new(
+                            "Read live settings to discover the hardware’s advertised DPI values.",
+                        )
+                        .small()
+                        .color(MUTED),
+                    );
+                }
+                for (i, dpi) in s.dpi.iter_mut().enumerate() {
+                    ui.push_id(i, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .radio(s.active_dpi == i, format!("Stage {}", i + 1))
+                                .clicked()
+                            {
+                                s.active_dpi = i;
+                                *changed = true;
+                            }
+                            ui.spacing_mut().slider_width =
+                                (ui.available_width() - 100.).clamp(120., 360.);
+                            *changed |= ui
+                                .add(
+                                    egui::Slider::new(dpi, 50..=44000)
+                                        .logarithmic(true)
+                                        .suffix(" DPI"),
+                                )
+                                .changed();
+                            if s.active_dpi == i {
+                                ui.colored_label(ACCENT, "Active");
+                            }
+                        });
+                    });
+                }
+                ui.label(
+                    RichText::new(
+                        "Apply sets the active DPI. Onboard stage storage is not programmed.",
+                    )
+                    .small()
+                    .color(MUTED),
+                );
+            });
+            ui.add_space(16.);
+        }
+        card().show(ui,|ui|{ui.set_width(ui.available_width());ui.label(title("Report rate",14.));self.feature_badge(ui,d,Feature::ReportRate);egui::ComboBox::from_id_salt("report_rate").selected_text(format!("{} Hz",s.report_rate)).show_ui(ui,|ui|{for rate in [125,142,166,200,250,333,500,1000,2000,4000,8000]{if live.and_then(|l|l.report_rate.as_ref()).is_some_and(|r|!r.values.contains(&rate)){continue;}*changed|=ui.selectable_value(&mut s.report_rate,rate,format!("{rate} Hz")).changed();}});if let Some(rate)=live.and_then(|l|l.report_rate.as_ref()){ui.label(mono(format!("LAST READ · {} Hz · {}",rate.current,self.readings.time_label(&d.id)),11.5));}else{ui.label(RichText::new("Read live settings to discover supported rates. Until then this is a saved preference.").small().color(MUTED));}});
+    }
+    pub(super) fn lighting(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &crate::devices::Device,
+        s: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        ui.heading("Lighting");
+        self.feature_badge(ui, d, Feature::Lighting);
+        ui.label(RichText::new("Preview the saved effect and colour.").color(MUTED));
+        ui.add_space(16.);
+        let width = ui.available_width();
+        ui.horizontal_top(|ui| {
+            let color = egui::Color32::from_rgb(
+                s.lighting.color[0],
+                s.lighting.color[1],
+                s.lighting.color[2],
+            );
+            artwork::draw_tinted(
+                ui,
+                &d.kind,
+                egui::vec2((width - 264.).max(230.), 320.),
+                Some(color),
+            );
+            card().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(200.);
+                    ui.spacing_mut().slider_width = 120.;
+                    ui.label(label("EFFECT"));
+                    let before = s.lighting.effect;
+                    egui::ComboBox::from_id_salt("lighting_effect")
+                        .selected_text(format!("{:?}", s.lighting.effect))
+                        .show_ui(ui, |ui| {
+                            for effect in [
+                                LightingEffect::Off,
+                                LightingEffect::Static,
+                                LightingEffect::Breathing,
+                                LightingEffect::Cycle,
+                                LightingEffect::Wave,
+                                LightingEffect::Reactive,
+                                LightingEffect::Audio,
+                                LightingEffect::Screen,
+                            ] {
+                                ui.selectable_value(
+                                    &mut s.lighting.effect,
+                                    effect,
+                                    format!("{effect:?}"),
+                                );
+                            }
+                        });
+                    *changed |= before != s.lighting.effect;
+                    ui.label(label("COLOUR"));
+                    *changed |= ui.color_edit_button_srgb(&mut s.lighting.color).changed();
+                    ui.label(label("BRIGHTNESS"));
+                    *changed |= ui
+                        .add(egui::Slider::new(&mut s.lighting.brightness, 0..=100).suffix(" %"))
+                        .changed();
+                    ui.label(label("PERIOD"));
+                    *changed |= ui
+                        .add(
+                            egui::Slider::new(&mut s.lighting.period_ms, 100..=10000).suffix(" ms"),
+                        )
+                        .changed();
+                });
+            });
+        });
+        if let Some(l) = self
+            .readings
+            .hidpp
+            .get(&d.id)
+            .and_then(|h| h.lighting.as_ref())
+        {
+            ui.label(mono(
+                format!(
+                    "{} zones read · {}",
+                    l.zones.len(),
+                    self.readings.time_label(&d.id)
+                ),
+                11.5,
+            ));
+            ui.label(RichText::new("Enable software control above. Off, Static, Breathing and Cycle can be applied when every zone advertises the effect. Apply writes active RAM only.").small().color(MUTED));
+        } else {
+            widgets::badge(ui, Support::SavedOnly);
+            ui.label("Read live settings to discover zone lighting support.");
+        }
+    }
+}
