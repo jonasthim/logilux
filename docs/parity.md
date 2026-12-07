@@ -1,4 +1,4 @@
-# G HUB Linux feature ledger
+# Logilux feature ledger
 
 User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. A Windows 11 reference VM now runs G HUB2026.8; its installed app.asar matches the previously analyzed artifact by SHA-256. Guest Additions7.2.22 and resolution changes are verified. The PRO X2 receiver was temporarily passed through with explicit authorization: G HUB recognized it, microphone controls were inspected, Blue VO!CE was restored off, and the receiver returned to Linux.
 
@@ -9,7 +9,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Device discovery | Implemented | Sysfs HID discovery and stable composite identities; actual PRO X2/StreamCam detected |
 | Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |
 | Profile CRUD and selection | Implemented | SQLite transactions/revisions, empty first launch, reopen/restart, manual selection |
-| Profile import/export | Implemented | Schema2 JSON (legacy1 accepted), database2 rejects old writers, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
+| Profile import/export | Implemented | Schema3 JSON (legacy1/2 accepted), database3 rejects old writers, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
 | Application profiles / persistent override | Partial | Global override and duplication implemented from focused vendor action comparison; foreground detection/automatic selection unfinished |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
 | PRO X2 sidetone / sleep | Implemented, setters unverified on hardware | Version-aware read/modify/write with parameter readback; actual getter values observed; no setting changes sent during QA |
@@ -18,8 +18,8 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | StreamCam image controls | Implemented, setters unverified on hardware | Native V4L2; 17 actual controls read; kernel ranges/menu holes/inactive flags respected; explicit write/readback path |
 | Camera capture/preview / HDR / EIS | Unfinished | No video captured during QA; capture and vendor-specific controls need implementation |
 | Linux output audio volume | Implemented | Typed bounded pactl adapter, structured inventory parsing; host inventory read, no volume changes during QA |
-| Live playback/microphone DSP | Partial | Live Rust microphone high-pass/EQ/gate/compressor through PipeWire virtual source verified using synthetic PCM; playback routing unfinished |
-| Blue VO!CE / DTS / surround equivalence | In reconstruction | Exact APO binaries/protobuf schemas recovered; guarded synthetic native PCM baseline and bypass/HP/gate/limiter comparisons passed. Bypass and baseline repeat are byte-identical to their references. Rust first-order high-pass now matches all24,576 captured default enabled/disabled sample words. Remaining chain equivalence and spatial playback remain unfinished; see the [measured reference](research/2026-12-07-native-dsp-reference.md) |
+| Live playback/microphone DSP | Partial | Live Rust microphone pipeline with12 recovered PRO X2 presets, parametric EQ, stationary NR, gate, compressor, de-esser/de-popper and measured limiter through PipeWire; synthetic routes verified, playback unfinished |
+| Blue VO!CE / DTS / surround equivalence | In reconstruction | Exact APO binaries/protobuf schemas recovered; guarded synthetic native PCM baseline and bypass/HP/gate/limiter comparisons passed. Bypass and baseline repeat are byte-identical to their references. Rust first-order high-pass now matches all24,576 captured default enabled/disabled sample words. Default limiter also matches all24,576 captured output words, including overload and linked stereo gain. Twelve exact presets now drive functional independent Rust effects; complete chain equivalence and spatial playback remain unfinished; see the [measured reference](research/2026-12-07-native-dsp-reference.md) |
 | Macro editor/storage | Implemented | Step/repeat validation, optimistic revisions, clean/dirty drafts; source-grounded constraints |
 | Manual macro playback / stop | Implemented, desktop input acceptance pending | uinput adapter, persistent output, cancellation, release cleanup and error status; fake-sink failure tests; no host input injected |
 | Physical macro recording / while-held triggers | Unfinished | Needs evdev ownership, trigger lifecycle and user-visible permission flow |

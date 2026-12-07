@@ -71,7 +71,7 @@ impl LinuxInputSink {
             name: [0; 80],
             ff_effects_max: 0,
         };
-        let name = b"G HUB Linux macro output";
+        let name = b"Logilux macro output";
         setup.name[..name.len()].copy_from_slice(name);
         if unsafe { libc::ioctl(sink.file.as_raw_fd(), UI_DEV_SETUP, &setup) } < 0 {
             return Err(std::io::Error::last_os_error().into());

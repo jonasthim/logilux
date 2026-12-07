@@ -1,0 +1,126 @@
+{
+  "schema": "recovered-pro-x2-voice-preset-provenance-v1",
+  "normalized_asset": "pro-x2-presets.json",
+  "normalized_asset_sha256": "e9d943c1436ec81e95e01c1fe99551fc424b33189b8f65b5888e85a0939f74ab",
+  "source_release": "2026.8.1032159",
+  "source_build": "894860",
+  "source_file": "pro_x2_wireless_headset_defaults_override.json",
+  "source_file_bytes": 37038,
+  "source_file_sha256": "e37944752b45ef020a11491cb4994c867effb8635a74bdbb3b77b4332497c8c5",
+  "source_depot_url": "https://updates.ghub.logitechg.com/depots/dda23329-089e-4ab4-95c3-2b26d08abc73/097fdd67-a78f-4e1f-8807-f2fc4f951705.depot",
+  "source_depot_sha256": "b1d97c9e94ce81d2f0df57dd862e61eb4c5f6cb3b01588159ee1add814faaad9",
+  "source_schema": "logi.protocol.microphone.BlueVoice2.Settings",
+  "source_ui_app_asar_sha256": "b0fba6acecfb5206cb8951006a1d01b1b1855bc10be7471e76c6e7b39d50157d",
+  "source_ui_app_min_js_sha256": "97aa2cc230b39c75b0248b79907be067bbac3ffb65a81309cfc79a69b20b563b",
+  "source_ui_controls_module": 24266,
+  "source_ui_controls_module_entry_bytes": [
+    1530353,
+    1553778
+  ],
+  "source_ui_controls_module_sha256": "c7eea5dd1d82fad53680a0710640f8079849e339fbcd144d0004599e04769cef",
+  "presets": [
+    {
+      "id": "90e7c5d3-82c0-4df7-bfc5-a063b896c5cd",
+      "name": "Warm and Vintage",
+      "json_pointer": "/presets/0",
+      "plaintext_byte_start": 465,
+      "plaintext_byte_end": 1760,
+      "exact_object_sha256": "bd14777fe51bab5a9df84b37c15f1fe0444f306d4c68c7664d1e730f31b3efc4"
+    },
+    {
+      "id": "db6db25a-c440-4fdd-95d6-ec57251b8f0b",
+      "name": "Low Voice - Loud",
+      "json_pointer": "/presets/1",
+      "plaintext_byte_start": 1761,
+      "plaintext_byte_end": 3061,
+      "exact_object_sha256": "95883d7a72aa76baca40ff9f5deb4c57409621a06318357cc3e388062612e407"
+    },
+    {
+      "id": "b4647e6b-9b1a-45a4-8e97-390ac2b2d37a",
+      "name": "Low Voice - Soft",
+      "json_pointer": "/presets/2",
+      "plaintext_byte_start": 3062,
+      "plaintext_byte_end": 4363,
+      "exact_object_sha256": "c6afb19dbec65aae11fd056554f3da88df64c54e5e7bced66e5f7da044d02546"
+    },
+    {
+      "id": "995747ee-3db8-4f54-89e7-98e28e446dc5",
+      "name": "High Voice - Soft",
+      "json_pointer": "/presets/3",
+      "plaintext_byte_start": 4364,
+      "plaintext_byte_end": 5662,
+      "exact_object_sha256": "5527a8b4500df82d3ab47e979e0a01650255681bfc718acd5ee71606cb045025"
+    },
+    {
+      "id": "6294d128-2a86-4871-b0fb-e177b02fe01e",
+      "name": "High Voice - Loud",
+      "json_pointer": "/presets/4",
+      "plaintext_byte_start": 5663,
+      "plaintext_byte_end": 6961,
+      "exact_object_sha256": "066e9f71bc0fd12cc5014f2ab7aee14b55a479cf157683a358690df320c8a21a"
+    },
+    {
+      "id": "fb768942-f015-41b5-a85c-a8fd8325d01b",
+      "name": "FM",
+      "json_pointer": "/presets/5",
+      "plaintext_byte_start": 6962,
+      "plaintext_byte_end": 8232,
+      "exact_object_sha256": "a1aa3f9c61e45390905515ab76b721e43d3926b492daead72ad6a3eedaaeb178"
+    },
+    {
+      "id": "b7a62231-69c3-44a6-b836-7745bc308be2",
+      "name": "Crisp and Warm",
+      "json_pointer": "/presets/6",
+      "plaintext_byte_start": 8233,
+      "plaintext_byte_end": 9526,
+      "exact_object_sha256": "f7b5e6414b255be361d1c7ce38e4f9564f0af70988f6b2159227cb33d2d73a85"
+    },
+    {
+      "id": "877499c0-28e1-4f87-acb5-afe6ff5a6618",
+      "name": "Classic Radio",
+      "json_pointer": "/presets/7",
+      "plaintext_byte_start": 9527,
+      "plaintext_byte_end": 10819,
+      "exact_object_sha256": "5555d89e0207f10a29a1f91c27cd85405d195a0e446b058190fc0bf916ff7a0a"
+    },
+    {
+      "id": "9f03cb06-738c-4676-a4f5-dee1f24fd429",
+      "name": "Broadcaster 2",
+      "json_pointer": "/presets/8",
+      "plaintext_byte_start": 10820,
+      "plaintext_byte_end": 12112,
+      "exact_object_sha256": "65b3748f1f4b612eb443570ca8575ebcc1a36b0b6f155bc4027864b0280d3b4c"
+    },
+    {
+      "id": "c99c2242-ccb7-42bd-bca0-44ba5edd9312",
+      "name": "Broadcaster 1",
+      "json_pointer": "/presets/9",
+      "plaintext_byte_start": 12113,
+      "plaintext_byte_end": 13403,
+      "exact_object_sha256": "43d4cfa56b23d3d07177c9daa1ba10c264728000c3ef55f71bff33b9723a9093"
+    },
+    {
+      "id": "54ebb7d8-2653-45d1-b5a8-81927a034f86",
+      "name": "Bass Boost",
+      "json_pointer": "/presets/10",
+      "plaintext_byte_start": 13404,
+      "plaintext_byte_end": 14690,
+      "exact_object_sha256": "0228c73048d6fb4906bb835a3e92a76c6a1fa67c9d6dd9ecdeab0060f7509e03"
+    },
+    {
+      "id": "ebd30e81-c47e-4358-9735-d6aaccde9b80",
+      "name": "AM",
+      "json_pointer": "/presets/11",
+      "plaintext_byte_start": 14691,
+      "plaintext_byte_end": 15968,
+      "exact_object_sha256": "eaf97acb3931bd85d67097d33fb3590ed4fd04fa467858b5c0259124b82784f5"
+    }
+  ],
+  "excluded_fields": [
+    "volume",
+    "input_gain",
+    "input_gain_card_id",
+    "FM:innputGainCardId"
+  ],
+  "note": "Exact factual processing settings; original Rust algorithm interpretation is not native DSP equivalence. No executable, vendor JavaScript or artwork included."
+}

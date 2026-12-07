@@ -120,36 +120,10 @@ impl App {
                 changed = true;
             }
         }
-        let has_settings = !settings.camera.is_empty();
         if changed {
             self.editor.draft = Some(profile);
             self.editor.dirty = true;
         }
-        ui.add_space(12.);
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(self.pending == 0, egui::Button::new("Save profile"))
-                .clicked()
-            {
-                self.save();
-            }
-            if ui
-                .add_enabled(
-                    has_settings && !self.editor.dirty && self.pending == 0,
-                    egui::Button::new("Apply to camera"),
-                )
-                .clicked()
-                && let Some(profile) = &self.editor.draft
-            {
-                self.send(Request::ApplyDevice {
-                    device_id: device.id.clone(),
-                    profile_id: profile.id,
-                });
-            }
-            if self.editor.dirty && ui.button("Discard edits").clicked() {
-                self.editor.discard();
-            }
-        });
         ui.add_space(10.);
         ui.label(RichText::new("Camera preview, HDR and electronic stabilization still need separate implementation.").small().color(MUTED));
     }

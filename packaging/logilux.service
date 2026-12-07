@@ -1,10 +1,10 @@
 [Unit]
-Description=G HUB Linux user device service
+Description=Logilux user device service
 After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/ghub-linux daemon
+ExecStart=%h/.local/bin/logilux daemon
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=5

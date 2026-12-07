@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=G HUB Linux
+Name=Logilux
 Comment=Configure Logitech devices on Linux
-Exec=ghub-linux gui
-Icon=ghub-linux
+Exec=logilux gui
+Icon=logilux
 Terminal=false
 Categories=Settings;HardwareSettings;
 StartupNotify=true

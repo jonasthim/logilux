@@ -65,7 +65,7 @@ fn cleanup_path(
     for source in inventory()? {
         if source["name"]
             .as_str()
-            .is_some_and(|n| n.starts_with("ghub_linux_microphone_"))
+            .is_some_and(|n| n.starts_with("logilux_microphone_"))
             && source
                 .pointer("/properties/device.string")
                 .and_then(|v| v.as_str())
@@ -172,7 +172,7 @@ impl VoiceJob {
         )?;
         recover_orphans(&state)?;
         let unique = uuid::Uuid::new_v4().simple().to_string();
-        let output = format!("ghub_linux_microphone_{unique}");
+        let output = format!("logilux_microphone_{unique}");
         let path = state.join(format!("microphone-{unique}.fifo"));
         let cpath = CString::new(path.as_os_str().as_bytes())
             .map_err(|_| Error::Protocol("Invalid FIFO path".into()))?;
@@ -201,7 +201,7 @@ impl VoiceJob {
             "rate=48000",
             "channels=1",
             "channel_map=mono",
-            "source_properties=\"device.description='G HUB Linux Microphone' priority.session=0 node.virtual=true node.always-process=true\"",
+            "source_properties=\"device.description='Logilux Microphone' priority.session=0 node.virtual=true node.always-process=true\"",
         ])?;
         let _: u32 = std::str::from_utf8(&loaded)
             .ok()
@@ -211,7 +211,7 @@ impl VoiceJob {
         command.args([
             "--record", "--raw", "--rate", "48000", "--channels", "1", "--format", "f32",
             "--latency", "256", "--target", &input.target, "--properties",
-            &serde_json::json!({"node.dont-fallback":true,"node.dont-reconnect":true,"stream.capture.sink":input.monitor,"media.name":"G HUB Linux microphone processing"}).to_string(), "-",
+            &serde_json::json!({"node.dont-fallback":true,"node.dont-reconnect":true,"stream.capture.sink":input.monitor,"media.name":"Logilux microphone processing"}).to_string(), "-",
         ]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
         let parent = unsafe { libc::getpid() };
         // SAFETY: this pre-exec closure only calls Linux syscalls, without allocation or locks.
@@ -432,7 +432,7 @@ mod tests {
         fs::write(&path, []).unwrap();
         assert!(cleanup_path(&path, || Err(Error::Timeout), |_| Ok(())).is_err());
         assert!(path.exists());
-        let owned = serde_json::json!({"name":"ghub_linux_microphone_test","owner_module":42,"properties":{"device.string":path}});
+        let owned = serde_json::json!({"name":"logilux_microphone_test","owner_module":42,"properties":{"device.string":path}});
         assert!(cleanup_path(&path, || Ok(vec![owned.clone()]), |_| Err(Error::Timeout)).is_err());
         assert!(path.exists());
         let mut unloaded = None;
@@ -453,8 +453,8 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join("marker.fifo");
         fs::write(&path, []).unwrap();
-        let own = serde_json::json!({"name":"ghub_linux_microphone_own","owner_module":5,"properties":{"device.string":path}});
-        let other = serde_json::json!({"name":"ghub_linux_microphone_other","owner_module":6,"properties":{"device.string":"/unrelated/path"}});
+        let own = serde_json::json!({"name":"logilux_microphone_own","owner_module":5,"properties":{"device.string":path}});
+        let other = serde_json::json!({"name":"logilux_microphone_other","owner_module":6,"properties":{"device.string":"/unrelated/path"}});
         let mut removed = vec![];
         cleanup_path(
             &path,

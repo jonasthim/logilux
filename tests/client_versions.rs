@@ -1,4 +1,4 @@
-use ghub_linux::{client::Client, protocol::*};
+use logilux::{client::Client, protocol::*};
 use std::{
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixListener,
@@ -53,6 +53,21 @@ fn explicit_stop_still_works_with_version_one_service() {
 fn version_two_service_cannot_silently_drop_highpass_configuration() {
     let (t, worker) = fake_server(|wire| WireResponse {
         version: 2,
+        id: wire.id,
+        result: Ok(Response::Snapshot(Snapshot::default())),
+    });
+    let error = Client::new(t.path())
+        .request(Request::Snapshot)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("older build"), "{error}");
+    worker.join().unwrap();
+}
+
+#[test]
+fn version_three_service_cannot_silently_drop_full_voice_configuration() {
+    let (t, worker) = fake_server(|wire| WireResponse {
+        version: 3,
         id: wire.id,
         result: Ok(Response::Snapshot(Snapshot::default())),
     });

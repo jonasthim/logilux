@@ -1,5 +1,5 @@
 //! Explicit opt-in integration check using only a synthetic null sink.
-use ghub_linux::{dsp::VoiceConfig, voice::VoiceJob};
+use logilux::{dsp::VoiceConfig, voice::VoiceJob};
 use std::{
     io::{Read, Write},
     process::{Command, Stdio},
@@ -38,20 +38,20 @@ impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = ghub_linux::voice::recover_orphans(&self.state);
+        let _ = logilux::voice::recover_orphans(&self.state);
     }
 }
 #[test]
 #[ignore = "requires running PipeWire; captures synthetic null-sink audio only"]
 fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
-    use ghub_linux::{
+    use logilux::{
         client::Client,
         model::{DeviceSettings, Profile},
         protocol::{Request, Response},
     };
     use std::os::unix::fs::PermissionsExt;
     let previous = pactl(&["get-default-source"]);
-    let name = format!("ghub_synthetic_{}", uuid::Uuid::new_v4().simple());
+    let name = format!("logilux_synthetic_{}", uuid::Uuid::new_v4().simple());
     let module = pactl(&[
         "load-module",
         "module-null-sink",
@@ -70,7 +70,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
         .tempdir()
         .unwrap();
     let spawn = || {
-        Command::new(env!("CARGO_BIN_EXE_ghub-linux"))
+        Command::new(env!("CARGO_BIN_EXE_logilux"))
             .arg("daemon")
             .arg("--state-dir")
             .arg(t.path())
@@ -140,7 +140,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
     daemon.child = spawn();
     ready();
     assert!(
-        !ghub_linux::audio::sources()
+        !logilux::audio::sources()
             .unwrap()
             .iter()
             .any(|s| s.name == started.voice.output)
@@ -157,7 +157,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
 #[test]
 #[ignore = "requires running PipeWire; captures synthetic null-sink audio only"]
 fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
-    use ghub_linux::{
+    use logilux::{
         client::Client,
         model::{DeviceSettings, Profile},
         protocol::{Request, Response},
@@ -167,7 +167,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
         os::unix::fs::PermissionsExt,
         sync::{Arc, atomic::AtomicBool},
     };
-    let name = format!("ghub_synthetic_{}", uuid::Uuid::new_v4().simple());
+    let name = format!("logilux_synthetic_{}", uuid::Uuid::new_v4().simple());
     let module = pactl(&[
         "load-module",
         "module-null-sink",
@@ -225,7 +225,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
     assert_eq!(stopped.voice.phase, "Stopped");
     assert!(stopped.voice.error.is_none());
     assert!(
-        !ghub_linux::audio::sources()
+        !logilux::audio::sources()
             .unwrap()
             .iter()
             .any(|s| s.name == output)
@@ -247,7 +247,7 @@ impl Drop for Resources {
 fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
     let previous = pactl(&["get-default-source"]);
     let unique = uuid::Uuid::new_v4().simple().to_string();
-    let name = format!("ghub_synthetic_{unique}");
+    let name = format!("logilux_synthetic_{unique}");
     let module = pactl(&[
         "load-module",
         "module-null-sink",
@@ -270,7 +270,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
         .unwrap();
     let source = format!("{name}.monitor");
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !ghub_linux::audio::sources()
+    while !logilux::audio::sources()
         .unwrap()
         .iter()
         .any(|s| s.name == source)
@@ -279,7 +279,8 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let config = VoiceConfig {
-        high_pass: ghub_linux::dsp::HighPassConfig {
+        blue_voice: Some(logilux::dsp::bluevoice::presets()[0].settings.clone()),
+        high_pass: logilux::dsp::HighPassConfig {
             enabled: true,
             cutoff_hz: 70.,
         },
@@ -370,7 +371,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
         "No synthetic audio reached exported microphone"
     );
     assert!(
-        !ghub_linux::audio::sources()
+        !logilux::audio::sources()
             .unwrap()
             .iter()
             .any(|s| s.name == output),

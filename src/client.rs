@@ -42,7 +42,7 @@ impl Client {
         let bytes = read_message(BufReader::new(stream))?;
         let response: WireResponse = serde_json::from_slice(&bytes)?;
         if response.version != version {
-            return Err(Error::Unavailable("The background service belongs to an older build. Close all G HUB Linux windows, run ghub-linux stop, then reopen the app.".into()));
+            return Err(Error::Unavailable("The background service belongs to an older build. Close all Logilux windows, run logilux stop, then reopen the app.".into()));
         }
         if response.id != id {
             return Err(Error::Protocol("Service response identity mismatch".into()));

@@ -1,3 +1,5 @@
 # Preserve upstream license/notice text verbatim.
 packaging/dependency-licenses.txt -whitespace
 LICENSE -whitespace
+
+*.f32le binary

@@ -1,4 +1,4 @@
-use ghub_linux::dsp::{HighPass, HighPassConfig};
+use logilux::dsp::{HighPass, HighPassConfig};
 
 fn config(enabled: bool, cutoff_hz: f32) -> HighPassConfig {
     HighPassConfig { enabled, cutoff_hz }

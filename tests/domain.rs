@@ -1,4 +1,4 @@
-use ghub_linux::model::*;
+use logilux::model::*;
 
 #[test]
 fn profile_rejects_empty_name() {

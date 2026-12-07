@@ -1,91 +1,91 @@
-# G HUB Linux
+# Logilux
 
-A native Rust desktop application and user-session device service for Linux. This is an unofficial implementation, built from original Rust code, Linux interfaces and source-grounded protocol research. It is not affiliated with Logitech. **Full G HUB parity is still in development.** See [the feature ledger](docs/parity.md) for precise support and validation limits.
+An open-source Logitech device manager for Linux, written in Rust.
 
-The current application provides profile duplication and a global persistent override, JSON import/export, a macro editor and cancellable key-code playback, Linux audio output volume, an independent live Rust microphone processor, PRO X 2 LIGHTSPEED controls, and StreamCam image controls. The 150-model catalogue identifies devices and their vendor-defined capabilities; identification does not imply configuration support.
+Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-## Build and launch
+![Logilux device view](docs/images/logilux-home.png)
 
-From a release archive, run `bin/ghub-linux` directly or `sh scripts/install-user.sh`; the archive includes the prebuilt binary and corresponding project source.
+## Available now
 
-Rust 1.95 or newer, a C compiler and Linux desktop graphics libraries are required. The resolved dependencies are pinned in Cargo.lock. Building downloads crates when they are not cached.
+- Native desktop interface, local profiles, duplication, JSON import/export and a persistent profile override.
+- PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
+- Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
+- StreamCam image controls using the actual V4L2 ranges and modes.
+- Macro editing and cancellable Linux key-code playback; audio output volume controls.
+
+The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, lighting transport, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
+
+## Build and run
+
+Rust 1.95 or newer, a C compiler and Linux desktop graphics libraries are required. Dependencies are pinned in Cargo.lock. Ubuntu build dependencies are listed in the [CI workflow](.github/workflows/ci.yml).
 
 ```sh
 cargo build --release --locked --all-features
-./target/release/ghub-linux
+./target/release/logilux
 ```
 
-This produces a native egui window for X11 or Wayland. The GUI starts its private Rust device service automatically. Audio volume/inventory uses `pactl` from PulseAudio or the PipeWire PulseAudio compatibility service. Camera controls use native V4L2 ioctls; headset controls use native hidraw. The GUI and service run as your normal user.
+The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live microphone processing requires PipeWire, `pw-cat` and its PulseAudio compatibility server. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
-For user installation after building:
+From a release archive, run `bin/logilux` or install as your normal user:
 
 ```sh
 sh scripts/install-user.sh
-~/.local/bin/ghub-linux
+~/.local/bin/logilux
 ```
 
-Use `--prefix /absolute/path` and `--binary /absolute/path/ghub-linux` for an isolated installation. Installation writes the binary, desktop entry, original icon and an optional user service unit. It does not enable a service, change device permissions or apply settings. Standard `~/.local` installations can optionally use `ghub-linux stop` followed by `systemctl --user enable --now ghub-linux.service`; the service is otherwise started on demand. Custom prefixes need their unit added to the user's systemd search path if desired.
+The installer adds the binary, desktop entry, original icon, license notices and optional user service unit. It does not enable startup, change permissions or apply device settings. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
+
+## Device settings and microphone effects
+
+Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
+
+On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, Stop and Start again to use edited settings. A Stop mic button stays in the header while processing is active.
+
+Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, in addition to audio-server/device latency. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
+
+Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
+
+Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.
+
+## Profiles, upgrades and diagnostics
+
+State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
+
+Logilux 0.4.0 uses database/profile schema3 and IPC4. Legacy profile schemas1/2 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
-# Close the GUI, then stop background playback/service before uninstalling.
-ghub-linux stop
-# Also disable the unit if you enabled it.
-systemctl --user disable --now ghub-linux.service
-sh scripts/install-user.sh --uninstall
+logilux --help
+logilux devices
+logilux doctor
+logilux probe
+logilux camera
+logilux profiles create Desktop
+logilux profiles list
+logilux profiles duplicate UUID "Game copy"
+logilux profiles persistent UUID
+logilux profiles persistent none
+logilux profiles export UUID > profile.json
+logilux profiles import profile.json
+logilux macros list
+logilux macros run UUID
+logilux macros stop
+logilux stop
 ```
 
-The release binary is built for this Linux x86-64 host, dynamically linked to system libraries; it is not a universal AppImage. Use `ldd target/release/ghub-linux` to inspect runtime dependencies on another distribution. No installer, JavaScript bundle, encrypted capsule or vendor artwork is shipped.
+Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 
-## Use
+To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. User data is preserved.
 
-Create a Desktop profile, choose your device, then read live settings. Edits remain in a draft until **Save profile**; **Apply to device** is a separate, explicit hardware operation. Hardware values shown after a read are last readings and do not continuously track the device.
+## Contributing
 
-PRO X 2 supports battery, sidetone, sleep timer and five-band onboard EQ. Applying EQ preserves the device's frequency/Q descriptors, writes active parameters and checks their getter response. Flash persistence is not implemented. Setter paths have protocol tests, but physical setting changes and acoustic equivalence have not been validated on this host.
-
-StreamCam exposes actual kernel-reported control ranges and available menu items. Manual controls remain inactive while their automatic mode is enabled. Change automatic mode, save/apply and read again before editing those manual controls. Reading camera controls does not capture video. Preview, HDR and stabilization are not implemented.
-
-Macros use Linux key codes. Save before playing, then use Stop to cancel. Playback needs access to `/dev/uinput`; a virtual keyboard is retained by the service between successful runs, with a cancellable startup grace period. Physical recording, physical button triggers, while-held playback and text/layout conversion remain unfinished. Tests use fake event sinks; actual desktop input injection has not been exercised. Device permission failures appear in diagnostics. This application does not install broad permission rules automatically.
-
-## Live microphone processing
-
-In the headset Acoustics page, expand Microphone processing, set high-pass (20–400 Hz), EQ, noise-gate and compressor parameters, and Save profile. Choose a microphone and press Start microphone processing. Select **G HUB Linux Microphone** as the input in your calling/recording app. Stop removes the virtual source; the existing default input is preserved. Save and restart processing to apply edited settings. This requires PipeWire, pw-cat and the PulseAudio compatibility server/module-pipe-source.
-
-This path processes actual PCM in Rust. It is not yet a Blue VO!CE or DTS-equivalent implementation. The first-order high-pass matches every captured native sample bit for fresh 48 kHz/stereo/60 Hz synthetic fixtures. It defaults off for existing profiles. Other cutoffs/channels follow recovered source; runtime smoothing and the remaining vendor chain are not yet matched. [Measurement details](docs/research/2026-12-07-native-dsp-reference.md). Playback spatial audio is separate unfinished work.
-
-When upgrading from0.1.0 or0.2.0, close its GUI, run the new binary's `stop` command, then open the new GUI. The client protects new voice settings from older background-service writers. Opening state in0.3.0 upgrades its database to version2; profile exports use schema2. Older builds refuse these files instead of discarding high-pass settings. Legacy schema1 profiles still import, with the filter disabled at60Hz. Back up the entire stopped state directory before upgrading if you need to return to an older build. Only explicit shutdown remains wire-compatible with the old service.
-
-## CLI and diagnostics
-
-```sh
-ghub-linux --help
-ghub-linux devices
-ghub-linux probe        # read-only PRO X 2 interrogation through the service
-ghub-linux camera       # read-only controls for the first detected camera
-ghub-linux doctor
-ghub-linux profiles create Desktop
-ghub-linux profiles list
-ghub-linux profiles duplicate UUID "Game copy"
-ghub-linux profiles persistent UUID
-ghub-linux profiles persistent none
-ghub-linux profiles status
-ghub-linux profiles export UUID > profile.json
-ghub-linux profiles import profile.json
-ghub-linux macros list
-ghub-linux macros run UUID
-ghub-linux macros stop
-ghub-linux stop
-```
-
-Add `--state-dir /absolute/private/directory` to isolate state. Discovery/diagnostics and live reads do not transmit setting changes. Opening a headset for reads still requires hidraw write access to send getter reports. A Windows 11 reference VM runs G HUB2026.8 with matching analyzed artifacts. PRO X2 pages have been inspected through temporary receiver passthrough; the receiver was returned to Linux. Hardware setting changes, firmware and full DSP equivalence still need acceptance.
-
-State defaults to `$XDG_STATE_HOME/ghub-linux`, or `~/.local/state/ghub-linux`. It contains SQLite `profiles.db`, WAL files, the owner-only socket and instance lock. The directory must be owned by you and mode0700. Profiles/macros are limited to 1 MiB per object and 8 MiB aggregate; oversized saves roll back. Updates use optimistic revisions to prevent stale windows overwriting saved work. Export individual profiles for portable backups; for a database backup, stop the service before copying the entire state directory. Uninstall preserves state.
-
-## Verify
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development, device reports and fixture provenance. Start with the [support matrix](docs/parity.md) and [roadmap](docs/superpowers/plans/2026-12-07-full-parity-next.md).
 
 ```sh
 cargo test --locked --all-features
 cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo fmt --check
+cargo fmt --all --check
+cargo test --release --locked --test highpass --test native_limiter
 ```
 
-See [protocol provenance](docs/research/protocols.md), [implementation progress](docs/progress.md) and [third-party notices](THIRD_PARTY_NOTICES.md). GPL-3.0-or-later; see LICENSE.
+Three additional PipeWire tests are opt-in and use synthetic sources only. No vendor executable, installer, UI bundle, encrypted depot, private research workspace or vendor artwork is distributed. Numerical preset/measurement data includes provenance. GPL-3.0-or-later; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -1,6 +1,6 @@
 # Third-party notices
 
-G HUB Linux is GPL-3.0-or-later; LICENSE contains the full GPLv3 text.
+Logilux is GPL-3.0-or-later; LICENSE contains the full GPLv3 text.
 
 Protocol reconstruction and the EQ serialization implementation were informed by:
 
@@ -12,3 +12,5 @@ Protocol reconstruction and the EQ serialization implementation were informed by
 The bundled packaging/dependency-licenses.txt preserves cached crate license and notice texts, authors and versions. Pinned Cargo.lock records Rust dependencies, each under its own published license. Direct dependencies include egui/eframe (MIT OR Apache-2.0), serde/serde_json (MIT OR Apache-2.0), thiserror (MIT OR Apache-2.0), uuid (MIT OR Apache-2.0), rusqlite (MIT), libc (MIT OR Apache-2.0), and the bundled SQLite engine (public domain). Preserve this source tree/Cargo.lock and the original dependency notices when redistributing builds.
 
 Logitech, G HUB, LIGHTSPEED, LIGHTSYNC, Blue VO!CE and other product names identify compatibility targets and remain their owners' marks. No vendor executable, artwork or UI bundle is included.
+
+Fira Sans regular and medium fonts are bundled under the SIL Open Font License1.1. Digitized data copyright2012–2018 The Mozilla Foundation, Telefonica S.A., Carrois Corporate GbR and bBox Type GmbH.; see assets/fonts/OFL.txt for the original full notice.

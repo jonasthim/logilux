@@ -13,7 +13,7 @@ impl Drop for Daemon {
 fn shipping_cli_creates_and_reloads_profile_without_database_seeding() {
     let t = tempfile::tempdir().unwrap();
     let state = t.path().join("state");
-    let binary = env!("CARGO_BIN_EXE_ghub-linux");
+    let binary = env!("CARGO_BIN_EXE_logilux");
     let mut daemon = Daemon(
         Command::new(binary)
             .arg("daemon")

@@ -1,0 +1,890 @@
+[
+  {
+    "id": "90e7c5d3-82c0-4df7-bfc5-a063b896c5cd",
+    "name": "Warm and Vintage",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -15,
+        "compressor_ratio": 8,
+        "compressor_pre_gain": 12,
+        "compressor_post_gain": 1,
+        "compressor_attack": 5,
+        "compressor_release": 130
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 60
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 125,
+          "gain": 7,
+          "q": 1
+        },
+        "mid_band_filter": {
+          "frequency": 850,
+          "gain": -6,
+          "q": 1.5
+        },
+        "high_band_filter": {
+          "frequency": 3500,
+          "gain": -2,
+          "q": 0.5
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 60,
+        "width": 1.5,
+        "max_attenuation": -10,
+        "attack": 0,
+        "release": 120,
+        "threshold": -15
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 3700,
+        "width": 3,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -20
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 5,
+        "release": 250,
+        "boost": 13
+      }
+    }
+  },
+  {
+    "id": "db6db25a-c440-4fdd-95d6-ec57251b8f0b",
+    "name": "Low Voice - Loud",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -20,
+        "compressor_ratio": 4,
+        "compressor_pre_gain": 2,
+        "compressor_post_gain": 5,
+        "compressor_attack": 100,
+        "compressor_release": 290
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 75
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 125,
+          "gain": 7,
+          "q": 0.5
+        },
+        "mid_band_filter": {
+          "frequency": 500,
+          "gain": -12,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 3000,
+          "gain": 3,
+          "q": 3.5
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 170,
+        "width": 1.5,
+        "max_attenuation": -20,
+        "attack": 0,
+        "release": 120,
+        "threshold": -15
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 3.25,
+        "max_attenuation": -16,
+        "attack": 5,
+        "release": 250,
+        "threshold": -26
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 5,
+        "release": 250,
+        "boost": 12
+      }
+    }
+  },
+  {
+    "id": "b4647e6b-9b1a-45a4-8e97-390ac2b2d37a",
+    "name": "Low Voice - Soft",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -20,
+        "compressor_ratio": 3,
+        "compressor_pre_gain": 5,
+        "compressor_post_gain": 4,
+        "compressor_attack": 100,
+        "compressor_release": 290
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 75
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 125,
+          "gain": 7,
+          "q": 0.5
+        },
+        "mid_band_filter": {
+          "frequency": 500,
+          "gain": -12,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 3000,
+          "gain": 3,
+          "q": 3.5
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 200,
+        "width": 1.75,
+        "max_attenuation": -25,
+        "attack": 0,
+        "release": 120,
+        "threshold": -35
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 3.25,
+        "max_attenuation": -16,
+        "attack": 5,
+        "release": 250,
+        "threshold": -26
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 5,
+        "release": 250,
+        "boost": 14
+      }
+    }
+  },
+  {
+    "id": "995747ee-3db8-4f54-89e7-98e28e446dc5",
+    "name": "High Voice - Soft",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -20,
+        "compressor_ratio": 3,
+        "compressor_pre_gain": 6,
+        "compressor_post_gain": 6,
+        "compressor_attack": 100,
+        "compressor_release": 290
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 85
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 150,
+          "gain": 6,
+          "q": 1
+        },
+        "mid_band_filter": {
+          "frequency": 600,
+          "gain": -12,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 7900,
+          "gain": 5,
+          "q": 1
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 140,
+        "width": 1.5,
+        "max_attenuation": -20,
+        "attack": 0,
+        "release": 120,
+        "threshold": -22
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 3.25,
+        "max_attenuation": -16,
+        "attack": 5,
+        "release": 250,
+        "threshold": -26
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 5,
+        "release": 250,
+        "boost": 15
+      }
+    }
+  },
+  {
+    "id": "6294d128-2a86-4871-b0fb-e177b02fe01e",
+    "name": "High Voice - Loud",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -20,
+        "compressor_ratio": 4,
+        "compressor_pre_gain": 3,
+        "compressor_post_gain": 6,
+        "compressor_attack": 100,
+        "compressor_release": 290
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 85
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 150,
+          "gain": 6,
+          "q": 1
+        },
+        "mid_band_filter": {
+          "frequency": 600,
+          "gain": -12,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 7900,
+          "gain": 5,
+          "q": 1
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 170,
+        "width": 1.5,
+        "max_attenuation": -20,
+        "attack": 0,
+        "release": 120,
+        "threshold": -15
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 3.25,
+        "max_attenuation": -16,
+        "attack": 5,
+        "release": 250,
+        "threshold": -26
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 5,
+        "release": 250,
+        "boost": 12
+      }
+    }
+  },
+  {
+    "id": "fb768942-f015-41b5-a85c-a8fd8325d01b",
+    "name": "FM",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -14,
+        "compressor_ratio": 12,
+        "compressor_pre_gain": 8,
+        "compressor_post_gain": 2,
+        "compressor_attack": 5,
+        "compressor_release": 250
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 80
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 150,
+          "gain": 8,
+          "q": 0.5
+        },
+        "mid_band_filter": {
+          "frequency": 500,
+          "gain": -12,
+          "q": 0.5
+        },
+        "high_band_filter": {
+          "frequency": 5850,
+          "gain": 12,
+          "q": 3
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 180,
+        "width": 1,
+        "max_attenuation": -42,
+        "attack": 0,
+        "release": 120,
+        "threshold": -25
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 4,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -17
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 3.5,
+        "release": 200,
+        "boost": 13
+      }
+    }
+  },
+  {
+    "id": "b7a62231-69c3-44a6-b836-7745bc308be2",
+    "name": "Crisp and Warm",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -14,
+        "compressor_ratio": 3,
+        "compressor_pre_gain": 3,
+        "compressor_post_gain": 5,
+        "compressor_attack": 150,
+        "compressor_release": 250
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 70
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 150,
+          "gain": 12,
+          "q": 2
+        },
+        "mid_band_filter": {
+          "frequency": 750,
+          "gain": -11,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 5500,
+          "gain": 2,
+          "q": 1
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 170,
+        "width": 2.25,
+        "max_attenuation": -27,
+        "attack": 0,
+        "release": 120,
+        "threshold": -25
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 4,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -17
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 4.9,
+        "release": 200,
+        "boost": 14
+      }
+    }
+  },
+  {
+    "id": "877499c0-28e1-4f87-acb5-afe6ff5a6618",
+    "name": "Classic Radio",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -25,
+        "compressor_ratio": 12,
+        "compressor_pre_gain": 10,
+        "compressor_post_gain": 5,
+        "compressor_attack": 55,
+        "compressor_release": 250
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 75
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 125,
+          "gain": 12,
+          "q": 0.5
+        },
+        "mid_band_filter": {
+          "frequency": 800,
+          "gain": -12,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 6000,
+          "gain": 5,
+          "q": 4
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 130,
+        "width": 3.25,
+        "max_attenuation": -29,
+        "attack": 0,
+        "release": 120,
+        "threshold": -27
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 4750,
+        "width": 3,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -29
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 2,
+        "release": 250,
+        "boost": 10
+      }
+    }
+  },
+  {
+    "id": "9f03cb06-738c-4676-a4f5-dee1f24fd429",
+    "name": "Broadcaster 2",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -20,
+        "compressor_ratio": 4,
+        "compressor_pre_gain": 8,
+        "compressor_post_gain": 2,
+        "compressor_attack": 100,
+        "compressor_release": 290
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 70
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 125,
+          "gain": 12,
+          "q": 1
+        },
+        "mid_band_filter": {
+          "frequency": 700,
+          "gain": -12,
+          "q": 1.5
+        },
+        "high_band_filter": {
+          "frequency": 7500,
+          "gain": 4,
+          "q": 2.5
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 170,
+        "width": 1.5,
+        "max_attenuation": -20,
+        "attack": 0,
+        "release": 120,
+        "threshold": -15
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 4,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -17
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 5,
+        "release": 250,
+        "boost": 10
+      }
+    }
+  },
+  {
+    "id": "c99c2242-ccb7-42bd-bca0-44ba5edd9312",
+    "name": "Broadcaster 1",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -20,
+        "compressor_ratio": 4,
+        "compressor_pre_gain": 8,
+        "compressor_post_gain": 2,
+        "compressor_attack": 100,
+        "compressor_release": 290
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 70
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 150,
+          "gain": 11,
+          "q": 0.5
+        },
+        "mid_band_filter": {
+          "frequency": 400,
+          "gain": -12,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 6200,
+          "gain": 8,
+          "q": 5
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 170,
+        "width": 1.5,
+        "max_attenuation": -20,
+        "attack": 0,
+        "release": 120,
+        "threshold": -15
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 4,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -17
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 5,
+        "release": 250,
+        "boost": 10
+      }
+    }
+  },
+  {
+    "id": "54ebb7d8-2653-45d1-b5a8-81927a034f86",
+    "name": "Bass Boost",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 5,
+        "bias": 2,
+        "max_attenuation": -10,
+        "release": 270
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -50,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -15,
+        "compressor_ratio": 8,
+        "compressor_pre_gain": 4,
+        "compressor_post_gain": 4,
+        "compressor_attack": 90,
+        "compressor_release": 150
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 60
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 100,
+          "gain": 11,
+          "q": 1
+        },
+        "mid_band_filter": {
+          "frequency": 500,
+          "gain": -12,
+          "q": 1.5
+        },
+        "high_band_filter": {
+          "frequency": 5650,
+          "gain": 10,
+          "q": 3.5
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 270,
+        "width": 1.5,
+        "max_attenuation": -25,
+        "attack": 0,
+        "release": 120,
+        "threshold": -20
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 5500,
+        "width": 4,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -17
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 0,
+        "release": 200,
+        "boost": 10
+      }
+    }
+  },
+  {
+    "id": "ebd30e81-c47e-4358-9735-d6aaccde9b80",
+    "name": "AM",
+    "settings": {
+      "noise_reduction": {
+        "enabled": true,
+        "sensitivity": 25,
+        "bias": 1.25,
+        "max_attenuation": -30,
+        "release": 130
+      },
+      "gating_compressor": {
+        "noise_gate_enabled": true,
+        "noise_gate_threshold": -55,
+        "noise_gate_max_attenuation": -20,
+        "noise_gate_attack": 5,
+        "noise_gate_release": 200,
+        "noise_gate_hold_time": 50,
+        "compressor_enabled": true,
+        "compressor_threshold": -15,
+        "compressor_ratio": 20,
+        "compressor_pre_gain": 5,
+        "compressor_post_gain": 8,
+        "compressor_attack": 0,
+        "compressor_release": 290
+      },
+      "high_pass_filter": {
+        "enabled": true,
+        "frequency": 100
+      },
+      "multi_band_eq": {
+        "enabled": true,
+        "low_band_filter": {
+          "frequency": 275,
+          "gain": -5,
+          "q": 0.5
+        },
+        "mid_band_filter": {
+          "frequency": 1300,
+          "gain": 6,
+          "q": 1
+        },
+        "high_band_filter": {
+          "frequency": 3500,
+          "gain": -12,
+          "q": 1.5
+        }
+      },
+      "de_popper": {
+        "enabled": true,
+        "frequency": 350,
+        "width": 1.5,
+        "max_attenuation": -60,
+        "attack": 0,
+        "release": 120,
+        "threshold": -50
+      },
+      "de_esser": {
+        "enabled": true,
+        "frequency": 4150,
+        "width": 4,
+        "max_attenuation": -20,
+        "attack": 5,
+        "release": 250,
+        "threshold": -24
+      },
+      "hard_limiter": {
+        "enabled": true,
+        "attack": 2.5,
+        "release": 200,
+        "boost": 14
+      }
+    }
+  }
+]

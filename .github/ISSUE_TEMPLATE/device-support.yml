@@ -1,0 +1,28 @@
+name: Device support
+description: Request a control or report what works on a specific Logitech device.
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Device and connection
+      description: Give the exact model and how it connects (USB cable, receiver or Bluetooth).
+    validations:
+      required: true
+  - type: input
+    id: usb-id
+    attributes:
+      label: USB vendor and product ID
+      description: If available, copy just the VID:PID shown by lsusb. For a wireless receiver, say which device it pairs with.
+      placeholder: "046d:xxxx"
+  - type: textarea
+    id: control
+    attributes:
+      label: Which operation do you need?
+      description: Describe the control you want to use, what the app detects, and any behavior you have observed.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and relevant diagnostics
+      description: Include the app version or commit, Linux distribution and kernel. For a permission error, include whether your user can read or write the affected hidraw node. Remove serial numbers, usernames and private paths.

@@ -1,13 +1,13 @@
-use ghub_linux::audio::parse_sinks;
+use logilux::audio::parse_sinks;
 
 #[test]
 fn microphone_inventory_distinguishes_monitors_and_our_virtual_source() {
-    let rows = ghub_linux::audio::parse_sources(br#"[{"name":"real-mic","description":"Headset"},{"name":"output.monitor"},{"name":"ghub_linux_microphone_test"}]"#).unwrap();
+    let rows = logilux::audio::parse_sources(br#"[{"name":"real-mic","description":"Headset"},{"name":"output.monitor"},{"name":"logilux_microphone_test"}]"#).unwrap();
     assert_eq!(rows.len(), 3);
     assert!(!rows[0].monitor && !rows[0].processed);
     assert!(rows[1].monitor);
     assert!(rows[2].processed);
-    assert!(ghub_linux::audio::parse_sources(br#"[{}]"#).is_err());
+    assert!(logilux::audio::parse_sources(br#"[{}]"#).is_err());
 }
 #[test]
 fn audio_inventory_reads_actual_channel_values() {

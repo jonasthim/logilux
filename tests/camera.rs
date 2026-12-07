@@ -1,4 +1,4 @@
-use ghub_linux::camera::CameraControl;
+use logilux::camera::CameraControl;
 fn control() -> CameraControl {
     CameraControl {
         id: 0x00980900,

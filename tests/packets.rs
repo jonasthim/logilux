@@ -1,4 +1,4 @@
-use ghub_linux::devices::centurion::*;
+use logilux::devices::centurion::*;
 #[test]
 fn battery_query_matches_independent_reference_vector() {
     let frames = encode_bridge(3, 2, 0, 1, &[]).unwrap();
@@ -54,7 +54,7 @@ fn oversized_bridge_payload_is_rejected() {
 
 #[test]
 fn timed_out_session_never_sends_a_followup_command() {
-    use ghub_linux::{
+    use logilux::{
         devices::transport::Transport,
         error::{Error, Result},
     };

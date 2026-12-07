@@ -34,7 +34,7 @@ pub fn parse_sources(json: &[u8]) -> Result<Vec<AudioSource>> {
                     .pointer("/properties/device.class")
                     .and_then(|v| v.as_str())
                     == Some("monitor");
-            let processed = name.starts_with("ghub_linux_microphone_");
+            let processed = name.starts_with("logilux_microphone_");
             let target = row
                 .pointer("/properties/node.name")
                 .and_then(|v| v.as_str())

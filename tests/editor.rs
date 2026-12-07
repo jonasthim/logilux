@@ -1,4 +1,4 @@
-use ghub_linux::{model::Profile, protocol::Snapshot, view_model::EditorState};
+use logilux::{model::Profile, protocol::Snapshot, view_model::EditorState};
 #[test]
 fn first_snapshot_opens_active_profile() {
     let a = Profile::new("A").unwrap();

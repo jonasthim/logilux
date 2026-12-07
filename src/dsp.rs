@@ -1,5 +1,7 @@
 //! Rust audio processing. Only the high-pass stage has captured native comparisons.
+pub mod bluevoice;
 mod highpass;
+pub mod native_limiter;
 use crate::error::{Error, Result};
 pub use highpass::{HighPass, HighPassConfig};
 pub const FREQUENCIES: [f64; 10] = [
@@ -7,6 +9,8 @@ pub const FREQUENCIES: [f64; 10] = [
 ];
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct VoiceConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blue_voice: Option<bluevoice::BlueVoiceSettings>,
     #[serde(default, skip_serializing_if = "HighPassConfig::is_legacy_default")]
     pub high_pass: HighPassConfig,
     pub eq: [f32; 10],
@@ -18,6 +22,7 @@ pub struct VoiceConfig {
 impl Default for VoiceConfig {
     fn default() -> Self {
         Self {
+            blue_voice: None,
             high_pass: HighPassConfig::default(),
             eq: [0.; 10],
             gate_db: -50.,
@@ -28,6 +33,7 @@ impl Default for VoiceConfig {
     }
 }
 pub struct VoiceStream {
+    blue_voice: Option<bluevoice::BlueVoiceStream>,
     high_pass: HighPass,
     equalizer: Equalizer,
     dynamics: VoiceProcessor,
@@ -36,6 +42,11 @@ pub struct VoiceStream {
 impl VoiceStream {
     pub fn new(config: &VoiceConfig) -> Result<Self> {
         Ok(Self {
+            blue_voice: config
+                .blue_voice
+                .as_ref()
+                .map(|settings| bluevoice::BlueVoiceStream::new(48000., settings))
+                .transpose()?,
             high_pass: HighPass::new(48000., 1, &config.high_pass)?,
             equalizer: Equalizer::new(48000., 1, config.eq)?,
             dynamics: VoiceProcessor::new(
@@ -62,6 +73,10 @@ impl VoiceStream {
         }
         if self.bypass {
             return Ok(data.to_vec());
+        }
+        if let Some(processor) = &mut self.blue_voice {
+            processor.process(&mut input)?;
+            return Ok(input.into_iter().flat_map(f32::to_le_bytes).collect());
         }
         self.high_pass.process(&mut input)?;
         let mut output = vec![0.; input.len()];

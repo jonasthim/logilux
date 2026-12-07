@@ -1,0 +1,66 @@
+{
+  "source": "synthetic-only fixtures captured from standalone DtsHardLimiter_API_V1 under reviewed namespace/Wine isolation; no microphone, vendor UI or hardware capture",
+  "dll_sha256": "21ab694f61b1558e092b5669c5564451065e9f3e81994e9c594562979763fc46",
+  "format": "float32 little endian, interleaved stereo, 48000 Hz, 2048 frames",
+  "configuration": {
+    "attack_ms": 5,
+    "release_ms": 250,
+    "boost_db": 0,
+    "channels": 2,
+    "rate": 48000,
+    "native_api_frames": 256,
+    "native_instance_bytes": 21120
+  },
+  "transform": "For each native API block: 256 left float32 words then 256 right words, transpose to interleaved L0 R0 L1 R1; no numeric conversion.",
+  "fixtures": {
+    "control_impulse-input.f32le": {
+      "sha256": "fca6bf00b8d52e5452be038fbfdfbfdd245d3e3b3b3b09e9705d980626bfefe1",
+      "source_file": ".analysis/dsp-reference/limiter-input-control_impulse.f32le",
+      "source_sha256": "df5b5098bdffdfad26749201a93fe99d8b2f8192536a93e549a88e8003d3e9ed"
+    },
+    "control_impulse-disabled.f32le": {
+      "sha256": "fca6bf00b8d52e5452be038fbfdfbfdd245d3e3b3b3b09e9705d980626bfefe1",
+      "source_file": ".analysis/dsp-reference/stage-limiter-disabled-output-control_impulse.f32le",
+      "source_sha256": "df5b5098bdffdfad26749201a93fe99d8b2f8192536a93e549a88e8003d3e9ed"
+    },
+    "control_impulse-enabled.f32le": {
+      "sha256": "d52cc148e315d09708268791bc6237cdaaaf231eca0213962198524e6c3136ef",
+      "source_file": ".analysis/dsp-reference/stage-limiter-enabled-output-control_impulse.f32le",
+      "source_sha256": "83df7e7fe0bf94354cb653ef3b6b71d1735f69652916a9b55e1a6518c21aafd6"
+    },
+    "linked_step-input.f32le": {
+      "sha256": "257b67fd54004f0d5e53aaa0f07b76ff19f399376f342e8b70b541faf2e374a8",
+      "source_file": ".analysis/dsp-reference/limiter-input-linked_step.f32le",
+      "source_sha256": "710c7e4001793e608e8269d766997e979cd4292d9fca7bd97a0a6a91fa811f50"
+    },
+    "linked_step-disabled.f32le": {
+      "sha256": "257b67fd54004f0d5e53aaa0f07b76ff19f399376f342e8b70b541faf2e374a8",
+      "source_file": ".analysis/dsp-reference/stage-limiter-disabled-output-linked_step.f32le",
+      "source_sha256": "710c7e4001793e608e8269d766997e979cd4292d9fca7bd97a0a6a91fa811f50"
+    },
+    "linked_step-enabled.f32le": {
+      "sha256": "ec6bdcf13e8f8999fdd8b7e9db85a8ffba17570107dd67f97ada15f468c156ec",
+      "source_file": ".analysis/dsp-reference/stage-limiter-enabled-output-linked_step.f32le",
+      "source_sha256": "ef4417e4e9d0b41cbcfea00951c7f8954a7ba3897ebc7caf0688ffc831d8c404"
+    },
+    "overload_tone-input.f32le": {
+      "sha256": "810fd4b83c9bcc2d0881961489caa9f4b7bd9edd4f39b870aab28a2ba218d164",
+      "source_file": ".analysis/dsp-reference/limiter-input-overload_tone.f32le",
+      "source_sha256": "44fff4b295bbef085c4b0bc5174e078eb693924055526c3bca493296d6990c17"
+    },
+    "overload_tone-disabled.f32le": {
+      "sha256": "810fd4b83c9bcc2d0881961489caa9f4b7bd9edd4f39b870aab28a2ba218d164",
+      "source_file": ".analysis/dsp-reference/stage-limiter-disabled-output-overload_tone.f32le",
+      "source_sha256": "44fff4b295bbef085c4b0bc5174e078eb693924055526c3bca493296d6990c17"
+    },
+    "overload_tone-enabled.f32le": {
+      "sha256": "cec4b1962788395fa8d6d55b225e541ec9b467974ed7ec0df262a05a5c60bcde",
+      "source_file": ".analysis/dsp-reference/stage-limiter-enabled-output-overload_tone.f32le",
+      "source_sha256": "195c513c9ffae9a031306544fe59440a0b381dba19c58bd265bfc65e95c6964c"
+    }
+  },
+  "captures": {
+    "disabled": "9c737bd9a6aa3f35ec731184362912792b767d4dcd83e093cc5743cf7245492a",
+    "enabled": "39e2440a2b1c1b82cae35929460927f94e385e4d1b2d2be7a2410498f66c5dba"
+  }
+}

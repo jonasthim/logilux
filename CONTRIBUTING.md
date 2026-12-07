@@ -1,0 +1,49 @@
+# Contributing to Logilux
+
+Device reports, reproducible bugs, original Rust patches and test fixtures all help. For a device report, start with the feature you need and the exact model and connection you use. The [feature ledger](docs/parity.md) records which operations have been tested.
+
+## Run a development build
+
+Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the system build dependencies and compile the app.
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential pkg-config libgl-dev libwayland-dev \
+  libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+cargo build --locked --all-features
+```
+
+In a desktop session, use a temporary private directory to keep development profiles and the service socket separate from your installed copy. Run both commands as your normal user. The second command stops the background service after you close the window.
+
+```sh
+dev_state=$(mktemp -d)
+./target/debug/logilux gui --state-dir "$dev_state"
+./target/debug/logilux stop --state-dir "$dev_state"
+```
+
+Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone processing**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
+
+## Test a change
+
+Run the tests for the path you changed. CI uses the following commands. The optimized high-pass test checks every captured sample bit against the reference fixtures.
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo test --release --locked --test highpass
+```
+
+If you change microphone routing, you can exercise it locally in a PipeWire session with `pw-cat`, `pactl` and the PulseAudio compatibility server. These opt-in tests run sequentially, create temporary virtual audio devices and use generated PCM.
+
+```sh
+cargo test --locked --test voice_route -- --ignored --test-threads=1
+```
+
+## Submit evidence with your change
+
+In the pull request, describe the user-visible change, how you tested it and what still needs hardware confirmation. For device controls, distinguish discovery, a successful getter, a setter with readback, and persistence after reconnect. A catalogue entry identifies a model. Claiming support for a setter or firmware operation requires evidence for that operation on the relevant hardware. Update the feature ledger when the evidence changes.
+
+For protocol and DSP work, link the public source and revision used to derive the behavior. For synthetic numerical fixtures, include their provenance, input format, parameters and expected output. State which cases were measured and which were inferred from source. The [high-pass fixture notes](tests/fixtures/highpass/README.md) show how to document the boundary.
+
+Submit code and materials you can distribute under the project's [GPL-3.0-or-later license](LICENSE). Keep vendor installers, native vendor binaries, extracted artwork, credentials and private research inputs out of issues, pull requests and their attachments. A short redacted observation or a reproducible synthetic measurement is usually enough.

@@ -1,4 +1,4 @@
-use ghub_linux::{
+use logilux::{
     error::{Error, Result},
     macros::*,
     model::*,

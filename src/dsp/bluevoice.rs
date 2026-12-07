@@ -1,0 +1,310 @@
+//! Independent Rust voice processing for recovered PRO X 2 preset parameters.
+//! The reused high-pass and default limiter have captured native comparisons.
+//! Other stages are original algorithms; the full chain is not native-verified.
+mod dynamics;
+mod filters;
+mod noise;
+use super::native_limiter::{NativeLimiterConfig, NativeLimiterStream};
+use super::{HighPass, HighPassConfig};
+use crate::error::{Error, Result};
+use dynamics::{BandReducer, Compressor, Gate};
+use filters::VoiceEq;
+use noise::NoiseReducer;
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HighPassSettings {
+    pub enabled: bool,
+    pub frequency: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EqBand {
+    pub frequency: f32,
+    pub gain: f32,
+    pub q: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MultiBandEqSettings {
+    pub enabled: bool,
+    pub low_band_filter: EqBand,
+    pub mid_band_filter: EqBand,
+    pub high_band_filter: EqBand,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NoiseReductionSettings {
+    pub enabled: bool,
+    pub sensitivity: f32,
+    pub bias: f32,
+    pub max_attenuation: f32,
+    pub release: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GatingCompressorSettings {
+    pub noise_gate_enabled: bool,
+    pub noise_gate_threshold: f32,
+    pub noise_gate_max_attenuation: f32,
+    pub noise_gate_attack: f32,
+    pub noise_gate_release: f32,
+    pub noise_gate_hold_time: f32,
+    pub compressor_enabled: bool,
+    pub compressor_threshold: f32,
+    pub compressor_ratio: f32,
+    pub compressor_pre_gain: f32,
+    pub compressor_post_gain: f32,
+    pub compressor_attack: f32,
+    pub compressor_release: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BandCompressorSettings {
+    pub enabled: bool,
+    pub frequency: f32,
+    pub width: f32,
+    pub max_attenuation: f32,
+    pub attack: f32,
+    pub release: f32,
+    pub threshold: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HardLimiterSettings {
+    pub enabled: bool,
+    pub attack: f32,
+    pub release: f32,
+    pub boost: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BlueVoiceSettings {
+    pub high_pass_filter: HighPassSettings,
+    pub multi_band_eq: MultiBandEqSettings,
+    pub noise_reduction: NoiseReductionSettings,
+    pub gating_compressor: GatingCompressorSettings,
+    pub de_popper: BandCompressorSettings,
+    pub de_esser: BandCompressorSettings,
+    pub hard_limiter: HardLimiterSettings,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VoicePreset {
+    pub id: String,
+    pub name: String,
+    pub settings: BlueVoiceSettings,
+}
+pub fn presets() -> &'static [VoicePreset] {
+    static PRESETS: OnceLock<Vec<VoicePreset>> = OnceLock::new();
+    PRESETS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../assets/bluevoice/pro-x2-presets.json"))
+            .expect("bundled recovered voice presets must remain valid")
+    })
+}
+
+impl BlueVoiceSettings {
+    /// Validate recovered UI ranges, including disabled stages. These are not
+    /// assertions about the native library's validator or algorithm semantics.
+    pub fn validate(&self) -> Result<()> {
+        fn range(name: &str, value: f32, min: f32, max: f32) -> Result<()> {
+            if !value.is_finite() || !(min..=max).contains(&value) {
+                return Err(Error::Protocol(format!(
+                    "Invalid Blue VO!CE {name}: expected {min}..={max}"
+                )));
+            }
+            Ok(())
+        }
+        range(
+            "high_pass_filter.frequency",
+            self.high_pass_filter.frequency,
+            20.,
+            400.,
+        )?;
+        let eq = &self.multi_band_eq;
+        for (name, band, low, high) in [
+            ("low_band_filter", &eq.low_band_filter, 5., 500.),
+            ("mid_band_filter", &eq.mid_band_filter, 400., 5000.),
+            ("high_band_filter", &eq.high_band_filter, 1000., 12000.),
+        ] {
+            range(&format!("{name}.frequency"), band.frequency, low, high)?;
+            range(&format!("{name}.gain"), band.gain, -12., 12.)?;
+            range(&format!("{name}.q"), band.q, 0.5, 10.)?;
+        }
+        let nr = &self.noise_reduction;
+        range("noise_reduction.sensitivity", nr.sensitivity, 0., 40.)?;
+        range("noise_reduction.bias", nr.bias, 0., 5.)?;
+        range(
+            "noise_reduction.max_attenuation",
+            nr.max_attenuation,
+            -60.,
+            0.,
+        )?;
+        range("noise_reduction.release", nr.release, 0., 1000.)?;
+        let g = &self.gating_compressor;
+        for (name, value, low, high) in [
+            ("noise_gate_threshold", g.noise_gate_threshold, -80., -6.),
+            (
+                "noise_gate_max_attenuation",
+                g.noise_gate_max_attenuation,
+                -60.,
+                0.,
+            ),
+            ("noise_gate_attack", g.noise_gate_attack, 0., 200.),
+            ("noise_gate_release", g.noise_gate_release, 50., 1000.),
+            ("noise_gate_hold_time", g.noise_gate_hold_time, 0., 200.),
+            ("compressor_threshold", g.compressor_threshold, -40., 0.),
+            ("compressor_ratio", g.compressor_ratio, 1., 20.),
+            ("compressor_pre_gain", g.compressor_pre_gain, -12., 12.),
+            ("compressor_post_gain", g.compressor_post_gain, -12., 12.),
+            ("compressor_attack", g.compressor_attack, 0., 200.),
+            ("compressor_release", g.compressor_release, 50., 1000.),
+        ] {
+            range(name, value, low, high)?;
+        }
+        for (name, band, low, high) in [
+            ("de_popper", &self.de_popper, 60., 1000.),
+            ("de_esser", &self.de_esser, 1000., 10000.),
+        ] {
+            range(&format!("{name}.frequency"), band.frequency, low, high)?;
+            range(&format!("{name}.width"), band.width, 0.25, 20.)?;
+            range(
+                &format!("{name}.max_attenuation"),
+                band.max_attenuation,
+                -60.,
+                0.,
+            )?;
+            range(&format!("{name}.attack"), band.attack, 0., 200.)?;
+            range(&format!("{name}.release"), band.release, 20., 1000.)?;
+            range(&format!("{name}.threshold"), band.threshold, -50., 0.)?;
+        }
+        range("hard_limiter.boost", self.hard_limiter.boost, -20., 20.)?;
+        range("hard_limiter.attack", self.hard_limiter.attack, 0., 10.)?;
+        range("hard_limiter.release", self.hard_limiter.release, 10., 500.)?;
+        Ok(())
+    }
+}
+
+/// Mono 48 kHz processing. Noise reduction adds 512 samples of latency and the
+/// limiter adds 160 (128 core + 32 adapter). Both enabled total 672 samples / 14
+/// ms. Disabled stages add no latency. State follows samples, never caller read
+/// boundaries. No device or audio-server I/O occurs.
+pub struct BlueVoiceStream {
+    high_pass: HighPass,
+    equalizer: VoiceEq,
+    noise: Option<NoiseReducer>,
+    gate: Option<Gate>,
+    compressor: Option<Compressor>,
+    de_popper: Option<BandReducer>,
+    de_esser: Option<BandReducer>,
+    limiter: Option<NativeLimiterStream>,
+    active: bool,
+}
+impl BlueVoiceStream {
+    pub fn new(rate: f32, settings: &BlueVoiceSettings) -> Result<Self> {
+        settings.validate()?;
+        if rate != 48000. {
+            return Err(Error::Protocol(
+                "Blue VO!CE processing requires mono 48000 Hz PCM".into(),
+            ));
+        }
+        let s = settings;
+        Ok(Self {
+            high_pass: HighPass::new(
+                rate,
+                1,
+                &HighPassConfig {
+                    enabled: s.high_pass_filter.enabled,
+                    cutoff_hz: s.high_pass_filter.frequency,
+                },
+            )?,
+            equalizer: VoiceEq::new(rate, &s.multi_band_eq),
+            noise: s
+                .noise_reduction
+                .enabled
+                .then(|| NoiseReducer::new(rate, &s.noise_reduction)),
+            gate: s
+                .gating_compressor
+                .noise_gate_enabled
+                .then(|| Gate::new(rate, &s.gating_compressor)),
+            compressor: s
+                .gating_compressor
+                .compressor_enabled
+                .then(|| Compressor::new(rate, &s.gating_compressor)),
+            de_popper: s
+                .de_popper
+                .enabled
+                .then(|| BandReducer::new(rate, &s.de_popper)),
+            de_esser: s
+                .de_esser
+                .enabled
+                .then(|| BandReducer::new(rate, &s.de_esser)),
+            limiter: s
+                .hard_limiter
+                .enabled
+                .then(|| {
+                    NativeLimiterStream::new(
+                        rate,
+                        &NativeLimiterConfig {
+                            enabled: true,
+                            attack_ms: s.hard_limiter.attack,
+                            release_ms: s.hard_limiter.release,
+                            boost_db: s.hard_limiter.boost,
+                        },
+                    )
+                })
+                .transpose()?,
+            active: s.high_pass_filter.enabled
+                || s.multi_band_eq.enabled
+                || s.noise_reduction.enabled
+                || s.gating_compressor.noise_gate_enabled
+                || s.gating_compressor.compressor_enabled
+                || s.de_popper.enabled
+                || s.de_esser.enabled
+                || s.hard_limiter.enabled,
+        })
+    }
+    pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
+        // Validate the entire read before mutating PCM or any stage history.
+        if samples.iter().any(|x| !x.is_finite()) {
+            return Err(Error::Protocol(
+                "Blue VO!CE PCM contains non-finite samples".into(),
+            ));
+        }
+        if !self.active {
+            return Ok(());
+        }
+        self.high_pass.process(samples)?;
+        for sample in samples {
+            let mut x = self.equalizer.sample(f64::from(sample.clamp(-1., 1.)));
+            if let Some(stage) = &mut self.noise {
+                x = stage.sample(x);
+            }
+            if let Some(stage) = &mut self.gate {
+                x = stage.sample(x);
+            }
+            if let Some(stage) = &mut self.compressor {
+                x = stage.sample(x);
+            }
+            if let Some(stage) = &mut self.de_popper {
+                x = stage.sample(x);
+            }
+            if let Some(stage) = &mut self.de_esser {
+                x = stage.sample(x);
+            }
+            if let Some(stage) = &mut self.limiter {
+                // This application bound protects the limiter's accepted input
+                // domain after potentially boosted effects; it is not a claim
+                // about the vendor full-chain normalization policy.
+                let mut limited = [x.clamp(-16., 16.) as f32];
+                stage.process(&mut limited)?;
+                x = f64::from(limited[0]);
+            }
+            // Bound enabled chains even when the optional limiter is disabled.
+            *sample = x.clamp(-1., 1.) as f32;
+        }
+        Ok(())
+    }
+}

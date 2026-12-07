@@ -1,4 +1,4 @@
-use ghub_linux::{
+use logilux::{
     client::{Client, ensure_service},
     error::{Error, Result},
     protocol::{Request, Response},
@@ -20,16 +20,16 @@ fn state_directory() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
         let path = PathBuf::from(path);
         if path.is_absolute() {
-            return Ok(path.join("ghub-linux"));
+            return Ok(path.join("logilux"));
         }
     }
     let home = std::env::var_os("HOME").ok_or_else(|| {
         Error::Unavailable("Set HOME or XDG_STATE_HOME to a private state location".into())
     })?;
-    Ok(PathBuf::from(home).join(".local/state/ghub-linux"))
+    Ok(PathBuf::from(home).join(".local/state/logilux"))
 }
 extern "C" fn terminate(_signal: libc::c_int) {
-    ghub_linux::service::TERMINATE.store(true, Ordering::Relaxed);
+    logilux::service::TERMINATE.store(true, Ordering::Relaxed);
 }
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,7 +44,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "G HUB Linux\n\nUsage: ghub-linux [gui|daemon|devices|probe|camera|doctor|profiles|macros|stop] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|camera|doctor|profiles|macros|stop] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             // SAFETY: the handler only stores to a lock-free atomic flag.
@@ -52,29 +52,28 @@ fn run() -> Result<()> {
                 libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t);
                 libc::signal(libc::SIGINT, terminate as *const () as libc::sighandler_t);
             }
-            ghub_linux::service::Service::bind(&state)?
-                .run_until(Arc::new(AtomicBool::new(false)))?;
+            logilux::service::Service::bind(&state)?.run_until(Arc::new(AtomicBool::new(false)))?;
         }
         "devices" => println!(
             "{}",
-            serde_json::to_string_pretty(&ghub_linux::devices::discover(std::path::Path::new(
+            serde_json::to_string_pretty(&logilux::devices::discover(std::path::Path::new(
                 "/sys"
             )))?
         ),
         "camera" => {
-            let devices = ghub_linux::devices::discover(std::path::Path::new("/sys"));
+            let devices = logilux::devices::discover(std::path::Path::new("/sys"));
             let device = devices
                 .iter()
                 .find(|d| d.kind == "CAMERA")
                 .ok_or_else(|| Error::Unavailable("No camera detected".into()))?;
-            let node = ghub_linux::camera::find_node(device)?;
+            let node = logilux::camera::find_node(device)?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&ghub_linux::camera::controls(&node)?)?
+                serde_json::to_string_pretty(&logilux::camera::controls(&node)?)?
             );
         }
         "probe" => {
-            let devices = ghub_linux::devices::discover(std::path::Path::new("/sys"));
+            let devices = logilux::devices::discover(std::path::Path::new("/sys"));
             let device = devices
                 .iter()
                 .find(|d| d.usb_id == "046d:0af7" && args.get(1).is_none_or(|id| id == &d.id))
@@ -91,11 +90,11 @@ fn run() -> Result<()> {
             }
         }
         "doctor" => {
-            let audio = ghub_linux::audio::sinks();
+            let audio = logilux::audio::sinks();
             println!(
                 "{}",
                 serde_json::to_string_pretty(
-                    &serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"state_directory":state,"service_socket_present":state.join("service.sock").exists(),"uinput_present":std::path::Path::new("/dev/uinput").exists(),"devices":ghub_linux::devices::discover(std::path::Path::new("/sys")),"audio":match audio{Ok(s)=>serde_json::json!({"outputs":s}),Err(e)=>serde_json::json!({"error":e.to_string()})}})
+                    &serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"state_directory":state,"service_socket_present":state.join("service.sock").exists(),"uinput_present":std::path::Path::new("/dev/uinput").exists(),"devices":logilux::devices::discover(std::path::Path::new("/sys")),"audio":match audio{Ok(s)=>serde_json::json!({"outputs":s}),Err(e)=>serde_json::json!({"error":e.to_string()})}})
                 )?
             );
         }
@@ -130,7 +129,7 @@ fn run() -> Result<()> {
                     "create" => {
                         let name = args.get(2..).unwrap_or_default().join(" ");
                         Request::SaveProfile {
-                            profile: ghub_linux::model::Profile::new(&name)?,
+                            profile: logilux::model::Profile::new(&name)?,
                             expected_revision: 0,
                         }
                     }
@@ -185,7 +184,7 @@ fn run() -> Result<()> {
         }
         "gui" => {
             #[cfg(feature = "desktop")]
-            ghub_linux::desktop::run(state)?;
+            logilux::desktop::run(state)?;
             #[cfg(not(feature = "desktop"))]
             return Err(Error::Unavailable(
                 "This build excludes the desktop feature".into(),
@@ -193,7 +192,7 @@ fn run() -> Result<()> {
         }
         _ => {
             return Err(Error::Protocol(
-                "Unknown command; run ghub-linux --help".into(),
+                "Unknown command; run logilux --help".into(),
             ));
         }
     }

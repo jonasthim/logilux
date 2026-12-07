@@ -1,4 +1,4 @@
-use ghub_linux::{
+use logilux::{
     client::Client,
     model::Profile,
     protocol::{Request, Response},
@@ -96,7 +96,7 @@ fn oversized_and_malformed_requests_do_not_kill_service() {
     assert!(raw.read(&mut b).unwrap() > 0);
     drop(raw);
     let mut raw = UnixStream::connect(t.path().join("service.sock")).unwrap();
-    let _ = raw.write_all(&vec![b'x'; ghub_linux::protocol::MAX_MESSAGE + 1]);
+    let _ = raw.write_all(&vec![b'x'; logilux::protocol::MAX_MESSAGE + 1]);
     drop(raw);
     assert!(Client::new(t.path()).request(Request::Snapshot).is_ok());
     stop.store(true, Ordering::Relaxed);
@@ -129,7 +129,7 @@ fn multiple_large_profiles_remain_loadable_through_the_socket() {
         for code in 1..=80 {
             profile
                 .bindings
-                .insert(code, ghub_linux::model::Assignment::Text("a".repeat(8192)));
+                .insert(code, logilux::model::Assignment::Text("a".repeat(8192)));
         }
         assert!(
             client
@@ -151,7 +151,7 @@ fn multiple_large_profiles_remain_loadable_through_the_socket() {
 
 #[test]
 fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_fail() {
-    use ghub_linux::{
+    use logilux::{
         model::DeviceSettings,
         protocol::{WireRequest, WireResponse},
     };
@@ -167,6 +167,8 @@ fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_f
     let mut json = serde_json::to_value(profile).unwrap();
     json["devices"]["headset"]["voice"]["high_pass"] =
         serde_json::json!({"enabled": true, "cutoff_hz": 135.});
+    let blue = serde_json::to_value(&logilux::dsp::bluevoice::presets()[0].settings).unwrap();
+    json["devices"]["headset"]["voice"]["blue_voice"] = blue.clone();
     let profile: Profile = serde_json::from_value(json).unwrap();
     let id = profile.id;
     let expected = serde_json::json!({"enabled": true, "cutoff_hz": 135.});
@@ -217,7 +219,7 @@ fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_f
         };
         let current = before.profiles.iter().find(|p| p.id == id).unwrap();
         let mut stale = serde_json::to_value(WireRequest {
-            version: 2,
+            version: 3,
             id: 8,
             request: Request::SaveProfile {
                 profile: current.clone(),
@@ -246,6 +248,10 @@ fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_f
         assert!(response.result.is_err(), "old writer was accepted");
         for id in &ids {
             let p = after.profiles.iter().find(|p| p.id == *id).unwrap();
+            assert_eq!(
+                serde_json::to_value(p).unwrap()["devices"]["headset"]["voice"]["blue_voice"],
+                blue
+            );
             assert_eq!(
                 serde_json::to_value(p).unwrap()["devices"]["headset"]["voice"]["high_pass"],
                 expected

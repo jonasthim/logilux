@@ -1,4 +1,4 @@
-use ghub_linux::dsp::*;
+use logilux::dsp::*;
 
 #[test]
 fn voice_stream_config_and_pcm_frames_are_validated() {
@@ -100,7 +100,7 @@ fn voice_gate_and_compressor_have_measurable_effect() {
 
 #[test]
 fn boosted_large_finite_input_cannot_overflow_output() {
-    let mut eq = ghub_linux::dsp::Equalizer::new(48000., 1, [12.; 10]).unwrap();
+    let mut eq = logilux::dsp::Equalizer::new(48000., 1, [12.; 10]).unwrap();
     let input = vec![f32::MAX; 1024];
     let mut output = vec![0.; input.len()];
     eq.process(&input, &mut output).unwrap();
@@ -192,4 +192,65 @@ fn invalid_saved_cutoff_is_rejected_even_with_processing_bypassed() {
         let config: VoiceConfig = serde_json::from_value(json).unwrap();
         assert!(VoiceStream::new(&config).is_err());
     }
+}
+
+#[test]
+fn full_voice_preset_runs_as_one_chain_and_survives_json() {
+    use logilux::dsp::bluevoice::{BlueVoiceStream, presets};
+    let settings = presets()
+        .iter()
+        .find(|p| p.name == "Broadcaster 1")
+        .unwrap()
+        .settings
+        .clone();
+    let mut json = serde_json::to_value(VoiceConfig {
+        eq: [12.; 10],
+        ratio: 20.,
+        ..Default::default()
+    })
+    .unwrap();
+    json["blue_voice"] = serde_json::to_value(&settings).unwrap();
+    let config: VoiceConfig = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&config).unwrap()["blue_voice"],
+        json["blue_voice"]
+    );
+    let mut expected: Vec<f32> = (0..8192)
+        .map(|i| (i as f32 * std::f32::consts::TAU * 1000. / 48000.).sin() * 0.1)
+        .collect();
+    let raw: Vec<_> = expected.iter().flat_map(|x| x.to_le_bytes()).collect();
+    BlueVoiceStream::new(48000., &settings)
+        .unwrap()
+        .process(&mut expected)
+        .unwrap();
+    let mut stream = VoiceStream::new(&config).unwrap();
+    let mut actual = vec![];
+    for chunk in raw.chunks(148) {
+        actual.extend(stream.process_pcm(chunk).unwrap());
+    }
+    let wanted: Vec<_> = expected.iter().flat_map(|x| x.to_le_bytes()).collect();
+    assert!(
+        actual == wanted,
+        "Full preset was skipped or legacy DSP also ran"
+    );
+    json["bypass"] = true.into();
+    let mut bypass = VoiceStream::new(&serde_json::from_value(json).unwrap()).unwrap();
+    let signed: Vec<_> = [-0.0f32, 0., f32::MAX, -0.25]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    assert_eq!(bypass.process_pcm(&signed).unwrap(), signed);
+}
+#[test]
+fn invalid_full_voice_config_is_rejected_before_bypassed_stream_starts() {
+    let mut json = serde_json::to_value(VoiceConfig {
+        bypass: true,
+        ..Default::default()
+    })
+    .unwrap();
+    json["blue_voice"] =
+        serde_json::to_value(&logilux::dsp::bluevoice::presets()[0].settings).unwrap();
+    json["blue_voice"]["high_pass_filter"]["frequency"] = 0.into();
+    let config: VoiceConfig = serde_json::from_value(json).unwrap();
+    assert!(VoiceStream::new(&config).is_err());
 }

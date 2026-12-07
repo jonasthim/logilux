@@ -1,4 +1,4 @@
-use ghub_linux::devices::discover;
+use logilux::devices::discover;
 use std::fs;
 fn node(root: &std::path::Path, name: &str, id: &str, label: &str, phys: &str) {
     let p = root.join("class/hidraw").join(name).join("device");

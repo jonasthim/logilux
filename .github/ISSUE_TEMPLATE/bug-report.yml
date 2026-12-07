@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a problem with an existing feature.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: App version and environment
+      description: Give the release or commit and Linux distribution. For desktop or audio bugs, include the display session or audio server if known.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with the profile or device state needed to see the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Describe the result you expected and what actually happened. Include the exact error text if available.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Relevant device or diagnostic details
+      description: For a hardware issue, the model, connection and USB VID:PID are useful. Share only relevant, redacted output. Omit serial numbers, credentials and private paths.

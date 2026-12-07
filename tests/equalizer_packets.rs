@@ -1,4 +1,4 @@
-use ghub_linux::devices::centurion::*;
+use logilux::devices::centurion::*;
 fn bytes(text: &str) -> Vec<u8> {
     text.split_whitespace()
         .map(|s| u8::from_str_radix(s, 16).unwrap())
