@@ -1,0 +1,595 @@
+//! Feature adapters shared across HID++2 devices; all setters require discovery.
+use super::{
+    ApplyReport,
+    hidpp::{Feature, Hidpp, malformed},
+    transport::Transport,
+};
+use crate::{
+    error::{Error, Result},
+    model::{DeviceSettings, Lighting, LightingEffect},
+};
+use serde::{Deserialize, Serialize};
+
+fn need(bytes: &[u8], length: usize) -> Result<()> {
+    if bytes.len() < length {
+        Err(malformed("Incomplete HID++ feature response"))
+    } else {
+        Ok(())
+    }
+}
+fn word(bytes: &[u8], offset: usize) -> Result<u16> {
+    need(bytes, offset + 2)?;
+    Ok(u16::from_be_bytes([bytes[offset], bytes[offset + 1]]))
+}
+fn unavailable(message: &str) -> Error {
+    Error::Unavailable(message.into())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Battery {
+    pub percent: Option<u8>,
+    pub charging: bool,
+    pub level: Option<u8>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DpiState {
+    pub current: u16,
+    pub default: u16,
+    pub values: Vec<u16>,
+    pub sensor_count: u8,
+    pub extended: bool,
+    pub y_current: Option<u16>,
+    pub y_values: Vec<u16>,
+    pub lift_off_distance: Option<u8>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RateState {
+    pub current: u16,
+    pub values: Vec<u16>,
+    pub extended: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ZoneEffect {
+    pub index: u8,
+    pub id: u16,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LightingZone {
+    pub index: u8,
+    pub location: u16,
+    pub effects: Vec<ZoneEffect>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LightingState {
+    pub feature_id: u16,
+    pub readable: bool,
+    pub zones: Vec<LightingZone>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct HidppState {
+    pub identity: Option<String>,
+    pub name: Option<String>,
+    pub battery: Option<Battery>,
+    pub dpi: Option<DpiState>,
+    pub report_rate: Option<RateState>,
+    pub lighting: Option<LightingState>,
+    pub onboard_mode: Option<u8>,
+}
+
+/// Zero terminates the list. E000+step denotes a range ending at the next word.
+pub fn parse_dpi_list(bytes: &[u8]) -> Result<Vec<u16>> {
+    let mut values = Vec::new();
+    let mut offset = 0;
+    while offset + 1 < bytes.len() {
+        let value = word(bytes, offset)?;
+        offset += 2;
+        if value == 0 {
+            break;
+        }
+        if value & 0xe000 == 0xe000 {
+            let step = value & 0x1fff;
+            let end = word(bytes, offset)?;
+            offset += 2;
+            let start = *values
+                .last()
+                .ok_or_else(|| malformed("DPI range has no starting value"))?;
+            if step == 0 || end <= start || end >= 0xe000 {
+                return Err(malformed("Invalid DPI range"));
+            }
+            let mut n = u32::from(start) + u32::from(step);
+            while n <= u32::from(end) {
+                values.push(n as u16);
+                n += u32::from(step);
+            }
+        } else {
+            values.push(value);
+        }
+        if values.len() > 65535 {
+            return Err(malformed("DPI list exceeds supported size"));
+        }
+    }
+    values.sort_unstable();
+    values.dedup();
+    if values.is_empty() {
+        return Err(malformed("Device advertised no DPI values"));
+    }
+    Ok(values)
+}
+
+impl<T: Transport> Hidpp<T> {
+    pub fn identity(&mut self) -> Result<Option<String>> {
+        let Some(f) = self.feature(3)? else {
+            return Ok(None);
+        };
+        let data = self.request(f.index, 0, &[])?;
+        need(&data, 13)?;
+        if data[1..5].iter().all(|n| *n == 0) {
+            return Ok(None);
+        }
+        let key = data[1..5]
+            .iter()
+            .chain(data[7..13].iter())
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Ok(Some(key))
+    }
+    pub fn device_name(&mut self) -> Result<Option<String>> {
+        let Some(f) = self.feature(5)? else {
+            return Ok(None);
+        };
+        let reply = self.request(f.index, 0, &[])?;
+        let length = usize::from(reply[0]);
+        if length == 0 || length > 128 {
+            return Ok(None);
+        }
+        let mut name = Vec::new();
+        while name.len() < length {
+            let data = self.request(f.index, 1, &[name.len() as u8])?;
+            name.extend_from_slice(&data[..data.len().min(length - name.len())]);
+        }
+        let name =
+            String::from_utf8(name).map_err(|_| malformed("Invalid device name encoding"))?;
+        if name.chars().any(char::is_control) {
+            return Err(malformed("Invalid device name"));
+        }
+        Ok(Some(name))
+    }
+    pub fn battery(&mut self) -> Result<Option<Battery>> {
+        for (id, function) in [(0x1004, 1), (0x1000, 0), (0x0104, 0)] {
+            if let Some(f) = self.feature(id)? {
+                let data = self.request(f.index, function, &[])?;
+                need(&data, 3)?;
+                if data[0] > 100 {
+                    return Err(malformed("Invalid battery percentage"));
+                }
+                let percent = if id == 0x1004 && data[0] == 0 && data[1] != 0 {
+                    None
+                } else {
+                    Some(data[0])
+                };
+                return Ok(Some(Battery {
+                    percent,
+                    charging: matches!(data[2], 1..=4),
+                    level: (id == 0x1004).then_some(data[1]),
+                }));
+            }
+        }
+        Ok(None)
+    }
+    fn dpi_info(&mut self) -> Result<Option<(Feature, DpiState)>> {
+        if let Some(f) = self.feature(0x2202)? {
+            let caps = self.request(f.index, 1, &[0])?;
+            need(&caps, 3)?;
+            if caps[0] != 0 {
+                return Err(malformed("DPI capabilities returned a different sensor"));
+            }
+            let mut axes = Vec::new();
+            for axis in 0..if caps[2] & 1 != 0 { 2 } else { 1 } {
+                let data = self.request(f.index, 2, &[0, axis, 0])?;
+                need(&data, 5)?;
+                if data[..3] != [0, axis, 0] {
+                    return Err(malformed("DPI range page identity mismatch"));
+                }
+                axes.push(parse_dpi_list(&data[3..])?);
+            }
+            let data = self.request(f.index, 5, &[0])?;
+            need(&data, 10)?;
+            if data[0] != 0 {
+                return Err(malformed("DPI returned a different sensor"));
+            }
+            let default = word(&data, 3)?;
+            let raw = word(&data, 1)?;
+            let current = if raw == 0 { default } else { raw };
+            let y_current = if caps[2] & 1 != 0 {
+                let raw = word(&data, 5)?;
+                Some(if raw == 0 { word(&data, 7)? } else { raw })
+            } else {
+                None
+            };
+            let lift_off_distance = (caps[2] & 2 != 0).then_some(data[9]);
+            return Ok(Some((
+                f,
+                DpiState {
+                    current,
+                    default,
+                    values: axes.remove(0),
+                    sensor_count: 1,
+                    extended: true,
+                    y_current,
+                    y_values: axes.pop().unwrap_or_default(),
+                    lift_off_distance,
+                },
+            )));
+        }
+        let Some(f) = self.feature(0x2201)? else {
+            return Ok(None);
+        };
+        let count = self.request(f.index, 0, &[])?[0];
+        if !(1..=8).contains(&count) {
+            return Err(malformed("Invalid DPI sensor count"));
+        }
+        let data = self.request(f.index, 1, &[0])?;
+        if data[0] != 0 {
+            return Err(malformed("DPI range returned a different sensor"));
+        }
+        let values = parse_dpi_list(&data[1..])?;
+        let data = self.request(f.index, 2, &[0])?;
+        need(&data, 5)?;
+        if data[0] != 0 {
+            return Err(malformed("DPI returned a different sensor"));
+        }
+        let default = word(&data, 3)?;
+        let raw = word(&data, 1)?;
+        let current = if raw == 0 { default } else { raw };
+        Ok(Some((
+            f,
+            DpiState {
+                current,
+                default,
+                values,
+                sensor_count: count,
+                extended: false,
+                y_current: None,
+                y_values: Vec::new(),
+                lift_off_distance: None,
+            },
+        )))
+    }
+    pub fn dpi(&mut self) -> Result<Option<DpiState>> {
+        Ok(self.dpi_info()?.map(|(_, state)| state))
+    }
+    pub fn set_dpi(&mut self, value: u16) -> Result<u16> {
+        let (f, info) = self
+            .dpi_info()?
+            .ok_or_else(|| unavailable("Adjustable DPI 2201 is not advertised"))?;
+        if !info.values.contains(&value) {
+            return Err(unavailable(
+                "Selected DPI is outside the device's advertised values",
+            ));
+        }
+        let [hi, lo] = value.to_be_bytes();
+        if info.extended {
+            if info.y_current.is_some() && !info.y_values.contains(&value) {
+                return Err(unavailable(
+                    "Selected DPI is outside the Y sensor's advertised values",
+                ));
+            }
+            let y = if info.y_current.is_some() {
+                [hi, lo]
+            } else {
+                [0, 0]
+            };
+            let lod = info.lift_off_distance.unwrap_or(0);
+            self.request(f.index, 6, &[0, hi, lo, y[0], y[1], lod])?;
+            let data = self.request(f.index, 5, &[0])?;
+            need(&data, 10)?;
+            let raw = word(&data, 1)?;
+            let x = if raw == 0 { word(&data, 3)? } else { raw };
+            let raw = word(&data, 5)?;
+            let y = if raw == 0 { word(&data, 7)? } else { raw };
+            if data[0] != 0
+                || x != value
+                || (info.y_current.is_some() && y != value)
+                || (info.lift_off_distance.is_some() && data[9] != lod)
+            {
+                return Err(malformed("Extended DPI readback did not match"));
+            }
+            return Ok(value);
+        }
+        self.request(f.index, 3, &[0, hi, lo])?;
+        let data = self.request(f.index, 2, &[0])?;
+        need(&data, 5)?;
+        let raw = word(&data, 1)?;
+        let readback = if raw == 0 { word(&data, 3)? } else { raw };
+        if data[0] != 0 || readback != value {
+            return Err(malformed("DPI readback did not match"));
+        }
+        Ok(value)
+    }
+    fn rate_info(&mut self) -> Result<Option<(Feature, RateState)>> {
+        let extended = self.feature(0x8061)?;
+        let (f, is_extended) = if let Some(f) = extended {
+            (f, true)
+        } else if let Some(f) = self.feature(0x8060)? {
+            (f, false)
+        } else {
+            return Ok(None);
+        };
+        let flags = self.request(f.index, u8::from(is_extended), &[])?;
+        let flags = if is_extended {
+            word(&flags, 0)?
+        } else {
+            u16::from(flags[0])
+        };
+        let mut values = Vec::new();
+        for i in 0..if is_extended { 7 } else { 8 } {
+            if flags & (1 << i) != 0 {
+                let hz = if is_extended {
+                    125u16 << i
+                } else {
+                    1000 / (i + 1)
+                };
+                values.push(hz);
+            }
+        }
+        if values.is_empty() {
+            return Err(malformed("Device advertised no report rates"));
+        }
+        let selector = self.request(f.index, if is_extended { 2 } else { 1 }, &[])?[0];
+        let current = if is_extended {
+            if selector > 6 {
+                return Err(malformed("Invalid extended report rate"));
+            }
+            125 << selector
+        } else {
+            if !(1..=8).contains(&selector) {
+                return Err(malformed("Invalid report period"));
+            }
+            1000 / u16::from(selector)
+        };
+        Ok(Some((
+            f,
+            RateState {
+                current,
+                values,
+                extended: is_extended,
+            },
+        )))
+    }
+    pub fn report_rate(&mut self) -> Result<Option<RateState>> {
+        Ok(self.rate_info()?.map(|(_, state)| state))
+    }
+    pub fn set_report_rate(&mut self, hz: u16) -> Result<u16> {
+        let (f, info) = self
+            .rate_info()?
+            .ok_or_else(|| unavailable("Adjustable report rate is not advertised"))?;
+        if !info.values.contains(&hz) {
+            return Err(unavailable(
+                "Selected report rate is not advertised by this device",
+            ));
+        }
+        let selector = if info.extended {
+            (hz / 125).ilog2() as u8
+        } else {
+            (1000 / hz) as u8
+        };
+        self.request(f.index, if info.extended { 3 } else { 2 }, &[selector])?;
+        if self.request(f.index, if info.extended { 2 } else { 1 }, &[])?[0] != selector {
+            return Err(malformed("Report rate readback did not match"));
+        }
+        Ok(hz)
+    }
+    fn lighting_info(&mut self) -> Result<Option<(Feature, LightingState)>> {
+        let (id, f) = if let Some(f) = self.feature(0x8071)? {
+            (0x8071, f)
+        } else if let Some(f) = self.feature(0x8070)? {
+            (0x8070, f)
+        } else {
+            return Ok(None);
+        };
+        let rgb = id == 0x8071;
+        let info = self.request(f.index, 0, if rgb { &[255, 255, 0] } else { &[] })?;
+        let (count, readable) = if rgb {
+            need(&info, 7)?;
+            (info[2], false)
+        } else {
+            need(&info, 5)?;
+            (info[0], word(&info, 3)? & 1 != 0)
+        };
+        if count > 16 {
+            return Err(malformed("Too many lighting zones"));
+        }
+        let mut zones = Vec::new();
+        for index in 0..count {
+            let query = [index, 255, 0];
+            let data = self.request(
+                f.index,
+                if rgb { 0 } else { 1 },
+                if rgb { &query } else { &query[..1] },
+            )?;
+            need(&data, if rgb { 6 } else { 5 })?;
+            if data[0] != index {
+                return Err(malformed("Lighting returned a different zone"));
+            }
+            let offset = if rgb { 2 } else { 1 };
+            let effect_count = data[offset + 2];
+            if effect_count > 32 {
+                return Err(malformed("Too many zone effects"));
+            }
+            let mut effects = Vec::new();
+            for effect in 0..effect_count {
+                let data = self.request(f.index, if rgb { 0 } else { 2 }, &[index, effect, 0])?;
+                need(&data, 8)?;
+                if data[0] != index || data[1] != effect {
+                    return Err(malformed("Lighting effect identity mismatch"));
+                }
+                effects.push(ZoneEffect {
+                    index: effect,
+                    id: word(&data, 2)?,
+                });
+            }
+            zones.push(LightingZone {
+                index,
+                location: word(&data, offset)?,
+                effects,
+            });
+        }
+        Ok(Some((
+            f,
+            LightingState {
+                feature_id: id,
+                readable,
+                zones,
+            },
+        )))
+    }
+    pub fn lighting(&mut self) -> Result<Option<LightingState>> {
+        Ok(self.lighting_info()?.map(|(_, state)| state))
+    }
+    pub fn set_lighting(&mut self, lighting: &Lighting) -> Result<bool> {
+        let (f, info) = self
+            .lighting_info()?
+            .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
+        let id = match lighting.effect {
+            LightingEffect::Off => 0,
+            LightingEffect::Static => 1,
+            LightingEffect::Cycle => 3,
+            LightingEffect::Breathing => 10,
+            _ => {
+                return Err(unavailable(
+                    "This lighting effect has no implemented hardware encoder",
+                ));
+            }
+        };
+        if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
+            return Err(malformed("Invalid lighting parameters"));
+        }
+        if info.zones.is_empty() {
+            return Err(unavailable("Device advertises no lighting zones"));
+        }
+        // Preflight every zone before the first write; an absent effect must not partially apply.
+        let mut commands = Vec::new();
+        for zone in &info.zones {
+            let effect = zone.effects.iter().find(|e| e.id == id).ok_or_else(|| {
+                unavailable("Selected effect is not available on every lighting zone")
+            })?;
+            let mut params = vec![0; 13];
+            params[0] = zone.index;
+            params[1] = effect.index;
+            let color = lighting
+                .color
+                .map(|v| ((u16::from(v) * u16::from(lighting.brightness) + 50) / 100) as u8);
+            let period = (lighting.period_ms as u16).to_be_bytes();
+            match id {
+                1 => params[2..5].copy_from_slice(&color),
+                3 => {
+                    params[7..9].copy_from_slice(&period);
+                    params[9] = lighting.brightness;
+                }
+                10 => {
+                    params[2..5].copy_from_slice(&lighting.color);
+                    params[5..7].copy_from_slice(&period);
+                    params[8] = lighting.brightness;
+                }
+                _ => {}
+            }
+            // Last byte remains zero: active RAM only, never flash.
+            commands.push(params);
+        }
+        for params in commands {
+            self.request(
+                f.index,
+                if info.feature_id == 0x8071 { 1 } else { 3 },
+                &params,
+            )?;
+            if info.readable {
+                let data = self.request(f.index, 14, &[params[0]])?;
+                need(&data, 12)?;
+                if data[..12] != params[..12] {
+                    return Err(malformed("Lighting readback did not match"));
+                }
+            }
+        }
+        Ok(info.readable)
+    }
+    pub fn onboard_mode(&mut self) -> Result<Option<u8>> {
+        let Some(f) = self.feature(0x8100)? else {
+            return Ok(None);
+        };
+        let mode = self.request(f.index, 2, &[])?[0];
+        if !matches!(mode, 1 | 2) {
+            return Err(malformed("Invalid onboard control mode"));
+        }
+        Ok(Some(mode))
+    }
+    /// Explicit user action only; active control mode, not a flash/profile write.
+    pub fn set_host_mode(&mut self, enabled: bool) -> Result<()> {
+        if let Some(f) = self.feature(0x8100)? {
+            let mode = if enabled { 2 } else { 1 };
+            self.request(f.index, 1, &[mode])?;
+            if self.request(f.index, 2, &[])?[0] != mode {
+                return Err(malformed("Control mode readback did not match"));
+            }
+        }
+        if let Some(f) = self.feature(0x8071)? {
+            self.request(f.index, 5, if enabled { &[1, 3, 5] } else { &[1, 0, 0] })?;
+        } else if let Some(f) = self.feature(0x8070)? {
+            self.request(f.index, 8, &[u8::from(enabled)])?;
+        }
+        Ok(())
+    }
+    pub fn state(&mut self) -> Result<HidppState> {
+        Ok(HidppState {
+            identity: self.identity()?,
+            name: self.device_name()?,
+            battery: self.battery()?,
+            dpi: self.dpi()?,
+            report_rate: self.report_rate()?,
+            lighting: self.lighting()?,
+            onboard_mode: self.onboard_mode()?,
+        })
+    }
+    pub fn apply_settings(
+        &mut self,
+        device_id: &str,
+        settings: &DeviceSettings,
+        is_mouse: bool,
+    ) -> Result<ApplyReport> {
+        settings.validate()?;
+        let mut report = ApplyReport {
+            device_id: device_id.into(),
+            ..Default::default()
+        };
+        if self.onboard_mode()? == Some(1) {
+            report
+                .unavailable
+                .push("Device is in onboard mode. Enable software control before Apply.".into());
+            return Ok(report);
+        }
+        if is_mouse {
+            match self.set_dpi(settings.dpi[settings.active_dpi]) {
+                Ok(value) => report
+                    .applied
+                    .push(format!("Active DPI {value} (readback verified)")),
+                Err(e) => report.errors.push(format!("DPI: {e}")),
+            }
+            match self.set_report_rate(settings.report_rate) {
+                Ok(value) => report
+                    .applied
+                    .push(format!("Report rate {value} Hz (readback verified)")),
+                Err(e) => report.errors.push(format!("Report rate: {e}")),
+            }
+            report.unavailable.push("DPI stage storage and physical button assignments are not programmed by this adapter.".into());
+        }
+        match self.set_lighting(&settings.lighting) {
+            Ok(true) => report
+                .applied
+                .push("Lighting (RAM only, readback verified)".into()),
+            Ok(false) => report
+                .applied
+                .push("Lighting acknowledged (RAM only; no readback available)".into()),
+            Err(e) => report.errors.push(format!("Lighting: {e}")),
+        }
+        Ok(report)
+    }
+}

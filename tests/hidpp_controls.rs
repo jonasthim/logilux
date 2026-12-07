@@ -1,0 +1,212 @@
+use logilux::{
+    devices::{
+        hidpp::{Hidpp, ReportSupport},
+        hidpp_controls::parse_dpi_list,
+        transport::Transport,
+    },
+    error::{Error, Result},
+    model::{Lighting, LightingEffect},
+};
+use std::{collections::VecDeque, time::Duration};
+// Real adapters run against literal wire transactions; only the hardware IO is substituted.
+struct Wire {
+    steps: VecDeque<(u8, u8, Vec<u8>, Vec<u8>)>,
+    reply: Option<Vec<u8>>,
+}
+impl Transport for Wire {
+    fn send(&mut self, data: &[u8]) -> Result<()> {
+        if data[2] == 0 && data[3] == 29 {
+            self.reply = Some(vec![16, 255, 0, 29, 2, 0, data[6]]);
+            return Ok(());
+        }
+        let (feature, function, args, response) =
+            self.steps.pop_front().expect("unexpected command");
+        assert_eq!(&data[1..4], &[255, feature, (function << 4) | 13]);
+        assert_eq!(&data[4..4 + args.len()], args);
+        assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
+        let mut reply = vec![0; 20];
+        reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | 13]);
+        reply[4..4 + response.len()].copy_from_slice(&response);
+        self.reply = Some(reply);
+        Ok(())
+    }
+    fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+        self.reply.take().ok_or(Error::Timeout)
+    }
+}
+type Step = (u8, u8, Vec<u8>, Vec<u8>);
+fn device(steps: Vec<Step>) -> Hidpp<Wire> {
+    Hidpp::connect(
+        Wire {
+            steps: steps.into(),
+            reply: None,
+        },
+        255,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+    )
+    .unwrap()
+}
+fn dpi_steps(readback: u16) -> Vec<Step> {
+    vec![
+        (0, 0, vec![0x22, 2], vec![0, 0, 0]),
+        (0, 0, vec![0x22, 1], vec![9, 0, 1]),
+        (9, 0, vec![], vec![1]),
+        (9, 1, vec![0], vec![0, 0, 100, 0xe0, 50, 0x0c, 0x80, 0, 0]),
+        (9, 2, vec![0], vec![0, 0, 0, 3, 32]),
+        (9, 3, vec![0, 6, 64], vec![0, 6, 64]),
+        (
+            9,
+            2,
+            vec![0],
+            vec![0, (readback >> 8) as u8, readback as u8, 3, 32],
+        ),
+    ]
+}
+#[test]
+fn dpi_ranges_expand_steps_but_preserve_discrete_holes() {
+    assert_eq!(
+        parse_dpi_list(&[0, 100, 0xe0, 50, 1, 44, 0, 0]).unwrap(),
+        vec![100, 150, 200, 250, 300]
+    );
+    assert_eq!(
+        parse_dpi_list(&[1, 144, 3, 32, 12, 128, 0, 0]).unwrap(),
+        vec![400, 800, 3200]
+    );
+    for bad in [
+        &[0xe0, 0, 1, 44, 0, 0][..],
+        &[0, 100, 0xe0, 0, 1, 44, 0, 0],
+        &[0, 100, 0xe0, 50, 0, 50, 0, 0],
+    ] {
+        assert!(parse_dpi_list(bad).is_err());
+    }
+}
+#[test]
+fn selected_dpi_is_written_to_sensor_zero_and_read_back() {
+    let mut d = device(dpi_steps(1600));
+    assert_eq!(d.set_dpi(1600).unwrap(), 1600);
+    let mut d = device(dpi_steps(800));
+    assert!(
+        d.set_dpi(1600)
+            .unwrap_err()
+            .to_string()
+            .contains("readback")
+    );
+}
+#[test]
+fn dpi_outside_advertised_values_never_reaches_a_setter() {
+    let mut steps = dpi_steps(0);
+    steps.truncate(5);
+    let mut d = device(steps);
+    assert!(d.set_dpi(1625).is_err());
+}
+#[test]
+fn extended_rate_flags_allow_8khz_and_verify_selector_readback() {
+    let mut d = device(vec![
+        (0, 0, vec![0x80, 0x61], vec![7, 0, 1]),
+        (7, 1, vec![], vec![0, 0x79]),
+        (7, 2, vec![], vec![3]),
+        (7, 3, vec![6], vec![6]),
+        (7, 2, vec![], vec![6]),
+    ]);
+    assert_eq!(d.set_report_rate(8000).unwrap(), 8000);
+}
+#[test]
+fn legacy_rate_rejects_high_rate_before_write() {
+    let mut d = device(vec![
+        (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
+        (5, 0, vec![], vec![0x8b]),
+        (5, 1, vec![], vec![1]),
+    ]);
+    assert!(d.set_report_rate(2000).is_err());
+}
+fn lighting_steps() -> Vec<Step> {
+    vec![
+        (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
+        (6, 0, vec![], vec![1, 0, 0, 0, 1]),
+        (6, 1, vec![0], vec![0, 0, 2, 2, 0]),
+        (6, 2, vec![0, 0], vec![0, 0, 0, 0, 0, 0, 0, 0]),
+        (6, 2, vec![0, 1], vec![0, 1, 0, 1, 0, 0, 0, 0]),
+    ]
+}
+#[test]
+fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
+    let mut steps = lighting_steps();
+    steps.extend([
+        (6, 3, vec![0, 1, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0], vec![]),
+        (6, 14, vec![0], vec![0, 1, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0]),
+    ]);
+    let mut d = device(steps);
+    assert!(
+        d.set_lighting(&Lighting {
+            effect: LightingEffect::Static,
+            color: [40, 80, 120],
+            brightness: 50,
+            period_ms: 3000
+        })
+        .unwrap()
+    );
+}
+#[test]
+fn unavailable_lighting_effect_does_not_send_any_setter() {
+    let mut d = device(lighting_steps());
+    assert!(
+        d.set_lighting(&Lighting {
+            effect: LightingEffect::Audio,
+            ..Lighting::default()
+        })
+        .is_err()
+    );
+}
+#[test]
+fn unified_battery_reads_percentage_and_charging_without_a_setter() {
+    let mut d = device(vec![
+        (0, 0, vec![0x10, 4], vec![4, 0, 0]),
+        (4, 1, vec![], vec![74, 4, 1, 0]),
+    ]);
+    let b = d.battery().unwrap().unwrap();
+    assert_eq!(b.percent, Some(74));
+    assert!(b.charging);
+}
+
+#[test]
+fn extended_dpi_preserves_lift_off_distance_and_validates_both_axes() {
+    let mut d = device(vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 1]),
+        (8, 1, vec![0], vec![0, 0, 3]),
+        (
+            8,
+            2,
+            vec![0, 0, 0],
+            vec![0, 0, 0, 0, 100, 0xe0, 50, 12, 128, 0, 0],
+        ),
+        (
+            8,
+            2,
+            vec![0, 1, 0],
+            vec![0, 1, 0, 0, 100, 0xe0, 50, 12, 128, 0, 0],
+        ),
+        (8, 5, vec![0], vec![0, 3, 32, 3, 32, 3, 132, 3, 132, 2]),
+        (8, 6, vec![0, 6, 64, 6, 64, 2], vec![]),
+        (8, 5, vec![0], vec![0, 6, 64, 3, 32, 6, 64, 3, 132, 2]),
+    ]);
+    assert_eq!(d.set_dpi(1600).unwrap(), 1600);
+}
+
+#[test]
+fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
+    let mut d = device(vec![
+        (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+        (10, 1, vec![2], vec![]),
+        (10, 2, vec![], vec![2]),
+        (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
+        (6, 8, vec![1], vec![]),
+    ]);
+    d.set_host_mode(true).unwrap();
+}

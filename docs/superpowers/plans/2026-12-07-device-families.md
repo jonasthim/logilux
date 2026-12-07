@@ -17,9 +17,9 @@ Interfaces: ReportSupport::from_descriptor(&[u8])->Self, Hidpp<T:Transport>::con
 ## Task 2: Feature adapters and receiver registry
 Files: src/devices/hidpp.rs; src/devices/hidpp_controls.rs; src/devices/registry.rs; tests/hidpp_controls.rs; tests/discovery.rs.
 Interfaces: HidppState optional battery, sensor/rate/lighting data; Hidpp::state/apply uses DeviceSettings and ApplyReport. Device.hidpp optional address includes parent ID/index/reports. Registry resolves only physically connected parents, enumerates child identities.
-- [ ] Write source-derived controls/negative/readback/multi-slot tests; observe RED.
-- [ ] Implement adapters and descriptor-aware discovery/registry; rerun GREEN.
-- [ ] cargo test --locked; commit.
+- [x] Write source-derived controls/negative/readback/multi-slot tests; observe RED.
+- [x] Implement adapters and descriptor-aware discovery/registry; rerun GREEN.
+- [x] cargo test --locked; commit.
 
 ## Task 3: Service, native UI and delivery
 Files: src/{service,protocol}.rs; src/desktop/{mod,devices}.rs; tests/client_versions.rs; README.md; docs/parity.md; docs/research/device-families.md; Cargo.toml/lock.
