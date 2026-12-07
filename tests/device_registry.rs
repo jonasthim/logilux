@@ -36,7 +36,8 @@ fn paired_devices_have_distinct_profiles_and_resolve_only_with_connected_parent(
         ],
     );
     let list = registry.devices(std::slice::from_ref(&parent));
-    assert_eq!(list.len(), 2);
+    assert_eq!(list.len(), 3);
+    assert!(list.iter().any(|d| d.id == parent.id));
     assert_eq!(
         registry
             .resolve(std::slice::from_ref(&parent), &b.id)

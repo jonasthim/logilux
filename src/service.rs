@@ -32,6 +32,7 @@ pub struct Service {
     state_dir: PathBuf,
     _lock: File,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
+    device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
     macro_status: Option<String>,
@@ -101,6 +102,7 @@ impl Service {
             state_dir: state.into(),
             _lock: lock,
             headset_states: std::collections::BTreeMap::new(),
+            device_registry: Default::default(),
             macro_job: None,
             macro_id: None,
             macro_status: None,
@@ -215,7 +217,8 @@ impl Service {
                 vec![]
             }
         };
-        let mut devices = crate::devices::discover(Path::new("/sys"));
+        let physical = crate::devices::discover(Path::new("/sys"));
+        let mut devices = self.device_registry.devices(&physical);
         let audio_sources = match crate::audio::sources() {
             Ok(sources) => sources,
             Err(error) => {
@@ -242,6 +245,7 @@ impl Service {
             persistent_profile: self.store.persistent_profile()?,
             macros: self.store.macros()?,
             devices,
+            hidpp_states: self.device_registry.states(),
             audio,
             audio_sources,
             voice,
@@ -319,17 +323,14 @@ impl Service {
                     Error::Protocol("No saved configuration for this device".into())
                 })?;
                 let devices = crate::devices::discover(Path::new("/sys"));
-                let device = devices
-                    .iter()
-                    .find(|d| d.id == device_id)
-                    .ok_or_else(|| Error::Unavailable("Device is disconnected".into()))?;
+                let device = self.device_registry.resolve(&devices, &device_id)?;
                 let mut report = crate::devices::ApplyReport {
                     device_id: device_id.clone(),
                     ..Default::default()
                 };
                 if device.kind == "CAMERA" {
                     return Ok(Response::Applied(crate::camera::apply(
-                        device,
+                        &device,
                         &settings.camera,
                     )?));
                 }
@@ -362,6 +363,12 @@ impl Service {
                     if let Ok(state) = headset.state() {
                         self.headset_states.insert(device_id, state);
                     }
+                } else if device.hidpp.is_some() {
+                    let mut client = crate::devices::registry::open_verified(&device)?;
+                    report = client.apply_settings(&device_id, settings, device.kind == "MOUSE")?;
+                    if let Ok(entries) = crate::devices::registry::probe(&device) {
+                        self.device_registry.replace(&device, entries);
+                    }
                 } else {
                     report.unavailable.push("Configuration is saved. This model's hardware controls are not yet verified.".into());
                 }
@@ -382,15 +389,11 @@ impl Service {
             Request::SetAudioVolume { sink, percent } => crate::audio::set_volume(&sink, percent)?,
             Request::ProbeDevice { device_id } => {
                 let devices = crate::devices::discover(Path::new("/sys"));
-                let device = devices
-                    .iter()
-                    .find(|d| d.id == device_id)
-                    .ok_or_else(|| Error::Unavailable("Device is disconnected".into()))?;
+                let device = self.device_registry.resolve(&devices, &device_id)?;
                 if device.usb_id != "046d:0af7" {
-                    return Err(Error::Unavailable(
-                        "Live protocol inspection is currently implemented for PRO X 2 LIGHTSPEED."
-                            .into(),
-                    ));
+                    let entries = crate::devices::registry::probe(&device)?;
+                    self.device_registry.replace(&device, entries.clone());
+                    return Ok(Response::HidppStates(entries));
                 }
                 let mut headset = crate::devices::centurion::Centurion::open(
                     device
@@ -401,6 +404,15 @@ impl Service {
                 let state = headset.state()?;
                 self.headset_states.insert(device_id.clone(), state.clone());
                 return Ok(Response::HeadsetState { device_id, state });
+            }
+            Request::SetHostControl { device_id, enabled } => {
+                let physical = crate::devices::discover(Path::new("/sys"));
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                let mut client = crate::devices::registry::open_verified(&device)?;
+                client.set_host_mode(enabled)?;
+                let entries = crate::devices::registry::probe(&device)?;
+                self.device_registry.replace(&device, entries.clone());
+                return Ok(Response::HidppStates(entries));
             }
             Request::RunMacro { id } => {
                 if self
@@ -508,7 +520,7 @@ impl Service {
                 ));
             }
         }
-        Ok(Response::Snapshot(self.snapshot()?))
+        Ok(Response::Snapshot(Box::new(self.snapshot()?)))
     }
     fn handle_connection(&mut self, mut stream: UnixStream) -> Result<()> {
         stream.set_read_timeout(Some(Duration::from_millis(500)))?;

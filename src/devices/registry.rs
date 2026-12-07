@@ -24,6 +24,11 @@ pub struct ProbedDevice {
 pub fn endpoint_device(parent: &Device, index: u8, state: &HidppState) -> Device {
     let mut device = parent.clone();
     let reports = parent.hidpp.as_ref().map(|a| a.reports).unwrap_or_default();
+    if let Some(kind) = &state.kind
+        && kind != "UNKNOWN"
+    {
+        device.kind = kind.clone();
+    }
     if index != 255 {
         let unit = state.identity.as_deref().unwrap_or("unidentified");
         device.id = format!("{}:hidpp:{index}:{unit}", parent.id);
@@ -55,12 +60,17 @@ pub fn probe_with<T: Transport>(
         .as_ref()
         .ok_or_else(|| Error::Unavailable("No HID++ control interface is advertised".into()))?
         .reports;
+    let mut receiver = None;
     if let Ok(mut client) = open(255, reports) {
         let state = client.state()?;
-        return Ok(vec![ProbedDevice {
+        let endpoint = ProbedDevice {
             device: endpoint_device(parent, 255, &state),
             state,
-        }]);
+        };
+        if endpoint.state.kind.as_deref() != Some("RECEIVER") {
+            return Ok(vec![endpoint]);
+        }
+        receiver = Some(endpoint);
     }
     let mut found = Vec::new();
     for index in 1..=6 {
@@ -72,6 +82,11 @@ pub fn probe_with<T: Transport>(
             });
         }
     }
+    if found.is_empty()
+        && let Some(receiver) = receiver
+    {
+        return Ok(vec![receiver]);
+    }
     if found.is_empty() {
         return Err(Error::Unavailable(
             "No awake HID++2 endpoint answered. Wake/reconnect the device and check hidraw access."
@@ -81,6 +96,13 @@ pub fn probe_with<T: Transport>(
     Ok(found)
 }
 pub fn probe(parent: &Device) -> Result<Vec<ProbedDevice>> {
+    if parent.hidpp.as_ref().is_some_and(|a| a.parent_id.is_some()) {
+        let mut client = open_verified(parent)?;
+        let state = client.state()?;
+        let mut device = parent.clone();
+        device.battery = state.battery.as_ref().and_then(|b| b.percent);
+        return Ok(vec![ProbedDevice { device, state }]);
+    }
     let path = parent
         .hid_path
         .as_deref()
@@ -163,6 +185,10 @@ impl DeviceRegistry {
                         .unwrap_or_else(|| parent.clone()),
                 );
             } else {
+                // Keep the receiver selectable while an existing draft is open.
+                let mut receiver = parent.clone();
+                receiver.status = format!("Receiver: {} last-observed endpoints", children.len());
+                result.push(receiver);
                 result.extend(children.into_iter().map(|p| p.device.clone()));
             }
         }

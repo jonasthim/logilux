@@ -24,7 +24,7 @@ G HUB PRO X2 UI controls have also been observed in the working Windows VM.
 
 ## 3. Mice/keyboards/LIGHTSYNC and onboard memory
 
-- [ ] Implement HID++2 short/long/very-long framing, dynamic feature discovery, software-ID correlation, bounded retries/recovery and recorded error/notification fixtures.
+- [x] Implement HID++2 short/long/very-long framing, dynamic feature discovery, software-ID correlation, bounded failure recovery and recorded error/notification fixtures. See the [family increment](../../research/device-families.md).
 - [ ] Add DPI, report rate and device-bound constraints from libratbag/Logitech public references; model capability presence alone cannot enable a write.
 - [ ] Implement original Rust LIGHTSYNC effect rendering/transport and zone mapping with actual capability queries. Add lighting preview and device readback where available.
 - [ ] Add onboard profile read/export before writes; validate checksums, page boundaries and interrupted-write recovery using recorded images. Test on a supported device before advertising persistence.

@@ -73,21 +73,22 @@ fn run() -> Result<()> {
             );
         }
         "probe" => {
-            let devices = logilux::devices::discover(std::path::Path::new("/sys"));
-            let device = devices
-                .iter()
-                .find(|d| d.usb_id == "046d:0af7" && args.get(1).is_none_or(|id| id == &d.id))
-                .ok_or_else(|| {
-                    Error::Unavailable("A PRO X 2 LIGHTSPEED HID interface was not found".into())
-                })?;
             ensure_service(&state)?;
-            if let Response::HeadsetState { state: live, .. } =
-                Client::new(&state).request(Request::ProbeDevice {
-                    device_id: device.id.clone(),
-                })?
-            {
-                println!("{}", serde_json::to_string_pretty(&live)?);
-            }
+            let client = Client::new(&state);
+            let Response::Snapshot(snapshot) = client.request(Request::Snapshot)? else {
+                return Err(Error::Protocol("Unexpected inventory response".into()));
+            };
+            let eligible: Vec<_> = snapshot
+                .devices
+                .iter()
+                .filter(|d| d.usb_id == "046d:0af7" || d.hidpp.is_some())
+                .collect();
+            let device=if let Some(id)=args.get(1){eligible.into_iter().find(|d|&d.id==id)}else if eligible.len()==1{Some(eligible[0])}else{None}
+                .ok_or_else(||Error::Unavailable("Choose a device ID from devices; probe requires an explicit ID when several endpoints are present".into()))?;
+            let response = client.request(Request::ProbeDevice {
+                device_id: device.id.clone(),
+            })?;
+            println!("{}", serde_json::to_string_pretty(&response)?);
         }
         "doctor" => {
             let audio = logilux::audio::sinks();

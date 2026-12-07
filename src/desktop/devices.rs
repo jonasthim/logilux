@@ -9,6 +9,11 @@ impl App {
         });
         ui.add_space(28.);
         let mut devices = self.editor.snapshot.devices.clone();
+        let parent_ids: std::collections::BTreeSet<_> = devices
+            .iter()
+            .filter_map(|d| d.hidpp.as_ref().and_then(|a| a.parent_id.clone()))
+            .collect();
+        devices.retain(|d| !parent_ids.contains(&d.id));
         devices.sort_by_key(|d| if d.kind == "HEADSET" { 0 } else { 1 });
         if devices.is_empty() {
             ui.vertical_centered(|ui| {
@@ -55,7 +60,7 @@ impl App {
                                 _ => DeviceTab::Overview,
                             };
                             if self.pending == 0 {
-                                if device.usb_id == "046d:0af7" {
+                                if device.usb_id == "046d:0af7" || device.hidpp.is_some() {
                                     self.send(Request::ProbeDevice {
                                         device_id: device.id.clone(),
                                     });
@@ -88,6 +93,94 @@ impl App {
             }
         });
     }
+    fn hidpp_device_status(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        let live = self.editor.snapshot.hidpp_states.get(&device.id).cloned();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(self.pending == 0, egui::Button::new("Read live settings"))
+                .clicked()
+            {
+                self.send(Request::ProbeDevice {
+                    device_id: device.id.clone(),
+                });
+            }
+            if let Some(state) = &live {
+                if let Some(b) = &state.battery {
+                    if let Some(percent) = b.percent {
+                        ui.label(format!(
+                            "Last battery: {percent}%{}",
+                            if b.charging { " · charging" } else { "" }
+                        ));
+                    } else {
+                        ui.label("Battery reports a coarse level; exact percentage unavailable");
+                    }
+                }
+                if let Some(rate) = &state.report_rate {
+                    ui.label(format!("Last report rate: {} Hz", rate.current));
+                }
+                if state.onboard_mode.is_some() || state.lighting.is_some() {
+                    ui.label(if state.onboard_mode == Some(1) {
+                        "Onboard control"
+                    } else if state.onboard_mode == Some(2) {
+                        "Software control"
+                    } else {
+                        "Lighting control"
+                    });
+                    for (label, enabled) in [
+                        ("Enable software control", true),
+                        ("Return control to device", false),
+                    ] {
+                        if ui
+                            .add_enabled(self.pending == 0, egui::Button::new(label))
+                            .clicked()
+                        {
+                            self.send(Request::SetHostControl {
+                                device_id: device.id.clone(),
+                                enabled,
+                            });
+                        }
+                    }
+                }
+            } else {
+                ui.label(
+                    RichText::new("Read to discover controls and receiver endpoints.")
+                        .small()
+                        .color(MUTED),
+                );
+            }
+        });
+        let children: Vec<_> = self
+            .editor
+            .snapshot
+            .devices
+            .iter()
+            .filter(|d| d.hidpp.as_ref().and_then(|a| a.parent_id.as_ref()) == Some(&device.id))
+            .cloned()
+            .collect();
+        if !children.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Paired devices:");
+                for child in children {
+                    if ui.button(&child.name).clicked() {
+                        self.editor.selected_device = Some(child.id);
+                        self.tab = if child.kind == "MOUSE" {
+                            DeviceTab::Sensitivity
+                        } else {
+                            DeviceTab::Lighting
+                        };
+                    }
+                }
+            });
+        }
+        ui.label(
+            RichText::new(
+                "Feature adapters implemented; physical verification pending for this device.",
+            )
+            .small()
+            .color(MUTED),
+        );
+        ui.add_space(12.);
+    }
     pub(super) fn device(&mut self, ui: &mut egui::Ui) {
         let Some(device) = self
             .editor
@@ -104,6 +197,9 @@ impl App {
         if device.kind == "CAMERA" {
             self.camera_controls(ui, &device);
             return;
+        }
+        if device.hidpp.is_some() {
+            self.hidpp_device_status(ui, &device);
         }
         if self.tab == DeviceTab::Overview {
             ui.horizontal(|ui| {
@@ -169,7 +265,30 @@ impl App {
             ),
             DeviceTab::Sensitivity => {
                 ui.heading("Sensitivity");
-                ui.label(RichText::new("DPI stages and polling rate are profile preferences. Hardware writes for this model remain unverified.").color(MUTED));
+                let live = self.editor.snapshot.hidpp_states.get(&device.id);
+                let dpi = live.and_then(|s| s.dpi.as_ref());
+                if let Some(dpi) = dpi {
+                    ui.label(format!(
+                        "Last read: {} DPI · {}–{} advertised ({} values)",
+                        dpi.current,
+                        dpi.values.first().unwrap_or(&0),
+                        dpi.values.last().unwrap_or(&0),
+                        dpi.values.len()
+                    ));
+                    ui.label(RichText::new("Apply sets the selected stage as active DPI. Onboard stage storage is not programmed.").small().color(MUTED));
+                    if ui.button("Use current DPI").clicked() {
+                        settings.dpi[settings.active_dpi] = dpi.current;
+                        changed = true;
+                    }
+                    if !dpi.values.contains(&settings.dpi[settings.active_dpi]) {
+                        ui.colored_label(
+                            egui::Color32::YELLOW,
+                            "Selected DPI is outside this device’s advertised values.",
+                        );
+                    }
+                } else {
+                    ui.label(RichText::new("Read live settings to discover hardware DPI support. Saved stages remain available as preferences.").color(MUTED));
+                }
                 for (i, dpi) in settings.dpi.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
                         if ui
@@ -213,6 +332,12 @@ impl App {
                     .selected_text(format!("{} Hz", settings.report_rate))
                     .show_ui(ui, |ui| {
                         for rate in [125, 250, 500, 1000, 2000, 4000, 8000] {
+                            if live
+                                .and_then(|s| s.report_rate.as_ref())
+                                .is_some_and(|s| !s.values.contains(&rate))
+                            {
+                                continue;
+                            }
                             changed |= ui
                                 .selectable_value(
                                     &mut settings.report_rate,
@@ -225,7 +350,21 @@ impl App {
             }
             DeviceTab::Lighting => {
                 ui.heading("LIGHTSYNC profile");
-                ui.label(RichText::new("Edit a lighting preference. Device effects are not being transmitted in this build.").color(MUTED));
+                if let Some(lighting) = self
+                    .editor
+                    .snapshot
+                    .hidpp_states
+                    .get(&device.id)
+                    .and_then(|s| s.lighting.as_ref())
+                {
+                    ui.label(format!(
+                        "{} lighting zones discovered · Apply writes active RAM only",
+                        lighting.zones.len()
+                    ));
+                    ui.label(RichText::new("Enable software control first. Off, Static, Breathing and Cycle can be applied when every zone advertises the effect. Other effects remain preferences.").small().color(MUTED));
+                } else {
+                    ui.label(RichText::new("Read live settings to discover zone lighting support. These preferences are saved until Apply.").color(MUTED));
+                }
                 let before = settings.lighting.effect;
                 egui::ComboBox::from_id_salt("lighting_effect")
                     .selected_text(format!("{:?}", settings.lighting.effect))

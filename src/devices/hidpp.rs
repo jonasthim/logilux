@@ -218,10 +218,9 @@ impl<T: Transport> Hidpp<T> {
                 let report = self.transport.receive(remaining)?;
                 if let Some(reply) =
                     decode_reply(&report, self.device, feature, (function << 4) | SOFTWARE_ID)?
+                    && challenge.is_none_or(|n| reply.get(2) == Some(&n))
                 {
-                    if challenge.is_none_or(|n| reply.get(2) == Some(&n)) {
-                        return Ok(reply);
-                    }
+                    return Ok(reply);
                 }
             }
             Err(Error::Timeout)

@@ -67,6 +67,7 @@ pub struct LightingState {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct HidppState {
+    pub kind: Option<String>,
     pub identity: Option<String>,
     pub name: Option<String>,
     pub battery: Option<Battery>,
@@ -80,10 +81,12 @@ pub struct HidppState {
 pub fn parse_dpi_list(bytes: &[u8]) -> Result<Vec<u16>> {
     let mut values = Vec::new();
     let mut offset = 0;
+    let mut terminated = false;
     while offset + 1 < bytes.len() {
         let value = word(bytes, offset)?;
         offset += 2;
         if value == 0 {
+            terminated = true;
             break;
         }
         if value & 0xe000 == 0xe000 {
@@ -107,6 +110,11 @@ pub fn parse_dpi_list(bytes: &[u8]) -> Result<Vec<u16>> {
         if values.len() > 65535 {
             return Err(malformed("DPI list exceeds supported size"));
         }
+    }
+    if !terminated {
+        return Err(malformed(
+            "DPI list requires a complete terminated page; pagination is not yet supported",
+        ));
     }
     values.sort_unstable();
     values.dedup();
@@ -132,6 +140,21 @@ impl<T: Transport> Hidpp<T> {
             .map(|b| format!("{b:02x}"))
             .collect();
         Ok(Some(key))
+    }
+    pub fn device_kind(&mut self) -> Result<Option<String>> {
+        let Some(f) = self.feature(5)? else {
+            return Ok(None);
+        };
+        let data = self.request(f.index, 2, &[])?;
+        Ok(Some(
+            match data[0] {
+                0 | 2 => "KEYBOARD",
+                3 | 5 => "MOUSE",
+                7 => "RECEIVER",
+                _ => "UNKNOWN",
+            }
+            .into(),
+        ))
     }
     pub fn device_name(&mut self) -> Result<Option<String>> {
         let Some(f) = self.feature(5)? else {
@@ -450,7 +473,11 @@ impl<T: Transport> Hidpp<T> {
         let (f, info) = self
             .lighting_info()?
             .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
-        let id = match lighting.effect {
+        let id = match if lighting.brightness == 0 {
+            LightingEffect::Off
+        } else {
+            lighting.effect
+        } {
             LightingEffect::Off => 0,
             LightingEffect::Static => 1,
             LightingEffect::Cycle => 3,
@@ -540,6 +567,7 @@ impl<T: Transport> Hidpp<T> {
     }
     pub fn state(&mut self) -> Result<HidppState> {
         Ok(HidppState {
+            kind: self.device_kind()?,
             identity: self.identity()?,
             name: self.device_name()?,
             battery: self.battery()?,

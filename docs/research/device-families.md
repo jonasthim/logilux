@@ -1,0 +1,73 @@
+# Shared HID++2 device families — 2026-12-07
+
+Logilux0.5.0 adds actual feature adapters rather than extending a PID allowlist.
+A matching USB ID or catalogue capability is not a guarantee of implemented or
+physically verified controls. The existing150-model catalogue is unchanged.
+
+## Sources
+
+Protocol facts were checked against [Logitech HID++ documentation](https://github.com/Logitech/cpg-docs/blob/f9107a4e3190d798f9be8c5d596f255f5e5741d2/hidpp20/README.rst),
+[libratbag HID++2](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c),
+and [Solaar feature settings](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/settings_templates.py)
+and [effect descriptions](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py).
+Original Rust implementations use these wire facts; no vendor executable or
+source bundle is included. Source inspection/fixture agreement does not prove
+physical compatibility with every firmware version.
+
+## Implemented contracts
+
+- Parse vendor-page HID input/output report definitions, including global
+  push/pop, to choose the control interface among composite input siblings.
+  HID++ short/long/very-long reports are7/20/64bytes. Only advertised output
+  formats are emitted. Time, malformed replies and notification floods are bounded.
+- Root ping checks a challenge; transactions match endpoint, feature, function
+  and nonzero software ID. Both error formats are recognized. Failure poisons
+  the session; no replay/retry after an ambiguous hardware transaction.
+- Explicit Read probes direct ff, then receiver slots1–6 where needed.
+  Paired endpoints have distinct profile IDs containing slot and unit identity.
+  Apply rechecks the unit identity; missing receiver identity disables writes.
+  Parent disconnect/path changes clear cached endpoints. Cached readings are
+  labelled as last read; sleep/hotplug is not a continuous state stream.
+- DPI2201 and extended2202 use advertised discrete/range values, select sensor0
+  and verify readback. Extended writes validate X/Y and preserve lift-off
+  distance. Only the active software stage is written. Hardware stage storage,
+  alternate sensors and list pagination beyond a complete first page remain open.
+- Report rate8060 uses period flags;8061 supports advertised125–8000Hz selectors.
+  Unsupported choices fail before the setter; readback is checked.
+- Battery1004/1000/0104 queries retain charging and coarse-level distinctions.
+  A coarse level is never presented as a fabricated exact percentage.
+- Lighting8070/8071 enumerates zones and each effect's runtime index. Off, Static,
+  Breathing and Cycle are encoded only where every zone advertises them. The
+  persistence byte is zero: active RAM only.8070 readback is checked when
+  available;8071 is reported as acknowledged without output/readback proof.
+- Enable software control / Return control to device are explicit actions.
+  They change active8100 mode and LED control where advertised, with mode
+  readback. They do not write onboard flash. Devices may restore their firmware
+  settings at sleep/reconnect; continuous vendor power management is not implemented.
+
+## User flow
+
+Configure a device and Read live settings. Receiver children appear separately
+in the gallery and receiver links. Enable software control where needed, save
+DPI/rate/lighting preferences, then Apply. The selected DPI stage becomes the
+active setting. Advanced unsupported effects remain saved preferences and
+produce an unavailable result on Apply. Settings are never sent merely because
+an interface was discovered or a profile was opened. Apply can partially succeed;
+results distinguish each setting, errors and unavailable features.
+
+Wire5 prevents an old service from silently omitting receiver routing/state;
+profile/database schema3 is unchanged. Stop the old service and restart the app
+when upgrading. Existing PRO X2 Centurion, camera and microphone paths remain.
+
+## Acceptance boundaries
+
+Literal wire fixtures cover framing/correlation, descriptor selection, supported
+DPI/rate/effect validation, readback mismatch, receiver identity/disconnect and
+absence of setters during enumeration. The default suite, strict clippy/fmt,
+optimized build and native fixture UI are checked at delivery. Native fixture
+screens are simulations, not physical hardware observations. No hardware setter,
+physical microphone recording or firmware operation is used for this increment.
+
+Full-app compatibility still requires other protocol families, device-specific
+quirks, additional controls, onboard persistence, racing, firmware and physical
+acceptance. This increment does not label all150 models fully supported.

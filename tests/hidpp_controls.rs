@@ -84,6 +84,20 @@ fn dpi_ranges_expand_steps_but_preserve_discrete_holes() {
         assert!(parse_dpi_list(bad).is_err());
     }
 }
+
+#[test]
+fn incomplete_dpi_page_is_not_treated_as_a_complete_device_range() {
+    assert!(parse_dpi_list(&[0, 100, 0xe0, 50, 12, 128]).is_err());
+}
+
+#[test]
+fn device_kind_comes_from_protocol_type_not_a_product_name_guess() {
+    let mut d = device(vec![
+        (0, 0, vec![0, 5], vec![2, 0, 0]),
+        (2, 2, vec![], vec![0]),
+    ]);
+    assert_eq!(d.device_kind().unwrap().as_deref(), Some("KEYBOARD"));
+}
 #[test]
 fn selected_dpi_is_written_to_sensor_zero_and_read_back() {
     let mut d = device(dpi_steps(1600));
