@@ -44,7 +44,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "G HUB Linux\n\nUsage: ghub-linux [gui|daemon|devices|probe|camera|doctor|profiles|macros|stop] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "G HUB Linux\n\nUsage: ghub-linux [gui|daemon|devices|probe|camera|doctor|profiles|macros|stop] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             // SAFETY: the handler only stores to a lock-free atomic flag.
@@ -121,7 +121,12 @@ fn run() -> Result<()> {
                 }
             } else {
                 match action {
-                    "list" => Request::Snapshot,
+                    "list" | "status" => Request::Snapshot,
+                    "persistent" => match args.get(2).map(String::as_str) {
+                        None => Request::Snapshot,
+                        Some("none") => Request::SetPersistentProfile { id: None },
+                        Some(_) => Request::SetPersistentProfile { id: Some(id()?) },
+                    },
                     "create" => {
                         let name = args.get(2..).unwrap_or_default().join(" ");
                         Request::SaveProfile {
@@ -129,6 +134,10 @@ fn run() -> Result<()> {
                             expected_revision: 0,
                         }
                     }
+                    "duplicate" => Request::DuplicateProfile {
+                        id: id()?,
+                        name: args.get(3..).unwrap_or_default().join(" "),
+                    },
                     "select" => Request::SelectProfile { id: id()? },
                     "delete" => Request::DeleteProfile { id: id()? },
                     "export" => Request::ExportProfile { id: id()? },
@@ -154,9 +163,19 @@ fn run() -> Result<()> {
             };
             match client.request(request)? {
                 Response::ProfileExport(json) => println!("{json}"),
+                Response::ProfileCreated(profile) => {
+                    println!("{}", serde_json::to_string_pretty(&profile)?)
+                }
                 Response::Snapshot(snapshot) => {
                     if command == "macros" {
                         println!("{}", serde_json::to_string_pretty(&snapshot.macros)?)
+                    } else if matches!(action, "status" | "persistent") {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(
+                                &serde_json::json!({"selected":snapshot.selected,"persistent_profile":snapshot.persistent_profile})
+                            )?
+                        );
                     } else {
                         println!("{}", serde_json::to_string_pretty(&snapshot.profiles)?)
                     }

@@ -124,7 +124,7 @@ impl App {
             self.editor.snapshot.devices.len()
         ));
         ui.label("150 device definitions recovered from G HUB 2026.8.1032159. A definition does not mean every control is implemented or hardware-tested.");
-        ui.label("PRO X 2: Centurion battery, sidetone and sleep commands implemented with readback. Other model controls, firmware, pairing, automatic application switching, community and live DSP remain in progress.");
+        ui.label("PRO X 2: Centurion battery, sidetone and sleep commands implemented with readback. Other model controls, firmware, pairing, automatic application switching, community and spatial playback remain in progress. Independent live microphone processing is available in Acoustics.");
         for message in &self.editor.snapshot.diagnostics {
             ui.colored_label(MUTED, message);
         }

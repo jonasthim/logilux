@@ -5,15 +5,21 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Snapshot {
     pub profiles: Vec<Profile>,
     pub selected: Option<Uuid>,
+    #[serde(default)]
+    pub persistent_profile: Option<Uuid>,
     pub macros: Vec<MacroDefinition>,
     pub devices: Vec<Device>,
     pub audio: Vec<AudioSink>,
+    #[serde(default)]
+    pub audio_sources: Vec<crate::audio::AudioSource>,
+    #[serde(default)]
+    pub voice: crate::voice::VoiceStatus,
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
@@ -27,8 +33,15 @@ pub enum Request {
         profile: Profile,
         expected_revision: u64,
     },
+    DuplicateProfile {
+        id: Uuid,
+        name: String,
+    },
     DeleteProfile {
         id: Uuid,
+    },
+    SetPersistentProfile {
+        id: Option<Uuid>,
     },
     SelectProfile {
         id: Uuid,
@@ -63,11 +76,18 @@ pub enum Request {
         device_id: String,
     },
     CancelMacro,
+    StartMicrophone {
+        source: String,
+        profile_id: Uuid,
+        device_id: String,
+    },
+    StopMicrophone,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Response {
     Snapshot(Snapshot),
     ProfileExport(String),
+    ProfileCreated(Profile),
     Applied(ApplyReport),
     CameraControls {
         device_id: String,

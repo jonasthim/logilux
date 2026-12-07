@@ -2,7 +2,7 @@
 
 A native Rust desktop application and user-session device service for Linux. This is an unofficial implementation, built from original Rust code, Linux interfaces and source-grounded protocol research. It is not affiliated with Logitech. **Full G HUB parity is still in development.** See [the feature ledger](docs/parity.md) for precise support and validation limits.
 
-The current application provides persistent profiles, JSON import/export, a macro editor and cancellable key-code playback, Linux audio output volume, PRO X 2 LIGHTSPEED controls, and StreamCam image controls. The 150-model catalogue identifies devices and their vendor-defined capabilities; identification does not imply configuration support.
+The current application provides profile duplication and a global persistent override, JSON import/export, a macro editor and cancellable key-code playback, Linux audio output volume, an independent live Rust microphone processor, PRO X 2 LIGHTSPEED controls, and StreamCam image controls. The 150-model catalogue identifies devices and their vendor-defined capabilities; identification does not imply configuration support.
 
 ## Build and launch
 
@@ -46,6 +46,14 @@ StreamCam exposes actual kernel-reported control ranges and available menu items
 
 Macros use Linux key codes. Save before playing, then use Stop to cancel. Playback needs access to `/dev/uinput`; a virtual keyboard is retained by the service between successful runs, with a cancellable startup grace period. Physical recording, physical button triggers, while-held playback and text/layout conversion remain unfinished. Tests use fake event sinks; actual desktop input injection has not been exercised. Device permission failures appear in diagnostics. This application does not install broad permission rules automatically.
 
+## Live microphone processing
+
+In the headset Acoustics page, expand Microphone processing, set the independent EQ/noise-gate/compressor parameters, and Save profile. Choose a microphone and press Start microphone processing. Select **G HUB Linux Microphone** as the input in your calling/recording app. Stop removes the virtual source; the existing default input is preserved. Save and restart processing to apply edited settings. This requires PipeWire, pw-cat and the PulseAudio compatibility server/module-pipe-source.
+
+This path processes actual PCM in Rust. It is not yet a Blue VO!CE or DTS-equivalent implementation. Exact vendor DSP binaries/schemas and default parameters have been recovered, and an isolated Wine reference harness works; native PCM comparison is continuing. Playback spatial audio is separate unfinished work.
+
+When upgrading from0.1.0, close its GUI, run the new binary's `stop` command, then open the new GUI. The client protects new voice settings from older background-service writers. Profile data is preserved; only explicit shutdown remains wire-compatible with the old service.
+
 ## CLI and diagnostics
 
 ```sh
@@ -56,6 +64,10 @@ ghub-linux camera       # read-only controls for the first detected camera
 ghub-linux doctor
 ghub-linux profiles create Desktop
 ghub-linux profiles list
+ghub-linux profiles duplicate UUID "Game copy"
+ghub-linux profiles persistent UUID
+ghub-linux profiles persistent none
+ghub-linux profiles status
 ghub-linux profiles export UUID > profile.json
 ghub-linux profiles import profile.json
 ghub-linux macros list

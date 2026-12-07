@@ -10,7 +10,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |
 | Profile CRUD and selection | Implemented | SQLite transactions/revisions, empty first launch, reopen/restart, manual selection |
 | Profile import/export | Implemented | Versioned JSON, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
-| Application profiles / persistent override | Partial | Preferences saved; focus detection and automatic switching unfinished |
+| Application profiles / persistent override | Partial | Global override and duplication implemented from focused vendor action comparison; foreground detection/automatic selection unfinished |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
 | PRO X2 sidetone / sleep | Implemented, setters unverified on hardware | Version-aware read/modify/write with parameter readback; actual getter values observed; no setting changes sent during QA |
 | PRO X2 five-band onboard EQ | Implemented, setters unverified on hardware | Actual getter descriptors; 253-byte payload/5-frame goldens match pinned public sources; active write/readback path; no flash writes/acoustic equivalence claim |
@@ -18,8 +18,8 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | StreamCam image controls | Implemented, setters unverified on hardware | Native V4L2; 17 actual controls read; kernel ranges/menu holes/inactive flags respected; explicit write/readback path |
 | Camera capture/preview / HDR / EIS | Unfinished | No video captured during QA; capture and vendor-specific controls need implementation |
 | Linux output audio volume | Implemented | Typed bounded pactl adapter, structured inventory parsing; host inventory read, no volume changes during QA |
-| Live playback/microphone DSP | Partial | Independent numeric10-band EQ/gate/compressor tested; PipeWire routing unfinished |
-| Blue VO!CE / DTS / surround equivalence | Unfinished/unverified | No vendor algorithm/reference measurements or Windows reference; independent DSP is not presented as equivalent |
+| Live playback/microphone DSP | Partial | Live independent Rust microphone EQ/gate/compressor through PipeWire virtual source verified using synthetic PCM; playback routing unfinished |
+| Blue VO!CE / DTS / surround equivalence | In reconstruction | Exact APO binaries, protobuf schemas and guarded native default-getter results recovered; vendor PCM comparison and spatial playback unfinished |
 | Macro editor/storage | Implemented | Step/repeat validation, optimistic revisions, clean/dirty drafts; source-grounded constraints |
 | Manual macro playback / stop | Implemented, desktop input acceptance pending | uinput adapter, persistent output, cancellation, release cleanup and error status; fake-sink failure tests; no host input injected |
 | Physical macro recording / while-held triggers | Unfinished | Needs evdev ownership, trigger lifecycle and user-visible permission flow |

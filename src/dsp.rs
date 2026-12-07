@@ -3,6 +3,65 @@ use crate::error::{Error, Result};
 pub const FREQUENCIES: [f64; 10] = [
     31.25, 62.5, 125., 250., 500., 1000., 2000., 4000., 8000., 16000.,
 ];
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct VoiceConfig {
+    pub eq: [f32; 10],
+    pub gate_db: f32,
+    pub threshold_db: f32,
+    pub ratio: f32,
+    pub bypass: bool,
+}
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            eq: [0.; 10],
+            gate_db: -50.,
+            threshold_db: -18.,
+            ratio: 3.,
+            bypass: false,
+        }
+    }
+}
+pub struct VoiceStream {
+    equalizer: Equalizer,
+    dynamics: VoiceProcessor,
+    bypass: bool,
+}
+impl VoiceStream {
+    pub fn new(config: &VoiceConfig) -> Result<Self> {
+        Ok(Self {
+            equalizer: Equalizer::new(48000., 1, config.eq)?,
+            dynamics: VoiceProcessor::new(
+                48000.,
+                f64::from(config.gate_db),
+                f64::from(config.threshold_db),
+                f64::from(config.ratio),
+            )?,
+            bypass: config.bypass,
+        })
+    }
+    pub fn process_pcm(&mut self, data: &[u8]) -> Result<Vec<u8>> {
+        if !data.len().is_multiple_of(4) {
+            return Err(Error::Protocol("Float PCM frame is incomplete".into()));
+        }
+        let input: Vec<f32> = data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        if input.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Protocol("PCM contains non-finite samples".into()));
+        }
+        if self.bypass {
+            return Ok(data.to_vec());
+        }
+        let mut output = vec![0.; input.len()];
+        self.equalizer.process(&input, &mut output)?;
+        self.dynamics.process(&mut output)?;
+        Ok(output.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
+}
 #[derive(Clone, Copy)]
 struct Biquad {
     b: [f64; 3],

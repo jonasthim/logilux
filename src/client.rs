@@ -24,19 +24,27 @@ impl Client {
         stream.set_read_timeout(Some(Duration::from_secs(8)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let version = if matches!(request, Request::Shutdown) {
+            1
+        } else {
+            VERSION
+        };
         let body = serde_json::to_vec(&WireRequest {
-            version: VERSION,
+            version,
             id,
             request,
         })?;
         if body.len() > MAX_MESSAGE {
-            return Err(Error::Protocol("Request exceeds 1 MiB".into()));
+            return Err(Error::Protocol("Request exceeds service size limit".into()));
         }
         stream.write_all(&body)?;
         stream.write_all(b"\n")?;
         let bytes = read_message(BufReader::new(stream))?;
         let response: WireResponse = serde_json::from_slice(&bytes)?;
-        if response.version != VERSION || response.id != id {
+        if response.version != version {
+            return Err(Error::Unavailable("The background service belongs to an older build. Close all G HUB Linux windows, run ghub-linux stop, then reopen the app.".into()));
+        }
+        if response.id != id {
             return Err(Error::Protocol("Service response identity mismatch".into()));
         }
         response.result.map_err(|e| Error::Protocol(e.message))

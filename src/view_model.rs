@@ -39,6 +39,13 @@ impl EditorState {
         }
         self.reconcile(snapshot);
     }
+    pub fn acknowledge_created(&mut self, source: Uuid, created: Profile) {
+        if !self.dirty && self.draft.as_ref().is_some_and(|p| p.id == source) {
+            self.draft = Some(created.clone());
+        }
+        self.snapshot.profiles.retain(|p| p.id != created.id);
+        self.snapshot.profiles.push(created);
+    }
     pub fn acknowledge_delete(&mut self, id: Uuid, snapshot: Snapshot) {
         if self.draft.as_ref().is_some_and(|p| p.id == id) {
             self.draft = None;

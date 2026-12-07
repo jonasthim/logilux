@@ -81,6 +81,8 @@ pub struct DeviceSettings {
     pub onboard_eq: Option<[i8; 5]>,
     #[serde(default)]
     pub camera: BTreeMap<u32, i32>,
+    #[serde(default)]
+    pub voice: crate::dsp::VoiceConfig,
 }
 impl Default for DeviceSettings {
     fn default() -> Self {
@@ -93,11 +95,16 @@ impl Default for DeviceSettings {
             eq: [0.0; 10],
             onboard_eq: None,
             camera: BTreeMap::new(),
+            voice: crate::dsp::VoiceConfig::default(),
         }
     }
 }
 impl DeviceSettings {
     pub fn validate(&self) -> Result<()> {
+        require(
+            crate::dsp::VoiceStream::new(&self.voice).is_ok(),
+            "Invalid microphone processing configuration",
+        )?;
         require(
             !self.dpi.is_empty()
                 && self.dpi.len() <= 5

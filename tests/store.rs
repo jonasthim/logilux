@@ -159,3 +159,85 @@ fn large_accepted_profile_can_reimport_its_own_export() {
     let mut target = Store::open(std::path::Path::new(":memory:")).unwrap();
     assert_eq!(target.import_profile(&exported).unwrap(), saved);
 }
+
+#[test]
+fn duplicate_profile_copies_settings_with_independent_identity() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut source = Profile::new("Desktop").unwrap();
+    source.devices.insert(
+        "headset".into(),
+        DeviceSettings {
+            onboard_eq: Some([1, 2, 3, 4, 5]),
+            ..Default::default()
+        },
+    );
+    source
+        .bindings
+        .insert(57, Assignment::Macro(uuid::Uuid::new_v4()));
+    let source = store.save_profile(&source, 0).unwrap();
+    store.select_profile(source.id).unwrap();
+    let mut copy = store.duplicate_profile(source.id, "  Game copy  ").unwrap();
+    assert_ne!(copy.id, source.id);
+    assert_eq!(copy.revision, 1);
+    assert_eq!(copy.name, "Game copy");
+    assert_eq!(copy.devices, source.devices);
+    assert_eq!(copy.bindings, source.bindings);
+    assert_eq!(store.selected_profile().unwrap(), Some(source.id));
+    copy.devices.get_mut("headset").unwrap().onboard_eq = Some([0; 5]);
+    store.save_profile(&copy, 1).unwrap();
+    assert_eq!(store.profile(source.id).unwrap(), source);
+}
+#[test]
+fn duplicate_profile_rejects_missing_source_and_invalid_name() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let profile = store
+        .save_profile(&Profile::new("Desktop").unwrap(), 0)
+        .unwrap();
+    assert!(store.duplicate_profile(profile.id, " ").is_err());
+    assert!(
+        store
+            .duplicate_profile(uuid::Uuid::new_v4(), "Copy")
+            .is_err()
+    );
+    assert_eq!(store.profiles().unwrap(), vec![profile]);
+}
+
+#[test]
+fn persistent_override_follows_active_id_and_release_keeps_selection() {
+    let t = tempdir().unwrap();
+    let path = t.path().join("profiles.db");
+    let mut store = Store::open(&path).unwrap();
+    let a = store.save_profile(&Profile::new("A").unwrap(), 0).unwrap();
+    let b = store.save_profile(&Profile::new("B").unwrap(), 0).unwrap();
+    assert_eq!(store.persistent_profile().unwrap(), None);
+    store.set_persistent_profile(Some(a.id)).unwrap();
+    assert_eq!(store.selected_profile().unwrap(), Some(a.id));
+    assert_eq!(store.persistent_profile().unwrap(), Some(a.id));
+    store.select_profile(b.id).unwrap();
+    assert_eq!(store.persistent_profile().unwrap(), None);
+    store.set_persistent_profile(Some(b.id)).unwrap();
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.persistent_profile().unwrap(), Some(b.id));
+    store.set_persistent_profile(None).unwrap();
+    assert_eq!(store.persistent_profile().unwrap(), None);
+    assert_eq!(store.selected_profile().unwrap(), Some(b.id));
+}
+#[test]
+fn invalid_or_deleted_persistent_profile_never_leaves_a_dangling_override() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let a = store.save_profile(&Profile::new("A").unwrap(), 0).unwrap();
+    let b = store.save_profile(&Profile::new("B").unwrap(), 0).unwrap();
+    store.set_persistent_profile(Some(a.id)).unwrap();
+    assert!(
+        store
+            .set_persistent_profile(Some(uuid::Uuid::new_v4()))
+            .is_err()
+    );
+    assert_eq!(store.persistent_profile().unwrap(), Some(a.id));
+    store.delete_profile(b.id).unwrap();
+    assert_eq!(store.persistent_profile().unwrap(), Some(a.id));
+    store.delete_profile(a.id).unwrap();
+    assert_eq!(store.persistent_profile().unwrap(), None);
+    assert_eq!(store.selected_profile().unwrap(), None);
+}

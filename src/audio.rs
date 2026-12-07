@@ -1,6 +1,59 @@
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AudioSource {
+    pub name: String,
+    pub description: String,
+    pub monitor: bool,
+    pub processed: bool,
+    pub target: String,
+}
+pub fn parse_sources(json: &[u8]) -> Result<Vec<AudioSource>> {
+    let data: serde_json::Value = serde_json::from_slice(json)?;
+    let rows = data
+        .as_array()
+        .ok_or_else(|| Error::Protocol("Audio source inventory is not an array".into()))?;
+    rows.iter()
+        .map(|row| {
+            let name = row
+                .get("name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| Error::Protocol("Audio source name is missing".into()))?
+                .to_owned();
+            let description = row
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&name)
+                .to_owned();
+            let monitor = name.ends_with(".monitor")
+                || row
+                    .get("monitor_of_sink")
+                    .and_then(|v| v.as_u64())
+                    .is_some_and(|id| id < u64::from(u32::MAX))
+                || row
+                    .pointer("/properties/device.class")
+                    .and_then(|v| v.as_str())
+                    == Some("monitor");
+            let processed = name.starts_with("ghub_linux_microphone_");
+            let target = row
+                .pointer("/properties/node.name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_else(|| name.strip_suffix(".monitor").unwrap_or(&name))
+                .to_owned();
+            Ok(AudioSource {
+                name,
+                description,
+                monitor,
+                processed,
+                target,
+            })
+        })
+        .collect()
+}
+pub fn sources() -> Result<Vec<AudioSource>> {
+    parse_sources(&pactl(&["--format=json", "list", "sources"])?)
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AudioSink {
     pub name: String,
     pub description: String,
@@ -69,7 +122,7 @@ pub fn set_volume(sink: &str, percent: u8) -> Result<()> {
     pactl(&["set-sink-volume", sink, &format!("{percent}%")])?;
     Ok(())
 }
-fn pactl(args: &[&str]) -> Result<Vec<u8>> {
+pub(crate) fn pactl(args: &[&str]) -> Result<Vec<u8>> {
     use std::{
         io::Read,
         os::unix::process::CommandExt,

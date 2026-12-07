@@ -1,4 +1,50 @@
 use ghub_linux::dsp::*;
+
+#[test]
+fn voice_stream_config_and_pcm_frames_are_validated() {
+    let invalid = VoiceConfig {
+        ratio: f32::NAN,
+        ..Default::default()
+    };
+    assert!(VoiceStream::new(&invalid).is_err());
+    let mut stream = VoiceStream::new(&VoiceConfig {
+        bypass: true,
+        ..Default::default()
+    })
+    .unwrap();
+    let input: Vec<u8> = [0.25f32, -0.5, 0.]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    assert_eq!(stream.process_pcm(&input).unwrap(), input);
+    assert!(stream.process_pcm(&input[..3]).is_err());
+    assert!(stream.process_pcm(&f32::NAN.to_le_bytes()).is_err());
+}
+
+#[test]
+fn voice_stream_filters_real_pcm() {
+    let mut stream = VoiceStream::new(&VoiceConfig::default()).unwrap();
+    let silence = vec![0u8; 4096];
+    assert_eq!(stream.process_pcm(&silence).unwrap(), silence);
+    let input: Vec<u8> = (0..4800)
+        .flat_map(|i| {
+            (0.8f32 * (i as f32 * std::f32::consts::TAU * 1000. / 48000.).sin()).to_le_bytes()
+        })
+        .collect();
+    let output = stream.process_pcm(&input).unwrap();
+    assert!(
+        input != output,
+        "Processing did not change the synthetic signal"
+    );
+    assert!(
+        output
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .all(|v| v.is_finite() && v.abs() <= 1.)
+    );
+}
 #[test]
 fn flat_eq_is_transparent_for_stereo() {
     let mut eq = Equalizer::new(48000., 2, [0.; 10]).unwrap();

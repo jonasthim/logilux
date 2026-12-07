@@ -280,7 +280,18 @@ if let Some(v)=state.sleep_minutes{settings.headset.sleep_minutes=v.min(60);}cha
                     }
                 });
                 ui.add_space(10.);
-                ui.collapsing("Microphone and spatial audio",|ui|{ui.label("Blue VO!CE and DTS-equivalent processing require further reconstruction and reference measurements. Independent DSP primitives are implemented but are not attached to your live audio stream.");});
+                ui.collapsing("Microphone processing", |ui| {
+                    self.voice_controls(
+                        ui,
+                        &device.id,
+                        profile.id,
+                        &mut settings.voice,
+                        &mut changed,
+                    );
+                });
+                ui.collapsing("Spatial audio", |ui| {
+                    ui.label("DTS spatial playback is not implemented yet. The vendor playback processor is being reconstructed separately from microphone effects.");
+                });
             }
             DeviceTab::Sensitivity => {
                 ui.heading("Sensitivity");

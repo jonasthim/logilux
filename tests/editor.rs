@@ -96,3 +96,34 @@ fn deleting_current_profile_removes_only_that_draft() {
     assert!(editor.draft.is_none());
     assert!(!editor.dirty);
 }
+
+#[test]
+fn duplicated_profile_response_keeps_newer_draft_edits() {
+    let source = Profile::new("Source").unwrap();
+    let created = Profile::new("Source copy").unwrap();
+    let mut editor = EditorState {
+        draft: Some(source.clone()),
+        dirty: true,
+        ..Default::default()
+    };
+    editor.acknowledge_created(source.id, created.clone());
+    assert_eq!(editor.draft, Some(source));
+    assert!(editor.dirty);
+    assert!(editor.snapshot.profiles.contains(&created));
+}
+#[test]
+fn duplicated_profile_opens_only_if_still_editing_the_source() {
+    let source = Profile::new("Source").unwrap();
+    let other = Profile::new("Other").unwrap();
+    let created = Profile::new("Source copy").unwrap();
+    let mut editor = EditorState {
+        draft: Some(other.clone()),
+        ..Default::default()
+    };
+    editor.acknowledge_created(source.id, created.clone());
+    assert_eq!(editor.draft, Some(other));
+    editor.draft = Some(source.clone());
+    editor.acknowledge_created(source.id, created.clone());
+    assert_eq!(editor.draft, Some(created));
+    assert_eq!(editor.snapshot.profiles.len(), 1);
+}

@@ -3,6 +3,7 @@ mod devices;
 mod macros;
 mod settings;
 mod theme;
+mod voice;
 mod worker;
 use crate::{
     error::{Error, Result},
@@ -56,6 +57,7 @@ struct App {
     live_camera: Option<(String, Vec<crate::camera::CameraControl>)>,
     audio_selection: String,
     audio_volume: u8,
+    microphone_selection: String,
 }
 pub fn run(state: PathBuf) -> Result<()> {
     let options = eframe::NativeOptions {
@@ -93,6 +95,7 @@ pub fn run(state: PathBuf) -> Result<()> {
                 live_camera: None,
                 audio_selection: String::new(),
                 audio_volume: 70,
+                microphone_selection: String::new(),
             }))
         }),
     )
@@ -180,6 +183,14 @@ impl App {
                                 self.macro_draft = None;
                                 self.macro_dirty = false;
                             }
+                        }
+                        Response::ProfileCreated(profile) => {
+                            let message = format!("Created profile {}", profile.name);
+                            if let Some(Request::DuplicateProfile { id, .. }) = &event.request {
+                                self.editor.acknowledge_created(*id, profile);
+                            }
+                            self.notice = Some((message, false));
+                            self.send(Request::Snapshot);
                         }
                         Response::ProfileExport(json) => {
                             self.json_buffer = json;
@@ -282,7 +293,11 @@ impl App {
                     .unwrap_or_else(|| "No active profile".into());
                 ui.label(active);
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(RichText::new("G HUB Linux 0.1.0").small().color(MUTED));
+                    ui.label(
+                        RichText::new(format!("G HUB Linux {}", env!("CARGO_PKG_VERSION")))
+                            .small()
+                            .color(MUTED),
+                    );
                     ui.label(
                         RichText::new("Your gear. Your settings.")
                             .color(MUTED)
@@ -336,6 +351,33 @@ impl App {
                 .color(MUTED),
         );
         ui.add_space(14.);
+        let persistent = self.editor.snapshot.persistent_profile;
+        let persistent_name = persistent
+            .and_then(|id| self.editor.snapshot.profiles.iter().find(|p| p.id == id))
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "None".into());
+        ui.horizontal(|ui| {
+            ui.label("Persistent profile");
+            ui.add_enabled_ui(self.pending == 0, |ui| {
+                egui::ComboBox::from_id_salt("persistent_profile")
+                    .selected_text(persistent_name)
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(persistent.is_none(), "None").clicked() {
+                            self.send(Request::SetPersistentProfile { id: None });
+                        }
+                        for p in self.editor.snapshot.profiles.clone() {
+                            if ui
+                                .selectable_label(persistent == Some(p.id), &p.name)
+                                .clicked()
+                            {
+                                self.send(Request::SetPersistentProfile { id: Some(p.id) });
+                            }
+                        }
+                    });
+            });
+        });
+        ui.label(RichText::new("A persistent profile stays selected. Foreground application detection is still in progress; profiles can be selected manually.").small().color(MUTED));
+        ui.add_space(14.);
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_profile)
@@ -366,10 +408,14 @@ impl App {
         ui.columns(2,|columns|{
    for profile in self.editor.snapshot.profiles.clone(){let chosen=self.editor.draft.as_ref().is_some_and(|p|p.id==profile.id);let active=self.editor.snapshot.selected==Some(profile.id);if columns[0].add_sized([columns[0].available_width(),42.],egui::Button::new(format!("{}{}",profile.name,if active{"  • active"}else{""})).selected(chosen)).clicked(){self.switch_profile(profile.id);}}
    let ui=&mut columns[1];if let Some(mut profile)=self.editor.draft.clone(){let mut changed=false;ui.label("Profile name");changed|=ui.text_edit_singleline(&mut profile.name).changed();ui.label("Application executable (optional)");let mut application=profile.application.clone().unwrap_or_default();if ui.text_edit_singleline(&mut application).changed(){profile.application=if application.trim().is_empty(){None}else{Some(application)};changed=true;}
-    changed|=ui.checkbox(&mut profile.persistent,"Persistent profile preference").changed();ui.label(RichText::new("Automatic application switching is not connected yet. Use Make active to select a profile manually.").small().color(MUTED));
+    ui.label(RichText::new("Automatic application switching is not connected yet. Use Make active to select a profile manually.").small().color(MUTED));
     ui.add_space(12.);let mut save=false;ui.horizontal(|ui|{save=ui.add_enabled(self.pending==0,egui::Button::new("Save profile")).clicked();if ui.button("Discard edits").clicked(){self.editor.discard();}
-if ui.add_enabled(!self.editor.dirty&&profile.revision>0,egui::Button::new("Make active")).clicked(){self.send(Request::SelectProfile{id:profile.id});}});
+if ui.add_enabled(!self.editor.dirty&&profile.revision>0,egui::Button::new(if self.editor.snapshot.persistent_profile.is_some() { "Activate and release persistent profile" } else { "Make active" })).clicked(){self.send(Request::SelectProfile{id:profile.id});}});
     ui.horizontal(|ui|{if ui.add_enabled(profile.revision>0,egui::Button::new("Export JSON")).clicked(){self.send(Request::ExportProfile{id:profile.id});}
+if ui.add_enabled(!self.editor.dirty&&self.pending==0&&profile.revision>0,egui::Button::new("Duplicate profile")).clicked(){
+ let name=format!("{} copy",profile.name.chars().take(75).collect::<String>());
+ self.send(Request::DuplicateProfile{id:profile.id,name});
+}
 if ui.button("Delete profile").clicked(){self.delete_profile=Some(profile.id);}});
     ui.add_space(12.);ui.label(format!("{} configured devices · {} assignments",profile.devices.len(),profile.bindings.len()));
     if changed{self.editor.draft=Some(profile);self.editor.dirty=true;}

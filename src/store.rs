@@ -116,6 +116,15 @@ impl Store {
         transaction.commit()?;
         Ok(saved)
     }
+    pub fn duplicate_profile(&mut self, id: Uuid, name: &str) -> Result<Profile> {
+        let identity = Profile::new(name)?;
+        let mut copy = self.profile(id)?;
+        copy.id = identity.id;
+        copy.name = identity.name;
+        copy.revision = 0;
+        copy.persistent = false;
+        self.save_profile(&copy, 0)
+    }
     pub fn delete_profile(&mut self, id: Uuid) -> Result<()> {
         let transaction = self
             .connection
@@ -123,6 +132,7 @@ impl Store {
         if transaction.execute("DELETE FROM profiles WHERE id=?1", [id.to_string()])? != 1 {
             return Err(StoreError::NotFound);
         }
+        transaction.execute("UPDATE metadata SET value='true' WHERE key='profile_auto_switching' AND EXISTS (SELECT 1 FROM metadata WHERE key='selected_profile' AND value=?1)", [id.to_string()])?;
         transaction.execute(
             "DELETE FROM metadata WHERE key='selected_profile' AND value=?1",
             [id.to_string()],
@@ -132,7 +142,12 @@ impl Store {
     }
     pub fn select_profile(&mut self, id: Uuid) -> Result<()> {
         self.profile(id)?;
-        self.connection.execute("INSERT INTO metadata(key,value) VALUES('selected_profile',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[id.to_string()])?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        transaction.execute("INSERT INTO metadata(key,value) VALUES('selected_profile',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[id.to_string()])?;
+        transaction.execute("INSERT INTO metadata(key,value) VALUES('profile_auto_switching','true') ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
+        transaction.commit()?;
         Ok(())
     }
     pub fn selected_profile(&self) -> Result<Option<Uuid>> {
@@ -147,6 +162,51 @@ impl Store {
             .optional()?;
         id.map(|id| Uuid::parse_str(&id).map_err(|e| StoreError::Invalid(e.to_string())))
             .transpose()
+    }
+    pub fn persistent_profile(&self) -> Result<Option<Uuid>> {
+        use rusqlite::OptionalExtension;
+        let switching: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT value FROM metadata WHERE key='profile_auto_switching'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match switching.as_deref() {
+            None | Some("true") => Ok(None),
+            Some("false") => {
+                let selected = self.selected_profile()?.ok_or_else(|| {
+                    StoreError::Invalid("Persistent mode has no selected profile".into())
+                })?;
+                self.profile(selected)?;
+                Ok(Some(selected))
+            }
+            _ => Err(StoreError::Invalid(
+                "Invalid profile switching metadata".into(),
+            )),
+        }
+    }
+    pub fn set_persistent_profile(&mut self, id: Option<Uuid>) -> Result<()> {
+        use rusqlite::OptionalExtension;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if let Some(id) = id {
+            let body: Option<String> = transaction
+                .query_row(
+                    "SELECT body FROM profiles WHERE id=?1",
+                    [id.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let profile: Profile = serde_json::from_str(&body.ok_or(StoreError::NotFound)?)?;
+            profile.validate()?;
+            transaction.execute("INSERT INTO metadata(key,value) VALUES('selected_profile',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [id.to_string()])?;
+        }
+        transaction.execute("INSERT INTO metadata(key,value) VALUES('profile_auto_switching',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [if id.is_some() { "false" } else { "true" }])?;
+        transaction.commit()?;
+        Ok(())
     }
     pub fn export_profile(&self, id: Uuid) -> Result<Vec<u8>> {
         Ok(serde_json::to_vec(&self.profile(id)?)?)

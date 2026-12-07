@@ -37,6 +37,9 @@ pub struct Service {
     macro_status: Option<String>,
     macro_error: Option<String>,
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
+    voice_job: Option<crate::voice::VoiceJob>,
+    voice_profile_id: Option<uuid::Uuid>,
+    last_voice_status: crate::voice::VoiceStatus,
 }
 impl Service {
     pub fn bind(state: &Path) -> Result<Self> {
@@ -85,6 +88,9 @@ impl Service {
             fs::remove_file(&socket)?;
         }
         let store = Store::open(&state.join("profiles.db"))?;
+        let cleanup_error = crate::voice::recover_orphans(state)
+            .err()
+            .map(|error| error.to_string());
         fs::set_permissions(state.join("profiles.db"), fs::Permissions::from_mode(0o600))?;
         let listener = UnixListener::bind(&socket)?;
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
@@ -100,6 +106,12 @@ impl Service {
             macro_status: None,
             macro_error: None,
             macro_output: Arc::new(Mutex::new(None)),
+            voice_job: None,
+            voice_profile_id: None,
+            last_voice_status: crate::voice::VoiceStatus {
+                error: cleanup_error,
+                ..Default::default()
+            },
         })
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
@@ -166,8 +178,32 @@ impl Service {
             let _ = self.finish_macro(job);
         }
     }
+    fn stop_voice(&mut self) {
+        self.voice_profile_id = None;
+        if let Some(job) = self.voice_job.take() {
+            self.last_voice_status = job.stop();
+        } else if self.last_voice_status.error.is_some() {
+            match crate::voice::recover_orphans(&self.state_dir) {
+                Ok(()) => {
+                    self.last_voice_status.error = None;
+                    self.last_voice_status.phase = "Stopped".into();
+                }
+                Err(error) => self.last_voice_status.error = Some(error.to_string()),
+            }
+        }
+    }
+    fn voice_status(&mut self) -> crate::voice::VoiceStatus {
+        if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
+            self.stop_voice();
+        }
+        self.voice_job
+            .as_ref()
+            .map(|job| job.status())
+            .unwrap_or_else(|| self.last_voice_status.clone())
+    }
     fn snapshot(&mut self) -> Result<Snapshot> {
         self.reap_macro();
+        let voice = self.voice_status();
         let mut diagnostics = Vec::new();
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
@@ -180,6 +216,16 @@ impl Service {
             }
         };
         let mut devices = crate::devices::discover(Path::new("/sys"));
+        let audio_sources = match crate::audio::sources() {
+            Ok(sources) => sources,
+            Err(error) => {
+                diagnostics.push(error.to_string());
+                vec![]
+            }
+        };
+        if let Some(error) = &voice.error {
+            diagnostics.push(format!("Microphone processing: {error}"));
+        }
         for device in &mut devices {
             if let Some(state) = self.headset_states.get(&device.id) {
                 device.battery = Some(state.battery);
@@ -193,9 +239,12 @@ impl Service {
         Ok(Snapshot {
             profiles: self.store.profiles()?,
             selected: self.store.selected_profile()?,
+            persistent_profile: self.store.persistent_profile()?,
             macros: self.store.macros()?,
             devices,
             audio,
+            audio_sources,
+            voice,
             diagnostics,
             macro_status: self.macro_status.clone(),
         })
@@ -213,14 +262,36 @@ impl Service {
             } => {
                 self.store.save_profile(&profile, expected_revision)?;
             }
+            Request::DuplicateProfile { id, name } => {
+                return Ok(Response::ProfileCreated(
+                    self.store.duplicate_profile(id, &name)?,
+                ));
+            }
             Request::DeleteProfile { id } => {
                 if self.store.selected_profile()? == Some(id) {
                     self.stop_macro()?;
                 }
+                if self.store.selected_profile()? == Some(id) || self.voice_profile_id == Some(id) {
+                    self.stop_voice();
+                }
                 self.store.delete_profile(id)?;
             }
+            Request::SetPersistentProfile { id } => {
+                if let Some(id) = id {
+                    self.store.profile(id)?;
+                    if self.store.selected_profile()? != Some(id) {
+                        self.stop_macro()?;
+                        self.stop_voice();
+                    }
+                }
+                self.store.set_persistent_profile(id)?;
+            }
             Request::SelectProfile { id } => {
-                self.stop_macro()?;
+                self.store.profile(id)?;
+                if self.store.selected_profile()? != Some(id) {
+                    self.stop_macro()?;
+                    self.stop_voice();
+                }
                 self.store.select_profile(id)?;
             }
             Request::ImportProfile { json } => {
@@ -405,6 +476,31 @@ impl Service {
                     "Macro queued; playback status appears in the macro editor".into(),
                 ));
             }
+            Request::StartMicrophone {
+                source,
+                profile_id,
+                device_id,
+            } => {
+                self.voice_status();
+                if self.voice_job.is_some() {
+                    return Err(Error::Unavailable(
+                        "Stop the running microphone processor first".into(),
+                    ));
+                }
+                let profile = self.store.profile(profile_id)?;
+                let config = &profile
+                    .devices
+                    .get(&device_id)
+                    .ok_or_else(|| {
+                        Error::Unavailable("Save microphone settings in this profile first".into())
+                    })?
+                    .voice;
+                let job = crate::voice::VoiceJob::start(&self.state_dir, &source, config)?;
+                self.last_voice_status = job.status();
+                self.voice_job = Some(job);
+                self.voice_profile_id = Some(profile_id);
+            }
+            Request::StopMicrophone => self.stop_voice(),
             Request::CancelMacro => {
                 self.stop_macro()?;
                 return Ok(Response::Message(
@@ -436,17 +532,21 @@ impl Service {
             ));
         }
         let mut id = 0;
+        let mut response_version = VERSION;
         let result = (|| {
             let bytes = read_message(BufReader::new(&stream))?;
             let wire: WireRequest = serde_json::from_slice(&bytes)?;
             id = wire.id;
-            if wire.version != VERSION {
+            if wire.version != VERSION
+                && !(wire.version == 1 && matches!(wire.request, Request::Shutdown))
+            {
                 return Err(Error::Protocol("Unsupported protocol version".into()));
             }
+            response_version = wire.version;
             self.dispatch(wire.request)
         })();
         let mut response = WireResponse {
-            version: VERSION,
+            version: response_version,
             id,
             result: result.map_err(|e: Error| RemoteError {
                 kind: "request_failed".into(),
@@ -468,6 +568,7 @@ impl Service {
 }
 impl Drop for Service {
     fn drop(&mut self) {
+        self.stop_voice();
         if let Some((cancel, job)) = self.macro_job.take() {
             cancel.store(true, Ordering::Relaxed);
             let _ = job.join();

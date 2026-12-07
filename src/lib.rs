@@ -13,3 +13,4 @@ pub mod protocol;
 pub mod service;
 pub mod store;
 pub mod view_model;
+pub mod voice;

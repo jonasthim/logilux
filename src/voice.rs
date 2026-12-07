@@ -1,0 +1,471 @@
+//! Explicitly started, independent Rust microphone processing over PipeWire.
+use crate::{
+    audio,
+    dsp::{VoiceConfig, VoiceStream},
+    error::{Error, Result},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    ffi::CString,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    os::{
+        fd::AsRawFd,
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+            process::CommandExt,
+        },
+    },
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct VoiceStatus {
+    pub phase: String,
+    pub input: String,
+    pub output: String,
+    pub frames: u64,
+    pub peak: f32,
+    pub error: Option<String>,
+}
+
+struct Export {
+    path: PathBuf,
+    attempted: bool,
+}
+fn quote(value: &str) -> Result<String> {
+    if value.chars().any(char::is_control) {
+        return Err(Error::Protocol("Invalid audio path".into()));
+    }
+    Ok(format!(
+        "\"{}\"",
+        value.replace('\\', "\\\\").replace('"', "\\\"")
+    ))
+}
+fn inventory() -> Result<Vec<serde_json::Value>> {
+    Ok(serde_json::from_slice(&audio::pactl(&[
+        "--format=json",
+        "list",
+        "sources",
+    ])?)?)
+}
+fn cleanup_path(
+    path: &Path,
+    inventory: impl FnOnce() -> Result<Vec<serde_json::Value>>,
+    mut unload: impl FnMut(u32) -> Result<()>,
+) -> Result<()> {
+    for source in inventory()? {
+        if source["name"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("ghub_linux_microphone_"))
+            && source
+                .pointer("/properties/device.string")
+                .and_then(|v| v.as_str())
+                == path.to_str()
+            && let Some(id) = source["owner_module"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+        {
+            unload(id)?;
+        }
+    }
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+impl Export {
+    fn close(&mut self) -> Result<()> {
+        self.attempted = true;
+        cleanup_path(&self.path, inventory, |id| {
+            audio::pactl(&["unload-module", &id.to_string()]).map(|_| ())
+        })
+    }
+}
+impl Drop for Export {
+    fn drop(&mut self) {
+        if !self.attempted {
+            let _ = self.close();
+        }
+    }
+}
+struct Capture(Child);
+impl Drop for Capture {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            // SAFETY: this live child was created in its own process group.
+            unsafe {
+                libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+            }
+        }
+        let _ = self.0.wait();
+    }
+}
+pub fn recover_orphans(state: &Path) -> Result<()> {
+    let state = fs::canonicalize(state)?;
+    let mut paths = std::collections::BTreeSet::new();
+    for entry in fs::read_dir(&state)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if entry.file_type()?.is_fifo()
+            && let Some(id) = name
+                .strip_prefix("microphone-")
+                .and_then(|n| n.strip_suffix(".fifo"))
+            && id.len() == 32
+            && id.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            paths.insert(entry.path());
+        }
+    }
+    if paths.is_empty() {
+        return Ok(());
+    }
+    for path in paths {
+        cleanup_path(&path, inventory, |id| {
+            audio::pactl(&["unload-module", &id.to_string()]).map(|_| ())
+        })?;
+    }
+
+    Ok(())
+}
+
+pub struct VoiceJob {
+    cancel: Arc<AtomicBool>,
+    status: Arc<Mutex<VoiceStatus>>,
+    worker: Option<JoinHandle<()>>,
+}
+impl VoiceJob {
+    pub fn start(state: &Path, source: &str, config: &VoiceConfig) -> Result<Self> {
+        let processor = VoiceStream::new(config)?;
+        let inputs = audio::sources()?;
+        let input = inputs
+            .iter()
+            .find(|s| s.name == source && !s.processed)
+            .ok_or_else(|| {
+                Error::Unavailable(
+                    "Selected microphone is missing or is our processed output".into(),
+                )
+            })?;
+        let state = fs::canonicalize(state)?;
+        let metadata = fs::symlink_metadata(&state)?;
+        if !metadata.is_dir()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.mode() & 0o077 != 0
+        {
+            return Err(Error::Unavailable(
+                "Audio state directory must be private and user-owned".into(),
+            ));
+        }
+        quote(
+            state
+                .to_str()
+                .ok_or_else(|| Error::Protocol("Audio state path must be UTF-8".into()))?,
+        )?;
+        recover_orphans(&state)?;
+        let unique = uuid::Uuid::new_v4().simple().to_string();
+        let output = format!("ghub_linux_microphone_{unique}");
+        let path = state.join(format!("microphone-{unique}.fifo"));
+        let cpath = CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| Error::Protocol("Invalid FIFO path".into()))?;
+        // SAFETY: CString is NUL terminated; unique path belongs to a private directory.
+        if unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let export = Export {
+            path,
+            attempted: false,
+        };
+        let mut fifo = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOFOLLOW)
+            .open(&export.path)?;
+        if !fifo.metadata()?.file_type().is_fifo() {
+            return Err(Error::Protocol("Audio path is not a FIFO".into()));
+        }
+        let loaded = audio::pactl(&[
+            "load-module",
+            "module-pipe-source",
+            &format!("file={}", quote(&export.path.to_string_lossy())?),
+            &format!("source_name={output}"),
+            "format=float32le",
+            "rate=48000",
+            "channels=1",
+            "channel_map=mono",
+            "source_properties=\"device.description='G HUB Linux Microphone' priority.session=0 node.virtual=true node.always-process=true\"",
+        ])?;
+        let _: u32 = std::str::from_utf8(&loaded)
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .ok_or_else(|| Error::Protocol("Audio server returned an invalid module ID".into()))?;
+        let mut command = Command::new("pw-cat");
+        command.args([
+            "--record", "--raw", "--rate", "48000", "--channels", "1", "--format", "f32",
+            "--latency", "256", "--target", &input.target, "--properties",
+            &serde_json::json!({"node.dont-fallback":true,"node.dont-reconnect":true,"stream.capture.sink":input.monitor,"media.name":"G HUB Linux microphone processing"}).to_string(), "-",
+        ]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+        let parent = unsafe { libc::getpid() };
+        // SAFETY: this pre-exec closure only calls Linux syscalls, without allocation or locks.
+        // Killing the daemon must also stop microphone capture even when Rust Drop cannot run.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+        let mut capture = Capture(
+            command
+                .spawn()
+                .map_err(|e| Error::Unavailable(format!("PipeWire capture: {e}")))?,
+        );
+        let mut reader = capture.0.stdout.take().expect("piped capture");
+        let errors = capture.0.stderr.take().expect("piped errors");
+        let error_reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = errors.take(4096).read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).trim().to_owned()
+        });
+        // SAFETY: fcntl operates on the live pipe descriptor and preserves its other flags.
+        let flags = unsafe { libc::fcntl(reader.as_raw_fd(), libc::F_GETFL) };
+        if flags < 0
+            || unsafe { libc::fcntl(reader.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) }
+                < 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let status = Arc::new(Mutex::new(VoiceStatus {
+            phase: "Waiting for audio".into(),
+            input: source.into(),
+            output,
+            ..Default::default()
+        }));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (shared, flag) = (status.clone(), cancel.clone());
+        let worker = std::thread::spawn(move || {
+            let mut export = export;
+            let mut processor = processor;
+            let result = pump(&mut reader, &mut fifo, &mut processor, &flag, &shared);
+            drop(capture);
+            let cleanup = export.close();
+            let result = result.and(cleanup);
+            let details = error_reader
+                .join()
+                .unwrap_or_else(|_| "Capture error reader failed".into());
+            if let Ok(mut state) = shared.lock() {
+                match result {
+                    Ok(()) => state.phase = "Stopped".into(),
+                    Err(error) => {
+                        state.phase = "Failed".into();
+                        state.error = Some(if details.is_empty() {
+                            error.to_string()
+                        } else {
+                            format!("{error}: {details}")
+                        });
+                    }
+                }
+            }
+        });
+        Ok(Self {
+            cancel,
+            status,
+            worker: Some(worker),
+        })
+    }
+    pub fn status(&self) -> VoiceStatus {
+        self.status
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_else(|_| VoiceStatus {
+                phase: "Failed".into(),
+                error: Some("Audio worker state failed".into()),
+                ..Default::default()
+            })
+    }
+    pub fn is_finished(&self) -> bool {
+        self.worker.as_ref().is_none_or(|w| w.is_finished())
+    }
+    pub fn stop(mut self) -> VoiceStatus {
+        self.finish();
+        self.status()
+    }
+    fn finish(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+            && let Ok(mut status) = self.status.lock()
+        {
+            status.phase = "Failed".into();
+            status.error = Some("Audio worker terminated unexpectedly".into());
+        }
+    }
+}
+impl Drop for VoiceJob {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
+fn ready(file: &impl AsRawFd, events: i16, cancel: &AtomicBool, deadline: Instant) -> Result<bool> {
+    while !cancel.load(Ordering::Relaxed) {
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
+        let mut fd = libc::pollfd {
+            fd: file.as_raw_fd(),
+            events,
+            revents: 0,
+        };
+        // SAFETY: fd is a valid single pollfd referencing the live file.
+        let count = unsafe { libc::poll(&mut fd, 1, 25) };
+        if count < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error.into());
+        }
+        if fd.revents & events != 0 {
+            return Ok(true);
+        }
+        if fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            return Err(Error::Unavailable("Audio stream disconnected".into()));
+        }
+    }
+    Ok(false)
+}
+fn pump(
+    reader: &mut impl ReadFd,
+    fifo: &mut File,
+    processor: &mut VoiceStream,
+    cancel: &AtomicBool,
+    status: &Mutex<VoiceStatus>,
+) -> Result<()> {
+    let mut pending = Vec::new();
+    let mut block = [0u8; 1024];
+    while ready(
+        reader,
+        libc::POLLIN,
+        cancel,
+        Instant::now() + Duration::from_secs(5),
+    )? {
+        let count = match reader.read(&mut block) {
+            Ok(0) => return Err(Error::Unavailable("Microphone stream ended".into())),
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        pending.extend_from_slice(&block[..count]);
+        let length = pending.len() / 4 * 4;
+        if length == 0 {
+            continue;
+        }
+        let processed = processor.process_pcm(&pending[..length])?;
+        pending.drain(..length);
+        let mut written = 0;
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while written < processed.len() {
+            if !ready(fifo, libc::POLLOUT, cancel, deadline)? {
+                return Ok(());
+            }
+            match fifo.write(&processed[written..]) {
+                Ok(0) => {
+                    return Err(Error::Unavailable(
+                        "Virtual microphone stopped accepting audio".into(),
+                    ));
+                }
+                Ok(n) => written += n,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if let Ok(mut state) = status.lock() {
+            state.phase = "Processing".into();
+            state.frames = state.frames.saturating_add((length / 4) as u64);
+            state.peak = processed
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b).abs())
+                .fold(0., f32::max);
+        }
+    }
+    Ok(())
+}
+trait ReadFd: Read + AsRawFd {}
+impl<T: Read + AsRawFd> ReadFd for T {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_inventory_or_unload_preserves_cleanup_marker_for_retry() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("marker.fifo");
+        fs::write(&path, []).unwrap();
+        assert!(cleanup_path(&path, || Err(Error::Timeout), |_| Ok(())).is_err());
+        assert!(path.exists());
+        let owned = serde_json::json!({"name":"ghub_linux_microphone_test","owner_module":42,"properties":{"device.string":path}});
+        assert!(cleanup_path(&path, || Ok(vec![owned.clone()]), |_| Err(Error::Timeout)).is_err());
+        assert!(path.exists());
+        let mut unloaded = None;
+        cleanup_path(
+            &path,
+            || Ok(vec![owned]),
+            |id| {
+                unloaded = Some(id);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(unloaded, Some(42));
+        assert!(!path.exists());
+    }
+    #[test]
+    fn ambiguous_load_cleanup_uses_exact_path_and_leaves_other_exports() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("marker.fifo");
+        fs::write(&path, []).unwrap();
+        let own = serde_json::json!({"name":"ghub_linux_microphone_own","owner_module":5,"properties":{"device.string":path}});
+        let other = serde_json::json!({"name":"ghub_linux_microphone_other","owner_module":6,"properties":{"device.string":"/unrelated/path"}});
+        let mut removed = vec![];
+        cleanup_path(
+            &path,
+            || Ok(vec![own, other]),
+            |id| {
+                removed.push(id);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(removed, vec![5]);
+        assert!(!path.exists());
+    }
+}
