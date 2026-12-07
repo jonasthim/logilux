@@ -50,8 +50,8 @@ Files src/desktop/{profiles,macros,settings}.rs, dialogs.
 
 ## Task 7: Catalogue and command palette UI
 Files src/desktop/{catalogue,palette}.rs and shell.
-- [ ] Implement facets/search/details, report-device action, and keyboard CtrlK/arrows/Enter/Esc navigation from the real searchable models.
-- [ ] Verify routes preserve dirty drafts and never invoke writes/capture; full suite, commit.
+- [x] Implement facets/search/details, report-device action, and keyboard CtrlK/arrows/Enter/Esc navigation from the real searchable models.
+- [x] Verify routes preserve dirty drafts and never invoke writes/capture; full suite, commit.
 
 ## Task 8: Acceptance, fresh review and delivery
 - [ ] Native reference/actual1280x800 and940x640 matrix including all page families, empty/disconnected/error/long-name states.

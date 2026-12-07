@@ -43,6 +43,7 @@ impl App {
             notice_key: None,
             close_requested: false,
             palette_open: false,
+            palette_focus: true,
             palette_query: String::new(),
             palette_index: 0,
             catalogue_models: presentation::catalogue(),
@@ -284,6 +285,7 @@ impl App {
                         };
                         if search.clicked() {
                             self.palette_open = true;
+                            self.palette_focus = true;
                             self.palette_query.clear();
                             self.palette_index = 0;
                         }

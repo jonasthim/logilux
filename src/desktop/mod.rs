@@ -8,6 +8,7 @@ mod graphs;
 mod headphones;
 mod macros;
 mod overview;
+mod palette;
 mod presentation;
 mod profiles;
 mod settings;
@@ -90,6 +91,7 @@ struct App {
     notice_key: Option<(String, bool)>,
     close_requested: bool,
     palette_open: bool,
+    palette_focus: bool,
     palette_query: String,
     palette_index: usize,
     catalogue_models: Vec<presentation::CatalogueModel>,
@@ -388,6 +390,7 @@ impl eframe::App for App {
             .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K))
         {
             self.palette_open = !self.palette_open;
+            self.palette_focus = true;
             self.palette_query.clear();
             self.palette_index = 0;
         }
@@ -453,5 +456,6 @@ impl eframe::App for App {
         self.toast(ui.ctx());
         self.dialogs(ui.ctx());
         self.close_dialog(ui.ctx());
+        self.command_palette(ui.ctx());
     }
 }
