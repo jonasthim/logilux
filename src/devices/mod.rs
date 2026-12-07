@@ -1,4 +1,5 @@
 pub mod centurion;
+pub mod hidpp;
 pub mod transport;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
