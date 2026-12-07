@@ -82,7 +82,7 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
         let path = Path::new("/dev").join(entry.file_name());
         let descriptor =
             fs::read(entry.path().join("device/report_descriptor")).unwrap_or_default();
-        let centurion = descriptor.windows(2).any(|p| p == [0x85, 0x51]);
+        let centurion = usb_id == "046d:0af7" && descriptor.windows(2).any(|p| p == [0x85, 0x51]);
         let reports = hidpp::ReportSupport::from_descriptor(&descriptor);
         let score = if centurion {
             10
@@ -116,6 +116,7 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
             battery: None,
             hidpp: reports.available().then_some(registry::HidppAddress {
                 index: 255,
+                bluetooth: fields[0] == "0005" || fields[0] == "00000005",
                 reports,
                 parent_id: None,
                 identity: None,

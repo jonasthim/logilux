@@ -103,3 +103,38 @@ fn control_interface_wins_over_composite_input_nodes_regardless_of_directory_ord
     );
     assert!(devices[0].hidpp.as_ref().unwrap().reports.long);
 }
+
+#[test]
+fn unrelated_report_51_never_outranks_a_real_hidpp_interface() {
+    let t = tempfile::tempdir().unwrap();
+    node(
+        t.path(),
+        "hidraw1",
+        "0000046D:0000C08B",
+        "Mouse",
+        "usb-port7/input0",
+    );
+    node(
+        t.path(),
+        "hidraw8",
+        "0000046D:0000C08B",
+        "Mouse",
+        "usb-port7/input2",
+    );
+    fs::write(
+        t.path()
+            .join("class/hidraw/hidraw1/device/report_descriptor"),
+        [0x85, 0x51],
+    )
+    .unwrap();
+    fs::write(
+        t.path()
+            .join("class/hidraw/hidraw8/device/report_descriptor"),
+        [6, 0, 255, 0x85, 16, 0x75, 8, 0x95, 6, 0x81, 0, 0x91, 0],
+    )
+    .unwrap();
+    assert_eq!(
+        discover(t.path())[0].hid_path.as_deref(),
+        Some(std::path::Path::new("/dev/hidraw8"))
+    );
+}

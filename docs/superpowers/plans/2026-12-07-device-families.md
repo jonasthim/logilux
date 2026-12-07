@@ -23,8 +23,8 @@ Interfaces: HidppState optional battery, sensor/rate/lighting data; Hidpp::state
 
 ## Task 3: Service, native UI and delivery
 Files: src/{service,protocol}.rs; src/desktop/{mod,devices}.rs; tests/client_versions.rs; README.md; docs/parity.md; docs/research/device-families.md; Cargo.toml/lock.
-Interfaces: Snapshot.hidpp_states map and Response::HidppStates; ProbeDevice produces distinct endpoints; ApplyDevice resolves exact live identity. Wire5/profile3.
-- [ ] Add wire4 rejection and registry/service contract tests; observe RED.
-- [ ] Connect adapters to explicit probe/apply and show live ranges/rates/lighting; keep dirty guard and existing controls.
-- [ ] Full suite, strict clippy/fmt, release build and native UI QA; one fresh review and one fix pass.
-- [ ] Update documentation, commit, push branch and create PR with validation and physical boundaries.
+Interfaces: Snapshot.hidpp_states map and Response::HidppStates; ProbeDevice produces distinct endpoints; ApplyDevice resolves exact live identity. Wire5/profile4.
+- [x] Add wire4 rejection and registry/service contract tests; observe RED.
+- [x] Connect adapters to explicit probe/apply and show live ranges/rates/lighting; keep dirty guard and existing controls.
+- [x] Full suite, strict clippy/fmt, release build and native UI QA; one fresh review and one fix pass.
+- [x] Update documentation, commit, push branch and create PR with validation and physical boundaries.

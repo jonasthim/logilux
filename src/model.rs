@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 3;
+pub const PROFILE_SCHEMA: u32 = 4;
 
 pub type Result<T> = std::result::Result<T, ModelError>;
 #[derive(Debug, thiserror::Error)]
@@ -121,7 +121,7 @@ impl DeviceSettings {
             "Selected DPI stage does not exist",
         )?;
         require(
-            [125, 250, 500, 1000, 2000, 4000, 8000].contains(&self.report_rate),
+            [125, 142, 166, 200, 250, 333, 500, 1000, 2000, 4000, 8000].contains(&self.report_rate),
             "Unsupported report rate",
         )?;
         require(

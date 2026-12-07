@@ -15,17 +15,17 @@ struct Wire {
 }
 impl Transport for Wire {
     fn send(&mut self, data: &[u8]) -> Result<()> {
-        if data[2] == 0 && data[3] == 29 {
-            self.reply = Some(vec![16, 255, 0, 29, 2, 0, data[6]]);
+        if data[2] == 0 && data[3] == 28 {
+            self.reply = Some(vec![16, 255, 0, 28, 2, 0, data[6]]);
             return Ok(());
         }
         let (feature, function, args, response) =
             self.steps.pop_front().expect("unexpected command");
-        assert_eq!(&data[1..4], &[255, feature, (function << 4) | 13]);
+        assert_eq!(&data[1..4], &[255, feature, (function << 4) | 12]);
         assert_eq!(&data[4..4 + args.len()], args);
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
         let mut reply = vec![0; 20];
-        reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | 13]);
+        reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | 12]);
         reply[4..4 + response.len()].copy_from_slice(&response);
         self.reply = Some(reply);
         Ok(())
@@ -215,12 +215,118 @@ fn extended_dpi_preserves_lift_off_distance_and_validates_both_axes() {
 #[test]
 fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
     let mut d = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
         (0, 0, vec![0x81, 0], vec![10, 0, 0]),
         (10, 1, vec![2], vec![]),
         (10, 2, vec![], vec![2]),
-        (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
-        (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
         (6, 8, vec![1], vec![]),
     ]);
     d.set_host_mode(true).unwrap();
+}
+
+#[test]
+fn rgb_effect_uses_volatile_bit_without_eeprom_destination() {
+    let mut d = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (6, 0, vec![255, 255, 0], vec![255, 255, 1, 0, 0, 0, 0]),
+        (6, 0, vec![0, 255, 0], vec![0, 255, 0, 2, 1, 0]),
+        (6, 0, vec![0, 0, 0], vec![0, 0, 0, 1, 0, 0, 0, 0]),
+        (6, 1, vec![0, 0, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0, 1], vec![]),
+    ]);
+    assert!(
+        !d.set_lighting(&Lighting {
+            effect: LightingEffect::Static,
+            color: [20, 40, 60],
+            brightness: 100,
+            period_ms: 3000
+        })
+        .unwrap()
+    );
+}
+#[test]
+fn rgb_software_control_leaves_power_management_with_firmware() {
+    let mut d = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+        (6, 5, vec![1, 1, 0], vec![1, 1, 0]),
+        (6, 5, vec![0], vec![0, 1, 0]),
+    ]);
+    d.set_host_mode(true).unwrap();
+}
+#[test]
+fn version_zero_led_control_is_rejected_before_any_mode_setter() {
+    let mut d = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x70], vec![6, 0, 0]),
+    ]);
+    assert!(d.set_host_mode(true).is_err());
+}
+#[test]
+fn keyboard_report_rate_can_be_applied_without_a_mouse_dpi_write() {
+    let mut d = device(vec![
+        (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
+        (5, 0, vec![], vec![0x8b]),
+        (5, 1, vec![], vec![1]),
+        (5, 2, vec![1], vec![]),
+        (5, 1, vec![], vec![1]),
+        (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x70], vec![0, 0, 0]),
+    ]);
+    let report = d
+        .apply_settings("keyboard", &Default::default(), false)
+        .unwrap();
+    assert!(report.applied.iter().any(|a| a.contains("1000 Hz")));
+}
+#[test]
+fn battery_unknown_and_complete_states_are_not_fabricated() {
+    for (feature, level, status, percent, charging) in [
+        (0x1004, 0, 3, None, false),
+        (0x1004, 4, 0, None, false),
+        (0x1000, 0, 1, None, true),
+        (0x0104, 0, 3, Some(0), false),
+    ] {
+        let mut steps = Vec::new();
+        for id in [0x1004u16, 0x1000, 0x0104] {
+            steps.push((
+                0,
+                0,
+                id.to_be_bytes().to_vec(),
+                if id == feature {
+                    vec![4, 0, 0]
+                } else {
+                    vec![0, 0, 0]
+                },
+            ));
+            if id == feature {
+                break;
+            }
+        }
+        steps.push((
+            4,
+            u8::from(feature == 0x1004),
+            vec![],
+            vec![0, level, status, 0],
+        ));
+        let battery = device(steps).battery().unwrap().unwrap();
+        assert_eq!(battery.percent, percent);
+        assert_eq!(battery.charging, charging);
+    }
+}
+#[test]
+fn invalid_extended_lift_off_distance_disables_dpi_setter() {
+    let mut d = device(vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 1]),
+        (8, 1, vec![0], vec![0, 0, 2]),
+        (
+            8,
+            2,
+            vec![0, 0, 0],
+            vec![0, 0, 0, 0, 100, 0xe0, 50, 12, 128, 0, 0],
+        ),
+        (8, 5, vec![0], vec![0, 3, 32, 3, 32, 0, 0, 0, 0, 255]),
+    ]);
+    assert!(d.set_dpi(1600).is_err());
 }

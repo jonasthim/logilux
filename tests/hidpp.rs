@@ -90,6 +90,69 @@ fn descriptor_parser_requires_bidirectional_vendor_reports_and_handles_global_st
     }
 }
 
+#[test]
+fn standard_page_fields_still_contribute_to_total_vendor_report_length() {
+    let desc = [
+        6, 0, 255, 0x85, 16, 0x75, 8, 0x95, 6, 0x81, 0, 0x91, 0, 5, 1, 0x95, 1, 0x81, 0, 0x91, 0,
+    ];
+    assert!(!ReportSupport::from_descriptor(&desc).short);
+}
+
+#[test]
+fn only_direct_bluetooth_accepts_the_zero_address_alias() {
+    struct Bluetooth {
+        reply: Option<Vec<u8>>,
+    }
+    impl Transport for Bluetooth {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            let mut r = vec![16, 0, data[2], data[3], 2, 0, data[6]];
+            if data[3] >> 4 == 0 {
+                r[4..7].copy_from_slice(&[8, 0, 1]);
+            }
+            self.reply = Some(r);
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.reply.take().ok_or(Error::Timeout)
+        }
+    }
+    let support = reports();
+    let mut d = Hidpp::connect_bluetooth(Bluetooth { reply: None }, support).unwrap();
+    assert_eq!(d.feature(0x2201).unwrap().unwrap().index, 8);
+    assert!(Hidpp::connect(Bluetooth { reply: None }, 255, support).is_err());
+    assert!(Hidpp::connect(Bluetooth { reply: None }, 1, support).is_err());
+}
+
+#[test]
+fn ghub_reply_cannot_complete_a_logilux_transaction() {
+    struct Shared {
+        replies: VecDeque<Vec<u8>>,
+    }
+    impl Transport for Shared {
+        fn send(&mut self, d: &[u8]) -> Result<()> {
+            if d[3] >> 4 == 1 {
+                self.replies.push_back(vec![16, 255, 0, d[3], 2, 0, d[6]]);
+            } else {
+                self.replies.push_back(vec![16, 255, 0, 13, 9, 0, 1]);
+                self.replies.push_back(vec![16, 255, 0, 12, 8, 0, 1]);
+            }
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.replies.pop_front().ok_or(Error::Timeout)
+        }
+    }
+    let mut d = Hidpp::connect(
+        Shared {
+            replies: VecDeque::new(),
+        },
+        255,
+        reports(),
+    )
+    .unwrap();
+    assert_eq!(d.feature(0x2201).unwrap().unwrap().index, 8);
+}
+
 struct Script {
     index: u8,
     replies: VecDeque<Vec<u8>>,
@@ -98,13 +161,13 @@ struct Script {
 }
 impl Transport for Script {
     fn send(&mut self, data: &[u8]) -> Result<()> {
-        if data[2] == 0 && data[3] == 0x1d {
+        if data[2] == 0 && data[3] == 0x1c {
             assert_eq!(data[1], self.index);
             assert_eq!(&data[4..6], &[0, 0]);
             self.replies
-                .push_back(vec![16, self.index, 0, 0x1d, 2, 0, data[6] ^ 255]);
+                .push_back(vec![16, self.index, 0, 0x1c, 2, 0, data[6] ^ 255]);
             self.replies
-                .push_back(vec![16, self.index, 0, 0x1d, 2, 0, data[6]]);
+                .push_back(vec![16, self.index, 0, 0x1c, 2, 0, data[6]]);
         } else {
             let (want, reply) = self.expected.pop_front().expect("unexpected extra command");
             assert_eq!(data, want);
@@ -127,8 +190,8 @@ fn feature_discovery_uses_runtime_index_and_zero_means_missing() {
         replies: VecDeque::new(),
         fail: false,
         expected: VecDeque::from([
-            (vec![16, 3, 0, 13, 34, 1, 0], vec![16, 3, 0, 13, 9, 0, 2]),
-            (vec![16, 3, 0, 13, 128, 96, 0], vec![16, 3, 0, 13, 0, 0, 0]),
+            (vec![16, 3, 0, 12, 34, 1, 0], vec![16, 3, 0, 12, 9, 0, 2]),
+            (vec![16, 3, 0, 12, 128, 96, 0], vec![16, 3, 0, 12, 0, 0, 0]),
         ]),
     };
     let mut device = Hidpp::connect(script, 3, reports()).unwrap();
@@ -142,7 +205,7 @@ fn timeout_poisons_session_before_any_later_setter_is_sent() {
         index: 255,
         replies: VecDeque::new(),
         fail: false,
-        expected: VecDeque::from([(vec![16, 255, 7, 13, 0, 0, 0], vec![16, 255, 8, 13, 0, 0, 0])]),
+        expected: VecDeque::from([(vec![16, 255, 7, 12, 0, 0, 0], vec![16, 255, 8, 12, 0, 0, 0])]),
     };
     let mut device = Hidpp::connect(script, 255, reports()).unwrap();
     assert!(device.request(7, 0, &[]).is_err());

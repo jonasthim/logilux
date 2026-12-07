@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HidppAddress {
     pub index: u8,
+    #[serde(default)]
+    pub bluetooth: bool,
     pub reports: ReportSupport,
     pub parent_id: Option<String>,
     pub identity: Option<String>,
@@ -36,14 +38,15 @@ pub fn endpoint_device(parent: &Device, index: u8, state: &HidppState) -> Device
             "{} · receiver slot {index}",
             state.name.as_deref().unwrap_or(&parent.name)
         );
-        if state.dpi.is_some() {
-            device.kind = "MOUSE".into();
-        }
+    }
+    if state.dpi.is_some() {
+        device.kind = "MOUSE".into();
     }
     device.battery = state.battery.as_ref().and_then(|b| b.percent);
-    device.status = "HID++ feature controls implemented; physical verification pending".into();
+    device.status = "Last-observed HID++ endpoint; physical verification pending".into();
     device.hidpp = Some(HidppAddress {
         index,
+        bluetooth: parent.hidpp.as_ref().is_some_and(|a| a.bluetooth),
         reports,
         parent_id: (index != 255).then(|| parent.id.clone()),
         identity: state.identity.clone(),
@@ -55,60 +58,71 @@ pub fn probe_with<T: Transport>(
     parent: &Device,
     mut open: impl FnMut(u8, ReportSupport) -> Result<Hidpp<T>>,
 ) -> Result<Vec<ProbedDevice>> {
-    let reports = parent
+    let address = parent
         .hidpp
         .as_ref()
-        .ok_or_else(|| Error::Unavailable("No HID++ control interface is advertised".into()))?
-        .reports;
-    let mut receiver = None;
-    if let Ok(mut client) = open(255, reports) {
-        let state = client.state()?;
-        let endpoint = ProbedDevice {
-            device: endpoint_device(parent, 255, &state),
+        .ok_or_else(|| Error::Unavailable("No HID++ control interface is advertised".into()))?;
+    let reports = address.reports;
+    if let Some(parent_id) = &address.parent_id {
+        let index = address.index;
+        let client = open(index, reports)?;
+        let state = client.state_with_reconnect(|| open(index, reports));
+        let mut physical = parent.clone();
+        physical.id = parent_id.clone();
+        return Ok(vec![ProbedDevice {
+            device: endpoint_device(&physical, index, &state),
             state,
-        };
-        if endpoint.state.kind.as_deref() != Some("RECEIVER") {
-            return Ok(vec![endpoint]);
+        }]);
+    }
+    let mut receiver = None;
+    match open(255, reports) {
+        Ok(client) => {
+            let state = client.state_with_reconnect(|| open(255, reports));
+            let entry = ProbedDevice {
+                device: endpoint_device(parent, 255, &state),
+                state,
+            };
+            if entry.state.kind.as_deref() != Some("RECEIVER") {
+                return Ok(vec![entry]);
+            }
+            receiver = Some(entry);
         }
-        receiver = Some(endpoint);
+        Err(Error::Io(e)) => return Err(e.into()),
+        Err(_) => {}
     }
     let mut found = Vec::new();
     for index in 1..=6 {
-        if let Ok(mut client) = open(index, reports) {
-            let state = client.state()?;
-            found.push(ProbedDevice {
-                device: endpoint_device(parent, index, &state),
-                state,
-            });
+        match open(index, reports) {
+            Ok(client) => {
+                let state = client.state_with_reconnect(|| open(index, reports));
+                found.push(ProbedDevice {
+                    device: endpoint_device(parent, index, &state),
+                    state,
+                });
+            }
+            Err(Error::Io(e)) => return Err(e.into()),
+            Err(_) => {}
         }
     }
     if found.is_empty()
         && let Some(receiver) = receiver
     {
-        return Ok(vec![receiver]);
-    }
-    if found.is_empty() {
-        return Err(Error::Unavailable(
-            "No awake HID++2 endpoint answered. Wake/reconnect the device and check hidraw access."
-                .into(),
-        ));
+        found.push(receiver);
     }
     Ok(found)
 }
 pub fn probe(parent: &Device) -> Result<Vec<ProbedDevice>> {
-    if parent.hidpp.as_ref().is_some_and(|a| a.parent_id.is_some()) {
-        let mut client = open_verified(parent)?;
-        let state = client.state()?;
-        let mut device = parent.clone();
-        device.battery = state.battery.as_ref().and_then(|b| b.percent);
-        return Ok(vec![ProbedDevice { device, state }]);
-    }
     let path = parent
         .hid_path
         .as_deref()
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+    let bluetooth = parent.hidpp.as_ref().is_some_and(|a| a.bluetooth);
     probe_with(parent, |index, reports| {
-        Hidpp::connect(Hidraw::open(path)?, index, reports)
+        if bluetooth && index == 255 {
+            Hidpp::connect_bluetooth(Hidraw::open(path)?, reports)
+        } else {
+            Hidpp::connect(Hidraw::open(path)?, index, reports)
+        }
     })
 }
 pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
@@ -120,7 +134,11 @@ pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
         .hid_path
         .as_deref()
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
-    let mut client = Hidpp::connect(Hidraw::open(path)?, address.index, address.reports)?;
+    let mut client = if address.bluetooth && address.index == 255 {
+        Hidpp::connect_bluetooth(Hidraw::open(path)?, address.reports)?
+    } else {
+        Hidpp::connect(Hidraw::open(path)?, address.index, address.reports)?
+    };
     verify_identity(&mut client, address)?;
     Ok(client)
 }

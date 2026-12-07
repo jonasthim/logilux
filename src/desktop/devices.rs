@@ -9,11 +9,6 @@ impl App {
         });
         ui.add_space(28.);
         let mut devices = self.editor.snapshot.devices.clone();
-        let parent_ids: std::collections::BTreeSet<_> = devices
-            .iter()
-            .filter_map(|d| d.hidpp.as_ref().and_then(|a| a.parent_id.clone()))
-            .collect();
-        devices.retain(|d| !parent_ids.contains(&d.id));
         devices.sort_by_key(|d| if d.kind == "HEADSET" { 0 } else { 1 });
         if devices.is_empty() {
             ui.vertical_centered(|ui| {
@@ -42,6 +37,8 @@ impl App {
                         ui.label(title(&device.name, 22.));
                         let status = if device.kind == "HEADSET" {
                             "Receiver detected"
+                        } else if device.hidpp.is_some() {
+                            &device.status
                         } else {
                             "Connected"
                         };
@@ -96,6 +93,15 @@ impl App {
     fn hidpp_device_status(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         let live = self.editor.snapshot.hidpp_states.get(&device.id).cloned();
         ui.horizontal_wrapped(|ui| {
+            if let Some(parent_id) = device.hidpp.as_ref().and_then(|a| a.parent_id.as_ref())
+                && ui
+                    .add_enabled(self.pending == 0, egui::Button::new("Rescan receiver"))
+                    .clicked()
+            {
+                self.send(Request::ProbeDevice {
+                    device_id: parent_id.clone(),
+                });
+            }
             if ui
                 .add_enabled(self.pending == 0, egui::Button::new("Read live settings"))
                 .clicked()
@@ -112,7 +118,16 @@ impl App {
                             if b.charging { " · charging" } else { "" }
                         ));
                     } else {
-                        ui.label("Battery reports a coarse level; exact percentage unavailable");
+                        ui.label(format!(
+                            "Battery level: {} (exact percentage unavailable)",
+                            match b.level {
+                                Some(1) => "Critical",
+                                Some(2) => "Low",
+                                Some(4) => "Good",
+                                Some(8) => "Full",
+                                _ => "Unknown",
+                            }
+                        ));
                     }
                 }
                 if let Some(rate) = &state.report_rate {
@@ -172,9 +187,14 @@ impl App {
                 }
             });
         }
+        if let Some(state) = &live {
+            for diagnostic in &state.diagnostics {
+                ui.label(RichText::new(diagnostic).small().color(MUTED));
+            }
+        }
         ui.label(
             RichText::new(
-                "Feature adapters implemented; physical verification pending for this device.",
+                "Last-observed feature readings; physical verification pending for this device.",
             )
             .small()
             .color(MUTED),
@@ -192,6 +212,23 @@ impl App {
         else {
             ui.heading("Device disconnected");
             ui.label("Reconnect it or choose another device. Saved profile settings are kept.");
+            if self.editor.dirty {
+                ui.label("Your unsaved profile edits are still available.");
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(self.pending == 0, super::widgets::primary("Save profile"))
+                        .clicked()
+                    {
+                        self.save();
+                    }
+                    if ui.button("Discard draft").clicked() {
+                        self.editor.discard();
+                    }
+                });
+            }
+            if ui.button("All devices").clicked() {
+                self.page = Page::Devices;
+            }
             return;
         };
         if device.kind == "CAMERA" {
@@ -264,74 +301,80 @@ impl App {
                 &mut changed,
             ),
             DeviceTab::Sensitivity => {
-                ui.heading("Sensitivity");
-                let live = self.editor.snapshot.hidpp_states.get(&device.id);
-                let dpi = live.and_then(|s| s.dpi.as_ref());
-                if let Some(dpi) = dpi {
-                    ui.label(format!(
-                        "Last read: {} DPI · {}–{} advertised ({} values)",
-                        dpi.current,
-                        dpi.values.first().unwrap_or(&0),
-                        dpi.values.last().unwrap_or(&0),
-                        dpi.values.len()
-                    ));
-                    ui.label(RichText::new("Apply sets the selected stage as active DPI. Onboard stage storage is not programmed.").small().color(MUTED));
-                    if ui.button("Use current DPI").clicked() {
-                        settings.dpi[settings.active_dpi] = dpi.current;
-                        changed = true;
-                    }
-                    if !dpi.values.contains(&settings.dpi[settings.active_dpi]) {
-                        ui.colored_label(
-                            egui::Color32::YELLOW,
-                            "Selected DPI is outside this device’s advertised values.",
-                        );
-                    }
+                ui.heading(if device.kind == "MOUSE" {
+                    "Sensitivity"
                 } else {
-                    ui.label(RichText::new("Read live settings to discover hardware DPI support. Saved stages remain available as preferences.").color(MUTED));
-                }
-                for (i, dpi) in settings.dpi.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
-                        if ui
-                            .radio(settings.active_dpi == i, format!("Stage {}", i + 1))
-                            .clicked()
-                        {
-                            settings.active_dpi = i;
+                    "Report rate"
+                });
+                let live = self.editor.snapshot.hidpp_states.get(&device.id);
+                if device.kind == "MOUSE" {
+                    let dpi = live.and_then(|s| s.dpi.as_ref());
+                    if let Some(dpi) = dpi {
+                        ui.label(format!(
+                            "Last read: {} DPI · {}–{} advertised ({} values)",
+                            dpi.current,
+                            dpi.values.first().unwrap_or(&0),
+                            dpi.values.last().unwrap_or(&0),
+                            dpi.values.len()
+                        ));
+                        ui.label(RichText::new("Apply sets the selected stage as active DPI. Onboard stage storage is not programmed.").small().color(MUTED));
+                        if ui.button("Use current DPI").clicked() {
+                            settings.dpi[settings.active_dpi] = dpi.current;
                             changed = true;
                         }
-                        changed |= ui
-                            .add(
-                                egui::DragValue::new(dpi)
-                                    .range(50..=44000)
-                                    .speed(50.)
-                                    .suffix(" DPI"),
+                        if !dpi.values.contains(&settings.dpi[settings.active_dpi]) {
+                            ui.colored_label(
+                                egui::Color32::YELLOW,
+                                "Selected DPI is outside this device’s advertised values.",
+                            );
+                        }
+                    } else {
+                        ui.label(RichText::new("Read live settings to discover hardware DPI support. Saved stages remain available as preferences.").color(MUTED));
+                    }
+                    for (i, dpi) in settings.dpi.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            if ui
+                                .radio(settings.active_dpi == i, format!("Stage {}", i + 1))
+                                .clicked()
+                            {
+                                settings.active_dpi = i;
+                                changed = true;
+                            }
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(dpi)
+                                        .range(50..=44000)
+                                        .speed(50.)
+                                        .suffix(" DPI"),
+                                )
+                                .changed();
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(settings.dpi.len() < 5, egui::Button::new("Add stage"))
+                            .clicked()
+                        {
+                            settings.dpi.push(3200);
+                            changed = true;
+                        }
+                        if ui
+                            .add_enabled(
+                                settings.dpi.len() > 1,
+                                egui::Button::new("Remove last stage"),
                             )
-                            .changed();
+                            .clicked()
+                        {
+                            settings.dpi.pop();
+                            settings.active_dpi = settings.active_dpi.min(settings.dpi.len() - 1);
+                            changed = true;
+                        }
                     });
                 }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(settings.dpi.len() < 5, egui::Button::new("Add stage"))
-                        .clicked()
-                    {
-                        settings.dpi.push(3200);
-                        changed = true;
-                    }
-                    if ui
-                        .add_enabled(
-                            settings.dpi.len() > 1,
-                            egui::Button::new("Remove last stage"),
-                        )
-                        .clicked()
-                    {
-                        settings.dpi.pop();
-                        settings.active_dpi = settings.active_dpi.min(settings.dpi.len() - 1);
-                        changed = true;
-                    }
-                });
                 egui::ComboBox::from_id_salt("report_rate")
                     .selected_text(format!("{} Hz", settings.report_rate))
                     .show_ui(ui, |ui| {
-                        for rate in [125, 250, 500, 1000, 2000, 4000, 8000] {
+                        for rate in [125, 142, 166, 200, 250, 333, 500, 1000, 2000, 4000, 8000] {
                             if live
                                 .and_then(|s| s.report_rate.as_ref())
                                 .is_some_and(|s| !s.values.contains(&rate))

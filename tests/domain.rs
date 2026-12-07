@@ -46,6 +46,17 @@ fn report_rate_is_validated() {
     };
     assert!(s.validate().is_err());
 }
+
+#[test]
+fn every_legacy_hidpp_report_period_can_be_saved() {
+    for hz in [125, 142, 166, 200, 250, 333, 500, 1000] {
+        let s = DeviceSettings {
+            report_rate: hz,
+            ..Default::default()
+        };
+        assert!(s.validate().is_ok(), "{hz} Hz");
+    }
+}
 #[test]
 fn equalizer_rejects_non_finite() {
     let mut s = DeviceSettings::default();

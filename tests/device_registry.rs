@@ -154,3 +154,142 @@ fn receiver_enumeration_checks_all_slots_without_setters_or_cross_slot_identity(
     assert_ne!(result[0].device.id, result[1].device.id);
     assert_eq!(result[1].device.hidpp.as_ref().unwrap().index, 2);
 }
+
+#[test]
+fn completed_empty_receiver_scan_clears_last_observed_units() {
+    use logilux::{
+        devices::{hidpp::Hidpp, registry::probe_with, transport::Transport},
+        error::{Error, Result},
+    };
+    use std::time::Duration;
+    struct Missing;
+    impl Transport for Missing {
+        fn send(&mut self, _: &[u8]) -> Result<()> {
+            Err(Error::Timeout)
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            Err(Error::Timeout)
+        }
+    }
+    let p = parent();
+    let old = endpoint_device(&p, 1, &state("old"));
+    let mut r = DeviceRegistry::default();
+    r.replace(
+        &p,
+        vec![ProbedDevice {
+            device: old.clone(),
+            state: state("old"),
+        }],
+    );
+    let entries = probe_with(&p, |_, _| Err::<Hidpp<Missing>, _>(Error::Timeout)).unwrap();
+    assert!(entries.is_empty());
+    r.replace(&p, entries);
+    assert!(r.resolve(&[p], &old.id).is_err());
+}
+
+#[test]
+fn unidentified_receiver_child_can_be_read_but_cannot_be_written() {
+    use logilux::{
+        devices::{
+            hidpp::Hidpp,
+            registry::{probe_with, verify_identity},
+            transport::Transport,
+        },
+        error::{Error, Result},
+    };
+    use std::time::Duration;
+    struct Unknown {
+        reply: Option<Vec<u8>>,
+    }
+    impl Transport for Unknown {
+        fn send(&mut self, d: &[u8]) -> Result<()> {
+            assert_eq!(d[1], 2);
+            let mut r = vec![16, 2, d[2], d[3], 0, 0, 0];
+            if d[3] >> 4 == 1 {
+                r[4..7].copy_from_slice(&[2, 0, d[6]]);
+            } else {
+                assert_eq!(d[2], 0);
+                assert_eq!(d[3] >> 4, 0);
+            }
+            self.reply = Some(r);
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.reply.take().ok_or(Error::Timeout)
+        }
+    }
+    let p = parent();
+    let child = endpoint_device(&p, 2, &HidppState::default());
+    let entries = probe_with(&child, |i, r| {
+        assert_eq!(i, 2);
+        Hidpp::connect(Unknown { reply: None }, i, r)
+    })
+    .unwrap();
+    assert_eq!(entries.len(), 1);
+    let address = child.hidpp.unwrap();
+    let mut d = Hidpp::connect(Unknown { reply: None }, 2, address.reports).unwrap();
+    assert!(verify_identity(&mut d, &address).is_err());
+}
+
+#[test]
+fn failed_feature_isolated_from_remaining_controls_and_receiver_slots() {
+    use logilux::{
+        devices::{hidpp::Hidpp, registry::probe_with, transport::Transport},
+        error::{Error, Result},
+    };
+    use std::time::Duration;
+    struct Slot {
+        index: u8,
+        reply: Option<Vec<u8>>,
+    }
+    impl Transport for Slot {
+        fn send(&mut self, d: &[u8]) -> Result<()> {
+            let mut r = vec![0; 20];
+            r[..4].copy_from_slice(&[17, self.index, d[2], d[3]]);
+            match (d[2], d[3] >> 4) {
+                (0, 1) => r[4..7].copy_from_slice(&[2, 0, d[6]]),
+                (0, 0) => {
+                    let id = u16::from_be_bytes([d[4], d[5]]);
+                    r[4] = match id {
+                        3 => 2,
+                        0x2201 if self.index == 1 => 9,
+                        0x8060 => 5,
+                        _ => 0,
+                    };
+                }
+                (2, 0) => {
+                    r[4..17].copy_from_slice(&[1, 0, 0, 0, self.index, 0, 0, 0, 1, 0, 2, 0, 3])
+                }
+                (9, 0) => r[4] = 1,
+                (9, 1) => {
+                    r = vec![16, self.index, 255, 9, d[3], 3, 0];
+                }
+                (5, 0) => r[4] = 0x8b,
+                (5, 1) => r[4] = 1,
+                _ => panic!("Unexpected read/write: {d:?}"),
+            }
+            self.reply = Some(r);
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.reply.take().ok_or(Error::Timeout)
+        }
+    }
+    let result = probe_with(&parent(), |index, reports| {
+        if index == 255 || index > 2 {
+            Err(Error::Timeout)
+        } else {
+            Hidpp::connect(Slot { index, reply: None }, index, reports)
+        }
+    })
+    .unwrap();
+    assert_eq!(result.len(), 2);
+    assert!(result[0].state.report_rate.is_some());
+    assert!(
+        result[0]
+            .state
+            .diagnostics
+            .iter()
+            .any(|d| d.contains("DPI"))
+    );
+}

@@ -67,6 +67,8 @@ pub struct LightingState {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct HidppState {
+    #[serde(default)]
+    pub diagnostics: Vec<String>,
     pub kind: Option<String>,
     pub identity: Option<String>,
     pub name: Option<String>,
@@ -185,14 +187,14 @@ impl<T: Transport> Hidpp<T> {
                 if data[0] > 100 {
                     return Err(malformed("Invalid battery percentage"));
                 }
-                let percent = if id == 0x1004 && data[0] == 0 && data[1] != 0 {
+                let percent = if id != 0x0104 && data[0] == 0 {
                     None
                 } else {
                     Some(data[0])
                 };
                 return Ok(Some(Battery {
                     percent,
-                    charging: matches!(data[2], 1..=4),
+                    charging: matches!(data[2], 1 | 2) || (id != 0x0104 && data[2] == 4),
                     level: (id == 0x1004).then_some(data[1]),
                 }));
             }
@@ -230,6 +232,11 @@ impl<T: Transport> Hidpp<T> {
                 None
             };
             let lift_off_distance = (caps[2] & 2 != 0).then_some(data[9]);
+            if lift_off_distance.is_some_and(|v| v > 2) {
+                return Err(malformed(
+                    "Unsupported lift-off distance; DPI writes disabled",
+                ));
+            }
             return Ok(Some((
                 f,
                 DpiState {
@@ -520,7 +527,8 @@ impl<T: Transport> Hidpp<T> {
                 }
                 _ => {}
             }
-            // Last byte remains zero: active RAM only, never flash.
+            // 8070 enum0 is RAM;8071 bit0 is RAM (bit1 would write EEPROM).
+            params[12] = u8::from(info.feature_id == 0x8071);
             commands.push(params);
         }
         for params in commands {
@@ -551,6 +559,17 @@ impl<T: Transport> Hidpp<T> {
     }
     /// Explicit user action only; active control mode, not a flash/profile write.
     pub fn set_host_mode(&mut self, enabled: bool) -> Result<()> {
+        let rgb = self.feature(0x8071)?;
+        let legacy = if rgb.is_none() {
+            self.feature(0x8070)?
+        } else {
+            None
+        };
+        if legacy.is_some_and(|f| f.version < 1) {
+            return Err(unavailable(
+                "This lighting version has no supported software takeover; no mode was changed",
+            ));
+        }
         if let Some(f) = self.feature(0x8100)? {
             let mode = if enabled { 2 } else { 1 };
             self.request(f.index, 1, &[mode])?;
@@ -558,24 +577,52 @@ impl<T: Transport> Hidpp<T> {
                 return Err(malformed("Control mode readback did not match"));
             }
         }
-        if let Some(f) = self.feature(0x8071)? {
-            self.request(f.index, 5, if enabled { &[1, 3, 5] } else { &[1, 0, 0] })?;
-        } else if let Some(f) = self.feature(0x8070)? {
+        if let Some(f) = rgb {
+            let wanted = if enabled { 1 } else { 0 };
+            self.request(f.index, 5, &[1, wanted, 0])?;
+            let readback = self.request(f.index, 5, &[0])?;
+            need(&readback, 3)?;
+            if readback[1] != wanted || readback[2] != 0 {
+                // A responsive device may require a power manager we do not implement.
+                self.request(f.index, 5, &[1, 0, 0])?;
+                return Err(unavailable(
+                    "Device did not accept cluster-only control; returned LED control to firmware",
+                ));
+            }
+        } else if let Some(f) = legacy {
             self.request(f.index, 8, &[u8::from(enabled)])?;
         }
         Ok(())
     }
-    pub fn state(&mut self) -> Result<HidppState> {
-        Ok(HidppState {
-            kind: self.device_kind()?,
-            identity: self.identity()?,
-            name: self.device_name()?,
-            battery: self.battery()?,
-            dpi: self.dpi()?,
-            report_rate: self.report_rate()?,
-            lighting: self.lighting()?,
-            onboard_mode: self.onboard_mode()?,
-        })
+    /// A failed transaction gets a new handle before another independent feature is queried.
+    pub fn state_with_reconnect(mut self, mut reopen: impl FnMut() -> Result<Self>) -> HidppState {
+        let mut state = HidppState::default();
+        macro_rules! read {
+            ($field:ident,$method:ident,$label:literal) => {
+                if !self.is_healthy() {
+                    match reopen() {
+                        Ok(client) => self = client,
+                        Err(e) => {
+                            state.diagnostics.push(format!("Reconnect: {e}"));
+                            return state;
+                        }
+                    }
+                }
+                match self.$method() {
+                    Ok(value) => state.$field = value,
+                    Err(e) => state.diagnostics.push(format!("{}: {e}", $label)),
+                }
+            };
+        }
+        read!(identity, identity, "Identity");
+        read!(kind, device_kind, "Type");
+        read!(name, device_name, "Name");
+        read!(battery, battery, "Battery");
+        read!(dpi, dpi, "DPI");
+        read!(report_rate, report_rate, "Report rate");
+        read!(lighting, lighting, "Lighting");
+        read!(onboard_mode, onboard_mode, "Onboard mode");
+        state
     }
     pub fn apply_settings(
         &mut self,
@@ -601,13 +648,13 @@ impl<T: Transport> Hidpp<T> {
                     .push(format!("Active DPI {value} (readback verified)")),
                 Err(e) => report.errors.push(format!("DPI: {e}")),
             }
-            match self.set_report_rate(settings.report_rate) {
-                Ok(value) => report
-                    .applied
-                    .push(format!("Report rate {value} Hz (readback verified)")),
-                Err(e) => report.errors.push(format!("Report rate: {e}")),
-            }
             report.unavailable.push("DPI stage storage and physical button assignments are not programmed by this adapter.".into());
+        }
+        match self.set_report_rate(settings.report_rate) {
+            Ok(value) => report
+                .applied
+                .push(format!("Report rate {value} Hz (readback verified)")),
+            Err(e) => report.errors.push(format!("Report rate: {e}")),
         }
         match self.set_lighting(&settings.lighting) {
             Ok(true) => report

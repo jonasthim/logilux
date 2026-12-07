@@ -4,7 +4,8 @@ use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-const SOFTWARE_ID: u8 = 0x0d;
+// Avoid known IDs used by G HUB (D), Solaar (B), OpenRGB (7), LGSTrayEx (A).
+const SOFTWARE_ID: u8 = 0x0c;
 pub(super) fn malformed(message: &str) -> Error {
     Error::Protocol(message.into())
 }
@@ -31,6 +32,7 @@ impl ReportSupport {
             let mut g = Globals::default();
             let mut stack = Vec::new();
             let mut bits = [[0u32; 2]; 3];
+            let mut vendor = [[false; 2]; 3];
             let mut offset = 0;
             while offset < bytes.len() {
                 let tag = bytes[offset];
@@ -70,9 +72,10 @@ impl ReportSupport {
                         stack.push(g);
                     }
                     0xb4 => g = stack.pop()?,
-                    0x80 | 0x90 if g.page >= 0xff00 => {
+                    0x80 | 0x90 => {
                         if let Some(i) = [16, 17, 18].iter().position(|id| *id == g.id) {
                             let direction = usize::from(tag & 0xfc == 0x90);
+                            vendor[i][direction] |= g.page >= 0xff00;
                             bits[i][direction] =
                                 bits[i][direction].checked_add(g.size.checked_mul(g.count)?)?;
                             if bits[i][direction] > 504 {
@@ -84,9 +87,9 @@ impl ReportSupport {
                 }
             }
             Some(ReportSupport {
-                short: bits[0] == [48, 48],
-                long: bits[1] == [152, 152],
-                very_long: bits[2] == [504, 504],
+                short: bits[0] == [48, 48] && vendor[0] == [true, true],
+                long: bits[1] == [152, 152] && vendor[1] == [true, true],
+                very_long: bits[2] == [504, 504] && vendor[2] == [true, true],
             })
         }
         parse(bytes).unwrap_or_default()
@@ -166,10 +169,22 @@ pub struct Hidpp<T: Transport> {
     pub(super) device: u8,
     pub(super) reports: ReportSupport,
     healthy: bool,
+    bluetooth: bool,
     pub protocol_version: (u8, u8),
 }
 impl<T: Transport> Hidpp<T> {
     pub fn connect(transport: T, device: u8, reports: ReportSupport) -> Result<Self> {
+        Self::connect_bus(transport, device, reports, false)
+    }
+    pub fn connect_bluetooth(transport: T, reports: ReportSupport) -> Result<Self> {
+        Self::connect_bus(transport, 255, reports, true)
+    }
+    fn connect_bus(
+        transport: T,
+        device: u8,
+        reports: ReportSupport,
+        bluetooth: bool,
+    ) -> Result<Self> {
         if device != 0xff && !(1..=6).contains(&device) {
             return Err(malformed("Invalid HID++ endpoint"));
         }
@@ -178,6 +193,7 @@ impl<T: Transport> Hidpp<T> {
             device,
             reports,
             healthy: true,
+            bluetooth,
             protocol_version: (0, 0),
         };
         let challenge = uuid::Uuid::new_v4().as_bytes()[0];
@@ -216,9 +232,16 @@ impl<T: Transport> Hidpp<T> {
                     return Err(Error::Timeout);
                 }
                 let report = self.transport.receive(remaining)?;
-                if let Some(reply) =
-                    decode_reply(&report, self.device, feature, (function << 4) | SOFTWARE_ID)?
-                    && challenge.is_none_or(|n| reply.get(2) == Some(&n))
+                if let Some(reply) = decode_reply(
+                    &report,
+                    if self.bluetooth && self.device == 255 && report.get(1) == Some(&0) {
+                        0
+                    } else {
+                        self.device
+                    },
+                    feature,
+                    (function << 4) | SOFTWARE_ID,
+                )? && challenge.is_none_or(|n| reply.get(2) == Some(&n))
                 {
                     return Ok(reply);
                 }
@@ -229,6 +252,9 @@ impl<T: Transport> Hidpp<T> {
             self.healthy = false;
         }
         result
+    }
+    pub fn is_healthy(&self) -> bool {
+        self.healthy
     }
     pub fn feature(&mut self, id: u16) -> Result<Option<Feature>> {
         let reply = self.request(0, 0, &id.to_be_bytes())?;

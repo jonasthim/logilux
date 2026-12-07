@@ -26,7 +26,9 @@ physical compatibility with every firmware version.
 - Explicit Read probes direct ff, then receiver slots1–6 where needed.
   Paired endpoints have distinct profile IDs containing slot and unit identity.
   Apply rechecks the unit identity; missing receiver identity disables writes.
-  Parent disconnect/path changes clear cached endpoints. Cached readings are
+  Parent disconnect/path changes and completed empty scans clear cached endpoints.
+  Receivers stay accessible, and children have an explicit Rescan receiver action.
+  Read does not require the write-only stable-identity guard. Cached readings are
   labelled as last read; sleep/hotplug is not a continuous state stream.
 - DPI2201 and extended2202 use advertised discrete/range values, select sensor0
   and verify readback. Extended writes validate X/Y and preserve lift-off
@@ -35,14 +37,17 @@ physical compatibility with every firmware version.
 - Report rate8060 uses period flags;8061 supports advertised125–8000Hz selectors.
   Unsupported choices fail before the setter; readback is checked.
 - Battery1004/1000/0104 queries retain charging and coarse-level distinctions.
-  A coarse level is never presented as a fabricated exact percentage.
+  Zero/unknown and complete/charging statuses are decoded per feature; a coarse
+  level is displayed without a fabricated exact percentage.
 - Lighting8070/8071 enumerates zones and each effect's runtime index. Off, Static,
   Breathing and Cycle are encoded only where every zone advertises them. The
-  persistence byte is zero: active RAM only.8070 readback is checked when
+  destination byte is0 for8070 (volatile enum) and1 for8071 (volatile bitmask);
+  neither selects EEPROM.8070 readback is checked when
   available;8071 is reported as acknowledged without output/readback proof.
 - Enable software control / Return control to device are explicit actions.
-  They change active8100 mode and LED control where advertised, with mode
-  readback. They do not write onboard flash. Devices may restore their firmware
+  They change active8100 mode and version-supported LED control, with mode
+  readback.8071 claims clusters only, leaves power management with firmware and
+  verifies the claim; a rejected cluster-only claim is released and reported. They do not write onboard flash. Devices may restore their firmware
   settings at sleep/reconnect; continuous vendor power management is not implemented.
 
 ## User flow
@@ -55,8 +60,9 @@ produce an unavailable result on Apply. Settings are never sent merely because
 an interface was discovered or a profile was opened. Apply can partially succeed;
 results distinguish each setting, errors and unavailable features.
 
-Wire5 prevents an old service from silently omitting receiver routing/state;
-profile/database schema3 is unchanged. Stop the old service and restart the app
+Wire5 prevents an old service from silently omitting receiver routing/state.
+Profile/database schema4 prevents older builds from accepting newly supported
+legacy polling values that they cannot represent. Schemas1–3 still import. Stop the old service and restart the app
 when upgrading. Existing PRO X2 Centurion, camera and microphone paths remain.
 
 ## Acceptance boundaries
@@ -71,3 +77,46 @@ physical microphone recording or firmware operation is used for this increment.
 Full-app compatibility still requires other protocol families, device-specific
 quirks, additional controls, onboard persistence, racing, firmware and physical
 acceptance. This increment does not label all150 models fully supported.
+
+## Review fixes and remaining polish
+
+The fresh read-only review found8 Important issues. The fix pass corrected the
+8071 destination and cluster-only takeover, isolated failed features/slots using
+fresh handles after failed transactions, restored receiver rescanning and empty
+scan invalidation, exposed all legacy periods and keyboard rate control, counted
+whole HID reports, decoded battery uncertainty/full status, and limited the
+Bluetooth ff/00 alias to direct Bluetooth endpoints. Software ID0x0c avoids the
+known G HUB/Solaar/OpenRGB/LGSTrayEx IDs, and invalid extended lift-off values
+are rejected before a setter. The latter two findings were graded Important
+because they can select a wrong reply or emit invalid hardware parameters.
+
+Two review minors remain: the `devices` CLI lists the physical inventory rather
+than cached receiver-child IDs; the lighting UI shows the zone count rather than
+individual locations/effect lists. The native UI and explicit receiver rescan
+provide the implemented device-control workflow. No review finding is omitted
+from this record.
+
+Physical acceptance, onboard storage/flash/firmware, physical assignments/racing,
+full multi-page DPI decoding and continuous RGB power management remain separate
+work. Refusing incomplete DPI data no longer suppresses other controls or peers.
+A cluster-only claim does not take ownership of power management; physical
+cluster-only behavior remains unverified on particular device firmware.
+
+### Verification and decisions
+
+186 default automated tests,3 opt-in synthetic PipeWire lifecycle checks, strict
+all-target/all-feature clippy, fmt and optimized build pass. Native fixture UI
+checks cover940x640 and1180x780, including keyboard rates and receiver rescan.
+A private schema4 database retained its profile while the actual0.4 executable
+refused to open it. The user's running0.4 app/state was not migrated.
+
+Decisions: continue the authorized shared-protocol Rust approach in the clean
+dedicated checkout; physical verification stays per device. Preserve the running
+application and use private fixture/upgrade states (cost: restart is required to
+use0.5). Keep receiver parents reachable alongside distinct child identities
+(cost: an additional gallery entry). Use RAM-only, cluster-only controls instead
+of claiming unimplemented power handling (cost: firmware-specific support stays
+unverified). Raise schema4 to protect old readers (cost: upgraded data requires
+an older-build backup to downgrade). Incomplete DPI lists remain refused (cost:
+those sensor controls remain unavailable, with diagnostics). Source/packet and
+native fixture checks do not prove universal device/compositor portability.
