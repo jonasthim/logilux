@@ -175,41 +175,26 @@ impl App {
                         self.json_open = false;
                     }
                     if let Some(Request::SaveProfile { profile, .. }) = &event.request {
-                        if let Some(id) = &self.editor.selected_device {
-                            let before = self
-                                .editor
-                                .snapshot
-                                .profiles
-                                .iter()
-                                .find(|p| p.id == profile.id)
-                                .and_then(|p| p.devices.get(id));
-                            if let Some(after) = profile.devices.get(id) {
-                                let default = DeviceSettings::default();
-                                let old = before.unwrap_or(&default);
-                                let hardware_changed = old.headset.sidetone
-                                    != after.headset.sidetone
-                                    || old.headset.sleep_minutes != after.headset.sleep_minutes
-                                    || old.onboard_eq != after.onboard_eq
-                                    || old.camera != after.camera
-                                    || old.report_rate != after.report_rate
-                                    || old.dpi.get(old.active_dpi)
-                                        != after.dpi.get(after.active_dpi)
-                                    || old.lighting != after.lighting;
-                                let new_hardware_profile = before.is_none()
-                                    && !matches!(
-                                        self.tab,
-                                        DeviceTab::Microphone
-                                            | DeviceTab::SoftwareEq
-                                            | DeviceTab::Assignments
-                                    );
-                                if hardware_changed || new_hardware_profile {
-                                    self.pending_apply.insert((profile.id, id.clone()));
-                                }
-                                if self.voice_running()
-                                    && before.is_none_or(|b| b.voice != after.voice)
-                                {
-                                    self.voice_saved_while_live = true;
-                                }
+                        let before = self
+                            .editor
+                            .snapshot
+                            .profiles
+                            .iter()
+                            .find(|p| p.id == profile.id);
+                        for (id, after) in &profile.devices {
+                            let default = DeviceSettings::default();
+                            let old = before.and_then(|p| p.devices.get(id)).unwrap_or(&default);
+                            if old.headset != after.headset
+                                || old.onboard_eq != after.onboard_eq
+                                || old.camera != after.camera
+                                || old.report_rate != after.report_rate
+                                || old.dpi.get(old.active_dpi) != after.dpi.get(after.active_dpi)
+                                || old.lighting != after.lighting
+                            {
+                                self.pending_apply.insert((profile.id, id.clone()));
+                            }
+                            if self.voice_running() && old.voice != after.voice {
+                                self.voice_saved_while_live = true;
                             }
                         }
                     }
@@ -457,5 +442,15 @@ impl eframe::App for App {
         self.dialogs(ui.ctx());
         self.close_dialog(ui.ctx());
         self.command_palette(ui.ctx());
+        if let Some(id) = ui.ctx().memory(|m| m.focused())
+            && let Some(r) = ui.ctx().read_response(id)
+        {
+            ui.ctx().layer_painter(r.layer_id).rect_stroke(
+                r.rect.expand(2.),
+                11,
+                egui::Stroke::new(2., ACCENT),
+                egui::StrokeKind::Outside,
+            );
+        }
     }
 }

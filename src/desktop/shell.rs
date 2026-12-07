@@ -1,5 +1,5 @@
 use super::*;
-use presentation::{Destination, HomeView, Section, Support};
+use presentation::{Destination, Section, Support};
 use widgets::{Icon, badge, small_icon};
 impl App {
     pub(super) fn new(state: PathBuf, tx: Sender<Request>, rx: Receiver<worker::Event>) -> Self {
@@ -189,7 +189,7 @@ impl App {
                 let width = rect.width();
                 let drag = ui.interact(
                     rect,
-                    ui.id().with("window_drag"),
+                    ui.scope_id().with("window_drag"),
                     egui::Sense::click_and_drag(),
                 );
                 if drag.drag_started() {
@@ -208,16 +208,14 @@ impl App {
                         ))
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     |ui| {
-                        let logo = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(22., 22.));
-                        ui.painter().rect_filled(logo, 6, ACCENT);
-                        ui.painter().text(
-                            logo.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "L",
-                            egui::FontId::proportional(17.),
-                            ACCENT_INK,
+                        ui.add_sized(
+                            [22., 22.],
+                            egui::Image::from_bytes(
+                                "bytes://logilux-logo.svg",
+                                include_bytes!("../../assets/design/logo.svg"),
+                            )
+                            .fit_to_exact_size(egui::vec2(22., 22.)),
                         );
-                        ui.add_space(30.);
                         ui.label(title("Logilux", 13.));
                     },
                 );
@@ -582,18 +580,7 @@ impl App {
             return;
         };
         let device = self.current_device();
-        let pair = device.as_ref().map(|d| (profile.id, d.id.clone()));
-        let pending = pair
-            .as_ref()
-            .is_some_and(|key| self.pending_apply.contains(key));
         let microphone = self.page == Page::Device && self.tab == DeviceTab::Microphone;
-        if !self.editor.dirty
-            && !pending
-            && !(microphone && self.voice_saved_while_live)
-            && self.page != Page::Profiles
-        {
-            return;
-        }
         egui::Panel::bottom("floating_dock_space")
             .exact_size(84.)
             .resizable(false)
@@ -648,22 +635,18 @@ impl App {
                                     self.editor.discard();
                                 }
                                 if microphone && self.voice_saved_while_live && !self.editor.dirty {
-                                    if ui
-                                        .add_enabled(
-                                            self.pending == 0,
-                                            widgets::primary("Restart microphone"),
-                                        )
+                                    if widgets::action(ui, self.pending == 0, "Restart microphone")
                                         .clicked()
                                     {
                                         self.restart_voice();
                                     }
                                 } else {
-                                    if ui
-                                        .add_enabled(
-                                            self.editor.dirty && self.pending == 0,
-                                            widgets::primary("1  Save profile"),
-                                        )
-                                        .clicked()
+                                    if widgets::action(
+                                        ui,
+                                        self.editor.dirty && self.pending == 0,
+                                        "1  Save profile",
+                                    )
+                                    .clicked()
                                     {
                                         self.save();
                                     }
@@ -690,7 +673,13 @@ impl App {
                                             self.tab,
                                             DeviceTab::Assignments | DeviceTab::SoftwareEq
                                         );
-                                        let allowed = adapter
+                                        let allowed = device.as_ref().is_some_and(|d| {
+                                            self.editor
+                                                .snapshot
+                                                .devices
+                                                .iter()
+                                                .any(|connected| connected.id == d.id)
+                                        }) && adapter
                                             && !self.editor.dirty
                                             && self.pending == 0
                                             && device.as_ref().is_some_and(|d| {
@@ -789,27 +778,23 @@ impl App {
         if !self.close_requested {
             return;
         }
-        egui::Window::new("Unsaved changes")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0., 0.])
-            .show(ctx, |ui| {
-                ui.label("Keep editing to save your profile or macro changes.");
-                ui.horizontal(|ui| {
-                    if ui.add(widgets::primary("Keep editing")).clicked() {
-                        self.close_requested = false;
-                    }
-                    if ui.button("Discard and close").clicked() {
-                        self.editor.dirty = false;
-                        self.macro_dirty = false;
-                        self.close_requested = false;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                });
+        egui::Modal::new(egui::Id::unique("close_drafts")).show(ctx, |ui| {
+            ui.heading("Unsaved changes");
+            ui.label("Keep editing to save your profile or macro changes.");
+            ui.horizontal(|ui| {
+                if ui.add(widgets::primary("Keep editing")).clicked() {
+                    self.close_requested = false;
+                }
+                if ui.button("Discard and close").clicked() {
+                    self.editor.dirty = false;
+                    self.macro_dirty = false;
+                    self.close_requested = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             });
+        });
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -846,6 +831,28 @@ mod tests {
         (app, requests, events, t)
     }
     #[test]
+    fn save_tracks_changes_for_devices_other_than_the_open_page() {
+        let (mut a, requests, events, _t) = app();
+        let mut p = a.editor.draft.clone().unwrap();
+        p.devices.get_mut("headset").unwrap().headset.sidetone = 23;
+        a.editor.draft = Some(p.clone());
+        a.editor.dirty = true;
+        a.editor.selected_device = Some("camera".into());
+        a.save();
+        let request = requests.recv().unwrap();
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.profiles = vec![p.clone()];
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.pending_apply.contains(&(p.id, "headset".into())));
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
     fn restart_waits_for_stop_ack_and_uses_saved_profile() {
         let (mut a, requests, events, _t) = app();
         let id = a.editor.draft.as_ref().unwrap().id;
@@ -861,9 +868,9 @@ mod tests {
             })
             .unwrap();
         a.receive();
-        assert!(
-            matches!(requests.recv().unwrap(),Request::StartMicrophone{source,profile_id,device_id}if source=="synthetic"&&profile_id==id&&device_id=="headset")
-        );
+        assert!(matches!(requests.recv().unwrap(),Request::StartMicrophone{
+source,profile_id,device_id}
+if source=="synthetic"&&profile_id==id&&device_id=="headset"));
     }
     #[test]
     fn dirty_or_missing_input_does_not_stop_a_running_microphone() {
@@ -908,7 +915,6 @@ mod tests {
         a.receive();
         assert!(requests.try_recv().is_err());
     }
-
     #[test]
     fn saving_voice_settings_never_queues_hardware_apply_or_automatic_capture() {
         let (mut app, requests, events, _state) = app();

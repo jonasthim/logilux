@@ -14,15 +14,7 @@ impl App {
                         m.kind,
                         m.usb_ids.first().map(String::as_str).unwrap_or("No USB ID")
                     );
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 56.],
-                            egui::Button::new(text)
-                                .selected(selected)
-                                .stroke(egui::Stroke::NONE),
-                        )
-                        .clicked()
-                    {
+                    if widgets::row(ui, text, selected, 56.).clicked() {
                         self.catalogue_selected = Some(m.model_id.clone());
                     }
                 }
@@ -38,7 +30,29 @@ impl App {
             ui.label("Choose a model to inspect its definition.");
             return;
         };
-        card().show(ui,|ui|{ui.set_width(ui.available_width());artwork::draw(ui,&m.kind,egui::vec2(ui.available_width(),154.));ui.label(title(&m.name,18.));ui.label(label(&m.kind));widgets::badge(ui,presentation::model_support(&m,&self.editor.snapshot,&self.readings));ui.label(RichText::new("Recognition is separate from implemented controls. Device pages show per-feature support after connecting and reading.").small().color(MUTED));ui.separator();ui.label(label("USB IDS"));for id in &m.usb_ids{ui.label(mono(id,11.5));}ui.label(label("MODEL ID"));ui.add(egui::Label::new(mono(&m.model_id,10.5)).wrap());ui.label(label("CATALOGUE CAPABILITIES"));for cap in &m.capabilities{ui.label(RichText::new(cap).small());}ui.separator();if let Some(d)=self.editor.snapshot.devices.iter().find(|d|d.model_id==m.model_id).cloned()&&ui.button("Open connected device ›").clicked(){self.open_device(d.id,presentation::Section::Overview);}ui.hyperlink_to("Report this device","https://github.com/jonasthim/logilux/issues/new?template=device-support.yml");});
+        card().show(ui,|ui|{
+ui.set_width(ui.available_width());
+artwork::draw(ui,&m.kind,egui::vec2(ui.available_width(),154.));
+ui.label(title(&m.name,18.));
+ui.label(label(&m.kind));
+widgets::badge(ui,presentation::model_support(&m,&self.editor.snapshot,&self.readings));
+ui.label(RichText::new("Recognition is separate from implemented controls. Device pages show per-feature support after connecting and reading.").small().color(MUTED));
+ui.separator();
+ui.label(label("USB IDS"));
+for id in &m.usb_ids{
+ui.label(mono(id,11.5));
+}
+ui.label(label("MODEL ID"));
+ui.add(egui::Label::new(mono(&m.model_id,10.5)).wrap());
+ui.label(label("CATALOGUE CAPABILITIES"));
+for cap in &m.capabilities{
+ui.label(RichText::new(cap).small());
+}
+ui.separator();
+if let Some(d)=self.editor.snapshot.devices.iter().find(|d|d.model_id==m.model_id).cloned()&&ui.button("Open connected device ›").clicked(){
+self.open_device(d.id,presentation::Section::Overview);
+}
+ui.hyperlink_to("Report this device","https://github.com/jonasthim/logilux/issues/new?template=device-support.yml");});
     }
     pub(super) fn catalogue(&mut self, ui: &mut egui::Ui) {
         ui.heading("Catalogue");

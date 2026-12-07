@@ -45,20 +45,13 @@ impl App {
                                 p.devices.len(),
                                 p.revision
                             );
-                            if ui
-                                .add_sized(
-                                    [ui.available_width(), 52.],
-                                    egui::Button::new(text)
-                                        .selected(chosen)
-                                        .stroke(egui::Stroke::NONE),
-                                )
-                                .clicked()
-                            {
+                            if widgets::row(ui, text, chosen, 52.).clicked() {
                                 self.switch_profile(p.id);
                             }
                         }
                     });
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                ui.add_space((ui.available_height() - 136.).max(8.));
+                ui.scope(|ui| {
                     card().show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.set_width(238.);
@@ -135,7 +128,19 @@ impl App {
         });
         ui.add_space(12.);
         let mut changed = false;
-        card().show(ui,|ui|{ui.set_width(ui.available_width());ui.label(RichText::new("Profile name").small().color(MUTED));changed|=ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();ui.label(RichText::new("Application executable (optional)").small().color(MUTED));let mut application=p.application.clone().unwrap_or_default();if ui.add(egui::TextEdit::singleline(&mut application).hint_text("/usr/bin/…").desired_width(f32::INFINITY)).changed(){p.application=(!application.trim().is_empty()).then_some(application);changed=true;}ui.label(RichText::new("Automatic switching by application is not connected yet. Activate profiles manually.").small().color(MUTED));});
+        card().show(ui,|ui|{
+ui.set_width(ui.available_width());
+ui.label(RichText::new("Profile name").small().color(MUTED));
+changed|=ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();
+ui.label(RichText::new("Application executable (optional)").small().color(MUTED));
+let mut application=p.application.clone().unwrap_or_default();
+if ui.add(egui::TextEdit::singleline(&mut application).hint_text("/usr/bin/…").desired_width(f32::INFINITY)).changed(){
+p.application=(!application.trim().is_empty()).then_some(application);
+changed=true;
+}
+ui.label(RichText::new("Automatic switching by application is not connected yet. Activate profiles manually.").small().color(MUTED));
+}
+);
         ui.add_space(16.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -200,10 +205,7 @@ impl App {
                         if ui.add(widgets::primary("Copy JSON")).clicked() {
                             ctx.copy_text(self.json_buffer.clone());
                         }
-                    } else if ui
-                        .add_enabled(self.pending == 0, widgets::primary("Import profile"))
-                        .clicked()
-                    {
+                    } else if widgets::action(ui, self.pending == 0, "Import profile").clicked() {
                         self.send(Request::ImportProfile {
                             json: self.json_buffer.clone(),
                         });

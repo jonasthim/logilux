@@ -8,10 +8,22 @@ fn parameter(
     range: std::ops::RangeInclusive<f32>,
     unit: &str,
 ) -> bool {
-    ui.label(RichText::new(label).small().color(MUTED));
-    ui.spacing_mut().slider_width = (ui.available_width() - 90.).clamp(80., 160.);
-    ui.add(egui::Slider::new(value, range).suffix(unit))
-        .changed()
+    let draw = |ui: &mut egui::Ui| {
+        ui.label(RichText::new(label).small().color(MUTED));
+        ui.spacing_mut().slider_width = (ui.available_width() - 90.).clamp(60., 160.);
+        widgets::value_slider(ui, value, range, unit, false)
+    };
+    if ui.layout().main_dir().is_horizontal() {
+        let columns = if ui.max_rect().width() > 600. { 3. } else { 2. };
+        ui.allocate_ui_with_layout(
+            egui::vec2((ui.max_rect().width() - 20.) / columns, 62.),
+            egui::Layout::top_down(egui::Align::LEFT),
+            draw,
+        )
+        .inner
+    } else {
+        draw(ui)
+    }
 }
 fn band_details(
     ui: &mut egui::Ui,
@@ -61,9 +73,7 @@ pub(super) fn controls(
     ui.spacing_mut().item_spacing.y = 6.;
     if !cleanup {
         ui.horizontal_wrapped(|ui| {
-            changed |= ui
-                .checkbox(&mut s.high_pass_filter.enabled, "High-pass")
-                .changed();
+            changed |= widgets::toggle(ui, &mut s.high_pass_filter.enabled, "High-pass").changed();
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut s.high_pass_filter.frequency)
@@ -71,9 +81,7 @@ pub(super) fn controls(
                         .suffix(" Hz"),
                 )
                 .changed();
-            changed |= ui
-                .checkbox(&mut s.multi_band_eq.enabled, "Voice EQ")
-                .changed();
+            changed |= widgets::toggle(ui, &mut s.multi_band_eq.enabled, "Voice EQ").changed();
         });
         graphs::eq(ui, &graphs::voice_response(s), 170.);
         ui.label(
@@ -183,7 +191,7 @@ pub(super) fn controls(
                             ),
                         };
                         ui.push_id(i, |ui| {
-                            changed |= ui.checkbox(enabled, names[*i]).changed();
+                            changed |= widgets::toggle(ui, enabled, names[*i]).changed();
                             more(ui, *i, selected);
                             ui.add_enabled_ui(*enabled, |ui| {
                                 changed |= parameter(ui, label, value, range, unit);
@@ -203,7 +211,7 @@ pub(super) fn controls(
                         *selected = None;
                     }
                 });
-                match i {
+                ui.horizontal_wrapped(|ui| match i {
                     0 => {
                         let c = &mut s.noise_reduction;
                         changed |= parameter(ui, "Bias", &mut c.bias, 0.0..=5.0, " dB");
@@ -271,7 +279,7 @@ pub(super) fn controls(
                         changed |= parameter(ui, "Attack", &mut c.attack, 0.0..=10.0, " ms");
                         changed |= parameter(ui, "Release", &mut c.release, 10.0..=500.0, " ms");
                     }
-                }
+                });
             });
         }
     }

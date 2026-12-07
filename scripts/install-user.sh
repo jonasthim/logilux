@@ -26,6 +26,7 @@ if [ "$uninstall" = true ]; then
     # Stop an installed optional systemd unit manually before uninstalling.
     rm -f -- "$prefix/bin/logilux" "$prefix/share/applications/logilux.desktop" "$prefix/share/icons/hicolor/scalable/apps/logilux.svg" "$prefix/lib/systemd/user/logilux.service"
     rm -f -- "$prefix/share/doc/logilux/LICENSE" "$prefix/share/doc/logilux/THIRD_PARTY_NOTICES.md" "$prefix/share/doc/logilux/dependency-licenses.txt" "$prefix/share/doc/logilux/Fira-Sans-OFL.txt"
+    rm -f -- "$prefix/share/doc/logilux/Inter-OFL.txt" "$prefix/share/doc/logilux/JetBrainsMono-OFL.txt"
     printf 'Removed application files. Profiles and user data were preserved.\n'
     exit 0
 fi
@@ -35,6 +36,8 @@ install -D -m 644 -- "$script_dir/../LICENSE" "$prefix/share/doc/logilux/LICENSE
 install -D -m 644 -- "$script_dir/../THIRD_PARTY_NOTICES.md" "$prefix/share/doc/logilux/THIRD_PARTY_NOTICES.md"
 install -D -m 644 -- "$script_dir/../packaging/dependency-licenses.txt" "$prefix/share/doc/logilux/dependency-licenses.txt"
 install -D -m 644 -- "$script_dir/../assets/fonts/OFL.txt" "$prefix/share/doc/logilux/Fira-Sans-OFL.txt"
+install -D -m 644 -- "$script_dir/../assets/fonts/inter-OFL.txt" "$prefix/share/doc/logilux/Inter-OFL.txt"
+install -D -m 644 -- "$script_dir/../assets/fonts/jetbrainsmono-OFL.txt" "$prefix/share/doc/logilux/JetBrainsMono-OFL.txt"
 install -D -m 644 -- "$script_dir/../packaging/logilux.svg" "$prefix/share/icons/hicolor/scalable/apps/logilux.svg"
 install -D -m 644 -- "$script_dir/../packaging/logilux.desktop" "$prefix/share/applications/logilux.desktop"
 # Replace the stock Exec entry inside its desktop-entry group.

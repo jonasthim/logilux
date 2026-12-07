@@ -1,15 +1,17 @@
 use super::*;
 use egui::{Color32, Pos2, Rect, Vec2};
-
 fn svg(kind: &str) -> &'static str {
     match kind {
         "CAMERA" => include_str!("../../assets/design/devices/camera.svg"),
         "MOUSE" => include_str!("../../assets/design/devices/mouse.svg"),
         "KEYBOARD" => include_str!("../../assets/design/devices/keyboard.svg"),
-        "WHEEL" | "RACING_WHEEL" | "PEDALS" | "SHIFTER" => {
+        "WHEEL" | "RACING_WHEEL" | "PEDALS" | "SHIFTER" | "H_SHIFTER" => {
             include_str!("../../assets/design/devices/wheel.svg")
         }
-        _ => include_str!("../../assets/design/devices/headset.svg"),
+        "HEADSET" | "SPEAKER" | "MICROPHONE" | "EARBUDS" => {
+            include_str!("../../assets/design/devices/headset.svg")
+        }
+        _ => include_str!("../../assets/design/icons/catalogue.svg"),
     }
 }
 fn raster(kind: &str, tint: Option<Color32>) -> egui::ColorImage {
@@ -93,8 +95,7 @@ pub(super) fn paint(ui: &egui::Ui, kind: &str, rect: Rect, tint: Option<Color32>
     let texture = texture(ui.ctx(), kind, tint);
     let width = (rect.width() - 28.)
         .min((rect.height() - 12.) / 0.85)
-        .min(440.)
-        .max(1.);
+        .clamp(1., 440.);
     let image = Rect::from_center_size(rect.center(), Vec2::new(width, width * 0.85));
     ui.painter().image(
         texture.id(),
@@ -112,11 +113,11 @@ mod tests {
             let color = Color32::from_rgb(180, 40, 230);
             let image = raster(kind, Some(color));
             assert!(
-                image.pixels().iter().any(|pixel| *pixel == color),
+                image.pixels().contains(&color),
                 "{kind} lost selected lighting color"
             );
             assert!(
-                !image.pixels().iter().any(|pixel| *pixel == ACCENT),
+                !image.pixels().contains(&ACCENT),
                 "old accent remains in recolored art"
             );
         }

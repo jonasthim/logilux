@@ -10,7 +10,7 @@ use std::{
     io::{Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Support {
@@ -362,6 +362,14 @@ pub(super) fn search_commands(s: &Snapshot, query: &str) -> Vec<Command> {
             });
         }
         if matches!(d.kind.as_str(), "HEADSET" | "MICROPHONE" | "SPEAKER") {
+            list.push(Command {
+                label: "Software equalizer".into(),
+                path: d.name.clone(),
+                destination: Destination::Device {
+                    device_id: d.id.clone(),
+                    section: Section::SoftwareEq,
+                },
+            });
             for preset in crate::dsp::bluevoice::presets() {
                 list.push(Command {
                     label: preset.name.clone(),
@@ -492,7 +500,6 @@ impl Preferences {
         result
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -501,8 +508,11 @@ mod tests {
         devices::registry::ProbedDevice,
         model::DeviceSettings,
     };
+    use std::time::Duration;
     fn mouse() -> Device {
-        serde_json::from_value(serde_json::json!({"id":"mouse","model_id":"unknown","name":"Mouse","kind":"MOUSE","usb_id":"046d:ffff","hid_path":null,"capabilities":["DPI","RGB"],"status":"Detected","battery":null})).unwrap()
+        serde_json::from_value(serde_json::json!({
+"id":"mouse","model_id":"unknown","name":"Mouse","kind":"MOUSE","usb_id":"046d:ffff","hid_path":null,"capabilities":["DPI","RGB"],"status":"Detected","battery":null}
+)).unwrap()
     }
     #[test]
     fn capability_names_never_claim_hardware_support() {

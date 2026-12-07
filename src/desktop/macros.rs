@@ -1,7 +1,37 @@
 use super::*;
 impl App {
     pub(super) fn macro_sidebar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::left("macro_list").exact_size(300.).resizable(false).frame(egui::Frame::new().fill(CHROME).stroke(egui::Stroke::new(1.,LINE)).inner_margin(14)).show(ui,|ui|{ui.horizontal(|ui|{ui.label(title("Macros",18.));if ui.add(widgets::primary("+ New")).clicked(){if self.macro_dirty{self.notice=Some(("Save or discard the current macro first.".into(),true));}else{self.macro_draft=Some(MacroDefinition::new("New macro"));self.macro_dirty=true;}}});ui.add_space(12.);egui::ScrollArea::vertical().max_height((ui.available_height()-110.).max(80.)).show(ui,|ui|{for m in self.editor.snapshot.macros.clone(){if ui.add_sized([ui.available_width(),40.],egui::Button::new(format!("{} · {} steps",m.name,m.steps.len())).selected(self.macro_draft.as_ref().is_some_and(|d|d.id==m.id)).stroke(egui::Stroke::NONE)).clicked(){self.navigate(presentation::Destination::Macro{id:m.id});}}});ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT),|ui|{ui.label(RichText::new("Playback needs /dev/uinput. Physical recording and while-held triggers are not connected yet.").small().color(MUTED));});});
+        egui::Panel::left("macro_list").exact_size(300.).resizable(false).frame(egui::Frame::new().fill(CHROME).stroke(egui::Stroke::new(1.,LINE)).inner_margin(14)).show(ui,|ui|{
+ui.horizontal(|ui|{
+ui.label(title("Macros",18.));
+if ui.add(widgets::primary("+ New")).clicked(){
+if self.macro_dirty{
+self.notice=Some(("Save or discard the current macro first.".into(),true));
+}
+else{
+self.macro_draft=Some(MacroDefinition::new("New macro"));
+self.macro_dirty=true;
+}
+}
+}
+);
+ui.add_space(12.);
+egui::ScrollArea::vertical().max_height((ui.available_height()-110.).max(80.)).show(ui,|ui|{
+for m in self.editor.snapshot.macros.clone(){
+if ui.add_sized([ui.available_width(),40.],egui::Button::new(format!("{} · {} steps",m.name,m.steps.len())).selected(self.macro_draft.as_ref().is_some_and(|d|d.id==m.id)).stroke(egui::Stroke::NONE)).clicked(){
+self.navigate(presentation::Destination::Macro{
+id:m.id}
+);
+}
+}
+}
+);
+ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT),|ui|{
+ui.label(RichText::new("Playback needs /dev/uinput. Physical recording and while-held triggers are not connected yet.").small().color(MUTED));
+}
+);
+}
+);
     }
     pub(super) fn macro_footer(&mut self, ui: &mut egui::Ui) {
         if self.page != Page::Macros || self.macro_draft.is_none() {
@@ -26,11 +56,7 @@ impl App {
                             .cloned();
                         self.macro_dirty = false;
                     }
-                    if ui
-                        .add_enabled(
-                            self.macro_dirty && self.pending == 0,
-                            widgets::primary("Save macro"),
-                        )
+                    if widgets::action(ui, self.macro_dirty && self.pending == 0, "Save macro")
                         .clicked()
                         && let Some(d) = self.macro_draft.clone()
                     {

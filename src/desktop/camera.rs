@@ -25,7 +25,7 @@ fn control(ui: &mut egui::Ui, c: &CameraControl, settings: &mut DeviceSettings) 
         ui.add_enabled_ui(c.writable(), |ui| {
             if c.kind == 2 {
                 let mut checked = value != 0;
-                if ui.checkbox(&mut checked, "Enabled").changed() {
+                if widgets::toggle(ui, &mut checked, "Enabled").changed() {
                     value = i32::from(checked);
                 }
             } else if matches!(c.kind, 3 | 9) {
@@ -92,7 +92,15 @@ impl App {
         );
         let Some(controls) = self.readings.cameras.get(&d.id).cloned() else {
             ui.add_space(24.);
-            card().show(ui,|ui|{ui.set_min_height(200.);ui.label(title("Read your camera first",18.));ui.label("The camera supplies its controls, current values and supported ranges. Reading does not capture video.");if ui.add_enabled(self.pending==0,widgets::primary("Read camera controls")).clicked(){self.read_device(d);}});
+            card().show(ui,|ui|{
+ui.set_min_height(200.);
+ui.label(title("Read your camera first",18.));
+ui.label("The camera supplies its controls, current values and supported ranges. Reading does not capture video.");
+if widgets::action(ui,self.pending==0,"Read camera controls").clicked(){
+self.read_device(d);
+}
+}
+);
             return;
         };
         ui.label(
@@ -167,7 +175,15 @@ impl App {
         ui.label(RichText::new("Automatic controls unlock after you turn the automatic mode off, save, apply and read again. Reading never captures video.").small().color(MUTED));
         ui.horizontal_wrapped(|ui| {
             ui.label("Preview · HDR · stabilization");
-            widgets::badge(ui, presentation::Support::NotBuilt);
+            widgets::badge(
+                ui,
+                presentation::feature_support(
+                    d,
+                    presentation::Feature::Preview,
+                    &self.readings,
+                    &self.editor.snapshot,
+                ),
+            );
         });
         if changed {
             self.editor.draft = Some(profile);

@@ -9,7 +9,8 @@ pub const LINE: Color32 = Color32::from_rgb(30, 30, 33);
 pub const LINE_STRONG: Color32 = Color32::from_rgb(44, 44, 49);
 pub const TEXT: Color32 = Color32::from_rgb(244, 244, 245);
 pub const MUTED: Color32 = Color32::from_rgb(161, 161, 170);
-pub const FAINT: Color32 = Color32::from_rgb(138, 138, 148); // Handoff HTML value; passes text contrast on raised surfaces.
+pub const FAINT: Color32 = Color32::from_rgb(138, 138, 148);
+// Handoff HTML value; passes text contrast on raised surfaces.
 pub const ACCENT: Color32 = Color32::from_rgb(210, 246, 90);
 pub const ACCENT_INK: Color32 = Color32::from_rgb(17, 20, 10);
 pub const OK: Color32 = Color32::from_rgb(95, 217, 166);
@@ -74,6 +75,7 @@ pub fn configure(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     ctx.set_theme(egui::Theme::Dark);
     ctx.all_styles_mut(|s| {
+        s.visuals.hyperlink_color = ACCENT;
         s.visuals.panel_fill = BASE;
         s.visuals.window_fill = MODAL;
         s.visuals.extreme_bg_color = BASE;
@@ -105,7 +107,7 @@ pub fn configure(ctx: &egui::Context) {
         }
         s.spacing.item_spacing = egui::vec2(10., 10.);
         s.spacing.button_padding = egui::vec2(12., 8.);
-        s.spacing.interact_size.y = 32.;
+        s.spacing.interact_size.y = ROW_HEIGHT;
         s.spacing.slider_rail_height = 4.;
         s.text_styles.insert(
             TextStyle::Heading,
@@ -125,13 +127,10 @@ pub fn configure(ctx: &egui::Context) {
         );
     });
 }
-
 pub const PAGE_PAD: f32 = 28.;
 pub const ROW_HEIGHT: f32 = 32.;
-pub const LABEL_BG: Color32 = Color32::from_rgb(32, 38, 15);
 pub const VERIFIED_BG: Color32 = Color32::from_rgb(18, 38, 31);
 pub const CAUTION_BG: Color32 = Color32::from_rgb(42, 32, 15);
-pub const DANGER_BG: Color32 = Color32::from_rgb(42, 22, 20);
 pub fn label(text: impl Into<String>) -> egui::RichText {
     mono(text, 10.5).color(FAINT)
 }

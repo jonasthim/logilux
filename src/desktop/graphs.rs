@@ -64,34 +64,6 @@ pub(super) fn eq(ui: &mut egui::Ui, bands: &[(f32, f32)], height: f32) {
         }
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn microphone_curve_uses_filter_parameters_and_high_pass() {
-        let mut s = crate::dsp::bluevoice::presets()[0].settings.clone();
-        s.high_pass_filter.enabled = false;
-        s.multi_band_eq.enabled = false;
-        assert!(voice_response(&s).iter().all(|(_, db)| db.abs() < 0.001));
-        s.high_pass_filter.enabled = true;
-        s.high_pass_filter.frequency = 100.;
-        let curve = voice_response(&s);
-        assert!(curve.first().unwrap().1 < -12.);
-        assert!(curve.last().unwrap().1.abs() < 0.1);
-        s.high_pass_filter.enabled = false;
-        s.multi_band_eq.enabled = true;
-        s.multi_band_eq.low_band_filter.gain = 6.;
-        s.multi_band_eq.low_band_filter.frequency = 100.;
-        s.multi_band_eq.mid_band_filter.gain = 0.;
-        s.multi_band_eq.high_band_filter.gain = 0.;
-        let curve = voice_response(&s);
-        let nearest = curve
-            .iter()
-            .min_by(|a, b| (a.0 - 100.).abs().total_cmp(&(b.0 - 100.).abs()))
-            .unwrap();
-        assert!((nearest.1 - 6.).abs() < 0.1);
-    }
-}
 /// Calculated 48 kHz response of the draft's high-pass and three peaking filters.
 pub(super) fn voice_response(s: &crate::dsp::bluevoice::BlueVoiceSettings) -> Vec<(f32, f32)> {
     fn magnitude(b: [f64; 3], a: [f64; 3], w: f64) -> f64 {
@@ -132,4 +104,32 @@ pub(super) fn voice_response(s: &crate::dsp::bluevoice::BlueVoiceSettings) -> Ve
             (f as f32, (20. * m.log10()) as f32)
         })
         .collect()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn microphone_curve_uses_filter_parameters_and_high_pass() {
+        let mut s = crate::dsp::bluevoice::presets()[0].settings.clone();
+        s.high_pass_filter.enabled = false;
+        s.multi_band_eq.enabled = false;
+        assert!(voice_response(&s).iter().all(|(_, db)| db.abs() < 0.001));
+        s.high_pass_filter.enabled = true;
+        s.high_pass_filter.frequency = 100.;
+        let curve = voice_response(&s);
+        assert!(curve.first().unwrap().1 < -12.);
+        assert!(curve.last().unwrap().1.abs() < 0.1);
+        s.high_pass_filter.enabled = false;
+        s.multi_band_eq.enabled = true;
+        s.multi_band_eq.low_band_filter.gain = 6.;
+        s.multi_band_eq.low_band_filter.frequency = 100.;
+        s.multi_band_eq.mid_band_filter.gain = 0.;
+        s.multi_band_eq.high_band_filter.gain = 0.;
+        let curve = voice_response(&s);
+        let nearest = curve
+            .iter()
+            .min_by(|a, b| (a.0 - 100.).abs().total_cmp(&(b.0 - 100.).abs()))
+            .unwrap();
+        assert!((nearest.1 - 6.).abs() < 0.1);
+    }
 }

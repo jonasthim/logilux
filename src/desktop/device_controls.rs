@@ -144,13 +144,7 @@ impl App {
                             }
                             ui.spacing_mut().slider_width =
                                 (ui.available_width() - 100.).clamp(120., 360.);
-                            *changed |= ui
-                                .add(
-                                    egui::Slider::new(dpi, 50..=44000)
-                                        .logarithmic(true)
-                                        .suffix(" DPI"),
-                                )
-                                .changed();
+                            *changed |= widgets::value_slider(ui, dpi, 50..=44000, " DPI", true);
                             if s.active_dpi == i {
                                 ui.colored_label(ACCENT, "Active");
                             }
@@ -167,7 +161,27 @@ impl App {
             });
             ui.add_space(16.);
         }
-        card().show(ui,|ui|{ui.set_width(ui.available_width());ui.label(title("Report rate",14.));self.feature_badge(ui,d,Feature::ReportRate);egui::ComboBox::from_id_salt("report_rate").selected_text(format!("{} Hz",s.report_rate)).show_ui(ui,|ui|{for rate in [125,142,166,200,250,333,500,1000,2000,4000,8000]{if live.and_then(|l|l.report_rate.as_ref()).is_some_and(|r|!r.values.contains(&rate)){continue;}*changed|=ui.selectable_value(&mut s.report_rate,rate,format!("{rate} Hz")).changed();}});if let Some(rate)=live.and_then(|l|l.report_rate.as_ref()){ui.label(mono(format!("LAST READ · {} Hz · {}",rate.current,self.readings.time_label(&d.id)),11.5));}else{ui.label(RichText::new("Read live settings to discover supported rates. Until then this is a saved preference.").small().color(MUTED));}});
+        card().show(ui,|ui|{
+ui.set_width(ui.available_width());
+ui.label(title("Report rate",14.));
+self.feature_badge(ui,d,Feature::ReportRate);
+egui::ComboBox::from_id_salt("report_rate").selected_text(format!("{} Hz",s.report_rate)).show_ui(ui,|ui|{
+for rate in [125,142,166,200,250,333,500,1000,2000,4000,8000]{
+if live.and_then(|l|l.report_rate.as_ref()).is_some_and(|r|!r.values.contains(&rate)){
+continue;
+}
+*changed|=ui.selectable_value(&mut s.report_rate,rate,format!("{rate} Hz")).changed();
+}
+}
+);
+if let Some(rate)=live.and_then(|l|l.report_rate.as_ref()){
+ui.label(mono(format!("LAST READ · {} Hz · {}",rate.current,self.readings.time_label(&d.id)),11.5));
+}
+else{
+ui.label(RichText::new("Read live settings to discover supported rates. Until then this is a saved preference.").small().color(MUTED));
+}
+}
+);
     }
     pub(super) fn lighting(
         &mut self,
@@ -223,15 +237,16 @@ impl App {
                     ui.label(label("COLOUR"));
                     *changed |= ui.color_edit_button_srgb(&mut s.lighting.color).changed();
                     ui.label(label("BRIGHTNESS"));
-                    *changed |= ui
-                        .add(egui::Slider::new(&mut s.lighting.brightness, 0..=100).suffix(" %"))
-                        .changed();
+                    *changed |=
+                        widgets::value_slider(ui, &mut s.lighting.brightness, 0..=100, " %", false);
                     ui.label(label("PERIOD"));
-                    *changed |= ui
-                        .add(
-                            egui::Slider::new(&mut s.lighting.period_ms, 100..=10000).suffix(" ms"),
-                        )
-                        .changed();
+                    *changed |= widgets::value_slider(
+                        ui,
+                        &mut s.lighting.period_ms,
+                        100..=10000,
+                        " ms",
+                        false,
+                    );
                 });
             });
         });

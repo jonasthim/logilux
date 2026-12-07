@@ -167,7 +167,7 @@ impl App {
             });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().slider_width = 130.;
-            ui.add(egui::Slider::new(&mut self.audio_volume, 0..=100).suffix(" %"));
+            widgets::value_slider(ui, &mut self.audio_volume, 0..=100, " %", false);
             if ui
                 .add_enabled(self.pending == 0, egui::Button::new("Apply volume"))
                 .clicked()
@@ -213,8 +213,36 @@ impl App {
             });
         });
         ui.add_space(16.);
-        card().show(ui,|ui|{ui.set_width(ui.available_width());ui.horizontal_wrapped(|ui|{ui.label(title("Diagnostics",14.));ui.label(mono(format!("{} interfaces · {} device definitions",self.editor.snapshot.devices.len(),self.catalogue_models.len()),10.5));if ui.button("Run again").clicked(){self.send(Request::Snapshot);}});ui.separator();if self.editor.snapshot.diagnostics.is_empty(){ui.label(RichText::new("No service diagnostics reported.").color(MUTED));}for message in &self.editor.snapshot.diagnostics{ui.add(egui::Label::new(message).wrap());ui.separator();}ui.label(RichText::new("A device definition does not mean every control is implemented or hardware-tested. Device pages show per-feature support; live microphone processing is independent Rust DSP.").small().color(MUTED));});
+        card().show(ui,|ui|{
+ui.set_width(ui.available_width());
+ui.horizontal_wrapped(|ui|{
+ui.label(title("Diagnostics",14.));
+ui.label(mono(format!("{} interfaces · {} device definitions",self.editor.snapshot.devices.len(),self.catalogue_models.len()),10.5));
+if ui.button("Run again").clicked(){
+self.send(Request::Snapshot);
+}
+}
+);
+ui.separator();
+if self.editor.snapshot.diagnostics.is_empty(){
+ui.label(RichText::new("No service diagnostics reported.").color(MUTED));
+}
+for message in &self.editor.snapshot.diagnostics{
+ui.add(egui::Label::new(message).wrap());
+ui.separator();
+}
+ui.label(RichText::new("A device definition does not mean every control is implemented or hardware-tested. Device pages show per-feature support; live microphone processing is independent Rust DSP.").small().color(MUTED));
+}
+);
         ui.add_space(16.);
-        card().show(ui,|ui|{ui.set_width(ui.available_width());ui.label(title(concat!("Logilux ",env!("CARGO_PKG_VERSION")),14.));ui.label(RichText::new("An independent open-source project · GPL-3.0-or-later. Not an official vendor application.").small().color(MUTED));ui.horizontal_wrapped(|ui|{if ui.button("Open catalogue").clicked(){self.page=Page::Catalogue;}ui.hyperlink_to("Source and support","https://github.com/jonasthim/logilux");});});
+        card().show(ui,|ui|{
+ui.set_width(ui.available_width());
+ui.label(title(concat!("Logilux ",env!("CARGO_PKG_VERSION")),14.));
+ui.label(RichText::new("An independent open-source project · GPL-3.0-or-later. Not an official vendor application.").small().color(MUTED));
+ui.horizontal_wrapped(|ui|{
+if ui.button("Open catalogue").clicked(){
+self.page=Page::Catalogue;
+}
+ui.hyperlink_to("Source and support","https://github.com/jonasthim/logilux");});});
     }
 }

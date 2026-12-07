@@ -59,9 +59,23 @@ impl App {
         });
         ui.add_space(10.);
         let adapter = presentation::device_support(d, &self.readings, &self.editor.snapshot);
-        let recognised = adapter == Support::Recognised && d.hidpp.is_none() && d.kind != "CAMERA";
+        let recognised = adapter == Support::Recognised
+            && !matches!(
+                d.kind.as_str(),
+                "HEADSET" | "MICROPHONE" | "SPEAKER" | "MOUSE" | "KEYBOARD" | "CAMERA"
+            );
         if recognised {
-            card().show(ui,|ui|{widgets::badge(ui,Support::Recognised);ui.label("This model is recognised. Its hardware controls are still in development.");ui.horizontal(|ui|{if ui.button("Open catalogue").clicked(){self.catalogue_query=d.usb_id.clone();self.catalogue_selected=Some(d.model_id.clone());self.page=Page::Catalogue;}if ui.button("Report this device").clicked(){ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/jonasthim/logilux/issues/new?template=device-support.yml"));}});});
+            card().show(ui,|ui|{
+widgets::badge(ui,Support::Recognised);
+ui.label("This model is recognised. Its hardware controls are still in development.");
+ui.horizontal(|ui|{
+if ui.button("Open catalogue").clicked(){
+self.catalogue_query=d.usb_id.clone();
+self.catalogue_selected=Some(d.model_id.clone());
+self.page=Page::Catalogue;
+}
+if ui.button("Report this device").clicked(){
+ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/jonasthim/logilux/issues/new?template=device-support.yml"));}});});
             ui.add_space(16.);
         }
         let width = ui.available_width();
@@ -235,7 +249,7 @@ impl App {
             ui.painter().circle_filled(end, 4.5, ACCENT);
             let response = ui.interact(
                 rect,
-                ui.id().with(("device_hotspot", &d.id, name)),
+                ui.scope_id().with(("device_hotspot", &d.id, name)),
                 egui::Sense::click(),
             );
             response.widget_info(|| {
@@ -292,13 +306,26 @@ impl App {
             .map(|p| p.name.clone())
             .unwrap_or_else(|| "None".into());
         let support = presentation::device_support(d, &self.readings, &self.editor.snapshot);
-        let entries = [
-            (
+        let mut entries = Vec::new();
+        if d.kind == "HEADSET" || battery.is_some() {
+            entries.push((
                 "BATTERY",
                 battery
                     .map(|v| format!("{v}%"))
                     .unwrap_or_else(|| "Not read".into()),
-            ),
+            ));
+        }
+        if d.kind == "CAMERA" {
+            entries.push((
+                "CONTROLS",
+                self.readings
+                    .cameras
+                    .get(&d.id)
+                    .map(|c| c.len().to_string())
+                    .unwrap_or_else(|| "Not read".into()),
+            ));
+        }
+        entries.extend([
             (
                 "LINK",
                 if d.hidpp.as_ref().is_some_and(|a| a.bluetooth) {
@@ -313,7 +340,7 @@ impl App {
             ("PROFILE", profile),
             ("SUPPORT", support.label().into()),
             ("LAST READ", self.readings.time_label(&d.id)),
-        ];
+        ]);
         let columns = if ui.available_width() < 760. { 3 } else { 5 };
         let available = ui.available_width();
         egui::Frame::new()

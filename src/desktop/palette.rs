@@ -44,11 +44,11 @@ impl App {
                         ui.label("No results. Try a device name, page or preset.");
                     }
                     for (i, c) in results.iter().enumerate() {
-                        let row = ui.add_sized(
-                            [ui.available_width(), 48.],
-                            egui::Button::new(format!("{}\n{}", c.label, c.path))
-                                .selected(i == self.palette_index)
-                                .stroke(egui::Stroke::NONE),
+                        let row = widgets::row(
+                            ui,
+                            format!("{}\n{}", c.label, c.path),
+                            i == self.palette_index,
+                            48.,
                         );
                         if (up || down) && i == self.palette_index {
                             row.scroll_to_me(Some(egui::Align::Center));

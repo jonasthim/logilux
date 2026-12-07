@@ -2,19 +2,12 @@ use super::*;
 use egui::{Color32, Pos2, Stroke, Vec2};
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
-    Back,
     Home,
     Profiles,
     Macro,
     Presets,
     Community,
     Settings,
-    Headphones,
-    Microphone,
-    Device,
-    Refresh,
-    Lighting,
-    Assignments,
     Search,
     Minimize,
     Maximize,
@@ -54,7 +47,6 @@ pub(super) fn icon_button(
 }
 pub(super) fn paint_icon(p: &egui::Painter, c: Pos2, icon: Icon, color: Color32) {
     let (name, source) = match icon {
-        Icon::Back => ("back", include_str!("../../assets/design/icons/back.svg")),
         Icon::Home => ("home", include_str!("../../assets/design/icons/home.svg")),
         Icon::Profiles => (
             "profiles",
@@ -75,24 +67,6 @@ pub(super) fn paint_icon(p: &egui::Painter, c: Pos2, icon: Icon, color: Color32)
         Icon::Settings => (
             "settings",
             include_str!("../../assets/design/icons/settings.svg"),
-        ),
-        Icon::Headphones => (
-            "headset",
-            include_str!("../../assets/design/icons/headset.svg"),
-        ),
-        Icon::Microphone => ("mic", include_str!("../../assets/design/icons/mic.svg")),
-        Icon::Device => (
-            "sliders",
-            include_str!("../../assets/design/icons/sliders.svg"),
-        ),
-        Icon::Refresh => (
-            "refresh",
-            include_str!("../../assets/design/icons/refresh.svg"),
-        ),
-        Icon::Lighting => ("light", include_str!("../../assets/design/icons/light.svg")),
-        Icon::Assignments => (
-            "macros",
-            include_str!("../../assets/design/icons/macros.svg"),
         ),
         Icon::Search => (
             "search",
@@ -175,12 +149,6 @@ pub(super) fn badge(ui: &mut egui::Ui, support: super::presentation::Support) ->
 pub(super) fn primary(label: &str) -> egui::Button<'_> {
     egui::Button::new(egui::RichText::new(label).color(ACCENT_INK)).fill(ACCENT)
 }
-pub(super) fn section(ui: &mut egui::Ui, label: &str) {
-    ui.add_space(12.);
-    ui.label(title(label, 17.));
-    ui.add_space(6.);
-}
-
 pub(super) fn profile_picker(
     ui: &mut egui::Ui,
     label: &str,
@@ -215,6 +183,224 @@ pub(super) fn profile_picker(
         .inner;
     (response, choice)
 }
+pub(super) fn segmented<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    value: &mut T,
+    choices: &[(T, &str)],
+) -> bool {
+    let mut changed = false;
+    egui::Frame::new()
+        .fill(CHROME)
+        .stroke(Stroke::new(1., LINE))
+        .corner_radius(10)
+        .inner_margin(3)
+        .show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = 26.;
+            ui.spacing_mut().button_padding = egui::vec2(10., 4.);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.;
+                for (choice, text) in choices {
+                    let response = ui.add_sized(
+                        [44., 26.],
+                        egui::Button::new(*text)
+                            .fill(if *choice == *value {
+                                HOVER
+                            } else {
+                                Color32::TRANSPARENT
+                            })
+                            .stroke(Stroke::NONE)
+                            .corner_radius(7),
+                    );
+                    if response.clicked() {
+                        changed |= *value != *choice;
+                        *value = *choice;
+                    }
+                }
+            });
+        });
+    changed
+}
+pub(super) fn focus(ui: &egui::Ui, r: &egui::Response) {
+    if r.has_focus() {
+        ui.painter().rect_stroke(
+            r.rect.expand(2.),
+            11,
+            Stroke::new(2., ACCENT),
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+pub(super) fn row(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    selected: bool,
+    height: f32,
+) -> egui::Response {
+    let text = text.into();
+    let r = ui.add_sized(
+        [ui.available_width(), height],
+        egui::Button::new("")
+            .fill(if selected {
+                RAISED
+            } else {
+                Color32::TRANSPARENT
+            })
+            .stroke(Stroke::NONE)
+            .corner_radius(8),
+    );
+    r.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, &text)
+    });
+    let p = ui.painter().with_clip_rect(r.rect.shrink(8.));
+    let x = r.rect.left() + 12.;
+    if let Some((head, sub)) = text.split_once('\n') {
+        p.text(
+            Pos2::new(x, r.rect.center().y - 8.),
+            egui::Align2::LEFT_CENTER,
+            head,
+            egui::FontId::proportional(13.),
+            TEXT,
+        );
+        p.text(
+            Pos2::new(x, r.rect.center().y + 10.),
+            egui::Align2::LEFT_CENTER,
+            sub,
+            egui::FontId::proportional(11.),
+            MUTED,
+        );
+    } else {
+        p.text(
+            Pos2::new(x, r.rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            egui::FontId::proportional(13.),
+            TEXT,
+        );
+    }
+    focus(ui, &r);
+    r
+}
+pub(super) fn toggle(ui: &mut egui::Ui, value: &mut bool, text: &str) -> egui::Response {
+    let w = ui
+        .painter()
+        .layout_no_wrap(text.into(), egui::FontId::proportional(13.), TEXT)
+        .size()
+        .x
+        + 44.;
+    let mut r = ui.add_sized(
+        [w, 24.],
+        egui::Button::new("")
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::NONE),
+    );
+    if r.clicked() {
+        *value = !*value;
+        r.mark_changed();
+    }
+    r.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, text)
+    });
+    let track = egui::Rect::from_center_size(
+        Pos2::new(r.rect.left() + 16., r.rect.center().y),
+        Vec2::new(32., 18.),
+    );
+    ui.painter()
+        .rect_filled(track, 9, if *value { ACCENT } else { LINE_STRONG });
+    ui.painter().circle_filled(
+        Pos2::new(
+            if *value {
+                track.right() - 9.
+            } else {
+                track.left() + 9.
+            },
+            track.center().y,
+        ),
+        6.,
+        if *value { ACCENT_INK } else { TEXT },
+    );
+    ui.painter().text(
+        Pos2::new(track.right() + 8., track.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(13.),
+        TEXT,
+    );
+    focus(ui, &r);
+    r
+}
+pub(super) fn value_slider<T: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut T,
+    range: std::ops::RangeInclusive<T>,
+    suffix: &str,
+    log: bool,
+) -> bool {
+    ui.horizontal(|ui| {
+        let response = ui
+            .scope(|ui| {
+                ui.spacing_mut().interact_size.y = 17.5;
+                ui.spacing_mut().slider_width = ui
+                    .spacing()
+                    .slider_width
+                    .min((ui.available_width() - 86.).max(60.));
+                let v = ui.visuals_mut();
+                v.widgets.inactive.fg_stroke = Stroke::NONE;
+                v.widgets.hovered.fg_stroke = Stroke::NONE;
+                v.widgets.active.fg_stroke = Stroke::NONE;
+                ui.add(
+                    egui::Slider::new(value, range.clone())
+                        .show_value(false)
+                        .logarithmic(log),
+                )
+            })
+            .inner;
+        let min = range.start().to_f64();
+        let max = range.end().to_f64();
+        let current = value.to_f64();
+        let t = if log && min > 0. {
+            (current.ln() - min.ln()) / (max.ln() - min.ln())
+        } else {
+            (current - min) / (max - min)
+        }
+        .clamp(0., 1.) as f32;
+        let r = response.rect;
+        let left = r.left() + 7.;
+        let right = r.right() - 7.;
+        let y = r.center().y;
+        let x = egui::lerp(left..=right, t);
+        let p = ui.painter();
+        p.rect_filled(
+            egui::Rect::from_min_max(Pos2::new(left, y - 2.), Pos2::new(right, y + 2.)),
+            2,
+            LINE_STRONG,
+        );
+        p.rect_filled(
+            egui::Rect::from_min_max(Pos2::new(left, y - 2.), Pos2::new(x, y + 2.)),
+            2,
+            ACCENT,
+        );
+        p.circle_filled(Pos2::new(x, y), 7., TEXT);
+        focus(ui, &response);
+        ui.add(egui::DragValue::new(value).range(range).suffix(suffix))
+            .changed()
+            || response.changed()
+    })
+    .inner
+}
+
+pub(super) fn action(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui::Response {
+    ui.add_enabled(
+        enabled,
+        if enabled {
+            primary(text)
+        } else {
+            egui::Button::new(text)
+                .fill(Color32::TRANSPARENT)
+                .stroke(Stroke::NONE)
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,42 +491,4 @@ mod tests {
         }
         assert_eq!(selected, Some(5));
     }
-}
-
-pub(super) fn segmented<T: Copy + PartialEq>(
-    ui: &mut egui::Ui,
-    value: &mut T,
-    choices: &[(T, &str)],
-) -> bool {
-    let mut changed = false;
-    egui::Frame::new()
-        .fill(CHROME)
-        .stroke(Stroke::new(1., LINE))
-        .corner_radius(10)
-        .inner_margin(3)
-        .show(ui, |ui| {
-            ui.spacing_mut().interact_size.y = 26.;
-            ui.spacing_mut().button_padding = egui::vec2(10., 4.);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.;
-                for (choice, text) in choices {
-                    let response = ui.add_sized(
-                        [44., 26.],
-                        egui::Button::new(*text)
-                            .fill(if *choice == *value {
-                                HOVER
-                            } else {
-                                Color32::TRANSPARENT
-                            })
-                            .stroke(Stroke::NONE)
-                            .corner_radius(7),
-                    );
-                    if response.clicked() {
-                        changed |= *value != *choice;
-                        *value = *choice;
-                    }
-                }
-            });
-        });
-    changed
 }
