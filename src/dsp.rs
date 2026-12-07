@@ -7,7 +7,7 @@ pub const FREQUENCIES: [f64; 10] = [
 ];
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct VoiceConfig {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "HighPassConfig::is_legacy_default")]
     pub high_pass: HighPassConfig,
     pub eq: [f32; 10],
     pub gate_db: f32,

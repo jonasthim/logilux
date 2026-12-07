@@ -112,9 +112,12 @@ fn legacy_voice_json_defaults_to_disabled_highpass_and_retains_saved_cutoff() {
     let mut json = serde_json::to_value(VoiceConfig::default()).unwrap();
     json.as_object_mut().unwrap().remove("high_pass");
     let legacy: VoiceConfig = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(
-        serde_json::to_value(legacy).unwrap()["high_pass"],
-        serde_json::json!({"enabled": false, "cutoff_hz": 60.})
+    assert_eq!(legacy.high_pass, HighPassConfig::default());
+    assert!(
+        serde_json::to_value(legacy)
+            .unwrap()
+            .get("high_pass")
+            .is_none()
     );
     for enabled in [true, false, true] {
         json["high_pass"] = serde_json::json!({"enabled": enabled, "cutoff_hz": 135.});

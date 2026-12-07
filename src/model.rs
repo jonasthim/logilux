@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+pub const PROFILE_SCHEMA: u32 = 2;
+
 pub type Result<T> = std::result::Result<T, ModelError>;
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
@@ -22,7 +24,7 @@ impl Profile {
     pub fn new(name: &str) -> Result<Self> {
         validate_name(name.trim())?;
         Ok(Self {
-            schema_version: 1,
+            schema_version: PROFILE_SCHEMA,
             id: Uuid::new_v4(),
             name: name.trim().into(),
             application: None,
@@ -34,7 +36,10 @@ impl Profile {
     }
     pub fn validate(&self) -> Result<()> {
         validate_name(&self.name)?;
-        require(self.schema_version == 1, "Unsupported profile schema")?;
+        require(
+            matches!(self.schema_version, 1 | PROFILE_SCHEMA),
+            "Unsupported profile schema",
+        )?;
         require(!self.id.is_nil(), "Profile identity is missing")?;
         if let Some(app) = &self.application {
             require(

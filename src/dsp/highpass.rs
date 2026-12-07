@@ -7,6 +7,13 @@ pub struct HighPassConfig {
     pub enabled: bool,
     pub cutoff_hz: f32,
 }
+impl HighPassConfig {
+    // Keep near-limit legacy profiles from growing merely by opening/exporting.
+    // Disabled nondefault cutoffs must remain serialized.
+    pub(super) fn is_legacy_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
 impl Default for HighPassConfig {
     fn default() -> Self {
         Self {

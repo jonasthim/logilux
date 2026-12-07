@@ -241,3 +241,105 @@ fn invalid_or_deleted_persistent_profile_never_leaves_a_dangling_override() {
     assert_eq!(store.persistent_profile().unwrap(), None);
     assert_eq!(store.selected_profile().unwrap(), None);
 }
+
+#[test]
+fn new_profile_exports_and_database_refuse_older_application_writers() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("profiles.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut profile = Profile::new("High-pass").unwrap();
+    profile.devices.insert(
+        "headset".into(),
+        ghub_linux::model::DeviceSettings::default(),
+    );
+    profile.devices.get_mut("headset").unwrap().voice.high_pass = ghub_linux::dsp::HighPassConfig {
+        enabled: true,
+        cutoff_hz: 135.,
+    };
+    let saved = store.save_profile(&profile, 0).unwrap();
+    let exported: serde_json::Value =
+        serde_json::from_slice(&store.export_profile(saved.id).unwrap()).unwrap();
+    assert_eq!(
+        exported["schema_version"], 2,
+        "0.2.0 accepts schema1 and silently drops new fields"
+    );
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let version: u32 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 2, "0.2.0 opens database version1");
+}
+
+#[test]
+fn near_limit_legacy_profile_migrates_without_growth_and_its_backup_restores() {
+    use ghub_linux::model::{Assignment, DeviceSettings};
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("legacy.db");
+    let mut profile = Profile::new("Legacy").unwrap();
+    profile.schema_version = 1;
+    profile.revision = 7;
+    for i in 0..32 {
+        profile
+            .devices
+            .insert(format!("device-{i}"), DeviceSettings::default());
+    }
+    let mut json = serde_json::to_value(&profile).unwrap();
+    for device in json["devices"].as_object_mut().unwrap().values_mut() {
+        device["voice"].as_object_mut().unwrap().remove("high_pass");
+    }
+    let target_size = 1_048_548;
+    let mut key = 1u16;
+    while serde_json::to_vec(&json).unwrap().len() + 8300 < target_size {
+        json["bindings"][key.to_string()] =
+            serde_json::to_value(Assignment::Text("a".repeat(8192))).unwrap();
+        key += 1;
+    }
+    json["bindings"][key.to_string()] =
+        serde_json::to_value(Assignment::Text(String::new())).unwrap();
+    let padding = target_size - serde_json::to_vec(&json).unwrap().len();
+    assert!(padding <= 8192);
+    json["bindings"][key.to_string()] =
+        serde_json::to_value(Assignment::Text("a".repeat(padding))).unwrap();
+    let legacy = serde_json::to_string(&json).unwrap();
+    assert_eq!(legacy.len(), target_size);
+    // Real old-format database, including metadata and revision, without going
+    // through this release's encoder or initialization.
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL);
+        CREATE TABLE macros(id TEXT PRIMARY KEY,name TEXT NOT NULL,body TEXT NOT NULL);
+        CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL); PRAGMA user_version=1;").unwrap();
+    db.execute(
+        "INSERT INTO profiles VALUES(?1,?2,7,?3)",
+        rusqlite::params![profile.id.to_string(), profile.name, legacy],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO metadata VALUES('selected_profile',?1)",
+        [profile.id.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let mut store = Store::open(&path).unwrap();
+    let migrated = store.profile(profile.id).unwrap();
+    assert_eq!(migrated.revision, 7);
+    assert_eq!(store.selected_profile().unwrap(), Some(profile.id));
+    let exported = store.export_profile(profile.id).unwrap();
+    assert!(
+        exported.len() <= target_size,
+        "legacy export grew to {} bytes",
+        exported.len()
+    );
+    assert_eq!(migrated.schema_version, 2);
+    let duplicate = store.duplicate_profile(profile.id, "Copy").unwrap();
+    assert_eq!(duplicate.devices, migrated.devices);
+    let mut restore = Store::open(&t.path().join("restore.db")).unwrap();
+    let restored = restore.import_profile(&exported).unwrap();
+    assert_eq!(restored.id, profile.id);
+    assert_eq!(restored.devices, migrated.devices);
+    assert_eq!(restored.schema_version, 2);
+    let mut legacy_import = Store::open(&t.path().join("legacy-import.db")).unwrap();
+    let imported = legacy_import.import_profile(legacy.as_bytes()).unwrap();
+    assert_eq!(imported.id, profile.id);
+    assert_eq!(imported.schema_version, 2);
+    assert_eq!(imported.devices, migrated.devices);
+}

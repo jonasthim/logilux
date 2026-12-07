@@ -29,6 +29,14 @@ fn validate_capacity(transaction: &rusqlite::Transaction<'_>) -> Result<()> {
     }
     Ok(())
 }
+// Normalize the portable schema at every read/export boundary, without
+// changing stored identities or optimistic revisions. Old rows remain readable.
+fn decode_profile(body: &str) -> Result<Profile> {
+    let mut profile: Profile = serde_json::from_str(body)?;
+    profile.validate()?;
+    profile.schema_version = crate::model::PROFILE_SCHEMA;
+    Ok(profile)
+}
 pub struct Store {
     connection: rusqlite::Connection,
 }
@@ -37,7 +45,7 @@ impl Store {
         let connection = rusqlite::Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_secs(2))?;
         let version: u32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > 1 {
+        if version > 2 {
             return Err(StoreError::Invalid(
                 "Database was created by a newer application".into(),
             ));
@@ -48,7 +56,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS macros(id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            PRAGMA user_version=1; COMMIT;")?;
+            PRAGMA user_version=2; COMMIT;")?;
         Ok(Self { connection })
     }
     pub fn profiles(&self) -> Result<Vec<Profile>> {
@@ -60,11 +68,7 @@ impl Store {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         bodies
             .into_iter()
-            .map(|body| {
-                let p: Profile = serde_json::from_str(&body)?;
-                p.validate()?;
-                Ok(p)
-            })
+            .map(|body| decode_profile(&body))
             .collect()
     }
     pub fn profile(&self, id: Uuid) -> Result<Profile> {
@@ -77,9 +81,7 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
-        let p: Profile = serde_json::from_str(&body.ok_or(StoreError::NotFound)?)?;
-        p.validate()?;
-        Ok(p)
+        decode_profile(&body.ok_or(StoreError::NotFound)?)
     }
     pub fn save_profile(&mut self, profile: &Profile, expected_revision: u64) -> Result<Profile> {
         profile.validate()?;
@@ -87,6 +89,7 @@ impl Store {
             return Err(StoreError::Conflict);
         }
         let mut saved = profile.clone();
+        saved.schema_version = crate::model::PROFILE_SCHEMA;
         saved.revision = expected_revision + 1;
         let body = serde_json::to_string(&saved)?;
         if body.len() > 1048576 {
@@ -200,8 +203,7 @@ impl Store {
                     |r| r.get(0),
                 )
                 .optional()?;
-            let profile: Profile = serde_json::from_str(&body.ok_or(StoreError::NotFound)?)?;
-            profile.validate()?;
+            decode_profile(&body.ok_or(StoreError::NotFound)?)?;
             transaction.execute("INSERT INTO metadata(key,value) VALUES('selected_profile',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [id.to_string()])?;
         }
         transaction.execute("INSERT INTO metadata(key,value) VALUES('profile_auto_switching',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [if id.is_some() { "false" } else { "true" }])?;

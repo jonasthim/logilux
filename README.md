@@ -52,7 +52,7 @@ In the headset Acoustics page, expand Microphone processing, set high-pass (20â€
 
 This path processes actual PCM in Rust. It is not yet a Blue VO!CE or DTS-equivalent implementation. The first-order high-pass matches every captured native sample bit for fresh 48 kHz/stereo/60 Hz synthetic fixtures. It defaults off for existing profiles. Other cutoffs/channels follow recovered source; runtime smoothing and the remaining vendor chain are not yet matched. [Measurement details](docs/research/2026-12-07-native-dsp-reference.md). Playback spatial audio is separate unfinished work.
 
-When upgrading from0.1.0 or0.2.0, close its GUI, run the new binary's `stop` command, then open the new GUI. The client protects new voice settings from older background-service writers. Profile data is preserved; only explicit shutdown remains wire-compatible with the old service.
+When upgrading from0.1.0 or0.2.0, close its GUI, run the new binary's `stop` command, then open the new GUI. The client protects new voice settings from older background-service writers. Opening state in0.3.0 upgrades its database to version2; profile exports use schema2. Older builds refuse these files instead of discarding high-pass settings. Legacy schema1 profiles still import, with the filter disabled at60Hz. Back up the entire stopped state directory before upgrading if you need to return to an older build. Only explicit shutdown remains wire-compatible with the old service.
 
 ## CLI and diagnostics
 

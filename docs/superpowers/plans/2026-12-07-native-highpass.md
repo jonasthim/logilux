@@ -1,6 +1,6 @@
 # Native High-pass Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add a saved Rust high-pass stage to live microphone processing and verify it against captured native output.
 
@@ -43,19 +43,19 @@ Cargo.toml/Cargo.lock; README.md; docs/parity.md; docs/progress.md.
 - VoiceConfig.high_pass defaults through serde; VoiceStream processes it first.
 - Existing profile validation calls VoiceStream::new and therefore validates HP.
 
-- [ ] Copy only synthetic input/output measurements into fixtures; retain hashes,
+- [x] Copy only synthetic input/output measurements into fixtures; retain hashes,
   framing and provenance. Write tests for captured enabled/bypassed PCM, chunking,
   channel isolation, invalid state preservation, coefficient/range behavior and
   fixed block-tail clamp. Establish RED against a transparent interface stub.
-- [ ] Implement the validated filter and observe GREEN against every native bit.
-- [ ] Add failing JSON/default/persistence/old-writer tests, then implement the
+- [x] Implement the validated filter and observe GREEN against every native bit.
+- [x] Add failing JSON/default/persistence/old-writer tests, then implement the
   defaulted configuration, VoiceStream stage and IPC3. Keep v1 shutdown working.
-- [ ] Add saved enable/cutoff controls to the existing native microphone panel;
+- [x] Add saved enable/cutoff controls to the existing native microphone panel;
   retain cutoff while disabled and existing Save/Stop/Start semantics.
-- [ ] Exercise the new stage in the synthetic route integration, run the full
+- [x] Exercise the new stage in the synthetic route integration, run the full
   suite, strict clippy, optimized native-golden tests and release build. Inspect
   the native UI and package the corresponding source without research inputs.
-- [ ] Obtain a fresh review, fix material findings with regression tests, update
+- [x] Obtain a fresh review, fix material findings with regression tests, update
   the feature ledger and checkpoint the completed increment.
 
 Expected focused checks: `cargo test --locked --test highpass`,

@@ -39,7 +39,10 @@ VoiceConfig gains a defaulted HighPassConfig with enabled=false and cutoff_hz=60
 Disabling retains the saved cutoff. Invalid cutoff is rejected even when the
 stage is disabled. Save/reopen/import/duplicate preserve the configuration.
 IPC advances to version3 so older writers cannot erase the new field; version1
-explicit shutdown remains supported for upgrades.
+explicit shutdown remains supported for upgrades. Database version2 and profile
+schema2 also reject older binaries after restart or portable import; legacy
+schema1 remains readable. Omit only the exact disabled60Hz default during
+serialization so accepted near-limit legacy profiles do not expand.
 
 ## Acceptance
 

@@ -9,7 +9,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Device discovery | Implemented | Sysfs HID discovery and stable composite identities; actual PRO X2/StreamCam detected |
 | Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |
 | Profile CRUD and selection | Implemented | SQLite transactions/revisions, empty first launch, reopen/restart, manual selection |
-| Profile import/export | Implemented | Versioned JSON, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
+| Profile import/export | Implemented | Schema2 JSON (legacy1 accepted), database2 rejects old writers, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
 | Application profiles / persistent override | Partial | Global override and duplication implemented from focused vendor action comparison; foreground detection/automatic selection unfinished |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
 | PRO X2 sidetone / sleep | Implemented, setters unverified on hardware | Version-aware read/modify/write with parameter readback; actual getter values observed; no setting changes sent during QA |
