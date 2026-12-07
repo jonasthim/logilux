@@ -106,3 +106,87 @@ fn boosted_large_finite_input_cannot_overflow_output() {
     eq.process(&input, &mut output).unwrap();
     assert!(output.iter().all(|v| v.is_finite() && v.abs() <= 1.));
 }
+
+#[test]
+fn legacy_voice_json_defaults_to_disabled_highpass_and_retains_saved_cutoff() {
+    let mut json = serde_json::to_value(VoiceConfig::default()).unwrap();
+    json.as_object_mut().unwrap().remove("high_pass");
+    let legacy: VoiceConfig = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(legacy).unwrap()["high_pass"],
+        serde_json::json!({"enabled": false, "cutoff_hz": 60.})
+    );
+    for enabled in [true, false, true] {
+        json["high_pass"] = serde_json::json!({"enabled": enabled, "cutoff_hz": 135.});
+        let saved: VoiceConfig = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(saved).unwrap()["high_pass"],
+            json["high_pass"]
+        );
+    }
+}
+#[test]
+fn voice_stream_runs_highpass_before_the_other_stages_and_global_bypass_skips_it() {
+    let mut json = serde_json::to_value(VoiceConfig {
+        gate_db: -90.,
+        ratio: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    json["high_pass"] = serde_json::json!({"enabled": true, "cutoff_hz": 60.});
+    let enabled: VoiceConfig = serde_json::from_value(json.clone()).unwrap();
+    let mut hp = HighPass::new(
+        48000.,
+        1,
+        &HighPassConfig {
+            enabled: true,
+            cutoff_hz: 60.,
+        },
+    )
+    .unwrap();
+    let mut input = vec![0.25f32; 24_000];
+    let raw: Vec<_> = input.iter().flat_map(|x| x.to_le_bytes()).collect();
+    hp.process(&mut input).unwrap();
+    let prefiltered: Vec<_> = input.iter().flat_map(|x| x.to_le_bytes()).collect();
+    json["high_pass"]["enabled"] = false.into();
+    let plain: VoiceConfig = serde_json::from_value(json.clone()).unwrap();
+    let expected = VoiceStream::new(&plain)
+        .unwrap()
+        .process_pcm(&prefiltered)
+        .unwrap();
+    let actual = VoiceStream::new(&enabled)
+        .unwrap()
+        .process_pcm(&raw)
+        .unwrap();
+    assert!(
+        actual == expected,
+        "VoiceStream skipped or misplaced high-pass"
+    );
+    json["bypass"] = true.into();
+    json["high_pass"]["enabled"] = true.into();
+    let bypass: VoiceConfig = serde_json::from_value(json).unwrap();
+    let signed: Vec<_> = [-0.0f32, 0., 0.25, f32::MAX]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    assert_eq!(
+        VoiceStream::new(&bypass)
+            .unwrap()
+            .process_pcm(&signed)
+            .unwrap(),
+        signed
+    );
+}
+#[test]
+fn invalid_saved_cutoff_is_rejected_even_with_processing_bypassed() {
+    for cutoff in [0., 401.] {
+        let mut json = serde_json::to_value(VoiceConfig {
+            bypass: true,
+            ..Default::default()
+        })
+        .unwrap();
+        json["high_pass"] = serde_json::json!({"enabled": false, "cutoff_hz": cutoff});
+        let config: VoiceConfig = serde_json::from_value(json).unwrap();
+        assert!(VoiceStream::new(&config).is_err());
+    }
+}

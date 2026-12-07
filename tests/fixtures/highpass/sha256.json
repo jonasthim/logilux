@@ -1,0 +1,11 @@
+{
+  "input-silence.f32le": "84efd3c9b7ce9211b4579861c8aefdb341e239b685e0c3c47779e72aff05acbc",
+  "stage-highpass-enabled-output-silence.f32le": "4fe7b59af6de3b665b67788cc2f99892ab827efae3a467342b3bb4e3bc8e5bfe",
+  "stage-highpass-disabled-output-silence.f32le": "84efd3c9b7ce9211b4579861c8aefdb341e239b685e0c3c47779e72aff05acbc",
+  "input-impulse.f32le": "df5b5098bdffdfad26749201a93fe99d8b2f8192536a93e549a88e8003d3e9ed",
+  "stage-highpass-enabled-output-impulse.f32le": "e0cddf7981d6d37e85efb0717717a0ce322f07d9dbd1b07b89e0f5c599e243e0",
+  "stage-highpass-disabled-output-impulse.f32le": "df5b5098bdffdfad26749201a93fe99d8b2f8192536a93e549a88e8003d3e9ed",
+  "input-tone1000.f32le": "ed67ff9632eb8fad8953c4bf1737a05f55bacdcc99b4092bbd1dcf000513f7ac",
+  "stage-highpass-enabled-output-tone1000.f32le": "4a28663339e0126b1c88d111cda90fc97b0ad848f673e659cac4db85236fe74e",
+  "stage-highpass-disabled-output-tone1000.f32le": "ed67ff9632eb8fad8953c4bf1737a05f55bacdcc99b4092bbd1dcf000513f7ac"
+}

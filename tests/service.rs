@@ -148,3 +148,112 @@ fn multiple_large_profiles_remain_loadable_through_the_socket() {
     stop.store(true, Ordering::Relaxed);
     join.join().unwrap();
 }
+
+#[test]
+fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_fail() {
+    use ghub_linux::{
+        model::DeviceSettings,
+        protocol::{WireRequest, WireResponse},
+    };
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixStream,
+    };
+    let t = private_temp();
+    let mut profile = Profile::new("High-pass").unwrap();
+    profile
+        .devices
+        .insert("headset".into(), DeviceSettings::default());
+    let mut json = serde_json::to_value(profile).unwrap();
+    json["devices"]["headset"]["voice"]["high_pass"] =
+        serde_json::json!({"enabled": true, "cutoff_hz": 135.});
+    let profile: Profile = serde_json::from_value(json).unwrap();
+    let id = profile.id;
+    let expected = serde_json::json!({"enabled": true, "cutoff_hz": 135.});
+    let mut ids = vec![id];
+    // Two actual service lifetimes, sharing the same on-disk database.
+    for reopen in [false, true] {
+        let server = Service::bind(t.path()).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let join = std::thread::spawn(move || server.run_until(flag).unwrap());
+        let client = Client::new(t.path());
+        if !reopen {
+            client
+                .request(Request::SaveProfile {
+                    profile: profile.clone(),
+                    expected_revision: 0,
+                })
+                .unwrap();
+            let Response::ProfileCreated(copy) = client
+                .request(Request::DuplicateProfile {
+                    id,
+                    name: "Copy".into(),
+                })
+                .unwrap()
+            else {
+                panic!("duplicate");
+            };
+            ids.push(copy.id);
+            let Response::ProfileExport(export) =
+                client.request(Request::ExportProfile { id }).unwrap()
+            else {
+                panic!("export");
+            };
+            let mut imported: serde_json::Value = serde_json::from_str(&export).unwrap();
+            let import_id = uuid::Uuid::new_v4();
+            imported["id"] = import_id.to_string().into();
+            imported["name"] = "Imported".into();
+            client
+                .request(Request::ImportProfile {
+                    json: imported.to_string(),
+                })
+                .unwrap();
+            ids.push(import_id);
+        }
+        // Simulate v0.2.0 saving a profile that has no high_pass field.
+        let Response::Snapshot(before) = client.request(Request::Snapshot).unwrap() else {
+            panic!("snapshot");
+        };
+        let current = before.profiles.iter().find(|p| p.id == id).unwrap();
+        let mut stale = serde_json::to_value(WireRequest {
+            version: 2,
+            id: 8,
+            request: Request::SaveProfile {
+                profile: current.clone(),
+                expected_revision: current.revision,
+            },
+        })
+        .unwrap();
+        stale["request"]["data"]["profile"]["devices"]["headset"]["voice"]
+            .as_object_mut()
+            .unwrap()
+            .remove("high_pass");
+        let mut stream = UnixStream::connect(t.path().join("service.sock")).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        stream.write_all(stale.to_string().as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        let response: WireResponse = serde_json::from_str(&line).unwrap();
+        let Response::Snapshot(after) = client.request(Request::Snapshot).unwrap() else {
+            panic!("snapshot");
+        };
+        stop.store(true, Ordering::Relaxed);
+        join.join().unwrap();
+        assert!(response.result.is_err(), "old writer was accepted");
+        for id in &ids {
+            let p = after.profiles.iter().find(|p| p.id == *id).unwrap();
+            assert_eq!(
+                serde_json::to_value(p).unwrap()["devices"]["headset"]["voice"]["high_pass"],
+                expected
+            );
+        }
+        assert_eq!(
+            after.profiles.iter().find(|p| p.id == id).unwrap().revision,
+            current.revision
+        );
+    }
+}

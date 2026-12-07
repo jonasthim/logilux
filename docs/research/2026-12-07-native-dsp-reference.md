@@ -42,4 +42,39 @@ Retained declarations, exact source/build hashes, raw JSONL/PCM and comparison
 records are under `.analysis/dsp-reference/stage-toggle-*`. They distinguish
 the synthetic inputs, native defaults, one-byte mutations and each stage's
 output. The product still uses independent Rust EQ/gating/compression. Matching
-these measurements is a future acceptance requirement, not a completed feature.
+the complete chain remains an acceptance requirement. The isolated first-order
+high-pass is now implemented and compared below.
+
+
+## Isolated first-order high-pass
+
+A separate guarded native instance used the recovered 40-byte configuration,
+1,168-byte instance allocation, 48 kHz/stereo/256-frame blocks, first order,
+60 Hz and fresh initialization. Disabled and enabled runs passed allocation,
+parameter-readback, finite-output and buffer-guard checks for silence, impulse
+and 1 kHz tone. The unchanged synthetic fixtures and hashes are retained in
+`tests/fixtures/highpass`; no native binary is distributed.
+
+The Rust implementation matches all 24,576 captured output float32 words
+exactly, including signed zeros. Its coefficient construction rounds PI times
+cutoff and division to float32 before double tan, then returns to float32.
+DF2T operations retain their original ordering without fused multiply-add.
+Each channel has independent history; state below the strict ±1e-15 boundary
+is cleared after each 256 chronological frames, independent of pipe read sizes.
+The 1 kHz native amplitude ratio is0.9982099164 with phase+0.0598429694 rad.
+
+This comparison covers normalized synthetic PCM, fresh instances and the
+specified default. Other supported rates (44.1/48 kHz), channel counts (1–8)
+and cutoffs (20–400 Hz) follow recovered source and separate numerical tests.
+Enabled Rust processing normalizes finite input before filtering to prevent
+overflow; disabled and whole-stream bypass preserve input bits. Dynamic cutoff
+interpolation, enable-mix smoothing, noise reduction, the complete gate,
+limiting and spatial playback are not established by these captures.
+
+The working Windows G HUB2026.8 reference additionally recognized PRO X2.
+The initially disabled Blue VO!CE page selected Broadcaster1 when enabled;
+that preset showed a70Hz high-pass and three voice-EQ bands150/400/6200Hz.
+Signal Cleanup exposed noise reduction, gate, compressor, de-esser, de-popper
+and limiter. These are observed UI settings, not measured acoustic output.
+Blue VO!CE was restored disabled before returning the receiver to Linux.
+No mic-test recording, onboard-DAC update or firmware action was invoked.

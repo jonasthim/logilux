@@ -1,10 +1,14 @@
-//! Independent Linux audio processing; not a claim of vendor DSP equivalence.
+//! Rust audio processing. Only the high-pass stage has captured native comparisons.
+mod highpass;
 use crate::error::{Error, Result};
+pub use highpass::{HighPass, HighPassConfig};
 pub const FREQUENCIES: [f64; 10] = [
     31.25, 62.5, 125., 250., 500., 1000., 2000., 4000., 8000., 16000.,
 ];
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct VoiceConfig {
+    #[serde(default)]
+    pub high_pass: HighPassConfig,
     pub eq: [f32; 10],
     pub gate_db: f32,
     pub threshold_db: f32,
@@ -14,6 +18,7 @@ pub struct VoiceConfig {
 impl Default for VoiceConfig {
     fn default() -> Self {
         Self {
+            high_pass: HighPassConfig::default(),
             eq: [0.; 10],
             gate_db: -50.,
             threshold_db: -18.,
@@ -23,6 +28,7 @@ impl Default for VoiceConfig {
     }
 }
 pub struct VoiceStream {
+    high_pass: HighPass,
     equalizer: Equalizer,
     dynamics: VoiceProcessor,
     bypass: bool,
@@ -30,6 +36,7 @@ pub struct VoiceStream {
 impl VoiceStream {
     pub fn new(config: &VoiceConfig) -> Result<Self> {
         Ok(Self {
+            high_pass: HighPass::new(48000., 1, &config.high_pass)?,
             equalizer: Equalizer::new(48000., 1, config.eq)?,
             dynamics: VoiceProcessor::new(
                 48000.,
@@ -44,7 +51,7 @@ impl VoiceStream {
         if !data.len().is_multiple_of(4) {
             return Err(Error::Protocol("Float PCM frame is incomplete".into()));
         }
-        let input: Vec<f32> = data
+        let mut input: Vec<f32> = data
             .as_chunks::<4>()
             .0
             .iter()
@@ -56,6 +63,7 @@ impl VoiceStream {
         if self.bypass {
             return Ok(data.to_vec());
         }
+        self.high_pass.process(&mut input)?;
         let mut output = vec![0.; input.len()];
         self.equalizer.process(&input, &mut output)?;
         self.dynamics.process(&mut output)?;

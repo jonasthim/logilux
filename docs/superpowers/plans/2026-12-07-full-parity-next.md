@@ -9,6 +9,11 @@ Full Linux G HUB remains the target. This plan continues after the shared Rust i
 - [ ] Reconstruct headset microphone gain/mute and hardware EQ/preset semantics from pinned native feature references and Linux traces. Verify setter readback on deliberately chosen settings, then restore originals; log actual physical acceptance separately.
 - [ ] Analyze available Blue VO!CE/native plugin binaries using REA static analysis and retain original evidence. Define measurable filter/compressor/gate contracts; vendor equivalence requires independent reference output or acoustic tests, not UI labels.
 
+Progress: explicit Rust microphone routing and lifecycle are implemented and
+synthetically verified. The first-order high-pass now matches retained native
+output at the captured default; other chain stages and playback routing remain.
+G HUB PRO X2 UI controls have also been observed in the working Windows VM.
+
 ## 2. Application switching, macro recording and assignments
 
 - [ ] Discover native/Steam/Proton applications from explicit executable identities and library manifests. Parse VDF using fixtures; do not identify foreground merely from a running process.

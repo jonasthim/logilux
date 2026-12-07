@@ -48,11 +48,11 @@ Macros use Linux key codes. Save before playing, then use Stop to cancel. Playba
 
 ## Live microphone processing
 
-In the headset Acoustics page, expand Microphone processing, set the independent EQ/noise-gate/compressor parameters, and Save profile. Choose a microphone and press Start microphone processing. Select **G HUB Linux Microphone** as the input in your calling/recording app. Stop removes the virtual source; the existing default input is preserved. Save and restart processing to apply edited settings. This requires PipeWire, pw-cat and the PulseAudio compatibility server/module-pipe-source.
+In the headset Acoustics page, expand Microphone processing, set high-pass (20–400 Hz), EQ, noise-gate and compressor parameters, and Save profile. Choose a microphone and press Start microphone processing. Select **G HUB Linux Microphone** as the input in your calling/recording app. Stop removes the virtual source; the existing default input is preserved. Save and restart processing to apply edited settings. This requires PipeWire, pw-cat and the PulseAudio compatibility server/module-pipe-source.
 
-This path processes actual PCM in Rust. It is not yet a Blue VO!CE or DTS-equivalent implementation. Exact vendor DSP binaries/schemas and default parameters have been recovered, and an isolated Wine reference harness works; native PCM comparison is continuing. Playback spatial audio is separate unfinished work.
+This path processes actual PCM in Rust. It is not yet a Blue VO!CE or DTS-equivalent implementation. The first-order high-pass matches every captured native sample bit for fresh 48 kHz/stereo/60 Hz synthetic fixtures. It defaults off for existing profiles. Other cutoffs/channels follow recovered source; runtime smoothing and the remaining vendor chain are not yet matched. [Measurement details](docs/research/2026-12-07-native-dsp-reference.md). Playback spatial audio is separate unfinished work.
 
-When upgrading from0.1.0, close its GUI, run the new binary's `stop` command, then open the new GUI. The client protects new voice settings from older background-service writers. Profile data is preserved; only explicit shutdown remains wire-compatible with the old service.
+When upgrading from0.1.0 or0.2.0, close its GUI, run the new binary's `stop` command, then open the new GUI. The client protects new voice settings from older background-service writers. Profile data is preserved; only explicit shutdown remains wire-compatible with the old service.
 
 ## CLI and diagnostics
 
@@ -76,7 +76,7 @@ ghub-linux macros stop
 ghub-linux stop
 ```
 
-Add `--state-dir /absolute/private/directory` to isolate state. Discovery/diagnostics and live reads do not transmit setting changes. Opening a headset for reads still requires hidraw write access to send getter reports. No Windows machine is available for comparison; Windows-dependent parity remains unverified.
+Add `--state-dir /absolute/private/directory` to isolate state. Discovery/diagnostics and live reads do not transmit setting changes. Opening a headset for reads still requires hidraw write access to send getter reports. A Windows 11 reference VM runs G HUB2026.8 with matching analyzed artifacts. PRO X2 pages have been inspected through temporary receiver passthrough; the receiver was returned to Linux. Hardware setting changes, firmware and full DSP equivalence still need acceptance.
 
 State defaults to `$XDG_STATE_HOME/ghub-linux`, or `~/.local/state/ghub-linux`. It contains SQLite `profiles.db`, WAL files, the owner-only socket and instance lock. The directory must be owned by you and mode0700. Profiles/macros are limited to 1 MiB per object and 8 MiB aggregate; oversized saves roll back. Updates use optimistic revisions to prevent stale windows overwriting saved work. Export individual profiles for portable backups; for a database backup, stop the service before copying the entire state directory. Uninstall preserves state.
 

@@ -48,3 +48,18 @@ fn explicit_stop_still_works_with_version_one_service() {
     assert!(Client::new(t.path()).request(Request::Shutdown).is_ok());
     worker.join().unwrap();
 }
+
+#[test]
+fn version_two_service_cannot_silently_drop_highpass_configuration() {
+    let (t, worker) = fake_server(|wire| WireResponse {
+        version: 2,
+        id: wire.id,
+        result: Ok(Response::Snapshot(Snapshot::default())),
+    });
+    let error = Client::new(t.path())
+        .request(Request::Snapshot)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("older build"), "{error}");
+    worker.join().unwrap();
+}

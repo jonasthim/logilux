@@ -9,11 +9,23 @@ impl App {
         changed: &mut bool,
     ) {
         ui.heading("Microphone processing");
-        ui.label(RichText::new("Independent Rust EQ, noise gate and compressor. Vendor Blue VO!CE reconstruction is in progress.").small().color(MUTED));
+        ui.label(RichText::new("Rust high-pass, EQ, noise gate and compressor. High-pass verified against synthetic native output; full Blue VO!CE reconstruction is in progress.").small().color(MUTED));
         *changed |= ui
             .checkbox(&mut config.bypass, "Bypass processing")
             .changed();
         ui.add_enabled_ui(!config.bypass, |ui| {
+            *changed |= ui
+                .checkbox(&mut config.high_pass.enabled, "High-pass filter")
+                .changed();
+            ui.add_enabled_ui(config.high_pass.enabled, |ui| {
+                *changed |= ui
+                    .add(
+                        egui::Slider::new(&mut config.high_pass.cutoff_hz, 20.0..=400.0)
+                            .text("High-pass cutoff")
+                            .suffix(" Hz"),
+                    )
+                    .changed();
+            });
             *changed |= ui
                 .add(
                     egui::Slider::new(&mut config.gate_db, -90.0..=0.0)

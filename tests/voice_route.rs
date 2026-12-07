@@ -278,7 +278,14 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(20));
     }
-    let job = VoiceJob::start(t.path(), &source, &VoiceConfig::default()).unwrap();
+    let config = VoiceConfig {
+        high_pass: ghub_linux::dsp::HighPassConfig {
+            enabled: true,
+            cutoff_hz: 70.,
+        },
+        ..Default::default()
+    };
+    let job = VoiceJob::start(t.path(), &source, &config).unwrap();
     let output = job.status().output;
     let mut record = Command::new("pw-cat")
         .args([
