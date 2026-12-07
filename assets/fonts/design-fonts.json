@@ -1,0 +1,12 @@
+[
+  {
+    "family": "inter",
+    "commit": "dbfdcd6cf817c18d0ea706577a40d9c490f2d821",
+    "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031"
+  },
+  {
+    "family": "jetbrainsmono",
+    "commit": "5b2a790a0441798066e4271b1052c4aa2237eeee",
+    "sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda"
+  }
+]

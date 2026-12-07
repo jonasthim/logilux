@@ -26,7 +26,7 @@ pub(super) fn icon_button(
         [44., 44.],
         egui::Button::new("")
             .fill(if selected {
-                ACCENT
+                RAISED
             } else {
                 Color32::TRANSPARENT
             })
@@ -37,7 +37,13 @@ pub(super) fn icon_button(
         ui.painter(),
         r.rect.center(),
         icon,
-        if selected || r.hovered() { TEXT } else { MUTED },
+        if selected {
+            ACCENT
+        } else if r.hovered() {
+            TEXT
+        } else {
+            MUTED
+        },
     );
     r.on_hover_text(label)
 }
@@ -176,7 +182,7 @@ pub(super) fn paint_icon(p: &egui::Painter, c: Pos2, icon: Icon, color: Color32)
     }
 }
 pub(super) fn primary(label: &str) -> egui::Button<'_> {
-    egui::Button::new(egui::RichText::new(label).color(Color32::BLACK)).fill(ACCENT)
+    egui::Button::new(egui::RichText::new(label).color(ACCENT_INK)).fill(ACCENT)
 }
 pub(super) fn section(ui: &mut egui::Ui, label: &str) {
     ui.add_space(12.);
