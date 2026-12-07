@@ -28,8 +28,8 @@ Interfaces typed SupportLevel and feature support derived from device/runtime; l
 ## Task 3: Window shell, home, device overview and dock
 Files src/desktop/{mod,shell,devices,overview}.rs.
 Interfaces fixed title/global rail/device pane; existing App.send/save/switch_profile; typed view states; floating dock explicit Apply/dirty and mic restart semantics.
-- [ ] Implement native window controls, persistent tile/list gallery, side panes, device-type routes, hotspot overview/readout and disconnected draft controls.
-- [ ] Test dirty guards/restart request ordering/long-name Stop geometry; native1280/940 QA; full suite, commit.
+- [x] Implement native window controls, persistent tile/list gallery, side panes, device-type routes, hotspot overview/readout and disconnected draft controls.
+- [x] Test dirty guards/restart request ordering/long-name Stop geometry; native1280/940 QA; full suite, commit.
 
 ## Task 4: Headphone, camera, mouse and keyboard pages
 Files src/desktop/{headphones,camera,devices,assignments}.rs.

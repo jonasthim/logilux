@@ -54,11 +54,14 @@ pub(super) struct Readings {
     times: BTreeMap<String, SystemTime>,
     proof: BTreeMap<String, BTreeSet<Feature>>,
     pub hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
+    pub headsets: BTreeMap<String, crate::devices::centurion::HeadsetState>,
+    pub cameras: BTreeMap<String, Vec<crate::camera::CameraControl>>,
 }
 impl Readings {
     pub fn observe(&mut self, response: &Response, at: SystemTime) {
         match response {
             Response::HeadsetState { device_id, state } => {
+                self.headsets.insert(device_id.clone(), state.clone());
                 let mut f = BTreeSet::from([Feature::Battery]);
                 if state.sidetone.is_some() {
                     f.insert(Feature::Sidetone);
@@ -76,6 +79,7 @@ impl Readings {
                 device_id,
                 controls,
             } if !controls.is_empty() => {
+                self.cameras.insert(device_id.clone(), controls.clone());
                 self.times.insert(device_id.clone(), at);
                 self.proof
                     .insert(device_id.clone(), BTreeSet::from([Feature::Image]));
