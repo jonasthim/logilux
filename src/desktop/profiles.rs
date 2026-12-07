@@ -1,0 +1,271 @@
+use super::*;
+impl App {
+    pub(super) fn profile_sidebar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::left("profile_list")
+            .exact_size(300.)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(CHROME)
+                    .stroke(egui::Stroke::new(1., LINE))
+                    .inner_margin(14),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(title("Profiles", 18.));
+                    if ui.button("Import").clicked() {
+                        self.json_buffer.clear();
+                        self.json_export = false;
+                        self.json_open = true;
+                    }
+                    if ui
+                        .add(widgets::primary("+"))
+                        .on_hover_text("New profile")
+                        .clicked()
+                    {
+                        self.new_profile = "New profile".into();
+                        self.new_profile();
+                    }
+                });
+                ui.add_space(12.);
+                egui::ScrollArea::vertical()
+                    .id_salt("profiles_list")
+                    .max_height((ui.available_height() - 170.).max(80.))
+                    .show(ui, |ui| {
+                        for p in self.editor.snapshot.profiles.clone() {
+                            let chosen = self.editor.draft.as_ref().is_some_and(|d| d.id == p.id);
+                            let text = format!(
+                                "{}{}\n{} devices · revision {}",
+                                p.name,
+                                if self.editor.snapshot.selected == Some(p.id) {
+                                    " · Active"
+                                } else {
+                                    ""
+                                },
+                                p.devices.len(),
+                                p.revision
+                            );
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 52.],
+                                    egui::Button::new(text)
+                                        .selected(chosen)
+                                        .stroke(egui::Stroke::NONE),
+                                )
+                                .clicked()
+                            {
+                                self.switch_profile(p.id);
+                            }
+                        }
+                    });
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    card().show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(238.);
+                            ui.label(title("Persistent profile", 13.));
+                            ui.label(
+                                RichText::new("Stays active whatever is selected above.")
+                                    .small()
+                                    .color(MUTED),
+                            );
+                            let id = self.editor.snapshot.persistent_profile;
+                            egui::ComboBox::from_id_salt("persistent_profile")
+                                .width(238.)
+                                .selected_text(
+                                    id.and_then(|id| {
+                                        self.editor.snapshot.profiles.iter().find(|p| p.id == id)
+                                    })
+                                    .map(|p| p.name.as_str())
+                                    .unwrap_or("None"),
+                                )
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_label(id.is_none(), "None").clicked() {
+                                        self.send(Request::SetPersistentProfile { id: None });
+                                    }
+                                    for p in self.editor.snapshot.profiles.clone() {
+                                        if ui.selectable_label(id == Some(p.id), &p.name).clicked()
+                                        {
+                                            self.send(Request::SetPersistentProfile {
+                                                id: Some(p.id),
+                                            });
+                                        }
+                                    }
+                                });
+                        });
+                    });
+                });
+            });
+    }
+    pub(super) fn profiles(&mut self, ui: &mut egui::Ui) {
+        let Some(mut p) = self.editor.draft.clone() else {
+            ui.heading("Create your first profile");
+            ui.label("Keep device settings and assignments together locally.");
+            ui.text_edit_singleline(&mut self.new_profile);
+            if ui.add(widgets::primary("Create profile")).clicked() {
+                self.new_profile();
+            }
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title(&p.name, 24.));
+            if self.editor.snapshot.selected == Some(p.id) {
+                ui.colored_label(OK, "Active");
+            }
+            if ui
+                .add_enabled(
+                    !self.editor.dirty && self.pending == 0 && p.revision > 0,
+                    egui::Button::new("Duplicate"),
+                )
+                .clicked()
+            {
+                self.send(Request::DuplicateProfile {
+                    id: p.id,
+                    name: format!("{} copy", p.name.chars().take(75).collect::<String>()),
+                });
+            }
+            if ui
+                .add_enabled(p.revision > 0, egui::Button::new("Export JSON"))
+                .clicked()
+            {
+                self.send(Request::ExportProfile { id: p.id });
+            }
+            if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
+                self.delete_profile = Some(p.id);
+            }
+        });
+        ui.add_space(12.);
+        let mut changed = false;
+        card().show(ui,|ui|{ui.set_width(ui.available_width());ui.label(RichText::new("Profile name").small().color(MUTED));changed|=ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();ui.label(RichText::new("Application executable (optional)").small().color(MUTED));let mut application=p.application.clone().unwrap_or_default();if ui.add(egui::TextEdit::singleline(&mut application).hint_text("/usr/bin/…").desired_width(f32::INFINITY)).changed(){p.application=(!application.trim().is_empty()).then_some(application);changed=true;}ui.label(RichText::new("Automatic switching by application is not connected yet. Activate profiles manually.").small().color(MUTED));});
+        ui.add_space(16.);
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(label("SAVED IN THIS PROFILE"));
+            for id in p.devices.keys() {
+                let d = self
+                    .editor
+                    .snapshot
+                    .devices
+                    .iter()
+                    .find(|d| &d.id == id)
+                    .cloned();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(d.as_ref().map(|d| d.name.as_str()).unwrap_or(id));
+                    if let Some(d) = d {
+                        if ui.button("Open device ›").clicked() {
+                            self.open_device(d.id, presentation::Section::Overview);
+                        }
+                    } else {
+                        ui.label(RichText::new("Disconnected").small().color(MUTED));
+                    }
+                });
+                ui.separator();
+            }
+            ui.label(mono(
+                format!("{} assignments · revision {}", p.bindings.len(), p.revision),
+                11.5,
+            ));
+        });
+        if changed {
+            self.editor.draft = Some(p);
+            self.editor.dirty = true;
+        }
+    }
+    pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
+        if self.json_open {
+            let mut close = false;
+            let r = egui::Modal::new(egui::Id::unique("profile_json")).show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 96.).min(680.));
+                ui.heading(if self.json_export {
+                    "Export profile"
+                } else {
+                    "Import profile"
+                });
+                ui.label(if self.json_export {
+                    "Copy this JSON for a portable backup of the saved profile."
+                } else {
+                    "Paste an exported profile. Existing IDs will not be overwritten."
+                });
+                egui::ScrollArea::vertical()
+                    .max_height((ctx.content_rect().height() - 250.).max(120.))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.json_buffer)
+                                .code_editor()
+                                .desired_rows(16)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+                ui.horizontal(|ui| {
+                    if self.json_export {
+                        if ui.add(widgets::primary("Copy JSON")).clicked() {
+                            ctx.copy_text(self.json_buffer.clone());
+                        }
+                    } else if ui
+                        .add_enabled(self.pending == 0, widgets::primary("Import profile"))
+                        .clicked()
+                    {
+                        self.send(Request::ImportProfile {
+                            json: self.json_buffer.clone(),
+                        });
+                    }
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
+            if close || r.should_close() {
+                self.json_open = false;
+            }
+        }
+        if let Some(id) = self.delete_profile {
+            let mut close = false;
+            egui::Modal::new(egui::Id::unique("delete_profile")).show(ctx, |ui| {
+                ui.set_width(420.);
+                ui.heading("Delete profile?");
+                ui.label(
+                    "This removes the saved local profile. Export it first if you need a backup.",
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            self.pending == 0,
+                            egui::Button::new(RichText::new("Delete profile").color(DANGER)),
+                        )
+                        .clicked()
+                    {
+                        self.send(Request::DeleteProfile { id });
+                        close = true;
+                    }
+                    if ui.button("Keep profile").clicked() {
+                        close = true;
+                    }
+                });
+            });
+            if close {
+                self.delete_profile = None;
+            }
+        }
+        if let Some(id) = self.delete_macro {
+            let mut close = false;
+            egui::Modal::new(egui::Id::unique("delete_macro")).show(ctx, |ui| {
+                ui.heading("Delete macro?");
+                ui.label("Existing assignments to this macro will need updating.");
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new("Delete macro").color(DANGER))
+                        .clicked()
+                    {
+                        self.send(Request::DeleteMacro { id });
+                        close = true;
+                    }
+                    if ui.button("Keep macro").clicked() {
+                        close = true;
+                    }
+                });
+            });
+            if close {
+                self.delete_macro = None;
+            }
+        }
+    }
+}

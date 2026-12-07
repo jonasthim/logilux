@@ -1,6 +1,7 @@
 mod artwork;
 mod assignments;
 mod camera;
+mod catalogue;
 mod device_controls;
 mod devices;
 mod graphs;
@@ -8,6 +9,7 @@ mod headphones;
 mod macros;
 mod overview;
 mod presentation;
+mod profiles;
 mod settings;
 mod shell;
 mod theme;
@@ -67,12 +69,14 @@ struct App {
     json_buffer: String,
     json_export: bool,
     delete_profile: Option<uuid::Uuid>,
+    delete_macro: Option<uuid::Uuid>,
     state_dir: PathBuf,
     live_headset: Option<(String, crate::devices::centurion::HeadsetState)>,
     live_camera: Option<(String, Vec<crate::camera::CameraControl>)>,
     audio_selection: String,
     audio_volume: u8,
     microphone_selection: String,
+    presets_voice: bool,
     voice_cleanup: bool,
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
@@ -164,6 +168,9 @@ impl App {
                         .observe(&response, std::time::SystemTime::now());
                     if event.request.is_some() {
                         self.notice_since = Some(std::time::Instant::now());
+                    }
+                    if matches!(event.request, Some(Request::ImportProfile { .. })) {
+                        self.json_open = false;
                     }
                     if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                         if let Some(id) = &self.editor.selected_device {
@@ -348,100 +355,6 @@ impl App {
             self.editor.select_profile(id);
         }
     }
-    fn profiles(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Games & profiles");
-        ui.label(
-            RichText::new("Keep device settings and assignments together for each application.")
-                .color(MUTED),
-        );
-        ui.add_space(14.);
-        let persistent = self.editor.snapshot.persistent_profile;
-        let persistent_name = persistent
-            .and_then(|id| self.editor.snapshot.profiles.iter().find(|p| p.id == id))
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| "None".into());
-        ui.horizontal(|ui| {
-            ui.label("Persistent profile");
-            ui.add_enabled_ui(self.pending == 0, |ui| {
-                egui::ComboBox::from_id_salt("persistent_profile")
-                    .selected_text(persistent_name)
-                    .show_ui(ui, |ui| {
-                        if ui.selectable_label(persistent.is_none(), "None").clicked() {
-                            self.send(Request::SetPersistentProfile { id: None });
-                        }
-                        for p in self.editor.snapshot.profiles.clone() {
-                            if ui
-                                .selectable_label(persistent == Some(p.id), &p.name)
-                                .clicked()
-                            {
-                                self.send(Request::SetPersistentProfile { id: Some(p.id) });
-                            }
-                        }
-                    });
-            });
-        });
-        ui.label(RichText::new("A persistent profile stays selected. Foreground application detection is still in progress; profiles can be selected manually.").small().color(MUTED));
-        ui.add_space(14.);
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.new_profile)
-                    .hint_text("Profile name")
-                    .desired_width(240.),
-            );
-            if ui
-                .add_enabled(self.pending == 0, egui::Button::new("Create profile"))
-                .clicked()
-            {
-                self.new_profile();
-            }
-            if ui.button("Import JSON").clicked() {
-                self.json_buffer.clear();
-                self.json_export = false;
-                self.json_open = true;
-            }
-        });
-        ui.add_space(16.);
-        if self.editor.snapshot.profiles.is_empty() {
-            ui.add_space(20.);
-            ui.heading("Create your first profile");
-            ui.label(
-                "Name a profile above, then add your device settings. Everything is saved locally.",
-            );
-            return;
-        }
-        ui.columns(2,|columns|{
-   for profile in self.editor.snapshot.profiles.clone(){let chosen=self.editor.draft.as_ref().is_some_and(|p|p.id==profile.id);let active=self.editor.snapshot.selected==Some(profile.id);if columns[0].add_sized([columns[0].available_width(),42.],egui::Button::new(format!("{}{}",profile.name,if active{"  • active"}else{""})).selected(chosen)).clicked(){self.switch_profile(profile.id);}}
-   let ui=&mut columns[1];if let Some(mut profile)=self.editor.draft.clone(){let mut changed=false;ui.label("Profile name");changed|=ui.text_edit_singleline(&mut profile.name).changed();ui.label("Application executable (optional)");let mut application=profile.application.clone().unwrap_or_default();if ui.text_edit_singleline(&mut application).changed(){profile.application=if application.trim().is_empty(){None}else{Some(application)};changed=true;}
-    ui.label(RichText::new("Automatic application switching is not connected yet. Use Make active to select a profile manually.").small().color(MUTED));
-    ui.add_space(12.);let mut save=false;ui.horizontal(|ui|{save=ui.add_enabled(self.pending==0,egui::Button::new("Save profile")).clicked();if ui.button("Discard edits").clicked(){self.editor.discard();}
-if ui.add_enabled(!self.editor.dirty&&profile.revision>0,egui::Button::new(if self.editor.snapshot.persistent_profile.is_some() { "Activate and release persistent profile" } else { "Make active" })).clicked(){self.send(Request::SelectProfile{id:profile.id});}});
-    ui.horizontal(|ui|{if ui.add_enabled(profile.revision>0,egui::Button::new("Export JSON")).clicked(){self.send(Request::ExportProfile{id:profile.id});}
-if ui.add_enabled(!self.editor.dirty&&self.pending==0&&profile.revision>0,egui::Button::new("Duplicate profile")).clicked(){
- let name=format!("{} copy",profile.name.chars().take(75).collect::<String>());
- self.send(Request::DuplicateProfile{id:profile.id,name});
-}
-if ui.button("Delete profile").clicked(){self.delete_profile=Some(profile.id);}});
-    ui.add_space(12.);ui.label(format!("{} configured devices · {} assignments",profile.devices.len(),profile.bindings.len()));
-    if changed{self.editor.draft=Some(profile);self.editor.dirty=true;}
-if save{self.save();}
-   }
-  });
-    }
-    fn dialogs(&mut self, ctx: &egui::Context) {
-        if self.json_open {
-            let mut open = true;
-            let mut close = false;
-            egui::Window::new(if self.json_export{"Export profile"}else{"Import profile"}).open(&mut open).default_width(680.).show(ctx,|ui|{
-   ui.label(if self.json_export{"Copy this JSON to keep a portable backup of the saved profile."}else{"Paste an exported profile. Existing IDs are preserved and will not be overwritten."});ui.add(egui::TextEdit::multiline(&mut self.json_buffer).code_editor().desired_rows(18).desired_width(f32::INFINITY));ui.horizontal(|ui|{if self.json_export{if ui.button("Copy JSON").clicked(){ui.ctx().copy_text(self.json_buffer.clone());}}else if ui.button("Import profile").clicked(){self.send(Request::ImportProfile{json:self.json_buffer.clone()});close=true;}
-if ui.button("Close").clicked(){close=true;}});
-  });
-            self.json_open = open && !close;
-        }
-        if let Some(id) = self.delete_profile {
-            egui::Window::new("Delete profile?").collapsible(false).resizable(false).show(ctx,|ui|{ui.label("This removes the saved local profile. Export it first if you need a backup.");ui.horizontal(|ui|{if ui.button("Delete profile").clicked(){self.send(Request::DeleteProfile{id});self.delete_profile=None;}
-if ui.button("Keep profile").clicked(){self.delete_profile=None;}});});
-        }
-    }
 }
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -490,6 +403,13 @@ impl eframe::App for App {
         if self.page == Page::Device {
             self.device_sidebar(ui);
         }
+        if self.page == Page::Profiles {
+            self.profile_sidebar(ui);
+        }
+        if self.page == Page::Macros {
+            self.macro_sidebar(ui);
+        }
+        self.macro_footer(ui);
         self.home_footer(ui);
         self.device_footer(ui);
         egui::CentralPanel::default()
@@ -526,7 +446,7 @@ impl eframe::App for App {
                         Page::Profiles => self.profiles(ui),
                         Page::Macros => self.macro_editor(ui),
                         Page::Presets => self.presets(ui),
-                        Page::Catalogue => self.community(ui),
+                        Page::Catalogue => self.catalogue(ui),
                         Page::Settings => self.settings(ui),
                     });
             });

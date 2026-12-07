@@ -45,8 +45,8 @@ Interfaces existing VoiceConfig/presets/StartStop; single selected advanced stag
 
 ## Task 6: Profiles, macros, presets and settings
 Files src/desktop/{profiles,macros,settings}.rs, dialogs.
-- [ ] Rebuild list/detail views and import/export/delete dialogs; retain all macro storage/play/cancel, persistent override and audio/service diagnostics.
-- [ ] Native empty/populated/error QA; full suite, commit.
+- [x] Rebuild list/detail views and import/export/delete dialogs; retain all macro storage/play/cancel, persistent override and audio/service diagnostics.
+- [x] Native empty/populated/error QA; full suite, commit.
 
 ## Task 7: Catalogue and command palette UI
 Files src/desktop/{catalogue,palette}.rs and shell.
