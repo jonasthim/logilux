@@ -1,0 +1,6 @@
+/.analysis/
+/lghub_installer*.exe
+/target/
+/node_modules/
+/dist/
+*.log
