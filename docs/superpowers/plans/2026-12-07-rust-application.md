@@ -63,55 +63,56 @@
 **Files:** src/store.rs, tests/store.rs.
 **Interfaces:** Consumes Task 1 domain types. Produces Store::open(path), Store::profiles(), Store::save_profile(profile, expected_revision), Store::delete_profile(id), Store::export_profile(id), Store::import_profile(bytes), Store::save_macro(definition), Store::macros(). Mutations return validated saved objects and increment revisions; duplicate import IDs are rejected rather than overwritten.
 
-- [ ] Write tests creating an empty database, creating a profile via the public API, reopening and checking the same profile/UUID/settings; rejected invalid imports and stale updates preserve data; deletion handles active selection; macro definitions survive reopen.
-- [ ] Run `cargo test --no-default-features --test store`; verify failures for the missing persistence behavior.
-- [ ] Implement migrations and transactions, limits and typed revision conflicts; store serialized validated settings with separately indexed identities/names/revisions.
-- [ ] Run persistence tests and backend suite. Expected: zero failing tests and no temporary state outside each test directory.
-- [ ] Commit task and verification ledger.
+- [x] Write tests creating an empty database, creating a profile via the public API, reopening and checking the same profile/UUID/settings; rejected invalid imports and stale updates preserve data; deletion handles active selection; macro definitions survive reopen.
+- [x] Run `cargo test --no-default-features --test store`; verify failures for the missing persistence behavior.
+- [x] Implement migrations and transactions, limits and typed revision conflicts; store serialized validated settings with separately indexed identities/names/revisions.
+- [x] Run persistence tests and backend suite. Expected: zero failing tests and no temporary state outside each test directory.
+- [x] Commit task and verification ledger.
 
 ## Task 3: Device discovery, local service and live Linux adapters
 
 **Files:** src/devices/*, src/audio.rs, src/protocol.rs, src/service.rs, src/client.rs, tests/discovery.rs, tests/service.rs, data/device-catalog.json.
 **Interfaces:** Consumes Task 1 types and Task 2 store. Produces discover(root: &Path) -> Vec<Device>, DeviceBackend::apply(device_id, settings) -> Result<ApplyReport>, Request/Response version=1, Client::request(Request) -> Result<Response>, serve(state_dir). Each ApplyReport distinguishes saved settings, applied controls, unavailable capabilities and failures. No arbitrary shell evaluation is exposed.
 
-- [ ] Write fixture-based discovery tests for composite HID devices, missing sysfs fields, stable physical/serial identities, unknown models and vendor filtering. Write real Unix-socket integration tests for profile CRUD, malformed/oversize requests, stale socket, second service and ownership/mode restrictions.
-- [ ] Run tests; confirm behavior fails before implementation.
-- [ ] Implement sysfs discovery and factual catalogue; implement bounded correlated HID transactions only for source-backed commands; write protocol tests using captured/literal messages before their adapters. Integrate pactl through typed arguments with bounded process completion and structured status; test malformed/absent output as unavailable.
-- [ ] Implement normal-user service lifecycle with directory mode0700/socket0600, instance lock and explicit stale-socket recovery; deny data mutation until request validation and report store conflicts.
-- [ ] Run backend suite and a read-only `devices`/`doctor` command against this host. Expected: actual connected Logitech devices visible; sandbox/device permission failures accurately reported.
-- [ ] Commit task and verification ledger.
+- [x] Write fixture-based discovery tests for composite HID devices, missing sysfs fields, stable physical/serial identities, unknown models and vendor filtering. Write real Unix-socket integration tests for profile CRUD, malformed/oversize requests, stale socket, second service and ownership/mode restrictions.
+- [x] Run tests; confirm behavior fails before implementation.
+- [x] Implement sysfs discovery and factual catalogue; implement bounded correlated HID transactions only for source-backed commands; write protocol tests using captured/literal messages before their adapters. Integrate pactl through typed arguments with bounded process completion and structured status; test malformed/absent output as unavailable.
+- [x] Implement normal-user service lifecycle with directory mode0700/socket0600, instance lock and explicit stale-socket recovery; deny data mutation until request validation and report store conflicts.
+- [x] Run backend suite and a read-only `devices`/`doctor` command against this host. Expected: actual connected Logitech devices visible; sandbox/device permission failures accurately reported.
+- [x] Commit task and verification ledger.
 
 ## Task 4: Macro execution and audio processing behavior
 
 **Files:** src/macros.rs, src/input.rs, src/dsp.rs, tests/macros.rs.
 **Interfaces:** Consumes validated MacroDefinition. Produces execute(definition, sink: &mut impl EventSink, cancellation) -> Result<ExecutionReport>; EventSink::key(code, pressed); LinuxInputSink via uinput. DSP produces validated biquad settings, process_block(input, output), reset and bypass. Virtual audio routing is a separate adapter and must not be claimed from numeric tests.
 
-- [ ] Write tests for ordered press/release/delays, repeat bounds, cancellation, sink failures, automatic release, invalid input and bounded gain/finite audio output; expected numerical values use independent reference calculations or literal fixtures.
-- [ ] Run focused tests and verify failures before implementation.
-- [ ] Implement scheduler, uinput device/output and cleanup; provide explicit manual execution and cancellation first. Recording/physical assignment triggers require separately verified input ownership and remain ledgered until implemented.
-- [ ] Implement playback EQ primitives, gate/compressor and bypass with deterministic numeric validation. Do not label independent effects as Blue VO!CE or DTS algorithm equivalence without measured reference evidence.
-- [ ] Run full backend suite. Expected: zero failures, no stuck synthetic keys in fault/cancellation fixtures.
-- [ ] Commit task and verification ledger.
+- [x] Write tests for ordered press/release/delays, repeat bounds, cancellation, sink failures, automatic release, invalid input and bounded gain/finite audio output; expected numerical values use independent reference calculations or literal fixtures.
+- [x] Run focused tests and verify failures before implementation.
+- [x] Implement scheduler, uinput device/output and cleanup; provide explicit manual execution and cancellation first. Recording/physical assignment triggers require separately verified input ownership and remain ledgered until implemented.
+- [x] Implement playback EQ primitives, gate/compressor and bypass with deterministic numeric validation. Do not label independent effects as Blue VO!CE or DTS algorithm equivalence without measured reference evidence.
+- [x] Run full backend suite. Expected: zero failures, no stuck synthetic keys in fault/cancellation fixtures.
+- [x] Commit task and verification ledger.
 
 ## Task 5: Working native Rust desktop
 
 **Files:** src/desktop/*, src/main.rs, tests/service.rs.
 **Interfaces:** Consumes Task 3 Client/Request/Response and Tasks 1/2 domain/store behavior. Background worker sends snapshots and completed operations to UI; rendering never waits on HID, socket or audio operations.
 
-- [ ] Write integration tests for the actual client sequence used by first launch: connect/start service, load empty profiles, create/select/save/reload/export/import and delete; hardware apply must preserve explicit failures. Add view-model tests only for selection reconciliation, request ordering and error presentation risks.
-- [ ] Run tests and confirm missing consumer behavior fails.
-- [ ] Build original dark desktop UI with device cards, device configuration views, profiles/application bindings, macro editor, lighting/EQ editing, settings and diagnostics. Capability gaps have concrete reasons and remain in parity.md. Profile edits are drafts until saved; hardware apply is a separate acknowledged operation. Original vector illustrations can be drawn in Rust.
-- [ ] Build and launch the actual native executable in an isolated test state directory; verify first-launch CRUD/restart behavior, no-device/permission states and window responsiveness. Capture an actual rendered frame for layout inspection. No browser frontend is used.
-- [ ] Run `cargo test --all-features`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo build --release`; expected all pass. Fix defects with regression tests.
-- [ ] Commit task and verification ledger.
+- [x] Write integration tests for the actual client sequence used by first launch: connect/start service, load empty profiles, create/select/save/reload/export/import and delete; hardware apply must preserve explicit failures. Add view-model tests only for selection reconciliation, request ordering and error presentation risks.
+- [x] Run tests and confirm missing consumer behavior fails.
+- [x] Build original dark desktop UI with device cards, device configuration views, profiles/application bindings, macro editor, lighting/EQ editing, settings and diagnostics. Capability gaps have concrete reasons and remain in parity.md. Profile edits are drafts until saved; hardware apply is a separate acknowledged operation. Original vector illustrations can be drawn in Rust.
+- [x] Build and launch the actual native executable in an isolated test state directory; verify first-launch CRUD/restart behavior, no-device/permission states and window responsiveness. Capture an actual rendered frame for layout inspection. No browser frontend is used.
+- [x] Run `cargo test --all-features`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo build --release`; expected all pass. Fix defects with regression tests.
+- [x] Commit task and verification ledger.
 
 ## Task 6: Packaging, review and next full-parity plans
 
 **Files:** packaging/*, scripts/install-user.sh, README.md, docs/parity.md, docs/progress.md.
 **Interfaces:** Consumes release binary. Installation is explicitly invoked and user-scoped; no system changes are made merely by building or launching.
 
-- [ ] Add install/uninstall instructions and artifacts, build/run/diagnostic CLI guide and profile backup/recovery steps.
-- [ ] Verify desktop/service definitions against produced binary flags and perform isolated install-path checks; test commands do not overwrite existing user data.
-- [ ] Review complete branch with a fresh reviewer, resolve important findings and rerun required checks.
-- [ ] Update every parity row with evidence, separating implemented, partially implemented, unverified and blocked. Preserve all remaining full-app requirements and write subsequent plans for uncovered features; do not mark the user's full-app objective complete.
-- [ ] Commit this increment, leave a runnable executable and exact progress record. Continue with the next source-backed feature plan while independent work remains possible.
+- [x] Add install/uninstall instructions and artifacts, build/run/diagnostic CLI guide and profile backup/recovery steps.
+- [x] Verify desktop/service definitions against produced binary flags and perform isolated install-path checks; test commands do not overwrite existing user data.
+- [x] Review complete branch with a fresh reviewer, resolve important findings and rerun required checks.
+- [x] Update every parity row with evidence, separating implemented, partially implemented, unverified and blocked. Preserve all remaining full-app requirements and write subsequent plans for uncovered features; do not mark the user's full-app objective complete.
+- [x] Commit this increment, leave a runnable executable and exact progress record.
+- [ ] Continue the full-parity subsystem work in 2026-12-07-full-parity-next.md; the complete G HUB objective remains unfinished.

@@ -1,0 +1,36 @@
+# G HUB Linux feature ledger
+
+User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. No Windows environment is available for behavior comparison.
+
+| Feature | Implementation | Evidence / remaining work |
+|---|---|---|
+| Native Linux desktop | Implemented | Rust egui/eframe, actual Xvfb render inspected; X11 tested, Wayland build enabled but compositor acceptance pending |
+| Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
+| Device discovery | Implemented | Sysfs HID discovery and stable composite identities; actual PRO X2/StreamCam detected |
+| Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |
+| Profile CRUD and selection | Implemented | SQLite transactions/revisions, empty first launch, reopen/restart, manual selection |
+| Profile import/export | Implemented | Versioned JSON, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
+| Application profiles / persistent override | Partial | Preferences saved; focus detection and automatic switching unfinished |
+| PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
+| PRO X2 sidetone / sleep | Implemented, setters unverified on hardware | Version-aware read/modify/write with parameter readback; actual getter values observed; no setting changes sent during QA |
+| PRO X2 five-band onboard EQ | Implemented, setters unverified on hardware | Actual getter descriptors; 253-byte payload/5-frame goldens match pinned public sources; active write/readback path; no flash writes/acoustic equivalence claim |
+| Other headset adapters | Unfinished | Feature definitions and pinned source references available; device-specific implementation/acceptance needed |
+| StreamCam image controls | Implemented, setters unverified on hardware | Native V4L2; 17 actual controls read; kernel ranges/menu holes/inactive flags respected; explicit write/readback path |
+| Camera capture/preview / HDR / EIS | Unfinished | No video captured during QA; capture and vendor-specific controls need implementation |
+| Linux output audio volume | Implemented | Typed bounded pactl adapter, structured inventory parsing; host inventory read, no volume changes during QA |
+| Live playback/microphone DSP | Partial | Independent numeric10-band EQ/gate/compressor tested; PipeWire routing unfinished |
+| Blue VO!CE / DTS / surround equivalence | Unfinished/unverified | No vendor algorithm/reference measurements or Windows reference; independent DSP is not presented as equivalent |
+| Macro editor/storage | Implemented | Step/repeat validation, optimistic revisions, clean/dirty drafts; source-grounded constraints |
+| Manual macro playback / stop | Implemented, desktop input acceptance pending | uinput adapter, persistent output, cancellation, release cleanup and error status; fake-sink failure tests; no host input injected |
+| Physical macro recording / while-held triggers | Unfinished | Needs evdev ownership, trigger lifecycle and user-visible permission flow |
+| Mouse DPI / polling | Partial | Validated saved preferences; device hardware adapters unfinished |
+| Assignments / G-SHIFT | Partial | Typed saved key/chord/macro/text/program bindings; diversion/physical execution unfinished |
+| LIGHTSYNC effects | Partial | Saved color/effect parameters and native preview; lighting transmission/sync unfinished |
+| Onboard memory profiles | Unfinished | Requires model-specific read/write and persistence validation |
+| Racing/wheels/pedals | Unfinished | Catalogue facts only; protocol/calibration/force feedback adapters needed |
+| Firmware update / pairing | Unfinished | No flashing or pairing commands; validation/recovery workflows needed |
+| Lua / SDK / integrations | Unfinished | Public desktop boundary and UI surface identified; Rust runtime/SDK integration needed |
+| Community / login / downloads | Unfinished | Local JSON sharing works; cloud auth/protocols/content integration unfinished |
+| Linux packaging | Implemented | User binary/desktop/icon/optional service, no automatic permissions or startup changes; host-linked x86-64 build |
+
+Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).

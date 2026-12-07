@@ -1,0 +1,13 @@
+[Unit]
+Description=G HUB Linux user device service
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/ghub-linux daemon
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

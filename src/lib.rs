@@ -1,2 +1,15 @@
+pub mod audio;
+pub mod camera;
+pub mod client;
+#[cfg(feature = "desktop")]
+pub mod desktop;
+pub mod devices;
+pub mod dsp;
+pub mod error;
+pub mod input;
+pub mod macros;
 pub mod model;
+pub mod protocol;
+pub mod service;
 pub mod store;
+pub mod view_model;

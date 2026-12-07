@@ -1,0 +1,150 @@
+//! Independent Linux audio processing; not a claim of vendor DSP equivalence.
+use crate::error::{Error, Result};
+pub const FREQUENCIES: [f64; 10] = [
+    31.25, 62.5, 125., 250., 500., 1000., 2000., 4000., 8000., 16000.,
+];
+#[derive(Clone, Copy)]
+struct Biquad {
+    b: [f64; 3],
+    a: [f64; 2],
+}
+impl Biquad {
+    fn peaking(rate: f64, frequency: f64, gain: f64) -> Self {
+        let a = 10f64.powf(gain / 40.);
+        let w = std::f64::consts::TAU * frequency / rate;
+        let alpha = w.sin() / 2.;
+        let a0 = 1. + alpha / a;
+        Self {
+            b: [
+                (1. + alpha * a) / a0,
+                -2. * w.cos() / a0,
+                (1. - alpha * a) / a0,
+            ],
+            a: [-2. * w.cos() / a0, (1. - alpha / a) / a0],
+        }
+    }
+    fn sample(self, x: f64, state: &mut [f64; 2]) -> f64 {
+        let y = self.b[0] * x + state[0];
+        state[0] = self.b[1] * x - self.a[0] * y + state[1];
+        state[1] = self.b[2] * x - self.a[1] * y;
+        y
+    }
+}
+pub struct Equalizer {
+    channels: usize,
+    filters: [Biquad; 10],
+    state: Vec<[[f64; 2]; 10]>,
+    bypass: bool,
+}
+impl Equalizer {
+    pub fn new(rate: f64, channels: usize, gains: [f32; 10]) -> Result<Self> {
+        if !rate.is_finite()
+            || !(44100.0..=192000.0).contains(&rate)
+            || !(1..=8).contains(&channels)
+            || gains
+                .iter()
+                .any(|g| !g.is_finite() || !(-12.0..=12.0).contains(g))
+        {
+            return Err(Error::Protocol(
+                "Invalid equalizer sample rate, channels or gains".into(),
+            ));
+        }
+        Ok(Self {
+            channels,
+            filters: std::array::from_fn(|i| {
+                Biquad::peaking(rate, FREQUENCIES[i], f64::from(gains[i]))
+            }),
+            state: vec![[[0.; 2]; 10]; channels],
+            bypass: false,
+        })
+    }
+    pub fn process(&mut self, input: &[f32], output: &mut [f32]) -> Result<()> {
+        if input.len() != output.len()
+            || !input.len().is_multiple_of(self.channels)
+            || input.iter().any(|v| !v.is_finite())
+        {
+            return Err(Error::Protocol(
+                "Audio block is malformed or contains non-finite samples".into(),
+            ));
+        }
+        if self.bypass {
+            output.copy_from_slice(input);
+            return Ok(());
+        }
+        for (i, (sample, out)) in input.iter().zip(output.iter_mut()).enumerate() {
+            let mut x = f64::from(*sample);
+            for (filter, state) in self
+                .filters
+                .iter()
+                .zip(self.state[i % self.channels].iter_mut())
+            {
+                x = filter.sample(x, state);
+            }
+            // Bound processed PCM to its normalized range, including extreme finite input.
+            *out = x.clamp(-1., 1.) as f32;
+        }
+        Ok(())
+    }
+    pub fn set_bypass(&mut self, bypass: bool) {
+        self.bypass = bypass;
+        self.state.fill([[0.; 2]; 10]);
+    }
+}
+pub struct VoiceProcessor {
+    gate: f64,
+    threshold_db: f64,
+    ratio: f64,
+    envelope: f64,
+    attack: f64,
+    release: f64,
+}
+impl VoiceProcessor {
+    pub fn new(rate: f64, gate_db: f64, threshold_db: f64, ratio: f64) -> Result<Self> {
+        if !rate.is_finite()
+            || !(8000.0..=192000.0).contains(&rate)
+            || !(-90.0..=0.0).contains(&gate_db)
+            || !(-60.0..=0.0).contains(&threshold_db)
+            || !(1.0..=20.0).contains(&ratio)
+        {
+            return Err(Error::Protocol(
+                "Invalid voice processor configuration".into(),
+            ));
+        }
+        Ok(Self {
+            gate: 10f64.powf(gate_db / 20.),
+            threshold_db,
+            ratio,
+            envelope: 0.,
+            attack: (-1. / (rate * 0.001)).exp(),
+            release: (-1. / (rate * 0.080)).exp(),
+        })
+    }
+    pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
+        if samples.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Protocol(
+                "Voice block contains non-finite samples".into(),
+            ));
+        }
+        for sample in samples {
+            let amplitude = f64::from(sample.abs());
+            let coefficient = if amplitude > self.envelope {
+                self.attack
+            } else {
+                self.release
+            };
+            self.envelope = coefficient * self.envelope + (1. - coefficient) * amplitude;
+            if self.envelope < self.gate {
+                *sample = 0.;
+                continue;
+            }
+            let level = 20. * self.envelope.max(1e-12).log10();
+            let reduction = if level > self.threshold_db {
+                (self.threshold_db + (level - self.threshold_db) / self.ratio) - level
+            } else {
+                0.
+            };
+            *sample = (f64::from(*sample) * 10f64.powf(reduction / 20.)) as f32;
+        }
+        Ok(())
+    }
+}

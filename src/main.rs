@@ -1,0 +1,182 @@
+use ghub_linux::{
+    client::{Client, ensure_service},
+    error::{Error, Result},
+    protocol::{Request, Response},
+};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
+fn state_directory() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
+        let path = PathBuf::from(path);
+        if path.is_absolute() {
+            return Ok(path.join("ghub-linux"));
+        }
+    }
+    let home = std::env::var_os("HOME").ok_or_else(|| {
+        Error::Unavailable("Set HOME or XDG_STATE_HOME to a private state location".into())
+    })?;
+    Ok(PathBuf::from(home).join(".local/state/ghub-linux"))
+}
+extern "C" fn terminate(_signal: libc::c_int) {
+    ghub_linux::service::TERMINATE.store(true, Ordering::Relaxed);
+}
+fn run() -> Result<()> {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut state = state_directory()?;
+    if let Some(index) = args.iter().position(|a| a == "--state-dir") {
+        if index + 1 >= args.len() {
+            return Err(Error::Protocol("--state-dir requires a directory".into()));
+        }
+        state = PathBuf::from(args.remove(index + 1));
+        args.remove(index);
+    }
+    let command = args.first().map(String::as_str).unwrap_or("gui");
+    match command {
+        "--help" | "help" => println!(
+            "G HUB Linux\n\nUsage: ghub-linux [gui|daemon|devices|probe|camera|doctor|profiles|macros|stop] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+        ),
+        "daemon" => {
+            // SAFETY: the handler only stores to a lock-free atomic flag.
+            unsafe {
+                libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t);
+                libc::signal(libc::SIGINT, terminate as *const () as libc::sighandler_t);
+            }
+            ghub_linux::service::Service::bind(&state)?
+                .run_until(Arc::new(AtomicBool::new(false)))?;
+        }
+        "devices" => println!(
+            "{}",
+            serde_json::to_string_pretty(&ghub_linux::devices::discover(std::path::Path::new(
+                "/sys"
+            )))?
+        ),
+        "camera" => {
+            let devices = ghub_linux::devices::discover(std::path::Path::new("/sys"));
+            let device = devices
+                .iter()
+                .find(|d| d.kind == "CAMERA")
+                .ok_or_else(|| Error::Unavailable("No camera detected".into()))?;
+            let node = ghub_linux::camera::find_node(device)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&ghub_linux::camera::controls(&node)?)?
+            );
+        }
+        "probe" => {
+            let devices = ghub_linux::devices::discover(std::path::Path::new("/sys"));
+            let device = devices
+                .iter()
+                .find(|d| d.usb_id == "046d:0af7" && args.get(1).is_none_or(|id| id == &d.id))
+                .ok_or_else(|| {
+                    Error::Unavailable("A PRO X 2 LIGHTSPEED HID interface was not found".into())
+                })?;
+            ensure_service(&state)?;
+            if let Response::HeadsetState { state: live, .. } =
+                Client::new(&state).request(Request::ProbeDevice {
+                    device_id: device.id.clone(),
+                })?
+            {
+                println!("{}", serde_json::to_string_pretty(&live)?);
+            }
+        }
+        "doctor" => {
+            let audio = ghub_linux::audio::sinks();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"state_directory":state,"service_socket_present":state.join("service.sock").exists(),"uinput_present":std::path::Path::new("/dev/uinput").exists(),"devices":ghub_linux::devices::discover(std::path::Path::new("/sys")),"audio":match audio{Ok(s)=>serde_json::json!({"outputs":s}),Err(e)=>serde_json::json!({"error":e.to_string()})}})
+                )?
+            );
+        }
+        "profiles" | "macros" | "stop" => {
+            ensure_service(&state)?;
+            let client = Client::new(&state);
+            let action = args.get(1).map(String::as_str).unwrap_or("list");
+            let id = || -> Result<uuid::Uuid> {
+                uuid::Uuid::parse_str(
+                    args.get(2)
+                        .ok_or_else(|| Error::Protocol("This operation requires an ID".into()))?,
+                )
+                .map_err(|e| Error::Protocol(e.to_string()))
+            };
+            let request = if command == "stop" {
+                Request::Shutdown
+            } else if command == "macros" {
+                match action {
+                    "list" => Request::Snapshot,
+                    "run" => Request::RunMacro { id: id()? },
+                    "stop" => Request::CancelMacro,
+                    _ => return Err(Error::Protocol("Unknown macros command".into())),
+                }
+            } else {
+                match action {
+                    "list" => Request::Snapshot,
+                    "create" => {
+                        let name = args.get(2..).unwrap_or_default().join(" ");
+                        Request::SaveProfile {
+                            profile: ghub_linux::model::Profile::new(&name)?,
+                            expected_revision: 0,
+                        }
+                    }
+                    "select" => Request::SelectProfile { id: id()? },
+                    "delete" => Request::DeleteProfile { id: id()? },
+                    "export" => Request::ExportProfile { id: id()? },
+                    "import" => {
+                        use std::io::Read;
+                        let path = args
+                            .get(2)
+                            .ok_or_else(|| Error::Protocol("Import requires a JSON file".into()))?;
+                        let mut bytes = Vec::new();
+                        std::fs::File::open(path)?
+                            .take(1048577)
+                            .read_to_end(&mut bytes)?;
+                        if bytes.len() > 1048576 {
+                            return Err(Error::Protocol("Import exceeds 1 MiB".into()));
+                        }
+                        Request::ImportProfile {
+                            json: String::from_utf8(bytes)
+                                .map_err(|e| Error::Protocol(e.to_string()))?,
+                        }
+                    }
+                    _ => return Err(Error::Protocol("Unknown profiles command".into())),
+                }
+            };
+            match client.request(request)? {
+                Response::ProfileExport(json) => println!("{json}"),
+                Response::Snapshot(snapshot) => {
+                    if command == "macros" {
+                        println!("{}", serde_json::to_string_pretty(&snapshot.macros)?)
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&snapshot.profiles)?)
+                    }
+                }
+                response => println!("{}", serde_json::to_string_pretty(&response)?),
+            }
+        }
+        "gui" => {
+            #[cfg(feature = "desktop")]
+            ghub_linux::desktop::run(state)?;
+            #[cfg(not(feature = "desktop"))]
+            return Err(Error::Unavailable(
+                "This build excludes the desktop feature".into(),
+            ));
+        }
+        _ => {
+            return Err(Error::Protocol(
+                "Unknown command; run ghub-linux --help".into(),
+            ));
+        }
+    }
+    Ok(())
+}

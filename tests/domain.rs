@@ -14,28 +14,36 @@ fn profile_trims_name() {
 }
 #[test]
 fn dpi_rejects_zero_and_empty() {
-    let mut s = DeviceSettings::default();
-    s.dpi = vec![0];
+    let mut s = DeviceSettings {
+        dpi: vec![0],
+        ..Default::default()
+    };
     assert!(s.validate().is_err());
     s.dpi.clear();
     assert!(s.validate().is_err());
 }
 #[test]
 fn dpi_rejects_out_of_range() {
-    let mut s = DeviceSettings::default();
-    s.dpi = vec![49, 44001];
+    let s = DeviceSettings {
+        dpi: vec![49, 44001],
+        ..Default::default()
+    };
     assert!(s.validate().is_err());
 }
 #[test]
 fn dpi_selection_must_exist() {
-    let mut s = DeviceSettings::default();
-    s.active_dpi = 10;
+    let s = DeviceSettings {
+        active_dpi: 10,
+        ..Default::default()
+    };
     assert!(s.validate().is_err());
 }
 #[test]
 fn report_rate_is_validated() {
-    let mut s = DeviceSettings::default();
-    s.report_rate = 777;
+    let s = DeviceSettings {
+        report_rate: 777,
+        ..Default::default()
+    };
     assert!(s.validate().is_err());
 }
 #[test]

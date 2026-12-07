@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("Profile was changed elsewhere; reload before saving")]
+    #[error("Item was changed elsewhere; reload before saving")]
     Conflict,
     #[error("Item not found")]
     NotFound,
@@ -18,6 +18,17 @@ pub enum StoreError {
     Model(#[from] crate::model::ModelError),
 }
 pub type Result<T> = std::result::Result<T, StoreError>;
+// Leave ample wire space for device/audio metadata and JSON envelopes.
+const MAX_SAVED_DATA: i64 = 8 * 1024 * 1024;
+fn validate_capacity(transaction: &rusqlite::Transaction<'_>) -> Result<()> {
+    let size: i64 = transaction.query_row("SELECT (SELECT coalesce(sum(length(CAST(body AS BLOB))),0) FROM profiles) + (SELECT coalesce(sum(length(CAST(body AS BLOB))),0) FROM macros)", [], |r| r.get(0))?;
+    if size > MAX_SAVED_DATA {
+        return Err(StoreError::Invalid(
+            "Saved profiles and macros exceed 8 MiB; export and remove unused items first".into(),
+        ));
+    }
+    Ok(())
+}
 pub struct Store {
     connection: rusqlite::Connection,
 }
@@ -101,6 +112,7 @@ impl Store {
         if changed != 1 {
             return Err(StoreError::Conflict);
         }
+        validate_capacity(&transaction)?;
         transaction.commit()?;
         Ok(saved)
     }
@@ -137,7 +149,7 @@ impl Store {
             .transpose()
     }
     pub fn export_profile(&self, id: Uuid) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec_pretty(&self.profile(id)?)?)
+        Ok(serde_json::to_vec(&self.profile(id)?)?)
     }
     pub fn import_profile(&mut self, bytes: &[u8]) -> Result<Profile> {
         if bytes.len() > 1048576 {
@@ -150,11 +162,36 @@ impl Store {
     }
     pub fn save_macro(&mut self, definition: &MacroDefinition) -> Result<()> {
         definition.validate()?;
-        let body = serde_json::to_string(definition)?;
+        use rusqlite::OptionalExtension;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let existing: Option<String> = transaction
+            .query_row(
+                "SELECT body FROM macros WHERE id=?1",
+                [definition.id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let revision = existing
+            .map(|body| serde_json::from_str::<MacroDefinition>(&body))
+            .transpose()?
+            .map(|m| m.revision);
+        if revision.is_some_and(|r| r != definition.revision)
+            || revision.is_none() && definition.revision != 0
+            || definition.revision == u64::MAX
+        {
+            return Err(StoreError::Conflict);
+        }
+        let mut saved = definition.clone();
+        saved.revision += 1;
+        let body = serde_json::to_string(&saved)?;
         if body.len() > 1048576 {
             return Err(StoreError::Invalid("Macro exceeds 1 MiB".into()));
         }
-        self.connection.execute("INSERT INTO macros(id,name,body) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET name=excluded.name,body=excluded.body",rusqlite::params![definition.id.to_string(),definition.name,body])?;
+        transaction.execute("INSERT INTO macros(id,name,body) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET name=excluded.name,body=excluded.body",rusqlite::params![saved.id.to_string(),saved.name,body])?;
+        validate_capacity(&transaction)?;
+        transaction.commit()?;
         Ok(())
     }
     pub fn macros(&self) -> Result<Vec<MacroDefinition>> {

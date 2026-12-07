@@ -82,6 +82,7 @@ fn macro_survives_reopen_and_invalid_replacement_does_not() {
     assert!(s.save_macro(&bad).is_err());
     drop(s);
     let mut s = Store::open(&path).unwrap();
+    m.revision = 1;
     assert_eq!(s.macros().unwrap(), vec![m.clone()]);
     s.delete_macro(m.id).unwrap();
     assert!(s.macros().unwrap().is_empty());
@@ -105,4 +106,56 @@ fn rejects_future_database_without_downgrade() {
 fn cannot_select_missing_profile() {
     let mut s = Store::open(std::path::Path::new(":memory:")).unwrap();
     assert!(s.select_profile(uuid::Uuid::new_v4()).is_err());
+}
+
+#[test]
+fn stale_macro_edit_cannot_overwrite_saved_work() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut original = MacroDefinition::new("Original");
+    original.steps = vec![MacroStep::Delay(1)];
+    store.save_macro(&original).unwrap();
+    let mut current = store.macros().unwrap().remove(0);
+    assert_eq!(current.revision, 1);
+    current.name = "Updated elsewhere".into();
+    store.save_macro(&current).unwrap();
+    assert!(matches!(
+        store.save_macro(&original),
+        Err(StoreError::Conflict)
+    ));
+    assert_eq!(store.macros().unwrap()[0].name, "Updated elsewhere");
+}
+#[test]
+fn aggregate_capacity_rejection_preserves_saved_data() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut rejected = false;
+    for i in 0..12 {
+        let before = store.macros().unwrap();
+        let mut m = MacroDefinition::new(&format!("Large {i}"));
+        m.steps = vec![MacroStep::Text("a".repeat(8192)); 100];
+        if store.save_macro(&m).is_err() {
+            assert_eq!(store.macros().unwrap(), before);
+            rejected = true;
+            break;
+        }
+    }
+    assert!(rejected, "database must stay within the response capacity");
+}
+
+#[test]
+fn large_accepted_profile_can_reimport_its_own_export() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Large backup").unwrap();
+    for i in 0..256 {
+        let settings = DeviceSettings {
+            camera: (0..128).map(|key| (u32::MAX - key, i32::MAX)).collect(),
+            ..Default::default()
+        };
+        profile
+            .devices
+            .insert(format!("{i:03}-{}", "x".repeat(499)), settings);
+    }
+    let saved = store.save_profile(&profile, 0).unwrap();
+    let exported = store.export_profile(saved.id).unwrap();
+    let mut target = Store::open(std::path::Path::new(":memory:")).unwrap();
+    assert_eq!(target.import_profile(&exported).unwrap(), saved);
 }

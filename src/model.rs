@@ -77,6 +77,10 @@ pub struct DeviceSettings {
     pub lighting: Lighting,
     pub headset: HeadsetSettings,
     pub eq: [f32; 10],
+    #[serde(default)]
+    pub onboard_eq: Option<[i8; 5]>,
+    #[serde(default)]
+    pub camera: BTreeMap<u32, i32>,
 }
 impl Default for DeviceSettings {
     fn default() -> Self {
@@ -87,6 +91,8 @@ impl Default for DeviceSettings {
             lighting: Lighting::default(),
             headset: HeadsetSettings::default(),
             eq: [0.0; 10],
+            onboard_eq: None,
+            camera: BTreeMap::new(),
         }
     }
 }
@@ -122,6 +128,15 @@ impl DeviceSettings {
         require(
             self.lighting.brightness <= 100 && (100..=60000).contains(&self.lighting.period_ms),
             "Lighting brightness or period is out of range",
+        )?;
+        require(
+            self.onboard_eq
+                .is_none_or(|gains| gains.into_iter().all(|gain| (-12..=12).contains(&gain))),
+            "Onboard EQ gain must be between -12 and +12 dB",
+        )?;
+        require(
+            self.camera.len() <= 128,
+            "Camera profile contains too many controls",
         )
     }
 }
@@ -175,6 +190,8 @@ impl Default for HeadsetSettings {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MacroDefinition {
     pub id: Uuid,
+    #[serde(default)]
+    pub revision: u64,
     pub name: String,
     pub mode: RepeatMode,
     pub steps: Vec<MacroStep>,
@@ -183,6 +200,7 @@ impl MacroDefinition {
     pub fn new(name: &str) -> Self {
         Self {
             id: Uuid::new_v4(),
+            revision: 0,
             name: name.into(),
             mode: RepeatMode::Once,
             steps: vec![],

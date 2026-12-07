@@ -1,0 +1,97 @@
+use ghub_linux::devices::centurion::*;
+#[test]
+fn battery_query_matches_independent_reference_vector() {
+    let frames = encode_bridge(3, 2, 0, 1, &[]).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(&frames[0][..10], &[0x51, 8, 0, 3, 0x11, 0, 3, 0, 2, 1]);
+    assert!(frames[0][10..].iter().all(|b| *b == 0));
+}
+#[test]
+fn long_equalizer_message_fragments_without_truncating_data() {
+    let params: Vec<u8> = (0..253).map(|i| i as u8).collect();
+    let frames = encode_bridge(3, 7, 2, 1, &params).unwrap();
+    assert_eq!(frames.len(), 5);
+    assert_eq!(&frames[0][..10], &[0x51, 61, 1, 3, 0x11, 1, 0, 0, 7, 0x21]);
+    assert_eq!(frames[1][2], 3);
+    assert_eq!(frames[4][2], 8);
+    let mut inner = frames[0][7..63].to_vec();
+    for (i, f) in frames.iter().enumerate().skip(1) {
+        let length = f[1] as usize - 1;
+        assert_eq!(f[2] >> 1, i as u8);
+        inner.extend_from_slice(&f[3..3 + length]);
+    }
+    assert_eq!(&inner[..3], &[0, 7, 0x21]);
+    assert_eq!(&inner[3..], params.as_slice());
+}
+#[test]
+fn bridge_ack_is_not_a_completed_setting() {
+    let mut r = [0; 64];
+    r[..5].copy_from_slice(&[0x51, 3, 0, 3, 0x11]);
+    assert_eq!(parse_bridge(&r, 3, 2, 1).unwrap(), None);
+}
+#[test]
+fn bridge_reply_requires_exact_function_and_software_id() {
+    let mut r = [0; 64];
+    r[..13].copy_from_slice(&[0x51, 11, 0, 3, 0x10, 0, 6, 0, 2, 0x11, 47, 50, 0]);
+    assert_eq!(parse_bridge(&r, 3, 2, 1).unwrap(), None);
+    r[9] = 1;
+    assert_eq!(parse_bridge(&r, 3, 2, 1).unwrap(), Some(vec![47, 50, 0]));
+}
+#[test]
+fn truncated_bridge_reply_is_rejected() {
+    assert!(parse_bridge(&[0x51, 20, 0, 3, 0x10], 3, 2, 1).is_err());
+}
+#[test]
+fn correlated_device_error_is_not_acknowledged_as_success() {
+    let mut r = [0; 64];
+    r[..12].copy_from_slice(&[0x51, 10, 0, 3, 0x10, 0, 5, 0, 0xff, 2, 1, 7]);
+    assert!(parse_bridge(&r, 3, 2, 1).is_err());
+}
+#[test]
+fn oversized_bridge_payload_is_rejected() {
+    assert!(encode_bridge(3, 2, 0, 1, &vec![0; 4093]).is_err());
+}
+
+#[test]
+fn timed_out_session_never_sends_a_followup_command() {
+    use ghub_linux::{
+        devices::transport::Transport,
+        error::{Error, Result},
+    };
+    use std::{
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
+    struct Fake {
+        writes: Arc<Mutex<usize>>,
+        first: bool,
+    }
+    impl Transport for Fake {
+        fn send(&mut self, _: &[u8]) -> Result<()> {
+            *self.writes.lock().unwrap() += 1;
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            if self.first {
+                self.first = false;
+                Ok(vec![0x51, 6, 0, 0, 0x0d, 3, 0, 1])
+            } else {
+                Err(Error::Timeout)
+            }
+        }
+    }
+    let writes = Arc::new(Mutex::new(0));
+    let mut device = Centurion::connect(Fake {
+        writes: writes.clone(),
+        first: true,
+    })
+    .unwrap();
+    assert!(device.feature(0x0604).is_err());
+    let before = *writes.lock().unwrap();
+    assert!(device.feature(0x0108).is_err());
+    assert_eq!(
+        *writes.lock().unwrap(),
+        before,
+        "a late reply could match the next request"
+    );
+}

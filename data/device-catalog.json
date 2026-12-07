@@ -1,0 +1,2670 @@
+{
+  "source_version": "2026.8.1032159",
+  "source_build": 894860,
+  "core_sha256": "6965e7fcd44fcbfff5c9919fd67e26ae5830857d85b4fee49a0b9b6ab33893c6",
+  "note": "Normalized functional identifiers and capability names from the public vendor package; presence is not Linux implementation or hardware verification. Twelve protected definition files remain unresolved.",
+  "models": [
+    {
+      "model_id": "4kpro",
+      "name": "BRIO 4K STREAM",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:086b"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "a20_x",
+      "name": "A20 X",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0b2e",
+        "046d:0b35"
+      ],
+      "capabilities": [
+        "audio",
+        "autoSleep",
+        "crossDeviceSupport",
+        "hasBatteryEcoMode",
+        "hasBatteryStatus",
+        "hasFactoryReset",
+        "hasOnboardDeviceName",
+        "hasRename",
+        "hasTotalUsageTime",
+        "iprofileDatasyncSupport",
+        "lightingSupport",
+        "modeMatchingAlgorithm",
+        "multiInterfaceDfuName",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "requiresBackupForDfu",
+        "systemTraySupport",
+        "uiThemeVersion",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "a50",
+      "name": "A50",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0b1a",
+        "046d:0b1c"
+      ],
+      "capabilities": [
+        "audio",
+        "autoSleep",
+        "crossDeviceSupport",
+        "hasBatteryStatus",
+        "hasFactoryReset",
+        "hasOnboardDeviceName",
+        "ledBrightness",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "volumeSet",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "a50_x",
+      "name": "A50 X",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0b09",
+        "046d:0b0b"
+      ],
+      "capabilities": [
+        "audio",
+        "autoSleep",
+        "crossDeviceSupport",
+        "hasBatteryStatus",
+        "hasEuPowerModeControl",
+        "hasFactoryReset",
+        "hasOnboardDeviceName",
+        "ledBrightness",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "volumeSet",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "brio",
+      "name": "BRIO",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:085e"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "brio_500",
+      "name": "BRIO 500",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:0943"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "brio_501",
+      "name": "BRIO 501",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:0946"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "brio_505",
+      "name": "BRIO 505",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:0919"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "brio_700",
+      "name": "MX Brio",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:0944"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "brio_705",
+      "name": "MX Brio 705",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:091d"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "c920",
+      "name": "C920",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:082d",
+        "046d:0892",
+        "046d:08e5"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "modeMatchingAlgorithm",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "c922",
+      "name": "1080p Pro",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:085c",
+        "046d:0883",
+        "046d:0894"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "modeMatchingAlgorithm",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "c930n",
+      "name": "C930n",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:091c"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "c930s",
+      "name": "C930s",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:091b"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "g203",
+      "name": "G102",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:c084"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g203_lightsync",
+      "name": "G203 LIGHTSYNC",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aafd",
+        "046d:ab28",
+        "046d:c092",
+        "046d:c09d"
+      ],
+      "capabilities": [
+        "dpiInfoOverride",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g213",
+      "name": "G213",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:c336"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g29",
+      "name": "G29",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:aab8",
+        "046d:c24f"
+      ],
+      "capabilities": [
+        "axes",
+        "deviceSettingsVersion",
+        "gamingAttachments",
+        "hidio",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g302",
+      "name": "G302",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aab5",
+        "046d:c07f"
+      ],
+      "capabilities": [
+        "dpiInfoOverride",
+        "dpiTableOverride",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g303",
+      "name": "G303",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aab6",
+        "046d:c080"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g303_wireless",
+      "name": "G303 SHROUD EDITION",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:409e",
+        "046d:ab11",
+        "046d:c097"
+      ],
+      "capabilities": [
+        "dpiIndicatorLed",
+        "hasBatteryStatus",
+        "inputSupport",
+        "onboardProfiles",
+        "receiverPairing",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g304x",
+      "name": "G304 X LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40bc",
+        "046d:abe5",
+        "046d:c0a7"
+      ],
+      "capabilities": [
+        "dpiIndicatorLed",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "reportRatesOverride",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g305",
+      "name": "G305",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4074"
+      ],
+      "capabilities": [
+        "dpiIndicatorLed",
+        "hasBatteryStatus",
+        "inputSupport",
+        "onboardProfiles",
+        "receiverPairing",
+        "reportRatesOverride"
+      ]
+    },
+    {
+      "model_id": "g305_x",
+      "name": "G305 X SUPERLIGHT",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40bb",
+        "046d:ab37",
+        "046d:b046",
+        "046d:c0a4"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "deviceSettingsVersion",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "uiThemeVersion",
+        "unifiedBattery",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "g309",
+      "name": "G309 LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40b1",
+        "046d:b03c"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g310",
+      "name": "G310",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:aab3",
+        "046d:c32d"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport"
+      ]
+    },
+    {
+      "model_id": "g316",
+      "name": "G316",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abe8",
+        "046d:c366"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "hasPerformanceReportRate",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g316x",
+      "name": "G316 X",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abe2",
+        "046d:c361"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "hasPerformanceReportRate",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g316x_rapid",
+      "name": "G316 X RAPID ARENA EDITION",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abf5",
+        "046d:c375"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "cidBasedGameModeSupport",
+        "deviceSettingsVersion",
+        "hasPerformanceReportRate",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g316x_ww_75",
+      "name": "G316 X 75",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abed",
+        "046d:c36a"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "deviceSettingsVersion",
+        "hasPerformanceReportRate",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g316x_ww_98",
+      "name": "G316 X 98",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abee",
+        "046d:c36b"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "deviceSettingsVersion",
+        "hasPerformanceReportRate",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g325",
+      "name": "G325",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0b21"
+      ],
+      "capabilities": [
+        "audio",
+        "autoSleep",
+        "hasBatteryEcoMode",
+        "hasBatteryStatus",
+        "hasFactoryReset",
+        "hasOnboardDeviceName",
+        "hasRename",
+        "hasTotalUsageTime",
+        "iprofileDatasyncSupport",
+        "multiInterfaceDfuName",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g402",
+      "name": "G402",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aab4",
+        "046d:c07e"
+      ],
+      "capabilities": [
+        "dpiInfoOverride",
+        "dpiLighting",
+        "dpiTableOverride",
+        "hybridEngine",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g403_hero",
+      "name": "G403 HERO",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aaf2",
+        "046d:c08f"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "requiresBackupForDfu"
+      ]
+    },
+    {
+      "model_id": "g403_wired",
+      "name": "G403",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:c083"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g403_wireless",
+      "name": "G403",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:405d",
+        "046d:c082"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g410",
+      "name": "G410",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:aabc",
+        "046d:c330"
+      ],
+      "capabilities": [
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g413",
+      "name": "G413",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:c33a"
+      ],
+      "capabilities": [
+        "fnInversion",
+        "inputSupport",
+        "lightingSupport",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g430",
+      "name": "G430",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a4d"
+      ],
+      "capabilities": [
+        "audio"
+      ]
+    },
+    {
+      "model_id": "g431",
+      "name": "G431",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a9b"
+      ],
+      "capabilities": [
+        "audio"
+      ]
+    },
+    {
+      "model_id": "g432",
+      "name": "G432",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a9c"
+      ],
+      "capabilities": [
+        "audio"
+      ]
+    },
+    {
+      "model_id": "g433",
+      "name": "G433",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a6d"
+      ],
+      "capabilities": [
+        "audio",
+        "customizableColor",
+        "platformDisabled",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g502_core",
+      "name": "G502",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aab3",
+        "046d:c07d"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "dpiLighting",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g502_hero",
+      "name": "G502 HERO",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aae6",
+        "046d:c08b"
+      ],
+      "capabilities": [
+        "dpiLighting",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "requiresBackupForDfu"
+      ]
+    },
+    {
+      "model_id": "g502_spectrum",
+      "name": "G502",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:c332"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "dpiLighting",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g502_wireless",
+      "name": "G502 LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:407f",
+        "046d:aaef",
+        "046d:c08d"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiLighting",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g502x",
+      "name": "G502 X",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:c099"
+      ],
+      "capabilities": [
+        "dpiIndicatorLed",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "scrollControls"
+      ]
+    },
+    {
+      "model_id": "g502x_lightspeed",
+      "name": "G502 X LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:409f",
+        "046d:ab12",
+        "046d:c098"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiCapabilities",
+        "dpiIndicatorLed",
+        "dpiVersion",
+        "dpiVersionAutoDetectTemporary",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "reportRateAutoDetectTemporary",
+        "scrollControls",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g502x_plus",
+      "name": "G502 X PLUS",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4099",
+        "046d:ab0b",
+        "046d:c095"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiCapabilities",
+        "dpiIndicatorLed",
+        "dpiVersion",
+        "dpiVersionAutoDetectTemporary",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "reportRateAutoDetectTemporary",
+        "scrollControls",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g502x_wl",
+      "name": "G502 X PLUS MILLENNIUM FALCON\u2122",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40b2",
+        "046d:abd2",
+        "046d:c09e"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiCapabilities",
+        "dpiIndicatorLed",
+        "dpiVersion",
+        "dpiVersionAutoDetectTemporary",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "reportRateAutoDetectTemporary",
+        "scrollControls",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g512_se",
+      "name": "G512",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:c342"
+      ],
+      "capabilities": [
+        "fnInversion",
+        "lightingSupport",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g512_x_75",
+      "name": "G512 X 75",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abe0",
+        "046d:c35f"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "cidBasedGameModeSupport",
+        "deviceSettingsVersion",
+        "fnInversion",
+        "fnToggle",
+        "hasCustomDeviceNameStyle",
+        "hasPerformanceReportRate",
+        "inputSupport",
+        "keyboardSize",
+        "lightingSupport",
+        "mstateSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "swappableSwitchesSupport",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g512_x_98",
+      "name": "G512 X 98",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abe1",
+        "046d:c360"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "cidBasedGameModeSupport",
+        "deviceSettingsVersion",
+        "fnInversion",
+        "fnToggle",
+        "hasCustomDeviceNameStyle",
+        "hasPerformanceReportRate",
+        "inputSupport",
+        "keyboardSize",
+        "lightingSupport",
+        "mstateSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "swappableSwitchesSupport",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g513",
+      "name": "G513",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:aadc",
+        "046d:c33c"
+      ],
+      "capabilities": [
+        "fnInversion",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g515_ls_tkl",
+      "name": "G515 LIGHTSPEED TKL",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:40b4",
+        "046d:abd5",
+        "046d:b389",
+        "046d:c355"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g515_tkl",
+      "name": "G515 TKL",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abd8",
+        "046d:c358"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g515_tkl_rapid",
+      "name": "G515 RAPID TKL",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abe3",
+        "046d:c363"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "cidBasedGameModeSupport",
+        "inputSupport",
+        "keyboardSize",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g517_ls_tkl",
+      "name": "G517 LIGHTSPEED TKL",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:40b9",
+        "046d:abda",
+        "046d:b390",
+        "046d:c35a"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g522",
+      "name": "G522",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0b18",
+        "046d:0b19"
+      ],
+      "capabilities": [
+        "audio",
+        "autoSleep",
+        "crossDeviceSupport",
+        "hasBatteryEcoMode",
+        "hasBatteryStatus",
+        "hasFactoryReset",
+        "hasOnboardDeviceName",
+        "hasRename",
+        "hasSpatialSound",
+        "hasTotalUsageTime",
+        "iprofileDatasyncSupport",
+        "lightingSupport",
+        "modeMatchingAlgorithm",
+        "multiInterfaceDfuName",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "requiresBackupForDfu",
+        "systemTraySupport",
+        "uiThemeVersion",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "g533",
+      "name": "G533",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a66"
+      ],
+      "capabilities": [
+        "audio",
+        "hasBatteryStatus",
+        "inputSupport",
+        "notificationSupport",
+        "sleepTimer"
+      ]
+    },
+    {
+      "model_id": "g535",
+      "name": "G535",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0ac4"
+      ],
+      "capabilities": [
+        "audio",
+        "hasBatteryStatus",
+        "inputSupport",
+        "powerOffTimer",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g560",
+      "name": "G560",
+      "kind": "SPEAKER",
+      "usb_ids": [
+        "046d:0a78"
+      ],
+      "capabilities": [
+        "audio",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport"
+      ]
+    },
+    {
+      "model_id": "g600",
+      "name": "G600",
+      "kind": "MOUSE",
+      "usb_ids": [],
+      "capabilities": [
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g602",
+      "name": "G602",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:c537"
+      ],
+      "capabilities": [
+        "hasBatteryStatus",
+        "onboardProfiles",
+        "platformDisabled"
+      ]
+    },
+    {
+      "model_id": "g603",
+      "name": "G603",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:406c"
+      ],
+      "capabilities": [
+        "dpiIndicatorLed",
+        "hasBatteryStatus",
+        "inputSupport",
+        "onboardProfiles",
+        "receiverPairing",
+        "reportRatesOverride"
+      ]
+    },
+    {
+      "model_id": "g604",
+      "name": "G604 LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4085",
+        "046d:b024"
+      ],
+      "capabilities": [
+        "dpiIndicatorLed",
+        "hasBatteryStatus",
+        "hostRemovalSupport",
+        "inputSupport",
+        "mouseButtonControls",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "scrollControls"
+      ]
+    },
+    {
+      "model_id": "g610",
+      "name": "G610",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:aacd",
+        "046d:c333",
+        "046d:c338"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g613",
+      "name": "G613",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:4065",
+        "046d:aacd"
+      ],
+      "capabilities": [
+        "gkeyLayout",
+        "hasBatteryStatus",
+        "inputSupport",
+        "receiverPairing",
+        "wirelessReportRate"
+      ]
+    },
+    {
+      "model_id": "g633",
+      "name": "G633",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a5c"
+      ],
+      "capabilities": [
+        "audio",
+        "excludeGShift",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport"
+      ]
+    },
+    {
+      "model_id": "g635",
+      "name": "G635",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a89"
+      ],
+      "capabilities": [
+        "audio",
+        "excludeGShift",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport"
+      ]
+    },
+    {
+      "model_id": "g703",
+      "name": "G703",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4070",
+        "046d:c087"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "chargepadCompatible",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g703_hero",
+      "name": "G703 LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4086",
+        "046d:aaf6",
+        "046d:c090"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g705",
+      "name": "G705",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:409d",
+        "046d:ab10",
+        "046d:b02e",
+        "046d:c096"
+      ],
+      "capabilities": [
+        "dpiIndicatorLed",
+        "dpiTableOverride",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g713",
+      "name": "G713",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:ab16",
+        "046d:c348"
+      ],
+      "capabilities": [
+        "fnToggle",
+        "gkeyLayout",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g715",
+      "name": "G715",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:40a2",
+        "046d:ab15",
+        "046d:b368",
+        "046d:c347"
+      ],
+      "capabilities": [
+        "fnToggle",
+        "gkeyLayout",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "reportHidControls",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "g733",
+      "name": "G733",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0ab5",
+        "046d:0afe",
+        "046d:0b1f"
+      ],
+      "capabilities": [
+        "audio",
+        "excludeGShift",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "modeMatchingAlgorithm",
+        "notificationSupport",
+        "powerOffTimer",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g735",
+      "name": "G735",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0ad8"
+      ],
+      "capabilities": [
+        "audio",
+        "hasBatteryStatus",
+        "lightingSupport",
+        "mstateSupport",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "unifiedBattery",
+        "useRealSoc"
+      ]
+    },
+    {
+      "model_id": "g810",
+      "name": "G810",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:aabd",
+        "046d:aacc",
+        "046d:c331",
+        "046d:c337"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g815",
+      "name": "G815",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:c33f"
+      ],
+      "capabilities": [
+        "gkeyLayout",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "g900",
+      "name": "G900",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4053",
+        "046d:aaba",
+        "046d:c081"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "dpiLighting",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "maskableZones",
+        "onboardCycleId",
+        "onboardProfiles",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g903",
+      "name": "G903",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4067",
+        "046d:aad8",
+        "046d:c086"
+      ],
+      "capabilities": [
+        "angleSnapping",
+        "chargepadCompatible",
+        "dpiLighting",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "maskableZones",
+        "onboardCycleId",
+        "onboardProfiles",
+        "receiverPairing",
+        "requiresBackupForDfu"
+      ]
+    },
+    {
+      "model_id": "g903_hero",
+      "name": "G903 LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4087",
+        "046d:aaf7",
+        "046d:c091"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiLighting",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "maskableZones",
+        "onboardCycleId",
+        "onboardProfiles",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g910",
+      "name": "G910",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:c32b",
+        "046d:c335"
+      ],
+      "capabilities": [
+        "gkeyLayout",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport"
+      ]
+    },
+    {
+      "model_id": "g915",
+      "name": "G915",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:407c",
+        "046d:aae3",
+        "046d:b354",
+        "046d:c33e"
+      ],
+      "capabilities": [
+        "gkeyLayout",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g915_tkl",
+      "name": "G915 TKL",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:408e",
+        "046d:aafb",
+        "046d:b35f",
+        "046d:c343"
+      ],
+      "capabilities": [
+        "gkeyLayout",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "receiverPairing",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "g915_x",
+      "name": "G915 X",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abd9",
+        "046d:c359"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "g915_x_ls",
+      "name": "G915 X LIGHTSPEED",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:40b5",
+        "046d:abd6",
+        "046d:b38a",
+        "046d:c356"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g915_x_ls_tkl",
+      "name": "G915 X LIGHTSPEED TKL",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:40b6",
+        "046d:abd7",
+        "046d:b38b",
+        "046d:c357"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "g920",
+      "name": "G920",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:aab9",
+        "046d:c262"
+      ],
+      "capabilities": [
+        "axes",
+        "deviceSettingsVersion",
+        "gamingAttachments",
+        "hidio",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g923",
+      "name": "G923",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:aaf1",
+        "046d:c26e"
+      ],
+      "capabilities": []
+    },
+    {
+      "model_id": "g923_ps4",
+      "name": "G923",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c266"
+      ],
+      "capabilities": [
+        "axes",
+        "deviceSettingsVersion",
+        "gamingAttachments",
+        "operatingRange",
+        "reportHidControls",
+        "trueforce",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "g933",
+      "name": "G933",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a5b"
+      ],
+      "capabilities": [
+        "audio",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport",
+        "sleepTimer"
+      ]
+    },
+    {
+      "model_id": "g935",
+      "name": "G935",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0a87"
+      ],
+      "capabilities": [
+        "advancedSleepTimer",
+        "audio",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "notificationSupport",
+        "sleepTimer"
+      ]
+    },
+    {
+      "model_id": "g_fits",
+      "name": "G FITS",
+      "kind": "EARBUDS",
+      "usb_ids": [
+        "046d:0a7b"
+      ],
+      "capabilities": [
+        "audio",
+        "hasOnboardDeviceName",
+        "multiBatterySupport",
+        "multiInterfaceDfuName",
+        "presentSplashScreen",
+        "useRealSoc"
+      ]
+    },
+    {
+      "model_id": "litra_beam",
+      "name": "LITRA BEAM",
+      "kind": "ILLUMINATION_LIGHT",
+      "usb_ids": [
+        "046d:b901",
+        "046d:c901",
+        "046d:c902"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "individuality",
+        "presentSplashScreen",
+        "systemTraySupport"
+      ]
+    },
+    {
+      "model_id": "litra_beam_lx",
+      "name": "LITRA BEAM LX",
+      "kind": "ILLUMINATION_LIGHT",
+      "usb_ids": [
+        "046d:b903",
+        "046d:c903",
+        "046d:c904"
+      ],
+      "capabilities": [
+        "brightnessPercentage",
+        "defaultSlotFormat",
+        "individuality",
+        "isPerKey",
+        "lightingSupport",
+        "presentSplashScreen",
+        "systemTraySupport"
+      ]
+    },
+    {
+      "model_id": "litra_glow",
+      "name": "LITRA GLOW",
+      "kind": "ILLUMINATION_LIGHT",
+      "usb_ids": [
+        "046d:c900"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "individuality",
+        "systemTraySupport"
+      ]
+    },
+    {
+      "model_id": "mx518",
+      "name": "MX518",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:c08e"
+      ],
+      "capabilities": [
+        "dpiTableOverride",
+        "inputSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "ni_g413_se",
+      "name": "G413 SE / G412 SE",
+      "kind": "HID_DEVICE",
+      "usb_ids": [],
+      "capabilities": [
+        "nonInteractive"
+      ]
+    },
+    {
+      "model_id": "ni_g413_tkl_se",
+      "name": "G413 TKL SE / G412 TKL SE",
+      "kind": "HID_DEVICE",
+      "usb_ids": [],
+      "capabilities": [
+        "nonInteractive"
+      ]
+    },
+    {
+      "model_id": "ni_g435",
+      "name": "G435",
+      "kind": "HID_DEVICE",
+      "usb_ids": [],
+      "capabilities": [
+        "nonInteractive"
+      ]
+    },
+    {
+      "model_id": "powerplay",
+      "name": "POWERPLAY",
+      "kind": "CHARGE_PAD",
+      "usb_ids": [
+        "046d:405f"
+      ],
+      "capabilities": [
+        "lightingSupport"
+      ]
+    },
+    {
+      "model_id": "pro_2_wireless_mouse",
+      "name": "PRO 2 LIGHTSPEED",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40a8",
+        "046d:ab1b",
+        "046d:c09a"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "lightingSupport",
+        "maskableZones",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "pro_71_gaming_headset",
+      "name": "PRO X",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0aaa"
+      ],
+      "capabilities": [
+        "audio"
+      ]
+    },
+    {
+      "model_id": "pro_71_gaming_headset_arena",
+      "name": "PRO X SE ARENA EDITION",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0b4e"
+      ],
+      "capabilities": [
+        "audio",
+        "crossDeviceSupport"
+      ]
+    },
+    {
+      "model_id": "pro_71_gaming_wireless_headset",
+      "name": "PRO X WIRELESS",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0aba"
+      ],
+      "capabilities": [
+        "audio",
+        "hasBatteryStatus",
+        "powerOffTimer"
+      ]
+    },
+    {
+      "model_id": "pro_base_drive",
+      "name": "DRIVE",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c268",
+        "046d:c272"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "pro_gaming_headset",
+      "name": "PRO",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0aa7"
+      ],
+      "capabilities": [
+        "audio"
+      ]
+    },
+    {
+      "model_id": "pro_keyboard",
+      "name": "PRO",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:aadc",
+        "046d:c339"
+      ],
+      "capabilities": [
+        "fnInversion",
+        "inputSupport",
+        "lightingSupport",
+        "reportHidControls"
+      ]
+    },
+    {
+      "model_id": "pro_mouse",
+      "name": "PRO",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:c085"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles"
+      ]
+    },
+    {
+      "model_id": "pro_mouse_hero",
+      "name": "PRO HERO",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:aae7",
+        "046d:c08c"
+      ],
+      "capabilities": [
+        "inputSupport",
+        "lightingSupport",
+        "onboardProfiles",
+        "requiresBackupForDfu"
+      ]
+    },
+    {
+      "model_id": "pro_racing_pedals",
+      "name": "PRO RACING PEDALS",
+      "kind": "PEDALS",
+      "usb_ids": [
+        "046d:aaec",
+        "046d:c268",
+        "046d:c26a",
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "axes",
+        "brakeForceValue",
+        "deviceSettingsVersion",
+        "pedalHidControls",
+        "presentSplashScreen",
+        "subdevicesTypes",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "pro_racing_wheel",
+      "name": "PRO",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:aaff",
+        "046d:c268",
+        "046d:c272"
+      ],
+      "capabilities": [
+        "depotNotRequired"
+      ]
+    },
+    {
+      "model_id": "pro_rim_pc",
+      "name": "PC RIM",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "pro_rim_playstation",
+      "name": "PLAYSTATION RIM",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c268",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "pro_rim_xbox",
+      "name": "XBOX RIM",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "pro_wireless_mouse",
+      "name": "PRO WIRELESS",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4079",
+        "046d:aadf",
+        "046d:c088"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiLighting",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "maskableZones",
+        "onboardProfiles",
+        "receiverPairing"
+      ]
+    },
+    {
+      "model_id": "pro_x2_gaming_wireless_headset",
+      "name": "PRO X 2 LIGHTSPEED",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0af7"
+      ],
+      "capabilities": [
+        "audio",
+        "hasBatteryStatus",
+        "hasOnboardDeviceName",
+        "multiInterfaceDfuName",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "requiresBackupForDfu",
+        "useRealSoc",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "pro_x2_rapid",
+      "name": "PRO X2 RAPID",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abe4",
+        "046d:c364"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "cidBasedGameModeSupport",
+        "coachmarksThemeVersion",
+        "deviceSettingsVersion",
+        "display",
+        "fnInversion",
+        "fnToggle",
+        "hasOnboardEditSupport",
+        "hasPerformanceReportRate",
+        "hasRename",
+        "inputSupport",
+        "keyboardSize",
+        "lightingSupport",
+        "mstateSupport",
+        "notificationSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "uiThemeVersion",
+        "uiVersionControl"
+      ]
+    },
+    {
+      "model_id": "pro_x3_gaming_wireless_headset",
+      "name": "PRO X3 LIGHTSPEED",
+      "kind": "HEADSET",
+      "usb_ids": [
+        "046d:0b45"
+      ],
+      "capabilities": [
+        "audio",
+        "autoSleep",
+        "deviceSettingsVersion",
+        "hasBatteryEcoMode",
+        "hasBatteryStatus",
+        "hasFactoryReset",
+        "hasRename",
+        "hasSpatialSound",
+        "hasTotalUsageTime",
+        "iprofileDatasyncSupport",
+        "powerOffTimer",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "pro_x_1_superstrike_wireless_mouse",
+      "name": "PRO X1 SUPERSTRIKE",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40cd",
+        "046d:abfb",
+        "046d:c0b7"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "chargepadCompatible",
+        "coachmarksThemeVersion",
+        "crossDeviceSupport",
+        "deviceSettingsVersion",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "pro_x_2_compact_wireless_mouse",
+      "name": "PRO X SUPERLIGHT 2c",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40b7",
+        "046d:ab35",
+        "046d:c09f"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "pro_x_2_superstrike_wireless_mouse",
+      "name": "PRO X2 SUPERSTRIKE",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40bd",
+        "046d:ab39",
+        "046d:c0a8"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "chargepadCompatible",
+        "coachmarksThemeVersion",
+        "crossDeviceSupport",
+        "deviceSettingsVersion",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "pro_x_2_wireless_mouse",
+      "name": "PRO X SUPERLIGHT 2",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40a9",
+        "046d:ab1c",
+        "046d:c09b"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "pro_x_3_superstrike_wireless_mouse",
+      "name": "PRO X3 SUPERSTRIKE",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40be",
+        "046d:ab39",
+        "046d:c0a9"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "chargepadCompatible",
+        "coachmarksThemeVersion",
+        "crossDeviceSupport",
+        "deviceSettingsVersion",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "pro_x_60",
+      "name": "PRO X 60",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:40af",
+        "046d:ab29",
+        "046d:b37b",
+        "046d:c351"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "hasBatteryStatus",
+        "hasNoFnKeys",
+        "inputSupport",
+        "keyboardSize",
+        "lightingSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "pro_x_r_wireless_mouse",
+      "name": "PRO X SUPERLIGHT 2 DEX",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:40b8",
+        "046d:ab36",
+        "046d:c0a0"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiCalibrationLimits",
+        "dpiIndicatorLed",
+        "dpiInfoOverride",
+        "dpiVersion",
+        "hasBatteryStatus",
+        "hasWiredReportRate",
+        "has_bunny_hopping_support",
+        "hybridModeStatusSupported",
+        "inputSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "unifiedBattery",
+        "wirelessSupport"
+      ]
+    },
+    {
+      "model_id": "pro_x_tkl",
+      "name": "PRO X TKL",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:40b0",
+        "046d:ab2a",
+        "046d:b382",
+        "046d:c352"
+      ],
+      "capabilities": [
+        "cidBasedGameModeSupport",
+        "fnInversion",
+        "fnToggle",
+        "gkeyLayout",
+        "hasBatteryStatus",
+        "inputSupport",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen",
+        "receiverPairing",
+        "reportHidControls",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "pro_x_tkl_rapid",
+      "name": "PRO X TKL RAPID",
+      "kind": "KEYBOARD",
+      "usb_ids": [
+        "046d:abdb",
+        "046d:c35b"
+      ],
+      "capabilities": [
+        "analogSupport",
+        "cidBasedGameModeSupport",
+        "fnInversion",
+        "fnToggle",
+        "inputSupport",
+        "keyboardSize",
+        "lightingSupport",
+        "mstateSupport",
+        "onboardProfiles",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "pro_x_wireless_mouse",
+      "name": "PRO X SUPERLIGHT",
+      "kind": "MOUSE",
+      "usb_ids": [
+        "046d:4093",
+        "046d:ab00",
+        "046d:c094"
+      ],
+      "capabilities": [
+        "chargepadCompatible",
+        "dpiIndicatorLed",
+        "hasBatteryStatus",
+        "inputSupport",
+        "onboardProfiles",
+        "receiverPairing",
+        "unifiedBattery"
+      ]
+    },
+    {
+      "model_id": "racing_adapter",
+      "name": "RACING ADAPTER",
+      "kind": "ADAPTER",
+      "usb_ids": [
+        "046d:ab23",
+        "046d:c268",
+        "046d:c272",
+        "046d:c273",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "deviceSettingsVersion",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "reach",
+      "name": "Reach (StreamCam)",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:0948"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "rs50_base_drive",
+      "name": "RS50 DRIVE",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c268",
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "rs50_racing_wheel",
+      "name": "RS50",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:ab2b",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired"
+      ]
+    },
+    {
+      "model_id": "rs_h_shifter",
+      "name": "RS H-SHIFTER",
+      "kind": "H_SHIFTER",
+      "usb_ids": [
+        "046d:aaed",
+        "046d:c268",
+        "046d:c26b",
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceNameMaxLength",
+        "deviceSettingsVersion",
+        "individuality",
+        "mapping",
+        "presentSplashScreen",
+        "reportHidControls",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "rs_pedals",
+      "name": "RS PEDALS",
+      "kind": "PEDALS",
+      "usb_ids": [
+        "046d:ab2c",
+        "046d:c268",
+        "046d:c272",
+        "046d:c276",
+        "046d:c277"
+      ],
+      "capabilities": []
+    },
+    {
+      "model_id": "rs_rim_pc",
+      "name": "RS PC RIM",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "rs_rim_playstation",
+      "name": "RS PLAYSTATION RIM",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "rs_rim_xbox",
+      "name": "RS XBOX RIM",
+      "kind": "STEERING_WHEEL",
+      "usb_ids": [
+        "046d:c272",
+        "046d:c276"
+      ],
+      "capabilities": [
+        "depotNotRequired",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "rs_shifter_handbrake",
+      "name": "RS SHIFTER & HANDBRAKE",
+      "kind": "RS_SHIFTER_HANDBRAKE",
+      "usb_ids": [
+        "046d:ab2d",
+        "046d:c268",
+        "046d:c272",
+        "046d:c276",
+        "046d:c278"
+      ],
+      "capabilities": [
+        "axes",
+        "defaultSlotFormat",
+        "deviceNameMaxLength",
+        "deviceSettingsVersion",
+        "individuality",
+        "presentSplashScreen",
+        "reportHidControls",
+        "rsShifterHandbrakeSupport",
+        "subdevicesTypes"
+      ]
+    },
+    {
+      "model_id": "streamcam",
+      "name": "StreamCam",
+      "kind": "CAMERA",
+      "usb_ids": [
+        "046d:0893"
+      ],
+      "capabilities": [
+        "defaultSlotFormat",
+        "deviceSettingsVersion",
+        "hasFactoryReset",
+        "individuality",
+        "systemTraySupport",
+        "webcam_support"
+      ]
+    },
+    {
+      "model_id": "yeti_2",
+      "name": "Yeti 2",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0b3a",
+        "046d:0b47"
+      ],
+      "capabilities": [
+        "audio",
+        "coachmarksThemeVersion",
+        "deviceSettingsVersion",
+        "display",
+        "hasBoolStates",
+        "hasFactoryReset",
+        "hasOnboardDeviceName",
+        "hasTotalUsageTime",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "yeti_2_usb",
+      "name": "Yeti 2",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0b40"
+      ],
+      "capabilities": [
+        "audio",
+        "coachmarksThemeVersion",
+        "deviceSettingsVersion",
+        "display",
+        "hasBoolStates",
+        "hasFactoryReset",
+        "hasOnboardDeviceName",
+        "hasTotalUsageTime",
+        "presentSplashScreen",
+        "systemTraySupport",
+        "uiThemeVersion"
+      ]
+    },
+    {
+      "model_id": "yeti_classic",
+      "name": "Yeti",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0ab7",
+        "b58e:9e84"
+      ],
+      "capabilities": [
+        "audio",
+        "universalInterfaceVersion"
+      ]
+    },
+    {
+      "model_id": "yeti_gx",
+      "name": "Yeti GX",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0afc"
+      ],
+      "capabilities": [
+        "audio",
+        "isPerKey",
+        "lightingSupport",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "yeti_nano",
+      "name": "Yeti Nano",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0acf"
+      ],
+      "capabilities": [
+        "audio",
+        "universalInterfaceVersion"
+      ]
+    },
+    {
+      "model_id": "yeti_orb",
+      "name": "Yeti Orb",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0ad5"
+      ],
+      "capabilities": [
+        "audio",
+        "disableLightingViewMenu",
+        "lightingSupport",
+        "presentSplashScreen"
+      ]
+    },
+    {
+      "model_id": "yeti_original_nano",
+      "name": "Yeti Nano",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0ab1"
+      ],
+      "capabilities": [
+        "audio",
+        "universalInterfaceVersion"
+      ]
+    },
+    {
+      "model_id": "yeti_x",
+      "name": "Yeti X",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0aaf",
+        "046d:0ad1"
+      ],
+      "capabilities": [
+        "audio",
+        "lightingSupport",
+        "universalInterfaceVersion"
+      ]
+    },
+    {
+      "model_id": "yeti_x_wow",
+      "name": "Yeti X WoW\u00ae Edition",
+      "kind": "MICROPHONE",
+      "usb_ids": [
+        "046d:0ac6",
+        "046d:0ad2"
+      ],
+      "capabilities": [
+        "audio",
+        "lightingSupport",
+        "universalInterfaceVersion"
+      ]
+    }
+  ]
+}

@@ -12,7 +12,28 @@ Spec: docs/superpowers/specs/2026-12-07-linux-ghub-design.md
 
 Task 1: complete — cargo test --no-default-features: 18 domain tests pass. RED: 16 behavior tests failed against validation stubs, then GREEN after implementation.
 Task 2: complete — cargo test --no-default-features: 26 tests pass. Eight SQLite lifecycle/conflict/import tests failed against stubs, then passed against real transactions.
-Task 3: pending
-Task 4: pending
-Task 5: pending
-Task 6: pending
+Task 3: implemented — discovery/private service/audio and source-backed PRO X2 read/write adapters; device setter hardware acceptance remains pending.
+Task 4: implemented primitives — manual cancellable uinput macro playback and offline EQ/gate/compressor; physical recording/triggers/live DSP routing remain open.
+Task 5: implemented — native Rust UI, empty-first-launch profile flow, device/macros/settings views and background IPC; actual screenshots inspected.
+Task 6: packaging/review implemented — release build, isolated user install/uninstall, desktop/service definitions and fresh review accepted; full-parity continuation remains open.
+
+Task 3: Ruling: tempfile directories use default permissions in tempfile3.27; service tests now create explicit mode0700 state. Keep service ownership/privacy checks strict rather than weakening them to satisfy invalid fixtures.
+
+## Source and hardware progress
+
+- REA desktop boundary analysis succeeded; full UI analysis hit heap limits and an inert AST projection recovered UI feature facts. Capsules decoded with plaintext hash checks;150 normalized models in the original factual catalogue,12 encrypted files unresolved.
+- Actual Rust read-only probes: PRO X2 battery74%, sidetone100%, sleep14minutes and5EQ bands80/240/750/2200/6600Hz with gains7/4/0/3/6 and rawQ2. No headset settings were changed.
+- Native StreamCam controls:17 read successfully through V4L2; actual native controls UI inspected. No video capture/camera writes.
+- Native GUI first-launch Create Desktop profile, save/reload and headset live-read paths inspected on isolated Xvfb; no seeded database and no browser frontend.
+- User confirms no Windows reference environment is available. Windows-dependent behavior equivalence stays unverified; source and Linux work continues.
+- Fresh review found HID late replies after timeouts, lost macro completion/errors, uinput startup/teardown race, response aggregate capacity, stale macro overwrites, profile deletion draft loss and active-profile macro cancellation. Fixes implemented with focused regression tests; persistent uinput retains only successfully cleaned-up handles.
+- Release `cargo build --release --locked --all-features` succeeded. Temporary installation including spaces passed desktop-file-validate, installed CLI invocation and uninstall. User data/system configuration untouched.
+- Exact remaining full-app scope: docs/parity.md and docs/superpowers/plans/2026-12-07-full-parity-next.md. This increment does not complete the user's full-app objective.
+
+- Final suite before packaging checkpoint:76 tests passing (including actual socket snapshots above1MiB), strict all-target/all-feature clippy clean. Review follow-up additionally fixed cancellation during first-use virtual-device initialization so an unready handle is never reused.
+- Native EQ UI read, loaded live descriptors, copied live sidetone/sleep into draft, saved revision2 and verified persisted five gains through release CLI. No Apply action invoked.
+- Optional systemd unit passed offline `systemd-analyze --user verify` using a disposable mode0700 runtime directory (the tool environment has no user runtime by default). No unit was started/enabled.
+
+- Fresh reviewer accepts this increment after all Important findings resolved. Minor export/import formatting limit fixed with a large-profile round-trip regression (RED then GREEN). Full-app parity remains incomplete.
+
+- Final accepted scope has77 passing tests; compact profile exports round-trip within the import limit. License bundle preserves cached dependency notices plus pinned upstream workspace licenses and bundled font licenses. Release archive contains the executable and corresponding project source, excluding all ignored vendor/research artifacts.

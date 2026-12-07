@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=G HUB Linux
+Comment=Configure Logitech devices on Linux
+Exec=ghub-linux gui
+Icon=ghub-linux
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true

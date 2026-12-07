@@ -1,0 +1,312 @@
+use crate::{
+    devices::{ApplyReport, Device},
+    error::{Error, Result},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions},
+    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CameraControl {
+    pub id: u32,
+    pub name: String,
+    pub kind: u32,
+    pub minimum: i32,
+    pub maximum: i32,
+    pub step: i32,
+    pub default: i32,
+    pub current: Option<i32>,
+    pub flags: u32,
+    pub menu: BTreeMap<i32, String>,
+}
+impl CameraControl {
+    pub fn writable(&self) -> bool {
+        self.flags & 0x17 == 0 && matches!(self.kind, 1 | 2 | 3 | 9)
+    }
+    pub fn validate_value(&self, value: i32) -> Result<()> {
+        if !self.writable() {
+            return Err(Error::Unavailable(format!(
+                "{} is read-only, automatic, disabled or in use",
+                self.name
+            )));
+        }
+        if value < self.minimum || value > self.maximum {
+            return Err(Error::Protocol(format!(
+                "{} must be between {} and {}",
+                self.name, self.minimum, self.maximum
+            )));
+        }
+        if matches!(self.kind, 3 | 9) {
+            if !self.menu.contains_key(&value) {
+                return Err(Error::Protocol(format!(
+                    "Unsupported {} menu value",
+                    self.name
+                )));
+            }
+        } else if self.kind == 2 && !matches!(value, 0 | 1) {
+            return Err(Error::Protocol("Boolean control must be 0 or 1".into()));
+        } else if self.step > 0
+            && (i64::from(value) - i64::from(self.minimum)) % i64::from(self.step) != 0
+        {
+            return Err(Error::Protocol(format!(
+                "{} requires steps of {}",
+                self.name, self.step
+            )));
+        }
+        Ok(())
+    }
+}
+#[repr(C)]
+struct QueryControl {
+    id: u32,
+    kind: u32,
+    name: [u8; 32],
+    minimum: i32,
+    maximum: i32,
+    step: i32,
+    default: i32,
+    flags: u32,
+    reserved: [u32; 2],
+}
+#[repr(C, packed)]
+struct QueryMenu {
+    id: u32,
+    index: u32,
+    name: [u8; 32],
+    reserved: u32,
+}
+#[repr(C)]
+struct Control {
+    id: u32,
+    value: i32,
+}
+#[repr(C)]
+struct Capability {
+    driver: [u8; 16],
+    card: [u8; 32],
+    bus: [u8; 32],
+    version: u32,
+    capabilities: u32,
+    device_caps: u32,
+    reserved: [u32; 3],
+}
+const _: () = assert!(
+    std::mem::size_of::<QueryControl>() == 68
+        && std::mem::size_of::<QueryMenu>() == 44
+        && std::mem::size_of::<Control>() == 8
+        && std::mem::size_of::<Capability>() == 104
+);
+const QUERY_CONTROL: libc::c_ulong = 0xc0445624;
+const QUERY_MENU: libc::c_ulong = 0xc02c5625;
+const GET_CONTROL: libc::c_ulong = 0xc008561b;
+const SET_CONTROL: libc::c_ulong = 0xc008561c;
+const QUERY_CAP: libc::c_ulong = 0x80685600;
+fn open(path: &Path, write: bool) -> Result<File> {
+    Ok(OpenOptions::new()
+        .read(true)
+        .write(write)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?)
+}
+fn ioctl<T>(file: &File, request: libc::c_ulong, data: &mut T) -> std::io::Result<()> {
+    // SAFETY: callers pair each repr(C) Linux V4L2 ABI structure with its exact ioctl request.
+    if unsafe { libc::ioctl(file.as_raw_fd(), request, data as *mut T) } < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(&bytes[..bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len())])
+        .into_owned()
+}
+fn current(file: &File, id: u32) -> Result<i32> {
+    let mut c = Control { id, value: 0 };
+    ioctl(file, GET_CONTROL, &mut c)?;
+    Ok(c.value)
+}
+pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
+    let file = open(path, false)?;
+    let mut result = Vec::new();
+    let mut previous = 0;
+    for _ in 0..512 {
+        // SAFETY: zero is a valid initial representation for this integer/byte-array ABI.
+        let mut q: QueryControl = unsafe { std::mem::zeroed() };
+        q.id = previous | 0x80000000;
+        if let Err(e) = ioctl(&file, QUERY_CONTROL, &mut q) {
+            if e.raw_os_error() == Some(libc::EINVAL) {
+                return Ok(result);
+            }
+            return Err(e.into());
+        }
+        if q.id <= previous {
+            return Err(Error::Protocol(
+                "Camera returned a non-increasing control list".into(),
+            ));
+        }
+        previous = q.id;
+        if !matches!(q.kind, 1 | 2 | 3 | 9) || q.flags & 1 != 0 {
+            continue;
+        }
+        let mut menu = BTreeMap::new();
+        if matches!(q.kind, 3 | 9) {
+            if q.maximum as i64 - q.minimum as i64 > 4096 {
+                return Err(Error::Protocol("Camera menu exceeds size limits".into()));
+            }
+            for index in q.minimum..=q.maximum {
+                let mut m = QueryMenu {
+                    id: q.id,
+                    index: index as u32,
+                    name: [0; 32],
+                    reserved: 0,
+                };
+                match ioctl(&file, QUERY_MENU, &mut m) {
+                    Ok(()) => {
+                        let label = if q.kind == 9 {
+                            i64::from_ne_bytes(m.name[..8].try_into().expect("eight bytes"))
+                                .to_string()
+                        } else {
+                            text(&m.name)
+                        };
+                        menu.insert(index, label);
+                    }
+                    Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        result.push(CameraControl {
+            id: q.id,
+            name: text(&q.name),
+            kind: q.kind,
+            minimum: q.minimum,
+            maximum: q.maximum,
+            step: q.step,
+            default: q.default,
+            current: current(&file, q.id).ok(),
+            flags: q.flags,
+            menu,
+        });
+    }
+    Err(Error::Protocol(
+        "Camera control enumeration exceeded its limit".into(),
+    ))
+}
+pub fn find_node(device: &Device) -> Result<PathBuf> {
+    let entries = fs::read_dir("/sys/class/video4linux")
+        .map_err(|e| Error::Unavailable(format!("Video devices: {e}")))?;
+    let mut matches = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(resolved) = fs::canonicalize(entry.path().join("device")) else {
+            continue;
+        };
+        let Some(usb) = resolved
+            .ancestors()
+            .find(|p| p.join("idVendor").exists() && p.join("idProduct").exists())
+        else {
+            continue;
+        };
+        let vid = fs::read_to_string(usb.join("idVendor")).unwrap_or_default();
+        let pid = fs::read_to_string(usb.join("idProduct")).unwrap_or_default();
+        if format!("{}:{}", vid.trim(), pid.trim()) != device.usb_id {
+            continue;
+        }
+        let path = Path::new("/dev").join(entry.file_name());
+        let Ok(file) = open(&path, false) else {
+            continue;
+        };
+        // SAFETY: Capability contains only integers and byte arrays.
+        let mut cap: Capability = unsafe { std::mem::zeroed() };
+        if ioctl(&file, QUERY_CAP, &mut cap).is_err() {
+            continue;
+        }
+        let caps = if cap.capabilities & 0x80000000 != 0 {
+            cap.device_caps
+        } else {
+            cap.capabilities
+        };
+        if caps & 1 == 0 {
+            continue;
+        }
+        let serial = fs::read_to_string(usb.join("serial")).unwrap_or_default();
+        let serial = serial.trim();
+        let bus = text(&cap.bus);
+        let identity = if !serial.is_empty() && serial.chars().any(|c| c != '0') {
+            device.id.ends_with(&format!(":{serial}"))
+        } else if !bus.is_empty() {
+            device.id.ends_with(&format!(":{bus}"))
+        } else {
+            false
+        };
+        if identity {
+            matches.push(path);
+        }
+    }
+    match matches.len() {
+        1 => Ok(matches.remove(0)),
+        0 => Err(Error::Unavailable(
+            "No accessible capture node matches this camera's identity".into(),
+        )),
+        _ => Err(Error::Unavailable(
+            "Multiple capture nodes match this camera; select a unique interface".into(),
+        )),
+    }
+}
+pub fn set_control(path: &Path, id: u32, value: i32) -> Result<()> {
+    let live = controls(path)?;
+    let control = live
+        .iter()
+        .find(|c| c.id == id)
+        .ok_or_else(|| Error::Unavailable("Camera no longer exposes this control".into()))?;
+    control.validate_value(value)?;
+    let file = open(path, true)?;
+    let mut setting = Control { id, value };
+    ioctl(&file, SET_CONTROL, &mut setting)?;
+    if current(&file, id)? != value {
+        return Err(Error::Protocol(format!(
+            "{} readback did not match the requested value",
+            control.name
+        )));
+    }
+    Ok(())
+}
+pub fn apply(device: &Device, desired: &BTreeMap<u32, i32>) -> Result<ApplyReport> {
+    let path = find_node(device)?;
+    let mut report = ApplyReport {
+        device_id: device.id.clone(),
+        ..Default::default()
+    };
+    let mut requests: Vec<_> = desired.iter().collect();
+    requests.sort_by_key(|(id, _)| (![0x0098090c, 0x009a0901, 0x009a090c].contains(id), **id));
+    if requests.is_empty() {
+        report
+            .unavailable
+            .push("No camera controls have been changed in this profile.".into());
+    }
+    for (id, value) in requests {
+        let live = controls(&path)?;
+        let Some(control) = live.iter().find(|c| c.id == *id) else {
+            report
+                .errors
+                .push(format!("Control {id:08x} is no longer available"));
+            continue;
+        };
+        if control.current == Some(*value) {
+            report.applied.push(format!(
+                "{} already matches the saved setting",
+                control.name
+            ));
+            continue;
+        }
+        match set_control(&path, *id, *value) {
+            Ok(()) => report
+                .applied
+                .push(format!("{} (readback verified)", control.name)),
+            Err(e) => report.errors.push(e.to_string()),
+        }
+    }
+    Ok(report)
+}
