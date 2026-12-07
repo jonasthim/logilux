@@ -34,7 +34,7 @@ struct CachedArt {
     texture: egui::TextureHandle,
 }
 fn texture(ctx: &egui::Context, kind: &str, color: Option<Color32>) -> egui::TextureHandle {
-    let key = egui::Id::new(("device_art", kind, color.is_some()));
+    let key = egui::Id::unique(("device_art", kind, color.is_some()));
     if let Some(cached) = ctx.data(|d| d.get_temp::<CachedArt>(key))
         && cached.color == color
     {
@@ -112,11 +112,11 @@ mod tests {
             let color = Color32::from_rgb(180, 40, 230);
             let image = raster(kind, Some(color));
             assert!(
-                image.pixels.iter().any(|pixel| *pixel == color),
+                image.pixels().iter().any(|pixel| *pixel == color),
                 "{kind} lost selected lighting color"
             );
             assert!(
-                !image.pixels.iter().any(|pixel| *pixel == ACCENT),
+                !image.pixels().iter().any(|pixel| *pixel == ACCENT),
                 "old accent remains in recolored art"
             );
         }
