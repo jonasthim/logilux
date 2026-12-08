@@ -58,7 +58,7 @@ def serve():
 thread=threading.Thread(target=serve);thread.start()
 xvfb=subprocess.Popen(['Xvfb','-displayfd','1','-screen','0','1280x900x24','-nolisten','tcp'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);number=xvfb.stdout.readline().strip();assert number.isdigit()
 env=os.environ.copy();env['DISPLAY']=':'+number;env.pop('WAYLAND_DISPLAY',None);env['LIBGL_ALWAYS_SOFTWARE']='1'
-log=(qa/'ui-fixture.log').open('w');app=subprocess.Popen([str(root/'target/release/logilux'),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log)
+log=(qa/'ui-fixture.log').open('w');app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log)
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
 xc=xd.Display(env['DISPLAY']);xtst=ctypes.CDLL('libXtst.so.6');x11=ctypes.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p;x11.XFlush.argtypes=[ctypes.c_void_p]

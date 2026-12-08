@@ -83,7 +83,7 @@ def portable_archive(root, binary, out, version):
 def aur_recipe(out, version, archive):
     aur = out / 'aur'
     aur.mkdir(exist_ok=True)
-    dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon wayland libglvnd'.split()
+    dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon libxkbcommon-x11 wayland libglvnd'.split()
     optional = ['libpulse: audio inventory and volume', 'pipewire: live microphone processing',
                 'pipewire-pulse: virtual microphone routing']
     source = f'{URL}/releases/download/v{version}/{archive.name}'
@@ -141,7 +141,7 @@ Architecture: amd64
 Maintainer: Logilux contributors <logilux@users.noreply.github.com>
 Homepage: {URL}
 Installed-Size: {sum(p.stat().st_size for p in stage.rglob('*') if p.is_file()) // 1024}
-Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libxcursor1, libxi6, libxrandr2, libxcb1, libxkbcommon0, libwayland-client0, libegl1, libgl1
+Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libxcursor1, libxi6, libxrandr2, libxcb1, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libgl1
 Recommends: pulseaudio-utils, pipewire-bin
 Description: Native Rust Logitech device configuration for Linux
  Independent device manager with profiles, lighting and microphone processing.
@@ -163,7 +163,7 @@ URL: {URL}
 Source0: native.tar.gz
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libxkbcommon, wayland-libs, mesa-libEGL, mesa-libGL
+Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libX11-xcb, libxkbcommon, libxkbcommon-x11, wayland-libs, mesa-libEGL, mesa-libGL
 Recommends: pulseaudio-utils, pipewire-utils
 %description
 Independent Logitech device manager. Full device and DSP parity is in development.

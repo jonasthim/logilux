@@ -11,6 +11,8 @@ name: Release packages
       - 'scripts/*packages*'
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
+      - 'tests/native_ui.py'
+      - 'tests/release_ui.jsonl'
       - 'packaging/**'
       - 'docs/releases/**'
       - 'Cargo.toml'
@@ -73,6 +75,17 @@ jobs:
             libxcb-shape0-dev libxcb-xfixes0-dev python3 rpm desktop-file-utils \
             zsync squashfs-tools libfuse2
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Identify toolchain
+        id: rust
+        run: echo "version=$(rustc +stable --version | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+            target/release
+          key: linux-release-ubuntu22-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - name: Check, test and build
         run: |
           cargo +stable fmt --all --check

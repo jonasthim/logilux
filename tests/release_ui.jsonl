@@ -1,0 +1,5 @@
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"assert_text","contains":["Microphone","Equalizer"]}
+{"action":"click","x":601,"y":89}
+{"action":"assert_text","contains":["Signal cleanup","Noise gate","Limiter"]}
+{"action":"quit"}

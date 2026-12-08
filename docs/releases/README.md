@@ -17,7 +17,7 @@ Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
    publish its validated AUR recipe manually; assets are not rebuilt or replaced.
 
 A manual run without Publish is a build preview. Pull requests affecting
-packaging build and install packages without publication or AUR secrets.
+packaging build and install packages and exercise the GUI with synthetic devices and private IPC, without publication or AUR secrets.
 Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
 build/test/package/install steps must all pass first. The workflow creates a

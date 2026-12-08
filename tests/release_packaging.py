@@ -4,9 +4,11 @@ import importlib.util
 from pathlib import Path
 import tarfile
 import tempfile
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = re.search(r'^version = "([0-9.]+)"', (ROOT / 'Cargo.toml').read_text(), re.M)[1]
 SPEC = importlib.util.spec_from_file_location('release', ROOT / 'scripts/package-release.py')
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
@@ -14,10 +16,10 @@ SPEC.loader.exec_module(release)
 
 class Packaging(unittest.TestCase):
     def test_version_cannot_escape_paths_or_disagree_with_cargo(self):
-        for version in ('../bad', '0.6.0;echo bad', 'v0.6.0', '0.5.0', '0.6.0\n'):
+        for version in ('../bad', '0.6.0;echo bad', 'v0.6.0', '9999.0.0', VERSION + '\n'):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release.validate_version(ROOT, version)
-        self.assertEqual(release.validate_version(ROOT, '0.6.0'), '0.6.0')
+        self.assertEqual(release.validate_version(ROOT, VERSION), VERSION)
 
     def test_layout_and_archive_include_licenses_and_matching_source(self):
         with tempfile.TemporaryDirectory(prefix='logilux package ') as tmp:
@@ -33,19 +35,19 @@ class Packaging(unittest.TestCase):
                 self.assertGreater((stage / 'usr/share/doc/logilux' / name).stat().st_size, 0)
             unit = (stage / 'usr/lib/systemd/user/logilux.service').read_text()
             self.assertIn('ExecStart=/usr/bin/logilux daemon', unit)
-            archive = release.portable_archive(ROOT, binary, tmp, '0.6.0')
+            archive = release.portable_archive(ROOT, binary, tmp, VERSION)
             with tarfile.open(archive) as tar:
                 names = tar.getnames()
-                prefix = 'logilux-0.6.0-linux-x86_64/'
+                prefix = f'logilux-{VERSION}-linux-x86_64/'
                 self.assertIn(prefix + 'bin/logilux', names)
                 self.assertIn(prefix + 'Cargo.lock', names)
                 self.assertIn(prefix + 'src/main.rs', names)
                 self.assertFalse(any('/.analysis/' in name for name in names))
                 self.assertIn(prefix + 'scripts/install-user.sh', names)
-            aur = release.aur_recipe(tmp, '0.6.0', archive)
+            aur = release.aur_recipe(tmp, VERSION, archive)
             self.assertIn(release.sha256(archive), (aur / 'PKGBUILD').read_text())
             self.assertIn(release.sha256(archive), (aur / '.SRCINFO').read_text())
-            self.assertIn('pkgver = 0.6.0', (aur / '.SRCINFO').read_text())
+            self.assertIn(f'pkgver = {VERSION}', (aur / '.SRCINFO').read_text())
             self.assertIn('libpulse', (aur / 'PKGBUILD').read_text())
 
 
