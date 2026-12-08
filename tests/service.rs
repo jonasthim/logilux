@@ -225,13 +225,13 @@ fn voice_settings_survive_socket_save_duplicate_import_and_reopen_while_old_writ
                 .unwrap();
             ids.push(import_id);
         }
-        // Simulate v0.7.0 saving a profile that has no character field.
+        // A stale v0.8.0 client must not write through the current IPC guard.
         let Response::Snapshot(before) = client.request(Request::Snapshot).unwrap() else {
             panic!("snapshot");
         };
         let current = before.profiles.iter().find(|p| p.id == id).unwrap();
         let mut stale = serde_json::to_value(WireRequest {
-            version: 5,
+            version: 6,
             id: 8,
             request: Request::SaveProfile {
                 profile: current.clone(),

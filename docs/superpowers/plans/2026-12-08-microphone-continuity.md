@@ -54,15 +54,15 @@ README.md, docs/parity.md, docs/desktop-design.md, docs/progress.md.
 service validates saved profile/config before VoiceJob::restart. Remove the obsolete
 UI restart_after_stop queue; keep pending/error/retry guards and explicit Stop.
 
-- [ ] Failing actual-private-service and controller tests: restart success preserves
+- [x] Failing actual-private-service and controller tests: restart success preserves
   output; failed config/source preserves live state; direct restart request only,
   no intermediate Stop; errors retain restart indication and release pending state.
-- [ ] Run focused tests; expect failures, then implement the request/service/UI
+- [x] Run focused tests; expect failures, then implement the request/service/UI
   path and current-wire fixture. Add failure/idle/Stop interaction checks.
-- [ ] Native character sequence expects5Save/1Start/2Restart/1Stop/0Apply/0Macro;
+- [x] Native character sequence expects5Save/1Start/2Restart/1Stop/0Apply/0Macro;
   verify unchanged settings, explicit operation only and final Stopped status.
   Run profile/macro/recovery/full native matrix on current wire; expected GREEN.
-- [ ] Full/headless, optimized character/HP/limiter, strict Clippy/fmt pass. Update
+- [x] Full/headless, optimized character/HP/limiter, strict Clippy/fmt pass. Update
   user workflow, truthful verification and synthetic images; commit code/docs.
 
 ### Task 3: Integrated delivery

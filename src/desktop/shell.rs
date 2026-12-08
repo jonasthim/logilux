@@ -40,7 +40,6 @@ impl App {
             last_device: None,
             pending_apply: Default::default(),
             voice_saved_while_live: false,
-            restart_after_stop: None,
             mic_start_pending: false,
             notice_since: None,
             notice_key: None,
@@ -65,7 +64,6 @@ impl App {
         )
     }
     pub(super) fn stop_voice(&mut self) {
-        self.restart_after_stop = None;
         self.send(Request::StopMicrophone);
     }
     pub(super) fn restart_voice(&mut self) {
@@ -102,12 +100,11 @@ impl App {
             ));
             return;
         }
-        self.restart_after_stop = Some(Request::StartMicrophone {
+        self.send(Request::RestartMicrophone {
             source: self.microphone_selection.clone(),
             profile_id: profile.id,
             device_id,
         });
-        self.send(Request::StopMicrophone);
     }
     pub(super) fn current_device(&self) -> Option<crate::devices::Device> {
         self.editor.selected_device.as_ref().and_then(|id| {
@@ -315,9 +312,7 @@ impl App {
                         } else {
                             "Service unavailable"
                         });
-                        if (self.voice_running()
-                            || self.mic_start_pending
-                            || self.restart_after_stop.is_some())
+                        if (self.voice_running() || self.mic_start_pending)
                             && ui
                                 .button(
                                     RichText::new(if self.voice_running() {
@@ -1002,24 +997,18 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
     #[test]
-    fn restart_waits_for_stop_ack_and_uses_saved_profile() {
-        let (mut a, requests, events, _t) = app();
+    fn restart_uses_one_request_with_the_saved_profile() {
+        let (mut a, requests, _events, _t) = app();
         let id = a.editor.draft.as_ref().unwrap().id;
+        a.voice_saved_while_live = true;
         a.restart_voice();
-        assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
+        assert!(
+            matches!(requests.recv().unwrap(),Request::RestartMicrophone{
+            source,profile_id,device_id}
+            if source=="synthetic"&&profile_id==id&&device_id=="headset")
+        );
         assert!(requests.try_recv().is_err());
-        let mut stopped = a.editor.snapshot.clone();
-        stopped.voice.phase.clear();
-        events
-            .send(worker::Event {
-                request: Some(Request::StopMicrophone),
-                result: Ok(Response::Snapshot(Box::new(stopped))),
-            })
-            .unwrap();
-        a.receive();
-        assert!(matches!(requests.recv().unwrap(),Request::StartMicrophone{
-source,profile_id,device_id}
-if source=="synthetic"&&profile_id==id&&device_id=="headset"));
+        assert!(a.mic_start_pending && a.voice_saved_while_live);
     }
     #[test]
     fn dirty_or_missing_input_does_not_stop_a_running_microphone() {
@@ -1033,26 +1022,56 @@ if source=="synthetic"&&profile_id==id&&device_id=="headset"));
         assert!(requests.try_recv().is_err());
     }
     #[test]
-    fn failed_stop_never_starts_another_capture() {
-        let (mut a, requests, events, _t) = app();
-        a.restart_voice();
-        assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
-        events
-            .send(worker::Event {
-                request: Some(Request::StopMicrophone),
-                result: Err("stop failed".into()),
-            })
-            .unwrap();
-        a.receive();
-        assert!(requests.try_recv().is_err());
+    fn failed_or_wrong_restart_acknowledgement_keeps_live_state_and_allows_retry() {
+        for wrong_variant in [false, true] {
+            let (mut a, requests, events, _t) = app();
+            a.voice_saved_while_live = true;
+            a.restart_voice();
+            let request = requests.recv().unwrap();
+            assert!(matches!(request, Request::RestartMicrophone { .. }));
+            events
+                .send(worker::Event {
+                    request: Some(request),
+                    result: if wrong_variant {
+                        Ok(Response::Message("not a restart acknowledgement".into()))
+                    } else {
+                        Err("replacement failed".into())
+                    },
+                })
+                .unwrap();
+            a.receive();
+            assert!(a.voice_saved_while_live && !a.mic_start_pending);
+            assert_eq!(a.pending, 0);
+            assert_eq!(a.editor.snapshot.voice.phase, "Processing");
+            assert!(a.notice.as_ref().unwrap().1);
+            assert!(requests.try_recv().is_err());
+            a.restart_voice();
+            let retry = requests.recv().unwrap();
+            assert!(matches!(retry, Request::RestartMicrophone { .. }));
+            events
+                .send(worker::Event {
+                    request: Some(retry),
+                    result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+                })
+                .unwrap();
+            a.receive();
+            assert!(!a.mic_start_pending && !a.voice_saved_while_live);
+            assert!(!a.notice.as_ref().unwrap().1);
+        }
     }
     #[test]
     fn global_stop_cancels_pending_restart() {
         let (mut a, requests, events, _t) = app();
         a.restart_voice();
-        requests.recv().unwrap();
+        let restart = requests.recv().unwrap();
         a.stop_voice();
         assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
+        events
+            .send(worker::Event {
+                request: Some(restart),
+                result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+            })
+            .unwrap();
         let mut stopped = a.editor.snapshot.clone();
         stopped.voice.phase.clear();
         events
@@ -1063,6 +1082,8 @@ if source=="synthetic"&&profile_id==id&&device_id=="headset"));
             .unwrap();
         a.receive();
         assert!(requests.try_recv().is_err());
+        assert_eq!(a.pending, 0);
+        assert!(!a.mic_start_pending && !a.voice_running());
     }
     #[test]
     fn saving_voice_settings_never_queues_hardware_apply_or_automatic_capture() {

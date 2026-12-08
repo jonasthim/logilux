@@ -297,3 +297,14 @@ See the [focused acceptance](research/2026-12-08-microphone-continuity-acceptanc
 Character voices shipped in [0.8.0](https://github.com/jonasthim/logilux/releases/tag/v0.8.0):
 all nine downloaded assets match authored notes, source SHA, manifest and GitHub
 digests; the downloaded AppImage also passed the full49-command character flow.
+
+## Explicit service/UI restart and startup rejection verified
+
+Restart uses one current-wire7 operation and preserves the exported input.
+Actual private-service tests verify profile ownership, old capture reaping and
+invalid input/profile/device rejection. A launched-but-silent replacement
+reproduced a false success; a non-consuming full-frame readiness check now rejects
+it while the old capture continues. Global Stop, failure retry and unexpected
+responses are covered. Native49 character and26 retry/pending-Stop flows pass,
+plus69 profile/40 recovery/56 macro and221-command/80-image full matrix. Final
+whole-branch review and0.8.1 release acceptance remain.

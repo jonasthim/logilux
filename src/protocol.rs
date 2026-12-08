@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Snapshot {
@@ -84,6 +84,11 @@ pub enum Request {
     },
     CancelMacro,
     StartMicrophone {
+        source: String,
+        profile_id: Uuid,
+        device_id: String,
+    },
+    RestartMicrophone {
         source: String,
         profile_id: Uuid,
         device_id: String,

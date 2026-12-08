@@ -4,7 +4,7 @@ The native Rust desktop follows the project owner's supplied [design handoff](su
 
 The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar, 68 px global rail and 232 px device pane stay fixed while content panes scroll. Profiles and macros use a 300 px list pane. The theme uses near-black chrome, layered dark cards and a lime accent. Inter and JetBrains Mono fonts, original device SVGs and icons are bundled; runtime loading does not require a CDN.
 
-Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart waits for Stop acknowledgement; global Stop cancels a queued restart.
+Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart uses one acknowledged worker replacement and retains the exported input; a rejected replacement keeps the current stream available. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture.
 
 Profile selection in the title bar and Profiles list opens an editor. Selecting
 the same profile keeps its draft. Changing profiles with unsaved edits opens a

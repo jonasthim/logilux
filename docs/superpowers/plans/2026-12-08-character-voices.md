@@ -84,5 +84,5 @@ docs/1.0-readiness.md, Cargo.toml/Cargo.lock.
   verify frequency, bounded signal and cleanup after Stop/failure without physical input.
 - [x] Regenerate exact dependency notices; verify license declarations/provenance.
 - [x] Version 0.8.0, author notes, run full/headless/optimized/native/lint/package checks.
-- [ ] One fresh final review, one verified fix pass, CI, authorized merge/branch cleanup,
+- [x] One fresh final review, one verified fix pass, CI, authorized merge/branch cleanup,
   publish prerelease and verify actual assets. Continue the 1.0 quality loop afterward.

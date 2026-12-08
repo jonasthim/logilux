@@ -122,6 +122,28 @@ struct CaptureStream {
     errors: Option<JoinHandle<String>>,
 }
 impl CaptureStream {
+    fn wait_for_pcm(&mut self) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let cancelled = AtomicBool::new(false);
+        loop {
+            if self.capture.0.try_wait()?.is_some() {
+                return Err(Error::Unavailable(
+                    "Replacement microphone capture ended before producing audio".into(),
+                ));
+            }
+            ready(&self.reader, libc::POLLIN, &cancelled, deadline)?;
+            let mut available: libc::c_int = 0;
+            // SAFETY: FIONREAD writes one int for this live capture pipe. Peeking
+            // at its byte count preserves every PCM frame for the processor.
+            if unsafe { libc::ioctl(self.reader.as_raw_fd(), libc::FIONREAD, &mut available) } < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            if available >= 4 {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
     fn finish(&mut self) -> String {
         self.capture.stop();
         self.errors
@@ -391,7 +413,8 @@ impl VoiceJob {
         }
         let processor = VoiceStream::new(config)?;
         let input = selected_input(source)?;
-        let capture = CaptureStream::start(&input)?;
+        let mut capture = CaptureStream::start(&input)?;
+        capture.wait_for_pcm()?;
         let (reply, acknowledged) = mpsc::sync_channel(0);
         self.updates
             .try_send(Replacement {

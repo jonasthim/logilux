@@ -45,3 +45,37 @@ profile-deletion stop and the original Off/Giant virtual output check.
 The service and UI still need to invoke this restart API before the user workflow
 can claim continuity. Those boundaries, final review and package delivery follow
 in the same quality cycle. This is not physical speech or vendor-equivalence proof.
+
+## Service, startup readiness and native controls
+
+RestartMicrophone is now one explicit service request using the saved profile and
+selected input. IPC7 uses the existing version guard; profile/database schema5
+stays unchanged. Old-wire6 writes reject without dropping saved character/cleanup
+settings. The obsolete UI Stop→Start queue is removed. Rejected/wrong response
+variants retain live state and the retry indication; confirmed retry replaces an
+earlier error notice with the actual restart result. Global Stop remains available
+while the request is pending and does not enqueue another capture.
+
+The private real-service opt-in verifies output identity, old-child reaping,
+missing input/profile/device rejection and ownership transfer to the restarted
+profile. Deleting the original profile retains capture; deleting its replacement
+owner stops capture. No-job restarts reject. A private daemon-only capture wrapper
+then simulates a process that launches but produces no PCM. This reproduced an
+incorrect successful commit before the readiness check. Restart now waits up to
+one second for a full frame using FIONREAD without consuming bytes; unready/ended
+captures reject while the old stream continues. The stub and PATH adjustment
+exist only inside the private test daemon; no host environment or physical input
+is changed.
+
+The49-command character native flow now uses5Save/1Start/2Restart/1Stop. A separate
+26-command error/retry/pending-Stop flow verifies3Save/1Start/3Restart (one rejected)
+and1Stop, with no hardware Apply or macro playback. Held replies are released before
+slow OCR so real client deadlines are retained. Profile69/recovery40/macro56 flows
+pass on IPC7. The full221-command matrix and80 fresh synthetic images also pass,
+including the updated single-Restart sequence and both window sizes.
+
+Optimized DSP28 and optimized headless character10 tests pass. The desktop QA
+binary is copied to a dedicated path after the desktop build: headless integration
+tests otherwise replace Cargo's shared release executable. This is build ordering,
+not an application failure. Final whole-branch review and0.8.1 package verification
+remain before delivery;0.8.0 published notes retain their historical limitation.
