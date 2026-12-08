@@ -56,15 +56,15 @@ docs/images/wayland-2026-12-08/, docs/1.0-readiness.md, focused acceptance/progr
 **Interfaces:** Private wl-copy producer/wl-paste consumer; existing ImportProfile
 request in the synthetic server; current real service import tests stay authoritative.
 
-- [ ] Failing native check: copy UTF-8 profile/report data to the real clipboard,
+- [x] Failing native check: copy UTF-8 profile/report data to the real clipboard,
   paste external fresh-ID JSON into Import, assert the intended name/body and one
   import, zero Apply/RunMacro/Start/Restart. Exercise both window sizes/dialogs.
-- [ ] Implement only needed fixture clipboard/import support; fix any reproduced
+- [x] Implement only needed fixture clipboard/import support; fix any reproduced
   existing product defect separately with RED→GREEN before claiming acceptance.
-- [ ] Add CI Wayland dependencies and explicit native step/failure diagnostics.
+- [x] Add CI Wayland dependencies and explicit native step/failure diagnostics.
   Run meaningful Rust/full/headless/lint/package contracts when affected; all native
   X11 and Wayland gates pass. Update truthful docs/current synthetic images.
-- [ ] One fresh final review, one regression-tested fix pass, final CI and authorized
+- [x] One fresh final review, one regression-tested fix pass, final CI and authorized
   merge/branch cleanup. No release for test/docs-only changes; if product behavior
   changes, author patch notes/version and verify all published assets. Archive this
   plan ledger, remove only its workspace, continue the existing 1.0 goal.

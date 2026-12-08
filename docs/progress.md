@@ -1,3 +1,17 @@
+## Device read-status candidate
+
+Reproduced stale camera controls after an empty reply, cached proof after failed
+reads, wrong-target/duplicate hardware reply acceptance and mismatched Apply
+confirmation. Focused model/App regressions pass after targeted invalidation and
+reply validation. The new41-command native recovery sequence passes on both X11
+and private Weston Wayland: six reads, zero writes/capture, dirty draft retained.
+The221-command page matrix and213 headless tests pass. After the single final
+review fix pass and partial-identity regression,298 Rust tests pass; receiver metadata/canonical slots, adapter
+reply families and unexpected microphone Start retry have regression coverage. Current
+synthetic screenshots are refreshed under v0.8.2. Final review, hosted CI and
+0.8.2 published package acceptance remain. See the
+[focused record](research/2026-12-08-device-read-status-acceptance.md).
+
 ## Private Wayland reference baseline
 
 The unchanged0.8.1 desktop renders through native Wayland on owned Weston/Pixman.

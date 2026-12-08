@@ -295,6 +295,20 @@ self.page=Page::Catalogue;
             }
             return;
         };
+        if let Some(status) = self.readings.status(&device.id) {
+            ui.label(RichText::new(status).color(DANGER));
+            if self.readings.last_read(&device.id).is_some() {
+                ui.label(
+                    RichText::new(format!(
+                        "Last successful read: {}",
+                        self.readings.time_label(&device.id)
+                    ))
+                    .small()
+                    .color(MUTED),
+                );
+            }
+            ui.add_space(8.);
+        }
         if self.tab == DeviceTab::Overview {
             self.overview(ui, &device);
             return;

@@ -1209,4 +1209,347 @@ mod tests {
             "saved live edits require an explicit restart"
         );
     }
+    fn camera_device(id: &str) -> crate::devices::Device {
+        serde_json::from_value(serde_json::json!({"id":id,"model_id":"fixture","name":id,"kind":"CAMERA","usb_id":"046d:0893","hid_path":null,"capabilities":[],"status":"Detected","battery":null})).unwrap()
+    }
+    fn camera_reply(id: &str) -> Response {
+        Response::CameraControls {
+            device_id: id.into(),
+            controls: vec![crate::camera::CameraControl {
+                id: 0x00980900,
+                name: "Brightness".into(),
+                kind: 1,
+                minimum: 0,
+                maximum: 255,
+                step: 1,
+                default: 128,
+                current: Some(100),
+                flags: 0,
+                menu: Default::default(),
+            }],
+        }
+    }
+    #[test]
+    fn device_result_failed_camera_read_retires_only_its_observation_and_keeps_draft() {
+        let (mut a, _, events, _t) = app();
+        a.editor.snapshot.devices = vec![camera_device("camera"), camera_device("other")];
+        a.editor.draft.as_mut().unwrap().name = "Unsaved".into();
+        a.editor.dirty = true;
+        let draft = a.editor.draft.clone();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(100);
+        a.readings.observe(&camera_reply("camera"), at);
+        a.readings.observe(&camera_reply("other"), at);
+        events
+            .send(worker::Event {
+                request: Some(Request::CameraControls {
+                    device_id: "camera".into(),
+                }),
+                result: Err("Permission denied".into()),
+            })
+            .unwrap();
+        a.receive();
+        assert!(!a.readings.cameras.contains_key("camera"));
+        assert!(a.readings.status("camera").is_some());
+        assert_eq!(a.readings.last_read("camera"), Some(at));
+        assert_eq!(a.readings.cameras["other"].len(), 1);
+        assert_eq!(a.editor.draft, draft);
+        assert!(a.editor.dirty);
+        events
+            .send(worker::Event {
+                request: Some(Request::CameraControls {
+                    device_id: "camera".into(),
+                }),
+                result: Ok(camera_reply("camera")),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(a.readings.cameras["camera"].len(), 1);
+        assert!(a.readings.status("camera").is_none());
+        assert_eq!(a.editor.draft, draft);
+        assert!(a.editor.dirty);
+    }
+    #[test]
+    fn device_result_wrong_camera_target_or_variant_cannot_grant_proof() {
+        for response in [
+            camera_reply("unrelated"),
+            Response::Message("Wrong variant".into()),
+        ] {
+            let (mut a, _, events, _t) = app();
+            a.editor.snapshot.devices = vec![camera_device("camera")];
+            let at = std::time::SystemTime::now();
+            a.readings.observe(&camera_reply("camera"), at);
+            let draft = a.editor.draft.clone();
+            a.editor.dirty = true;
+            events
+                .send(worker::Event {
+                    request: Some(Request::CameraControls {
+                        device_id: "camera".into(),
+                    }),
+                    result: Ok(response),
+                })
+                .unwrap();
+            a.receive();
+            assert!(!a.readings.cameras.contains_key("unrelated"));
+            assert!(!a.readings.cameras.contains_key("camera"));
+            assert!(a.notice.as_ref().unwrap().1);
+            assert_eq!(a.editor.draft, draft);
+            assert!(a.editor.dirty);
+        }
+    }
+    fn receiver_entry(id: &str, parent: &str) -> crate::devices::registry::ProbedDevice {
+        serde_json::from_value(serde_json::json!({"device":{"id":id,"model_id":"fixture","name":id,"kind":"MOUSE","usb_id":"046d:ffff","hid_path":null,"capabilities":[],"status":"Detected","battery":null,"hidpp":{"index":1,"bluetooth":false,"reports":{"short":true,"long":true,"very_long":false},"parent_id":parent,"identity":id}},"state":{"battery":{"percent":74,"charging":false,"level":null}}})).unwrap()
+    }
+    #[test]
+    fn device_result_unrelated_or_duplicate_receiver_entries_are_rejected_atomically() {
+        for entries in [
+            vec![receiver_entry("foreign", "other-receiver")],
+            vec![
+                receiver_entry("new", "receiver"),
+                receiver_entry("new", "receiver"),
+            ],
+        ] {
+            let (mut a, _, events, _t) = app();
+            a.editor.snapshot.devices = vec![review_hidpp_source("receiver")];
+            a.readings.observe(
+                &Response::HidppStates(vec![
+                    receiver_entry("old", "receiver"),
+                    receiver_entry("sibling", "other-receiver"),
+                ]),
+                std::time::SystemTime::now(),
+            );
+            events
+                .send(worker::Event {
+                    request: Some(Request::ProbeDevice {
+                        device_id: "receiver".into(),
+                    }),
+                    result: Ok(Response::HidppStates(entries)),
+                })
+                .unwrap();
+            a.receive();
+            assert!(!a.readings.hidpp.contains_key("foreign"));
+            assert!(!a.readings.hidpp.contains_key("new"));
+            assert!(!a.readings.hidpp.contains_key("old"));
+            assert!(a.readings.hidpp.contains_key("sibling"));
+            assert!(a.notice.as_ref().unwrap().1);
+        }
+    }
+    #[test]
+    fn device_result_apply_for_other_device_cannot_clear_pending_settings() {
+        let (mut a, _, events, _t) = app();
+        let id = a.editor.draft.as_ref().unwrap().id;
+        a.pending_apply.insert((id, "headset".into()));
+        events
+            .send(worker::Event {
+                request: Some(Request::ApplyDevice {
+                    profile_id: id,
+                    device_id: "headset".into(),
+                }),
+                result: Ok(Response::Applied(crate::devices::ApplyReport {
+                    device_id: "other".into(),
+                    applied: vec!["Sidetone".into()],
+                    ..Default::default()
+                })),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.pending_apply.contains(&(id, "headset".into())));
+        assert!(a.notice.as_ref().unwrap().1);
+    }
+    fn review_hidpp_source(id: &str) -> crate::devices::Device {
+        let mut source = receiver_entry(id, "unused").device;
+        let address = source.hidpp.as_mut().unwrap();
+        address.parent_id = None;
+        address.index = 255;
+        address.identity = None;
+        source.kind = "RECEIVER".into();
+        source
+    }
+    #[test]
+    fn review_receiver_endpoint_ids_and_slots_must_be_canonical() {
+        use crate::devices::{
+            hidpp_controls::HidppState,
+            registry::{ProbedDevice, endpoint_device},
+        };
+        let source = review_hidpp_source("receiver");
+        let first_state = HidppState {
+            identity: Some("first".into()),
+            ..Default::default()
+        };
+        let first = ProbedDevice {
+            device: endpoint_device(&source, 1, &first_state),
+            state: first_state,
+        };
+        let second_state = HidppState {
+            identity: Some("second".into()),
+            ..Default::default()
+        };
+        let second = ProbedDevice {
+            device: endpoint_device(&source, 1, &second_state),
+            state: second_state,
+        };
+        let mut foreign = first.clone();
+        foreign.device.id = "unrelated-camera".into();
+        for entries in [vec![foreign], vec![first.clone(), second]] {
+            let (mut a, _, events, _t) = app();
+            a.editor.snapshot.devices = vec![source.clone()];
+            events
+                .send(worker::Event {
+                    request: Some(Request::ProbeDevice {
+                        device_id: "receiver".into(),
+                    }),
+                    result: Ok(Response::HidppStates(entries)),
+                })
+                .unwrap();
+            a.receive();
+            assert!(a.readings.hidpp.is_empty());
+            assert!(a.notice.as_ref().unwrap().1);
+        }
+        // A child target cannot authorize endpoints masquerading as its children.
+        let (mut a, _, events, _t) = app();
+        let nested = endpoint_device(&first.device, 1, &first.state);
+        a.editor.snapshot.devices = vec![first.device.clone()];
+        events
+            .send(worker::Event {
+                request: Some(Request::ProbeDevice {
+                    device_id: first.device.id.clone(),
+                }),
+                result: Ok(Response::HidppStates(vec![ProbedDevice {
+                    device: nested,
+                    state: first.state,
+                }])),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.readings.hidpp.is_empty());
+        assert!(a.notice.as_ref().unwrap().1);
+    }
+    #[test]
+    fn review_probe_replies_must_match_the_known_adapter_family() {
+        let mut mouse = review_hidpp_source("mouse");
+        mouse.kind = "MOUSE".into();
+        let mut centurion = review_hidpp_source("centurion");
+        centurion.usb_id = "046d:0af7".into();
+        centurion.kind = "HEADSET".into();
+        centurion.hidpp = None;
+        let headset=serde_json::from_value(serde_json::json!({"battery":74,"charging":false,"sidetone":40,"sleep_minutes":15,"diagnostics":[],"onboard_eq":null})).unwrap();
+        for (source, response) in [
+            (
+                mouse,
+                Response::HeadsetState {
+                    device_id: "mouse".into(),
+                    state: headset,
+                },
+            ),
+            (centurion, Response::HidppStates(vec![])),
+        ] {
+            let (mut a, _, events, _t) = app();
+            let id = source.id.clone();
+            a.editor.snapshot.devices = vec![source];
+            events
+                .send(worker::Event {
+                    request: Some(Request::ProbeDevice {
+                        device_id: id.clone(),
+                    }),
+                    result: Ok(response),
+                })
+                .unwrap();
+            a.receive();
+            assert!(a.readings.hidpp.is_empty() && a.readings.headsets.is_empty());
+            assert!(a.readings.last_read(&id).is_none());
+            assert!(a.notice.as_ref().unwrap().1);
+        }
+    }
+    #[test]
+    fn review_unexpected_start_reply_unlocks_start_and_allows_retry() {
+        let (mut a, requests, events, _t) = app();
+        a.editor.snapshot.voice = Default::default();
+        let profile_id = a.editor.draft.as_ref().unwrap().id;
+        let request = Request::StartMicrophone {
+            source: "synthetic".into(),
+            profile_id,
+            device_id: "headset".into(),
+        };
+        a.send(request.clone());
+        assert!(a.mic_start_pending);
+        requests.recv().unwrap();
+        events
+            .send(worker::Event {
+                request: Some(request.clone()),
+                result: Ok(camera_reply("headset")),
+            })
+            .unwrap();
+        a.receive();
+        assert!(
+            !a.mic_start_pending,
+            "Rejected Start reply must release its pending UI state"
+        );
+        assert!(a.notice.as_ref().unwrap().1);
+        assert!(a.readings.cameras.is_empty());
+        a.send(request);
+        assert!(matches!(
+            requests.recv().unwrap(),
+            Request::StartMicrophone { .. }
+        ));
+        assert!(a.mic_start_pending);
+    }
+    #[test]
+    fn review_canonical_root_child_and_empty_scans_are_accepted() {
+        use crate::devices::{
+            hidpp_controls::HidppState,
+            registry::{ProbedDevice, endpoint_device},
+        };
+        let source = review_hidpp_source("receiver");
+        let state = HidppState {
+            identity: Some("unit".into()),
+            ..Default::default()
+        };
+        let root = ProbedDevice {
+            device: endpoint_device(&source, 255, &state),
+            state: state.clone(),
+        };
+        let child = ProbedDevice {
+            device: endpoint_device(&source, 1, &state),
+            state,
+        };
+        for (target, entries, expected) in [
+            (
+                "receiver".to_owned(),
+                vec![root.clone()],
+                Some("receiver".to_owned()),
+            ),
+            (
+                "receiver".to_owned(),
+                vec![child.clone()],
+                Some(child.device.id.clone()),
+            ),
+            (
+                child.device.id.clone(),
+                vec![child.clone()],
+                Some(child.device.id.clone()),
+            ),
+            ("receiver".to_owned(), vec![], None),
+        ] {
+            let (mut a, requests, events, _t) = app();
+            a.editor.snapshot.devices = vec![source.clone(), child.device.clone()];
+            events
+                .send(worker::Event {
+                    request: Some(Request::ProbeDevice {
+                        device_id: target.clone(),
+                    }),
+                    result: Ok(Response::HidppStates(entries)),
+                })
+                .unwrap();
+            a.receive();
+            assert!(
+                !a.notice.as_ref().unwrap().1,
+                "target={target}, notice={:?}",
+                a.notice
+            );
+            assert!(a.readings.last_read(&target).is_some());
+            assert!(matches!(requests.try_recv().unwrap(), Request::Snapshot));
+            if let Some(expected) = expected {
+                assert!(a.readings.hidpp.contains_key(&expected));
+            }
+        }
+    }
 }

@@ -1,0 +1,480 @@
+//! Explicit hardware observations; snapshots can invalidate but never renew proof.
+use super::presentation::Feature;
+use crate::{
+    devices::Device,
+    protocol::{Request, Response},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+#[derive(Clone, PartialEq, Eq)]
+struct Connection {
+    usb_id: String,
+    hid_path: Option<PathBuf>,
+    address: Option<crate::devices::registry::HidppAddress>,
+}
+impl Connection {
+    fn compatible(&self, other: &Self) -> bool {
+        self.usb_id == other.usb_id
+            && self.hid_path == other.hid_path
+            && match (&self.address, &other.address) {
+                (None, None) => true,
+                (Some(a), Some(b)) => {
+                    a.index == b.index
+                        && a.bluetooth == b.bluetooth
+                        && a.reports == b.reports
+                        && a.parent_id == b.parent_id
+                        && a.identity
+                            .as_ref()
+                            .zip(b.identity.as_ref())
+                            .is_none_or(|(a, b)| a == b)
+                }
+                _ => false,
+            }
+    }
+    fn retain_known_identity(&mut self, previous: &Self) {
+        if self.compatible(previous)
+            && let (Some(current), Some(old)) = (&mut self.address, &previous.address)
+            && current.identity.is_none()
+        {
+            current.identity = old.identity.clone();
+        }
+    }
+}
+
+impl From<&Device> for Connection {
+    fn from(device: &Device) -> Self {
+        Self {
+            usb_id: device.usb_id.clone(),
+            hid_path: device.hid_path.clone(),
+            address: device.hidpp.clone(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Readings {
+    times: BTreeMap<String, SystemTime>,
+    connections: BTreeMap<String, Connection>,
+    parents: BTreeMap<String, String>,
+    issues: BTreeMap<String, &'static str>,
+    pub(super) proof: BTreeMap<String, BTreeSet<Feature>>,
+    pub hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
+    pub headsets: BTreeMap<String, crate::devices::centurion::HeadsetState>,
+    pub cameras: BTreeMap<String, Vec<crate::camera::CameraControl>>,
+}
+
+impl Readings {
+    fn scope(&self, id: &str) -> Vec<String> {
+        std::iter::once(id.to_owned())
+            .chain(
+                self.parents
+                    .iter()
+                    .filter(|(_, parent)| parent.as_str() == id)
+                    .map(|(child, _)| child.clone()),
+            )
+            .collect()
+    }
+    fn retire(&mut self, id: &str, reason: &'static str) {
+        self.proof.remove(id);
+        self.cameras.remove(id);
+        self.headsets.remove(id);
+        self.hidpp.remove(id);
+        self.issues.insert(id.into(), reason);
+    }
+    pub fn invalidate_read(&mut self, id: &str) {
+        for target in self.scope(id) {
+            self.retire(&target, "Read failed · read again");
+        }
+    }
+    pub fn status(&self, id: &str) -> Option<&'static str> {
+        self.issues.get(id).copied()
+    }
+    pub fn observe_for(&mut self, request: Option<&Request>, response: &Response, at: SystemTime) {
+        if let (
+            Some(Request::ProbeDevice { device_id } | Request::SetHostControl { device_id, .. }),
+            Response::HidppStates(entries),
+        ) = (request, response)
+        {
+            for previous in self.scope(device_id) {
+                if !entries.iter().any(|e| e.device.id == previous) {
+                    self.retire(
+                        &previous,
+                        "Receiver no longer reports this device · read again",
+                    );
+                }
+            }
+            self.times.insert(device_id.clone(), at);
+            self.issues.remove(device_id);
+        }
+        self.observe(response, at);
+    }
+    pub fn observe(&mut self, response: &Response, at: SystemTime) {
+        match response {
+            Response::HeadsetState { device_id, state } => {
+                self.issues.remove(device_id);
+                self.headsets.insert(device_id.clone(), state.clone());
+                let mut f = BTreeSet::from([Feature::Battery]);
+                if state.sidetone.is_some() {
+                    f.insert(Feature::Sidetone);
+                }
+                if state.sleep_minutes.is_some() {
+                    f.insert(Feature::Sleep);
+                }
+                if state.onboard_eq.is_some() {
+                    f.insert(Feature::OnboardEq);
+                }
+                self.times.insert(device_id.clone(), at);
+                self.proof.insert(device_id.clone(), f);
+            }
+            Response::CameraControls {
+                device_id,
+                controls,
+            } => {
+                self.cameras.insert(device_id.clone(), controls.clone());
+                self.times.insert(device_id.clone(), at);
+                self.issues.remove(device_id);
+                self.proof.insert(
+                    device_id.clone(),
+                    if controls.is_empty() {
+                        BTreeSet::new()
+                    } else {
+                        BTreeSet::from([Feature::Image])
+                    },
+                );
+            }
+            Response::HidppStates(entries) => {
+                for entry in entries {
+                    let id = &entry.device.id;
+                    self.issues.remove(id);
+                    let mut connection = Connection::from(&entry.device);
+                    if let Some(previous) = self.connections.get(id) {
+                        connection.retain_known_identity(previous);
+                    }
+                    self.connections.insert(id.clone(), connection);
+                    if let Some(parent) = entry
+                        .device
+                        .hidpp
+                        .as_ref()
+                        .and_then(|a| a.parent_id.as_ref())
+                    {
+                        self.parents.insert(id.clone(), parent.clone());
+                    } else {
+                        self.parents.remove(id);
+                    }
+                    let s = &entry.state;
+                    let mut f = BTreeSet::new();
+                    if s.identity.is_some() || s.name.is_some() {
+                        f.insert(Feature::Identity);
+                    }
+                    if s.battery.is_some() {
+                        f.insert(Feature::Battery);
+                    }
+                    if s.dpi.is_some() {
+                        f.insert(Feature::Dpi);
+                    }
+                    if s.report_rate.is_some() {
+                        f.insert(Feature::ReportRate);
+                    }
+                    if s.lighting.as_ref().is_some_and(|l| !l.zones.is_empty()) {
+                        f.insert(Feature::Lighting);
+                    }
+                    self.times.insert(id.clone(), at);
+                    self.proof.insert(id.clone(), f);
+                    self.hidpp.insert(id.clone(), s.clone());
+                }
+            }
+            Response::Snapshot(snapshot) => {
+                let mut connections: BTreeMap<_, _> = snapshot
+                    .devices
+                    .iter()
+                    .map(|d| (d.id.clone(), Connection::from(d)))
+                    .collect();
+                let read_ids: Vec<_> = self.times.keys().cloned().collect();
+                for id in read_ids {
+                    match connections.get(&id) {
+                        None => self.retire(&id, "Connection interrupted · read again"),
+                        Some(current)
+                            if self
+                                .connections
+                                .get(&id)
+                                .is_some_and(|old| !old.compatible(current)) =>
+                        {
+                            self.retire(&id, "Device connection changed · read again");
+                        }
+                        _ => {}
+                    }
+                }
+                for (id, current) in &mut connections {
+                    if let Some(previous) = self.connections.get(id) {
+                        current.retain_known_identity(previous);
+                    }
+                }
+                self.connections = connections;
+            }
+            _ => {}
+        }
+    }
+    pub fn last_read(&self, id: &str) -> Option<SystemTime> {
+        self.times.get(id).copied()
+    }
+    pub fn time_label(&self, id: &str) -> String {
+        let Some(time) = self.last_read(id) else {
+            return "Not read".into();
+        };
+        let seconds = time
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as libc::time_t;
+        let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+        // SAFETY: localtime_r receives valid independent input/output allocations.
+        let value = unsafe {
+            if libc::localtime_r(&seconds, tm.as_mut_ptr()).is_null() {
+                return "Read this session".into();
+            }
+            tm.assume_init()
+        };
+        format!(
+            "{:02}:{:02}:{:02}",
+            value.tm_hour, value.tm_min, value.tm_sec
+        )
+    }
+    pub fn verified(&self, id: &str, feature: Feature) -> bool {
+        self.proof.get(id).is_some_and(|p| p.contains(&feature))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        devices::{
+            hidpp::ReportSupport,
+            hidpp_controls::{Battery, HidppState},
+            registry::{HidppAddress, ProbedDevice},
+        },
+        protocol::Snapshot,
+    };
+    use std::{path::PathBuf, time::Duration};
+    fn device(id: &str, parent: Option<&str>) -> Device {
+        Device {
+            id: id.into(),
+            model_id: "synthetic".into(),
+            name: id.into(),
+            kind: "MOUSE".into(),
+            usb_id: "046d:ffff".into(),
+            hid_path: Some(PathBuf::from("/synthetic/hidraw1")),
+            capabilities: vec![],
+            status: "Detected".into(),
+            battery: None,
+            hidpp: Some(HidppAddress {
+                index: if parent.is_some() { 1 } else { 255 },
+                bluetooth: false,
+                reports: ReportSupport {
+                    short: true,
+                    long: true,
+                    very_long: false,
+                },
+                parent_id: parent.map(str::to_owned),
+                identity: Some(id.into()),
+            }),
+        }
+    }
+    fn response(devices: &[Device]) -> Response {
+        Response::HidppStates(
+            devices
+                .iter()
+                .cloned()
+                .map(|device| ProbedDevice {
+                    device,
+                    state: HidppState {
+                        battery: Some(Battery {
+                            percent: Some(74),
+                            charging: false,
+                            level: None,
+                        }),
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+        )
+    }
+    fn snapshot(devices: Vec<Device>) -> Response {
+        Response::Snapshot(Box::new(Snapshot {
+            devices,
+            ..Default::default()
+        }))
+    }
+    fn at(seconds: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(seconds)
+    }
+    #[test]
+    fn disappearance_and_reconnect_do_not_restore_old_observations() {
+        let d = device("mouse", None);
+        let mut r = Readings::default();
+        r.observe(&snapshot(vec![d.clone()]), at(50));
+        r.observe(&response(std::slice::from_ref(&d)), at(100));
+        r.observe(&snapshot(vec![]), at(200));
+        assert!(!r.verified("mouse", Feature::Battery));
+        assert!(!r.hidpp.contains_key("mouse"));
+        assert!(r.status("mouse").is_some());
+        assert_eq!(r.last_read("mouse"), Some(at(100)));
+        r.observe(&snapshot(vec![d.clone()]), at(300));
+        assert!(!r.verified("mouse", Feature::Battery));
+        assert!(!r.hidpp.contains_key("mouse"));
+        r.observe(&response(&[d]), at(400));
+        assert!(r.verified("mouse", Feature::Battery));
+        assert!(r.status("mouse").is_none());
+        assert_eq!(r.last_read("mouse"), Some(at(400)));
+    }
+    #[test]
+    fn changed_endpoint_retires_proof_but_battery_and_status_changes_do_not() {
+        let mut d = device("mouse", None);
+        let mut r = Readings::default();
+        r.observe(&snapshot(vec![d.clone()]), at(50));
+        r.observe(&response(std::slice::from_ref(&d)), at(100));
+        d.battery = Some(42);
+        d.status = "New descriptive status".into();
+        r.observe(&snapshot(vec![d.clone()]), at(200));
+        assert!(r.verified("mouse", Feature::Battery));
+        d.hid_path = Some(PathBuf::from("/synthetic/hidraw2"));
+        r.observe(&snapshot(vec![d]), at(300));
+        assert!(!r.verified("mouse", Feature::Battery));
+        assert!(!r.hidpp.contains_key("mouse"));
+        assert_eq!(r.last_read("mouse"), Some(at(100)));
+    }
+    #[test]
+    fn child_failure_isolated_but_receiver_failure_retires_all_its_children() {
+        let a = device("a", Some("receiver"));
+        let b = device("b", Some("receiver"));
+        let other = device("other", None);
+        let mut r = Readings::default();
+        r.observe(&response(&[a.clone(), b.clone(), other.clone()]), at(100));
+        r.invalidate_read("a");
+        assert!(!r.verified("a", Feature::Battery));
+        assert!(r.verified("b", Feature::Battery));
+        assert!(r.verified("other", Feature::Battery));
+        assert_eq!(r.last_read("a"), Some(at(100)));
+        r.observe(&response(&[a]), at(200));
+        r.invalidate_read("receiver");
+        assert!(!r.verified("a", Feature::Battery));
+        assert!(!r.verified("b", Feature::Battery));
+        assert!(r.verified("other", Feature::Battery));
+        assert!(!r.hidpp.contains_key("a"));
+        assert!(!r.hidpp.contains_key("b"));
+        r.observe(&response(&[b]), at(300));
+        assert!(r.verified("b", Feature::Battery));
+        assert!(r.status("b").is_none());
+        assert!(!r.verified("a", Feature::Battery));
+    }
+    #[test]
+    fn empty_receiver_scan_replaces_old_children_without_touching_another_receiver() {
+        let a = device("a", Some("receiver"));
+        let other = device("other", Some("elsewhere"));
+        let mut r = Readings::default();
+        r.observe(&response(&[a, other]), at(100));
+        r.observe_for(
+            Some(&Request::ProbeDevice {
+                device_id: "receiver".into(),
+            }),
+            &Response::HidppStates(vec![]),
+            at(200),
+        );
+        assert!(!r.verified("a", Feature::Battery));
+        assert!(!r.hidpp.contains_key("a"));
+        assert!(r.status("a").is_some());
+        assert!(r.verified("other", Feature::Battery));
+        assert_eq!(r.last_read("a"), Some(at(100)));
+        assert_eq!(r.last_read("receiver"), Some(at(200)));
+    }
+    #[test]
+    fn review_receiver_enrichment_loss_after_successful_rescan_is_not_a_replacement() {
+        use crate::devices::registry::{DeviceRegistry, endpoint_device};
+        let mut physical = device("receiver", None);
+        physical.kind = "RECEIVER".into();
+        physical.hidpp.as_mut().unwrap().identity = None;
+        let mut registry = DeviceRegistry::default();
+        let mut r = Readings::default();
+        r.observe(
+            &snapshot(registry.devices(std::slice::from_ref(&physical))),
+            at(50),
+        );
+        let request = Request::ProbeDevice {
+            device_id: physical.id.clone(),
+        };
+        for (index, kind, identity, time) in [
+            (255, "RECEIVER", "receiver-unit", 100),
+            (1, "MOUSE", "child-unit", 200),
+        ] {
+            let state = HidppState {
+                identity: Some(identity.into()),
+                kind: Some(kind.into()),
+                ..Default::default()
+            };
+            let entry = ProbedDevice {
+                device: endpoint_device(&physical, index, &state),
+                state,
+            };
+            registry.replace(&physical, vec![entry.clone()]);
+            r.observe_for(
+                Some(&request),
+                &Response::HidppStates(vec![entry]),
+                at(time),
+            );
+            assert!(r.status("receiver").is_none());
+            r.observe(
+                &snapshot(registry.devices(std::slice::from_ref(&physical))),
+                at(time + 1),
+            );
+            assert!(
+                r.status("receiver").is_none(),
+                "Losing optional receiver enrichment is not a changed connection"
+            );
+        }
+        // Missing optional metadata must not erase known identity for later conflict detection.
+        let mut changed = physical;
+        changed.hidpp.as_mut().unwrap().identity = Some("different-unit".into());
+        r.observe(&snapshot(vec![changed]), at(300));
+        assert!(r.status("receiver").is_some());
+    }
+    #[test]
+    fn partial_read_keeps_prior_identity_until_a_conflicting_snapshot_retires_its_values() {
+        use crate::devices::registry::endpoint_device;
+        let mut physical = device("root", None);
+        physical.hidpp.as_mut().unwrap().identity = None;
+        let mut r = Readings::default();
+        let request = Request::ProbeDevice {
+            device_id: "root".into(),
+        };
+        for (identity, battery, time) in [(Some("first-unit"), 74, 100), (None, 42, 200)] {
+            let state = HidppState {
+                identity: identity.map(str::to_owned),
+                battery: Some(Battery {
+                    percent: Some(battery),
+                    charging: false,
+                    level: None,
+                }),
+                ..Default::default()
+            };
+            let entry = ProbedDevice {
+                device: endpoint_device(&physical, 255, &state),
+                state,
+            };
+            r.observe_for(
+                Some(&request),
+                &Response::HidppStates(vec![entry]),
+                at(time),
+            );
+        }
+        assert_eq!(r.hidpp["root"].battery.as_ref().unwrap().percent, Some(42));
+        assert!(r.verified("root", Feature::Battery));
+        physical.hidpp.as_mut().unwrap().identity = Some("different-unit".into());
+        r.observe(&snapshot(vec![physical]), at(300));
+        assert!(!r.verified("root", Feature::Battery));
+        assert!(!r.hidpp.contains_key("root"));
+        assert!(r.status("root").is_some());
+        assert_eq!(r.last_read("root"), Some(at(200)));
+    }
+}

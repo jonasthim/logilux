@@ -224,6 +224,8 @@ try:
    snapshot['profiles'][0]['name']=command['name'];time.sleep(2.5)
   elif action=='fixture':
    snapshot.update(command['values']);time.sleep(2.5)
+  elif action=='camera_fixture':
+   controls[:]=[] if command['empty'] else json.loads((root/'tests/fixtures/ui-camera.json').read_text())
   elif action=='resize':w.configure(width=command['width'],height=command['height']);xc.sync()
   else:raise ValueError(action)
   time.sleep(.5);print(json.dumps({'action':action,'running':app.poll() is None,'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)

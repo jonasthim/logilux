@@ -59,3 +59,8 @@ that ignores SIGTERM, with both cases reproduced before the fix. A writable long
 `TMPDIR` also reproduced an AF_UNIX bind failure; the fixture now uses a short
 private `/tmp` runtime and guards socket setup as part of cleanup. Three cleanup
 tests cover those cases plus compositor/display startup failure.
+
+Delivery: [PR9](https://github.com/jonasthim/logilux/pull/9) merged as
+`bebb9825f4491921dcd60dc7c066519ec33afca2`. Final Rust CI48088307370/48088290408
+and package install/remove CI48088307420 passed. Both feature branches were
+deleted. No release was published for this test/docs-only change.

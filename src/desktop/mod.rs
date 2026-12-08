@@ -4,6 +4,7 @@ mod camera;
 mod catalogue;
 mod character_voice;
 mod device_controls;
+mod device_results;
 mod devices;
 mod graphs;
 mod headphones;
@@ -16,6 +17,7 @@ mod profile_copy;
 mod profile_recovery;
 mod profile_switch;
 mod profiles;
+mod readings;
 mod settings;
 mod shell;
 mod support_report;
@@ -193,6 +195,9 @@ impl App {
             }
             match event.result {
                 Err(error) => {
+                    if let Some(target) = device_results::read_target(event.request.as_ref()) {
+                        self.readings.invalidate_read(target);
+                    }
                     if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                         self.profile_switch_failed(profile, &error);
                         self.copy_failed(profile);
@@ -209,11 +214,13 @@ impl App {
                     self.notice = Some((error, true));
                 }
                 Ok(response) => {
-                    if matches!(event.request, Some(Request::RestartMicrophone { .. }))
-                        && !matches!(response, Response::Snapshot(_))
+                    if matches!(
+                        event.request,
+                        Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
+                    ) && !matches!(response, Response::Snapshot(_))
                     {
                         self.mic_start_pending = false;
-                        self.notice = Some(("The service returned an unexpected restart response. Check the microphone status and retry.".into(), true));
+                        self.notice = Some(("The service returned an unexpected microphone response. Check its status and retry.".into(), true));
                         continue;
                     }
                     if matches!(
@@ -227,6 +234,18 @@ impl App {
                             self.copy_failed(profile);
                         }
                         self.notice = Some((error.into(), true));
+                        continue;
+                    }
+                    if let Err(error) = device_results::validate_device_response(
+                        event.request.as_ref(),
+                        &response,
+                        &self.editor.snapshot,
+                    ) {
+                        if let Some(target) = device_results::read_target(event.request.as_ref()) {
+                            self.readings.invalidate_read(target);
+                        }
+                        self.notice = Some((error.into(), true));
+                        self.notice_since = Some(std::time::Instant::now());
                         continue;
                     }
                     self.connected = true;
@@ -260,8 +279,11 @@ impl App {
                             )
                         });
                     }
-                    self.readings
-                        .observe(&response, std::time::SystemTime::now());
+                    self.readings.observe_for(
+                        event.request.as_ref(),
+                        &response,
+                        std::time::SystemTime::now(),
+                    );
                     if event.request.is_some() {
                         self.notice_since = Some(std::time::Instant::now());
                     }
