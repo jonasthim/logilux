@@ -60,7 +60,10 @@ reject duplicate sessions; stopping one session
 cannot cancel another window's session. Session shutdown/consumer loss cancels its
 helper independently of the ordinary service request queue.
 
-The GUI's dedicated frame reader validates lengths/dimensions/session generation
+The GUI owns a cancellable Start RPC as well as a dedicated frame reader. Its
+overall Start deadline is5seconds including the RPC. A timed-out late response
+never connects. Ordinary client timeouts remain unchanged. The frame reader
+validates lengths/dimensions/session generation
 and updates one latest-frame slot, then requests repaint. Render an egui texture;
 never accumulate a frame queue. Frame transport is tight RGB8 with a versioned
 bounded header, sequence number and a bounded error/Stopped message. The service
@@ -82,7 +85,8 @@ unsupported colour layouts rather than rendering misleading colours.
 Bound input to4096pixels per axis,8,847,360pixels total and16MiB and checked decoded allocations to64MiB; cap the helper address space at512MiB; output preview at most
 1920x1080 RGB8. Validate arithmetic, even YUYV width, mapped buffer indices/lengths,
 bytesused, driver-adjusted dimensions and short/corrupt frames. Do not retain
-frames on disk. Existing preferences do not change during stream negotiation.
+frames on disk. Saved preferences and image-control values do not change during stream
+negotiation; capture format is temporary session configuration.
 
 Starting must produce a valid frame within5seconds. Data/capture stalls have a
 bounded timeout; Stop wakes poll/read operations, requests graceful cleanup then

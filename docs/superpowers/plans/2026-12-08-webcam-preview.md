@@ -89,10 +89,12 @@ native helper; tests inject scripted producers through Rust interfaces only.
 ### Task 3: Native preview controls, latest texture and recovery
 
 **Files:** new desktop/camera_preview.rs and preview_client.rs; desktop/{mod,shell,
-camera,presentation}.rs; tests/native_ui.py and webcam_preview_ui.py; CI/docs/images.
+camera,presentation}.rs; client.rs cancellation/deadline support; tests/native_ui.py and webcam_preview_ui.py; CI/docs/images.
 **Interfaces:** PreviewClient owns request generation/session, socket reader,
 one latest frame and state Off/Starting/Live/Stopping/Error. Widget Start sends
-StartCameraPreview; valid matching response starts reader. Stop uses frame channel.
+StartCameraPreview through its own cancellable RPC; valid matching response starts
+reader. The overall Start deadline is5seconds, including RPC; late responses cannot
+connect. Keep ordinary client behavior/timeouts unchanged. Stop uses frame channel.
 View reconciliation requires Page::Device + DeviceTab::Image + the camera actually
 present in Snapshot (do not use current_device's last-device fallback), matching
 identity, visible viewport and no close intent. Late replies/frames are ignored.
