@@ -1,3 +1,12 @@
+## Recovery loop — cycle 1 of 3
+
+Added local Export draft copy for unsaved profile settings, with a fresh importable
+identity, revision0 and no persistent override. Saved exports remain distinct.
+Six focused helper/desktop regressions pass: import beside original, settings
+preservation, Unicode name bounds, validation/size failures, stopped-worker export
+and delayed saved-export protection. Docs update with this cycle. Pre-1.0 schema
+and IPC changes are allowed; no migration machinery is being added for this work.
+
 ## 0.6.1 — safer profile editing
 
 Implemented native Save and switch / Discard and switch / Keep editing for

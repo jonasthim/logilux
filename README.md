@@ -64,6 +64,13 @@ are unsaved changes, choose **Save and switch**, **Discard and switch**, or
 validation errors, revision conflicts and service failures keep the draft open.
 If newer edits arrive during the save, those edits also remain open.
 
+Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
+when the service is unavailable. It creates a fresh recovery-profile identity
+so Import can restore it beside the original. **Export saved** exports the
+stored profile. Exports contain profile settings and macro references, not macro
+definitions; keep the JSON where you keep your own backups. Draft copies use the
+normal validation and 1 MiB import limit.
+
 Use **Make active** on Profiles to activate a saved profile. Hardware settings
 still use the separate **Apply to device** action.
 

@@ -10,6 +10,7 @@ mod macros;
 mod overview;
 mod palette;
 mod presentation;
+mod profile_recovery;
 mod profile_switch;
 mod profiles;
 mod settings;
@@ -70,6 +71,7 @@ struct App {
     json_open: bool,
     json_buffer: String,
     json_export: bool,
+    json_draft_copy: bool,
     delete_profile: Option<uuid::Uuid>,
     delete_macro: Option<uuid::Uuid>,
     dialog_focus: Option<uuid::Uuid>,
@@ -272,6 +274,9 @@ impl App {
                             self.send(Request::Snapshot);
                         }
                         Response::ProfileExport(json) => {
+                            if self.json_draft_copy {
+                                continue;
+                            }
                             self.json_buffer = json;
                             self.json_export = true;
                             self.json_open = true;

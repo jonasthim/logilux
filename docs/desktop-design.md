@@ -20,3 +20,10 @@ Device readings and their timestamps change only after an explicit read response
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
+
+Draft recovery exports serialize the current editor locally, without service
+access. Export draft copy uses a new profile identity, revision0 and no persistent
+override; Import restores a separate recovery profile. Export saved retains the
+stored-profile path. Both dialogs are read-only; a delayed saved-export response
+cannot replace a local draft backup. Invalid or oversized drafts preserve the
+previous buffer and edits.

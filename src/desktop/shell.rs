@@ -21,6 +21,7 @@ impl App {
             json_open: false,
             json_buffer: String::new(),
             json_export: false,
+            json_draft_copy: false,
             delete_profile: None,
             delete_macro: None,
             dialog_focus: None,

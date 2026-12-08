@@ -10,6 +10,7 @@ pub mod input;
 pub mod macros;
 pub mod model;
 pub mod protocol;
+pub mod recovery;
 pub mod service;
 pub mod store;
 pub mod view_model;

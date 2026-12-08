@@ -16,6 +16,7 @@ impl App {
                     if ui.button("Import").clicked() {
                         self.json_buffer.clear();
                         self.json_export = false;
+                        self.json_draft_copy = false;
                         self.json_open = true;
                     }
                     if ui
@@ -117,10 +118,17 @@ impl App {
                 });
             }
             if ui
-                .add_enabled(p.revision > 0, egui::Button::new("Export JSON"))
+                .add_enabled(p.revision > 0, egui::Button::new("Export saved"))
                 .clicked()
             {
+                self.json_draft_copy = false;
                 self.send(Request::ExportProfile { id: p.id });
+            }
+            if ui
+                .add_enabled(self.editor.dirty, egui::Button::new("Export draft copy"))
+                .clicked()
+            {
+                self.export_draft_copy();
             }
             if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
                 self.delete_profile = Some(p.id);
@@ -181,12 +189,14 @@ ui.label(RichText::new("Automatic switching by application is not connected yet.
             let r = egui::Modal::new(egui::Id::unique("profile_json")).show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 96.).min(680.));
                 ui.heading(if self.json_export {
-                    "Export profile"
+                    if self.json_draft_copy { "Export draft copy" } else { "Export saved profile" }
                 } else {
                     "Import profile"
                 });
                 ui.label(if self.json_export {
-                    "Copy this JSON for a portable backup of the saved profile."
+                    if self.json_draft_copy {
+                        "Contains your edited settings and assignments. Import creates a separate recovery profile."
+                    } else { "Copy this JSON for a portable backup of the saved profile." }
                 } else {
                     "Paste an exported profile. Existing IDs will not be overwritten."
                 });
