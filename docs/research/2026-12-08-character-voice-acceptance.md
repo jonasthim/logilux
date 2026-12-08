@@ -1,0 +1,52 @@
+# Character voice acceptance — 2026-12-08
+
+## Standalone DSP boundary
+
+The requested character processor has Off, Giant(-7 semitones), Chipmunk(+7),
+Robot(70 Hz ring modulation with retained carrier) and Radio(two-pole300 Hz
+high-pass/two-pole3200 Hz low-pass plus saturation). Pitch uses pinned MIT
+[pitch_shift2.1.0](https://docs.rs/pitch_shift/2.1.0/); effects are not vendor or
+person-identity models. This section verifies the standalone processor; live
+integration, persistence and UI acceptance must follow before availability claims.
+
+Eight tests cover exact Off bits (including signed zero/headroom), silence,
+finite bounded enabled output, pitch ratio within2%, same length, arbitrary-read
+agreement, Robot sidebands, Radio band attenuation and invalid-input transactional
+history. A sparse impulse after silence exposed invalid PCM in headless builds.
+
+## Numeric dependency correction
+
+Desktop builds inherited standard floating-point methods through dependency
+features. A headless build instead selected approximate micromath phase math:
+an independent zero-complex-bin probe returned a tiny magnitude and NaN phase,
+poisoning the later pitch stream. The app now explicitly enables num-complex/std
+in every build. The same probe returns(0,0), and the sparse-transient regression
+passes in normal and optimized headless builds. Invalid values are not masked.
+Headless DSP must remain an explicit CI gate, alongside desktop validation.
+
+## Optimized adapter measurement
+
+The actual application adapter processed2 seconds of mono48k/220Hz synthetic PCM
+in approximately17/18 ms for Giant/Chipmunk,0.8 ms for Robot and1.2 ms for Radio on
+this development host. Off took30 microseconds. The steady shifted tone measured
+147/330 positive crossings per second, consistent with146.83/329.63Hz targets.
+These are local CPU/algorithm measurements, not end-to-end microphone latency or
+speech quality evidence.
+
+The pitch adapter queues128 samples in addition to the library's896-sample
+algorithmic latency: nominal1024 samples/21.33ms. With an isolated impulse after
+silence, Giant/Chipmunk peak offsets were1079/1033 samples (22.5/21.5ms), with
+energy above1e-5 through1866/1887 samples. Spectral processing spreads transients;
+these peaks are not a universal delay guarantee. Robot adds no block buffering;
+Radio's measured peak offset was1 sample with a decaying filter tail.
+
+Finite streams can feed silence to drain buffered pitch/tail data. An explicit
+live Stop remains immediate and does not continue capturing to drain effects.
+Existing cleanup/server/device latency is additional. Off adds no stage delay.
+
+## Current validation
+
+All eight character tests pass in desktop, headless and optimized headless builds.
+The full Rust suite and strict Clippy pass. Dependency notices cover399 resolved
+crates, including all four newly resolved packages. The live chain and UI have
+not yet been wired at this checkpoint.

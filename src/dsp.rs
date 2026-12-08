@@ -1,5 +1,6 @@
 //! Rust audio processing. High-pass and default limiter have captured native comparisons.
 pub mod bluevoice;
+pub mod character;
 mod highpass;
 pub mod native_limiter;
 use crate::error::{Error, Result};

@@ -1,3 +1,16 @@
+## Requested character voices — DSP checkpoint
+
+Implemented standalone Off, Giant, Chipmunk, Robot and Radio processing in Rust.
+Eight tests verify audible pitch changes, sidebands/filtering, arbitrary reads,
+finite bounds, silence and transactional invalid PCM. An optimized/headless
+sparse transient exposed dependency feature-dependent phase math; explicit std
+math corrected the zero-bin NaN rather than hiding invalid output. The same
+regression passes in desktop and optimized headless builds. Actual adapter timing
+is faster than real time on this host; nominal pitch buffering adds21.3 ms.
+The [acceptance note](research/2026-12-08-character-voice-acceptance.md) records
+measurements and remaining integration/UI work. Full tests and strict Clippy
+pass; license notices cover399 crates. No character availability claim yet.
+
 ## 1.0 quality loop — review save races corrected
 
 The single independent branch review reproduced two Important races. Discard

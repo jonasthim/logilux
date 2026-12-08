@@ -32,12 +32,12 @@ Cargo.toml/Cargo.lock; docs/progress.md and acceptance note.
 CharacterProcessor::new(CharacterVoice), process(&mut [f32])->Result<()>.
 CharacterVoice::is_off() supports serde omission; processor rate fixed48000.
 
-- [ ] Write failing tests for Off exact bits, silence/finite bounds for each preset,
+- [x] Write failing tests for Off exact bits, silence/finite bounds for each preset,
   -7/+7 semitone ratio within2%, same length and arbitrary-chunk equivalence,
   Robot sidebands, Radio out-of-band attenuation and transactional invalid PCM.
-- [ ] Run focused tests; expect missing implementation/failing assertions.
-- [ ] Pin pitch_shift2.1.0, implement stateful adapter and bounded original effects.
-- [ ] Run focused/full tests and optimized measurement; expect tests pass and
+- [x] Run focused tests; expect missing implementation/failing assertions.
+- [x] Pin pitch_shift2.1.0, implement stateful adapter and bounded original effects.
+- [x] Run focused/full tests and optimized measurement; expect tests pass and
   throughput faster than real time. Record actual latency/tail and commit docs/code.
 
 ### Task 2: Persist and integrate safely
