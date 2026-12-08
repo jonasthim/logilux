@@ -209,6 +209,7 @@ def main():
         copy(ROOT / 'packaging/AppRun', appdir / 'AppRun', 0o755)
         (appdir / 'logilux.desktop').symlink_to('usr/share/applications/logilux.desktop')
         (appdir / 'logilux.svg').symlink_to('usr/share/icons/hicolor/scalable/apps/logilux.svg')
+        (appdir / '.DirIcon').symlink_to('logilux.png')
         archive = portable_archive(ROOT, args.binary, out, version)
         aur_recipe(out, version, archive)
     print(json.dumps({'version': version, 'archive': str(archive)}))
