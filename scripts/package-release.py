@@ -163,7 +163,7 @@ URL: {URL}
 Source0: native.tar.gz
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libX11-xcb, libxkbcommon, libxkbcommon-x11, wayland-libs, mesa-libEGL, mesa-libGL
+Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libX11-xcb, libxkbcommon, libxkbcommon-x11, libwayland-client.so.0()(64bit), mesa-libEGL, mesa-libGL
 Recommends: pulseaudio-utils, pipewire-utils
 %description
 Independent Logitech device manager. Full device and DSP parity is in development.
