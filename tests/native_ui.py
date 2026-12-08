@@ -8,11 +8,12 @@ import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,cs
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
 from native_text import find_text
+from native_session import NativeSession
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
 ctypes.CDLL("libXtst.so.6");ctypes.CDLL("libX11.so.6")
 from pathlib import Path
-root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='ui-state-',dir=qa));state.chmod(0o700)
+root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
 profile={'schema_version':5,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
@@ -60,14 +61,27 @@ def serve():
     else:raise RuntimeError('Disallowed fixture operation: '+op)
     c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
-thread=threading.Thread(target=serve);thread.start()
-xvfb=subprocess.Popen(['Xvfb','-displayfd','1','-screen','0','1280x900x24','-nolisten','tcp'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);number=xvfb.stdout.readline().strip();assert number.isdigit()
-env=os.environ.copy();env['DISPLAY']=':'+number;env.pop('WAYLAND_DISPLAY',None);env.pop('WAYLAND_SOCKET',None);env.pop('DBUS_SESSION_BUS_ADDRESS',None);env['XDG_RUNTIME_DIR']=str(state);env['XDG_SESSION_TYPE']='x11';env['LIBGL_ALWAYS_SOFTWARE']='1'
-log=(qa/'ui-fixture.log').open('w');app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log)
+thread=threading.Thread(target=serve,daemon=True);thread.start()
+session=app=log=None;completed=False
+backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
+def cleanup():
+ release_reply.set()
+ if app is not None:NativeSession.stop_process(app)
+ stop.set();thread.join(timeout=2);listener.close()
+ if session is not None:session.close()
+ if log is not None:log.close()
+ shutil.rmtree(state)
+ (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
+try:
+ session=NativeSession(qa,state,backend);session.start();env=session.app_env
+ log=(qa/'ui-fixture.log').open('w')
+ app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log,start_new_session=True)
+except BaseException:
+ cleanup();raise
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
-xc=xd.Display(env['DISPLAY']);xtst=ctypes.CDLL('libXtst.so.6');x11=ctypes.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p;x11.XFlush.argtypes=[ctypes.c_void_p]
-display=x11.XOpenDisplay(env['DISPLAY'].encode());xtst.XTestFakeMotionEvent.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_ulong];xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
+xc=xd.Display(session.display);xtst=ctypes.CDLL('libXtst.so.6');x11=ctypes.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p;x11.XFlush.argtypes=[ctypes.c_void_p]
+display=x11.XOpenDisplay(session.display.encode());xtst.XTestFakeMotionEvent.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_ulong];xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
 def key(names):
  codes=[xc.keysym_to_keycode(XK.string_to_keysym(n)) for n in names]
  assert all(codes),names
@@ -88,6 +102,7 @@ def read_text(path):
  subprocess.run([shutil.which('magick') or 'convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
  return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
 def clipboard_text():
+ if backend=='wayland':return session.clipboard_text()
  import select
  receiver=xc.screen().root.create_window(0,0,1,1,0,X.CopyFromParent,X.InputOnly,X.CopyFromParent)
  prop=xc.intern_atom('LOGILUX_QA_CLIPBOARD');selection=xc.intern_atom('CLIPBOARD')
@@ -105,12 +120,18 @@ def clipboard_text():
   raise AssertionError('Clipboard reply timed out')
  finally:receiver.destroy();xc.flush()
 def capture(name):
- subprocess.run(['import','-display',env['DISPLAY'],'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
+ # Weston renders its software pointer into the output; keep it off text before OCR.
+ if backend=='wayland':
+  xtst.XTestFakeMotionEvent(display,0,2,2,0);x11.XFlush(display);time.sleep(.1)
+ subprocess.run(['import','-display',session.display,'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
 try:
+ session.wait_client(app,qa/'ui-fixture.log')
  deadline=time.monotonic()+15;w=None
  while time.monotonic()<deadline:
   assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
-  w=next((window for window in xc.screen().root.query_tree().children if window.get_wm_name()=='Logilux' and window.get_attributes().map_state==X.IsViewable),None)
+  visible=[window for window in xc.screen().root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
+  if backend=='wayland':w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
+  else:w=next((window for window in visible if window.get_wm_name()=='Logilux'),None)
   if w is not None:break
   time.sleep(.1)
  assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
@@ -120,6 +141,8 @@ try:
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   if action=='quit':break
+  session.ensure_alive(app)
+  if action=='assert_backend':session.assert_backend(app,qa/'ui-fixture.log',command['backend']);continue
   if action=='capture':capture(command['path']);continue
   if action=='assert_ops':
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
@@ -191,5 +214,6 @@ try:
   else:raise ValueError(action)
   time.sleep(.5);print(json.dumps({'action':action,'running':app.poll() is None,'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
  assert not errors,errors
+ completed=True
 finally:
- release_reply.set();app.terminate();app.wait(timeout=3);stop.set();thread.join(timeout=2);listener.close();xvfb.terminate();xvfb.wait(timeout=3);log.close();(qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state)},indent=2))
+ cleanup()

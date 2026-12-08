@@ -1,3 +1,13 @@
+## Private Wayland reference baseline
+
+The unchanged0.8.1 desktop renders through native Wayland on owned Weston/Pixman.
+Actual draft/report clipboard reads and the40-command recovery flow pass at both
+sizes. Existing X11 recovery40/character49/input27/retry26 remain green. Failed
+compositor startup reaps the already-started display and closes descriptors.
+UTF-8 external paste/import and CI integration follow; this is reference Weston
+acceptance, not KWin/GNOME/physical hardware equivalence. See the
+[focused record](research/2026-12-08-wayland-acceptance.md).
+
 ## 0.8.1 published and downloaded artifacts verified
 
 The public prerelease at 635c7f6 passes final/main CI and clean package checks.

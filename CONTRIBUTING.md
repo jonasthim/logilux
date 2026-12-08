@@ -72,7 +72,22 @@ LOGILUX_UI_OUT="$PWD/target/recovery-loop-ui" python3 tests/native_ui.py < targe
 ```
 
 This is a40-command synthetic flow; it does not read or write your desktop
-clipboard. Wayland clipboard acceptance still needs a compositor-specific check.
+clipboard. To run it through an isolated native Wayland client, also install
+`weston`, `wl-clipboard` and `libegl1`, then run:
+
+```sh
+python3 tests/test_native_session.py
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-recovery-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
+python3 tests/wayland_clipboard_ui.py
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-ui" python3 tests/native_ui.py < target/wayland-ui/commands.jsonl
+```
+
+The helper owns Xvfb and a Weston X11/Pixman/kiosk compositor. Logilux connects
+only to its private Wayland socket, with `DISPLAY` absent; clipboard readers use
+that socket too. Requested Wayland mode fails if dependencies or native rendering
+are unavailable. `LOGILUX_WESTON_BINARY` can select an extracted local Weston
+wrapper; `LOGILUX_UI_BINARY` selects the desktop binary under test. Default mode
+remains X11. See the [acceptance boundaries](docs/research/2026-12-08-wayland-acceptance.md).
 
 The save-integrity sequence checks actual keyboard/button saves, clean and repeated
 shortcuts, a deliberately held response, newer edits, a failed write and modal

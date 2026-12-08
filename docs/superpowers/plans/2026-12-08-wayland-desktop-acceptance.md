@@ -37,15 +37,15 @@ LOGILUX_WESTON_BINARY optional local wrapper; owned session setup/cleanup; app e
 has private WAYLAND_DISPLAY/XDG_RUNTIME_DIR, no DISPLAY. Backend assertions use
 actual client protocol/first-frame and rendered content, not a mode variable.
 
-- [ ] Write a failing native sequence asserting a real Wayland backend and current
+- [x] Write a failing native sequence asserting a real Wayland backend and current
   rendered UI; run existing fixture and observe missing/unsupported backend proof.
-- [ ] Add owned Xvfb/Weston bootstrap with explicit X11 backend/Pixman/kiosk/no
+- [x] Add owned Xvfb/Weston bootstrap with explicit X11 backend/Pixman/kiosk/no
   user config. Wait for compositor/client readiness; adapt parent window lookup,
   input, captures/resize and clipboard reads to the actual private backend.
-- [ ] Run the existing recovery40 sequence on Wayland; actual profile/draft/report
+- [x] Run the existing recovery40 sequence on Wayland; actual profile/draft/report
   clipboard reads must succeed. Run existing X11 recovery/character/source/retry
   flows against the same helper; expected unchanged exact requests and no writes.
-- [ ] Exercise failed startup cleanup. Record compositor/tool versions, native
+- [x] Exercise failed startup cleanup. Record compositor/tool versions, native
   protocol/render evidence and remaining limits. Commit code/docs after GREEN.
 
 ### Task 2: UTF-8 paste, CI and bounded delivery
