@@ -22,6 +22,7 @@ impl App {
             json_buffer: String::new(),
             json_export: false,
             json_draft_copy: false,
+            support_report: None,
             delete_profile: None,
             delete_macro: None,
             dialog_focus: None,
@@ -774,7 +775,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
         egui::Area::new(egui::Id::unique("notice_toast"))
             .order(egui::Order::Foreground)
-            .anchor(egui::Align2::RIGHT_TOP, [-20., TITLE_BAR + 16.])
+            .anchor(egui::Align2::RIGHT_BOTTOM, [-20., -92.])
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(FLOAT)

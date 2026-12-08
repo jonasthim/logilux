@@ -4,7 +4,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
-| Native Linux desktop | Implemented | Rust egui/eframe, actual Xvfb render inspected; X11 tested, Wayland build enabled but compositor acceptance pending |
+| Native Linux desktop | Implemented, system clipboard verified on X11 | Rust egui/eframe, actual Xvfb render inspected; X11 tested, Wayland build enabled but compositor acceptance pending |
 | Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
 | Device discovery | Implemented | Sysfs HID discovery and stable composite identities; actual PRO X2/StreamCam detected |
 | Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |
@@ -17,6 +17,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Other headset adapters | Partial | Generic HID++2 battery/lighting where advertised; other headset controls and physical acceptance remain |
 | StreamCam image controls | Implemented, setters unverified on hardware | Native V4L2; 17 actual controls read; kernel ranges/menu holes/inactive flags respected; explicit write/readback path |
 | Camera capture/preview / HDR / EIS | Unfinished | No video captured during QA; capture and vendor-specific controls need implementation |
+| Shareable support diagnostics | Implemented | Local preview/copy with allowlisted version/count/model/USB/probe metadata;64-device bound; private strings and raw diagnostics excluded; stale status labelled |
 | Linux output audio volume | Implemented | Typed bounded pactl adapter, structured inventory parsing; host inventory read, no volume changes during QA |
 | Live playback/microphone DSP | Partial | Live Rust microphone pipeline with12 recovered PRO X2 presets, parametric EQ, stationary NR, gate, compressor, de-esser/de-popper and measured limiter through PipeWire; synthetic routes verified, playback unfinished |
 | Blue VO!CE / DTS / surround equivalence | In reconstruction | Exact APO binaries/protobuf schemas recovered; guarded synthetic native PCM baseline and bypass/HP/gate/limiter comparisons passed. Bypass and baseline repeat are byte-identical to their references. Rust first-order high-pass now matches all24,576 captured default enabled/disabled sample words. Default limiter also matches all24,576 captured output words, including overload and linked stereo gain. Twelve exact presets now drive functional independent Rust effects; complete chain equivalence and spatial playback remain unfinished; see the [measured reference](research/2026-12-07-native-dsp-reference.md) |

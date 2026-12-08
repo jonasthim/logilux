@@ -39,10 +39,10 @@ with each behavior change. Preserve published release notes and private preview.
 
 ### Cycle 3: Shareable diagnostics
 
-- [ ] Failing report tests: stable useful fields, redaction by construction,
+- [x] Failing report tests: stable useful fields, redaction by construction,
   disconnected/stale state and bounded output.
-- [ ] Add Settings preview/copy dialog and native interaction acceptance.
-- [ ] Focused tests, docs, screenshots and commit.
+- [x] Add Settings preview/copy dialog and native interaction acceptance.
+- [x] Focused tests, docs, screenshots and commit.
 
 ### Integration
 

@@ -16,6 +16,7 @@ mod profile_switch;
 mod profiles;
 mod settings;
 mod shell;
+mod support_report;
 mod theme;
 mod voice;
 mod voice_effects;
@@ -73,6 +74,7 @@ struct App {
     json_buffer: String,
     json_export: bool,
     json_draft_copy: bool,
+    support_report: Option<String>,
     delete_profile: Option<uuid::Uuid>,
     delete_macro: Option<uuid::Uuid>,
     dialog_focus: Option<uuid::Uuid>,
@@ -142,8 +144,16 @@ impl App {
             ));
         }
     }
+    fn modal_open(&self) -> bool {
+        self.profile_switch.is_some()
+            || self.support_report.is_some()
+            || self.json_open
+            || self.delete_profile.is_some()
+            || self.delete_macro.is_some()
+            || self.close_requested
+    }
     fn save(&mut self) {
-        if self.pending > 0 || self.copy_save.is_some() {
+        if self.pending > 0 || self.copy_save.is_some() || self.modal_open() {
             return;
         }
         if let Some(profile) = self.editor.draft.clone() {
@@ -365,7 +375,7 @@ impl eframe::App for App {
         {
             self.last_device = Some(d.clone());
         }
-        if self.profile_switch.is_none()
+        if !self.modal_open()
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
@@ -381,7 +391,7 @@ impl eframe::App for App {
                 self.save();
             }
         }
-        if self.profile_switch.is_none()
+        if !self.modal_open()
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K))
@@ -453,7 +463,9 @@ impl eframe::App for App {
                     });
             });
         self.toast(ui.ctx());
-        if self.profile_switch.is_some() {
+        if self.support_report.is_some() {
+            self.support_report_dialog(ui.ctx());
+        } else if self.profile_switch.is_some() {
             self.profile_switch_dialog(ui.ctx());
         } else {
             self.dialogs(ui.ctx());

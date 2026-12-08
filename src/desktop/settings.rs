@@ -218,6 +218,7 @@ ui.set_width(ui.available_width());
 ui.horizontal_wrapped(|ui|{
 ui.label(title("Diagnostics",14.));
 ui.label(mono(format!("{} interfaces · {} device definitions",self.editor.snapshot.devices.len(),self.catalogue_models.len()),10.5));
+if ui.button("Share diagnostics").clicked(){self.open_support_report();}
 if ui.button("Run again").clicked(){
 self.send(Request::Snapshot);
 }

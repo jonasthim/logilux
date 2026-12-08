@@ -1,3 +1,19 @@
+## Recovery loop — cycle 3 of 3 (0.7.0)
+
+Added reviewed, locally copied diagnostic reports with allowlisted metadata,
+64-device bounds and explicit stale-snapshot status. Six report/UI tests pass,
+including hostile names/paths/error strings and frozen preview behavior. A
+40-command synthetic native sequence verifies draft JSON through the actual
+clipboard, failed/successful edited-copy saves, support-report clipboard contents,
+both window sizes and zero activation/apply/capture requests.
+
+Native clipboard QA exposed disabled eframe OS clipboard support; it is now
+explicitly enabled, with395 resolved-crate license notices regenerated. X11
+clipboard reads prove actual copy behavior. Error notices were moved above the
+bottom dock after native QA showed them covering header retry controls. All QA
+uses a private runtime directory and isolated Xvfb clipboard. Pre-1.0 schema/IPC
+changes remain available; this loop needs no storage migration.
+
 ## Recovery loop — cycle 2 of 3
 
 Added Save edited copy with fresh identity and acknowledgement/content checking.

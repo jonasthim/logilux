@@ -34,3 +34,17 @@ the matching snapshot. The saved body must match the submitted copy before the
 editor can switch. Newer edits, different selection, changed/missing responses
 and failures keep the editor intact. Ctrl S does not queue a competing source
 write while a copy or another operation is pending.
+
+Settings offers Share diagnostics with a read-only JSON preview and explicit
+Copy/Refresh/Close actions. Preview data is frozen until Refresh; it comes from
+the last received service snapshot, not an active probe. An allowlist formatter
+includes only versions, counts, public catalogue names/IDs, validated USB IDs and
+HID++ field-presence flags, with a64-device limit. It excludes all profile/macro
+contents and personal names/paths/raw diagnostic text. Save/navigation shortcuts
+pause while data/report dialogs are open. Notices sit above the bottom dock so
+an error cannot cover header recovery actions.
+
+The native desktop enables eframe clipboard support. Actual X11 selection reads
+verify JSON/report copying; enabling a button alone is not clipboard acceptance.
+Wayland backend support is enabled but a real compositor clipboard check remains
+separate from the X11 synthetic acceptance.

@@ -83,6 +83,16 @@ still use the separate **Apply to device** action.
 
 Profile-switch confirmation with synthetic fixture data.
 
+## Sharing diagnostics
+
+Open **Settings → Share diagnostics** to review and copy a support report. It
+includes the application version, last-known service status, aggregate counts,
+public catalogue model names, USB vendor/product IDs and HID++ probe flags.
+It excludes profile/macro contents and names, personal device names, paths, audio
+node identities and raw error messages. Review it before sharing. Refresh report
+uses the latest received snapshot; disconnected data may be stale. Reports include
+up to 64 devices and clearly mark truncation. Copying does not upload anything.
+
 ## Device settings and microphone effects
 
 Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.

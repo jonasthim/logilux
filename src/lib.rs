@@ -13,5 +13,6 @@ pub mod protocol;
 pub mod recovery;
 pub mod service;
 pub mod store;
+pub mod support;
 pub mod view_model;
 pub mod voice;
