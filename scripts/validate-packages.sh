@@ -5,8 +5,10 @@ engine=${CONTAINER_ENGINE:-docker}
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 assets=$(realpath "${1:?release directory required}")
 for image in ubuntu:22.04 ubuntu:24.04; do
-  "$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" "$image" bash -ec '
+  "$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" "$image" bash -exc '
     export DEBIAN_FRONTEND=noninteractive
+    # Ubuntu container images exclude docs globally; retain our license notices.
+    echo "path-include=/usr/share/doc/logilux/*" > /etc/dpkg/dpkg.cfg.d/zz-logilux-docs
     apt-get update -qq
     apt-get install -y --no-install-recommends /packages/*.deb
     logilux --help
@@ -20,7 +22,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test ! -f /usr/bin/logilux
   '
 done
-"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" fedora:latest bash -ec '
+"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" fedora:latest bash -exc '
   dnf install -y /packages/*.rpm
   logilux --help
   dnf install -y python3-xlib ImageMagick tesseract tesseract-langpack-eng libXtst xorg-x11-server-Xvfb mesa-dri-drivers
@@ -29,7 +31,7 @@ done
   dnf remove -y logilux
   test ! -f /usr/bin/logilux
 '
-"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" archlinux:base bash -ec '
+"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" archlinux:base bash -exc '
   pacman -Syu --noconfirm --needed base-devel
   useradd -m builder
   mkdir /work
