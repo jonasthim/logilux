@@ -270,7 +270,7 @@ mod tests {
         let id = profile.id;
         *snapshot.profiles.iter_mut().find(|p| p.id == id).unwrap() = profile;
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::SaveProfile {
                     expected_revision: submitted.revision,
                     profile: submitted,
@@ -361,7 +361,7 @@ mod tests {
         app.resolve_profile_switch(Choice::Save);
         let profile = submitted(&requests);
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::SaveProfile {
                     expected_revision: profile.revision,
                     profile: profile.clone(),
@@ -531,7 +531,7 @@ mod tests {
             app.resolve_profile_switch(Choice::Save);
             let profile = submitted(&requests);
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::SaveProfile {
                         expected_revision: profile.revision,
                         profile: profile.clone(),

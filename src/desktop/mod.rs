@@ -99,6 +99,7 @@ struct App {
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
+    topology_pending: bool,
     preferences: presentation::Preferences,
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
@@ -193,7 +194,16 @@ impl App {
     }
     fn receive(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
-            let automatic = automatic::ticket(event.request.as_ref());
+            let (request, result) = match event {
+                worker::Event::Reply { request, result } => (request, result),
+                worker::Event::DevicesChanged(changes) => {
+                    self.topology_pending |=
+                        self.readings
+                            .topology_changed(&changes.paths, &changes.nodes, changes.all);
+                    continue;
+                }
+            };
+            let automatic = automatic::ticket(request.as_ref());
             if let Some(ticket) = &automatic {
                 if !self.automatic.owns(ticket) {
                     continue;
@@ -205,29 +215,29 @@ impl App {
                     continue;
                 }
             }
-            if event.request.is_some() {
+            if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
             }
-            match event.result {
+            match result {
                 Err(error) => {
                     if let Some(ticket) = &automatic {
                         self.automatic
                             .complete(ticket, false, std::time::Instant::now());
                     }
-                    if let Some(target) = device_results::read_target(event.request.as_ref()) {
+                    if let Some(target) = device_results::read_target(request.as_ref()) {
                         self.readings.failed(target, &error.message);
                     }
-                    if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                    if let Some(Request::SaveProfile { profile, .. }) = &request {
                         self.profile_switch_failed(profile, &error);
                         self.copy_failed(profile);
                     }
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
                     ) {
                         self.mic_start_pending = false;
                     }
-                    if event.request.is_none() || !error.reachable {
+                    if request.is_none() || !error.reachable {
                         self.connected = false;
                     }
                     self.upgrade = error.upgrade;
@@ -237,7 +247,7 @@ impl App {
                 }
                 Ok(response) => {
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
                     ) && !matches!(response, Response::Snapshot(_))
                     {
@@ -246,12 +256,12 @@ impl App {
                         continue;
                     }
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::SaveProfile { .. } | Request::SaveMacro { .. })
                     ) && !matches!(response, Response::Snapshot(_))
                     {
                         let error = "The service returned an unexpected save response. Your edits remain open.";
-                        if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                        if let Some(Request::SaveProfile { profile, .. }) = &request {
                             self.profile_switch_failed(profile, error);
                             self.copy_failed(profile);
                         }
@@ -259,11 +269,11 @@ impl App {
                         continue;
                     }
                     if let Err(error) = device_results::validate_device_response(
-                        event.request.as_ref(),
+                        request.as_ref(),
                         &response,
                         &self.editor.snapshot,
                     ) {
-                        if let Some(target) = device_results::read_target(event.request.as_ref()) {
+                        if let Some(target) = device_results::read_target(request.as_ref()) {
                             self.readings.failed(target, error);
                         }
                         if let Some(ticket) = &automatic {
@@ -277,7 +287,7 @@ impl App {
                     }
                     self.connected = true;
                     self.upgrade = None;
-                    if matches!(event.request, Some(Request::RestartMicrophone { .. }))
+                    if matches!(request, Some(Request::RestartMicrophone { .. }))
                         && let Response::Snapshot(snapshot) = &response
                     {
                         self.notice = Some(
@@ -293,7 +303,7 @@ impl App {
                             },
                         );
                     }
-                    if matches!(event.request, Some(Request::StopMicrophone))
+                    if matches!(request, Some(Request::StopMicrophone))
                         && let Response::Snapshot(snapshot) = &response
                     {
                         self.notice = Some(if let Some(error) = &snapshot.voice.error {
@@ -312,31 +322,32 @@ impl App {
                             .complete(ticket, true, std::time::Instant::now());
                     }
                     self.readings.observe_for(
-                        event.request.as_ref(),
+                        request.as_ref(),
                         &response,
                         std::time::SystemTime::now(),
                     );
-                    if event.request.is_some() && automatic.is_none() {
+                    if request.is_some() && automatic.is_none() {
                         self.notice_since = Some(std::time::Instant::now());
                     }
-                    if matches!(event.request, Some(Request::ImportProfile { .. })) {
+                    if matches!(request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
                     }
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
                     ) {
                         self.voice_saved_while_live = false;
                         self.mic_start_pending = false;
                     }
-                    if matches!(event.request, Some(Request::StopMicrophone)) {
+                    if matches!(request, Some(Request::StopMicrophone)) {
                         self.voice_saved_while_live = false;
                     }
                     match response {
                         Response::ServiceInfo(_) => {}
                         Response::Snapshot(snapshot) => {
+                            self.topology_pending = false;
                             let snapshot = *snapshot;
-                            if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                            if let Some(Request::SaveProfile { profile, .. }) = &request {
                                 let before = self
                                     .editor
                                     .snapshot
@@ -384,12 +395,12 @@ impl App {
                                         self.notice = Some((error.into(), true));
                                     }
                                 }
-                            } else if let Some(Request::DeleteProfile { id }) = &event.request {
+                            } else if let Some(Request::DeleteProfile { id }) = &request {
                                 self.editor.acknowledge_delete(*id, snapshot);
                             } else {
                                 self.editor.reconcile(snapshot);
                             }
-                            if let Some(Request::SaveMacro { definition }) = &event.request {
+                            if let Some(Request::SaveMacro { definition }) = &request {
                                 self.notice = Some(if self.macro_saved(definition) {
                                     ("Macro saved".into(), false)
                                 } else {
@@ -406,7 +417,7 @@ impl App {
                                     .find(|m| m.id == current.id)
                                     .cloned();
                             }
-                            if let Some(Request::DeleteMacro { id }) = &event.request
+                            if let Some(Request::DeleteMacro { id }) = &request
                                 && self.macro_draft.as_ref().is_some_and(|m| m.id == *id)
                             {
                                 self.macro_draft = None;
@@ -415,7 +426,7 @@ impl App {
                         }
                         Response::ProfileCreated(profile) => {
                             let message = format!("Created profile {}", profile.name);
-                            if let Some(Request::DuplicateProfile { id, .. }) = &event.request {
+                            if let Some(Request::DuplicateProfile { id, .. }) = &request {
                                 self.editor.acknowledge_created(*id, profile);
                             }
                             self.notice = Some((message, false));
@@ -435,7 +446,7 @@ impl App {
                                 && let Some(Request::ApplyDevice {
                                     profile_id,
                                     device_id,
-                                }) = &event.request
+                                }) = &request
                             {
                                 self.pending_apply.remove(&(*profile_id, device_id.clone()));
                             }
@@ -482,7 +493,7 @@ impl App {
         }
     }
     fn automatic_reads(&mut self, ctx: &egui::Context) {
-        if !self.connected {
+        if !self.connected || self.topology_pending {
             return;
         }
         let now = std::time::Instant::now();

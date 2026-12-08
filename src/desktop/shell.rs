@@ -42,6 +42,7 @@ impl App {
             voice_advanced: None,
             readings: Default::default(),
             automatic: Default::default(),
+            topology_pending: false,
             preferences,
             last_device: None,
             pending_apply: Default::default(),
@@ -928,7 +929,7 @@ mod tests {
         assert!(a.device_dock_visible());
         for errors in [vec!["one setting failed".into()], vec![]] {
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::ApplyDevice {
                         profile_id: id,
                         device_id: "headset".into(),
@@ -1013,7 +1014,7 @@ mod tests {
         saved.revision += 1;
         snapshot.profiles = vec![saved];
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
@@ -1085,7 +1086,7 @@ mod tests {
                 .into();
                 snapshot.voice.error = cleanup_error.clone();
                 events
-                    .send(worker::Event {
+                    .send(worker::Event::Reply {
                         request: Some(Request::StopMicrophone),
                         result: Ok(Response::Snapshot(Box::new(snapshot))),
                     })
@@ -1130,7 +1131,7 @@ mod tests {
             let request = requests.recv().unwrap();
             assert!(matches!(request, Request::RestartMicrophone { .. }));
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(request),
                     result: if wrong_variant {
                         Ok(Response::Message("not a restart acknowledgement".into()))
@@ -1149,7 +1150,7 @@ mod tests {
             let retry = requests.recv().unwrap();
             assert!(matches!(retry, Request::RestartMicrophone { .. }));
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(retry),
                     result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
                 })
@@ -1167,7 +1168,7 @@ mod tests {
         a.stop_voice();
         assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(restart),
                 result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
             })
@@ -1175,7 +1176,7 @@ mod tests {
         let mut stopped = a.editor.snapshot.clone();
         stopped.voice.phase.clear();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::StopMicrophone),
                 result: Ok(Response::Snapshot(Box::new(stopped))),
             })
@@ -1210,7 +1211,7 @@ mod tests {
         saved.revision += 1;
         snapshot.profiles = vec![saved];
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
@@ -1257,7 +1258,7 @@ mod tests {
         a.readings.observe(&camera_reply("camera"), at);
         a.readings.observe(&camera_reply("other"), at);
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::CameraControls {
                     device_id: "camera".into(),
                 }),
@@ -1272,7 +1273,7 @@ mod tests {
         assert_eq!(a.editor.draft, draft);
         assert!(a.editor.dirty);
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::CameraControls {
                     device_id: "camera".into(),
                 }),
@@ -1298,7 +1299,7 @@ mod tests {
             let draft = a.editor.draft.clone();
             a.editor.dirty = true;
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::CameraControls {
                         device_id: "camera".into(),
                     }),
@@ -1335,7 +1336,7 @@ mod tests {
                 std::time::SystemTime::now(),
             );
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::ProbeDevice {
                         device_id: "receiver".into(),
                     }),
@@ -1356,7 +1357,7 @@ mod tests {
         let id = a.editor.draft.as_ref().unwrap().id;
         a.pending_apply.insert((id, "headset".into()));
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::ApplyDevice {
                     profile_id: id,
                     device_id: "headset".into(),
@@ -1410,7 +1411,7 @@ mod tests {
             let (mut a, _, events, _t) = app();
             a.editor.snapshot.devices = vec![source.clone()];
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::ProbeDevice {
                         device_id: "receiver".into(),
                     }),
@@ -1426,7 +1427,7 @@ mod tests {
         let nested = endpoint_device(&first.device, 1, &first.state);
         a.editor.snapshot.devices = vec![first.device.clone()];
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::ProbeDevice {
                     device_id: first.device.id.clone(),
                 }),
@@ -1463,7 +1464,7 @@ mod tests {
             let id = source.id.clone();
             a.editor.snapshot.devices = vec![source];
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::ProbeDevice {
                         device_id: id.clone(),
                     }),
@@ -1490,7 +1491,7 @@ mod tests {
         assert!(a.mic_start_pending);
         requests.recv().unwrap();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request.clone()),
                 result: Ok(camera_reply("headset")),
             })
@@ -1549,7 +1550,7 @@ mod tests {
             let (mut a, requests, events, _t) = app();
             a.editor.snapshot.devices = vec![source.clone(), child.device.clone()];
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::ProbeDevice {
                         device_id: target.clone(),
                     }),
@@ -1587,7 +1588,7 @@ mod tests {
             can_restart: true,
         };
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: None,
                 result: Err(Error::Upgrade(Box::new(notice)).into()),
             })
@@ -1599,7 +1600,7 @@ mod tests {
         assert_eq!(a.editor.draft, draft);
         let snapshot = a.editor.snapshot.clone();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::Snapshot),
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
@@ -1614,7 +1615,7 @@ mod tests {
         let (mut a, _, events, _t) = app();
         a.connected = true;
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::ProbeDevice {
                     device_id: "headset".into(),
                 }),
@@ -1636,7 +1637,7 @@ mod tests {
         let mut snapshot = a.editor.snapshot.clone();
         snapshot.devices = vec![camera_device("camera")];
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: None,
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
@@ -1652,7 +1653,7 @@ mod tests {
             matches!(&request,Request::AutomaticReadDevice{device_id,..} if device_id=="camera")
         );
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Ok(camera_reply("camera")),
             })
@@ -1671,7 +1672,7 @@ mod tests {
         let mut snapshot = a.editor.snapshot.clone();
         snapshot.devices = vec![camera_device("camera")];
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: None,
                 result: Ok(Response::Snapshot(Box::new(snapshot.clone()))),
             })
@@ -1683,14 +1684,14 @@ mod tests {
         disconnected.devices.clear();
         for snapshot in [disconnected, snapshot] {
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: None,
                     result: Ok(Response::Snapshot(Box::new(snapshot))),
                 })
                 .unwrap();
         }
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(old.clone()),
                 result: Ok(camera_reply("camera")),
             })
@@ -1704,7 +1705,7 @@ mod tests {
             automatic::ticket(Some(&fresh))
         );
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(old),
                 result: Ok(camera_reply("camera")),
             })
@@ -1716,7 +1717,7 @@ mod tests {
         );
         assert!(!a.readings.cameras.contains_key("camera"));
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(fresh),
                 result: Ok(camera_reply("camera")),
             })
@@ -1735,7 +1736,7 @@ mod tests {
         unsupported.usb_id = "046d:ffff".into();
         snapshot.devices.push(unsupported);
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: None,
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
@@ -1751,7 +1752,7 @@ mod tests {
             matches!(&request,Request::AutomaticReadDevice{device_id,..} if device_id=="camera")
         );
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Ok(camera_reply("camera")),
             })
@@ -1766,7 +1767,7 @@ mod tests {
         let mut snapshot = a.editor.snapshot.clone();
         snapshot.devices = vec![camera_device("camera")];
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: None,
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
@@ -1776,7 +1777,7 @@ mod tests {
         a.automatic_reads(&egui::Context::default());
         let request = requests.try_recv().unwrap();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Err(Error::Remote {
                     kind: "permission".into(),
@@ -1793,5 +1794,53 @@ mod tests {
         assert!(!a.readings.cameras.contains_key("camera"));
         assert!(a.connected);
         assert_eq!(a.notice.as_ref().unwrap().0, "Previous manual feedback");
+    }
+    #[test]
+    fn coalesced_hotplug_waits_for_discovery_then_rereads_an_unchanged_camera_identity() {
+        let (mut a, requests, events, _t) = app();
+        let mut camera = camera_device("046d:086b:usb-path:abcd:devices/pci/usb1/1-2");
+        camera.usb_id = "046d:086b".into();
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.devices = vec![camera.clone()];
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot.clone()))),
+            })
+            .unwrap();
+        a.receive();
+        a.readings.observe(
+            &Response::CameraControls {
+                device_id: camera.id.clone(),
+                controls: vec![],
+            },
+            std::time::SystemTime::now(),
+        );
+        a.automatic_reads(&egui::Context::default());
+        assert!(requests.try_recv().is_err());
+        events
+            .send(worker::Event::DevicesChanged(worker::TopologyChanges {
+                paths: vec!["/sys/devices/pci/usb1/1-2".into()],
+                ..Default::default()
+            }))
+            .unwrap();
+        a.receive();
+        assert!(!a.readings.cameras.contains_key(&camera.id));
+        a.automatic_reads(&egui::Context::default());
+        assert!(
+            requests.try_recv().is_err(),
+            "wait for the debounced discovery snapshot"
+        );
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        a.automatic_reads(&egui::Context::default());
+        assert!(
+            matches!(requests.try_recv(),Ok(Request::AutomaticReadDevice{device_id,..}) if device_id==camera.id)
+        );
     }
 }

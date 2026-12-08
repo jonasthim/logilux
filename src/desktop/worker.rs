@@ -20,9 +20,58 @@ use std::{
     },
     time::{Duration, Instant},
 };
-pub struct Event {
-    pub request: Option<Request>,
-    pub result: std::result::Result<Response, Failure>,
+#[derive(Debug)]
+// Replies already occupied this size before adding the rare topology event.
+// Keep the serial worker's hot reply path free of an extra allocation.
+#[allow(clippy::large_enum_variant)]
+pub(super) enum Event {
+    Reply {
+        request: Option<Request>,
+        result: std::result::Result<Response, Failure>,
+    },
+    DevicesChanged(TopologyChanges),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DeviceChange {
+    node: Option<PathBuf>,
+    path: PathBuf,
+}
+#[derive(Default, Debug)]
+pub(super) struct TopologyChanges {
+    pub paths: Vec<PathBuf>,
+    pub nodes: Vec<PathBuf>,
+    pub all: bool,
+}
+impl TopologyChanges {
+    fn add(&mut self, change: DeviceChange) {
+        if self.all {
+            return;
+        }
+        let additional = usize::from(!self.paths.contains(&change.path))
+            + usize::from(
+                change
+                    .node
+                    .as_ref()
+                    .is_some_and(|node| !self.nodes.contains(node)),
+            );
+        if self.paths.len() + self.nodes.len() + additional > 128 {
+            self.paths.clear();
+            self.nodes.clear();
+            self.all = true;
+            return;
+        }
+        if !self.paths.contains(&change.path) {
+            self.paths.push(change.path);
+        }
+        if let Some(node) = change.node
+            && !self.nodes.contains(&node)
+        {
+            self.nodes.push(node);
+        }
+    }
+    fn empty(&self) -> bool {
+        !self.all && self.paths.is_empty() && self.nodes.is_empty()
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Failure {
@@ -173,7 +222,7 @@ pub(super) fn spawn(
 }
 trait DeviceMonitor {
     fn fd(&self) -> RawFd;
-    fn drain(&mut self) -> io::Result<bool>;
+    fn drain(&mut self) -> io::Result<Vec<DeviceChange>>;
 }
 fn run_worker<M: DeviceMonitor>(
     rx: Receiver<Request>,
@@ -188,7 +237,7 @@ fn run_worker<M: DeviceMonitor>(
                 request: &mut dyn FnMut(Request) -> Result<Response, Failure>| {
         let result = request(pending.clone().unwrap_or(Request::Snapshot));
         let alive = out
-            .send(Event {
+            .send(Event::Reply {
                 request: pending,
                 result,
             })
@@ -201,6 +250,7 @@ fn run_worker<M: DeviceMonitor>(
     }
     let mut next_status = Instant::now() + interval;
     let mut pending = hotplug::Debounce::default();
+    let mut topology = TopologyChanges::default();
     loop {
         // User commands take priority; there is never a separate event thread
         // racing the UI worker's request ordering.
@@ -226,6 +276,15 @@ fn run_worker<M: DeviceMonitor>(
         }
         let now = Instant::now();
         if pending.take_due(now) || now >= next_status {
+            if !topology.empty() {
+                if out
+                    .send(Event::DevicesChanged(std::mem::take(&mut topology)))
+                    .is_err()
+                {
+                    return;
+                }
+                repaint();
+            }
             if !send(None, &mut request) {
                 return;
             }
@@ -275,11 +334,20 @@ fn run_worker<M: DeviceMonitor>(
                 monitor.as_mut().expect("polled live monitor").drain()
             };
             match changed {
-                Ok(true) => pending.changed(Instant::now()),
-                Ok(false) => {}
+                Ok(changes) if !changes.is_empty() => {
+                    for change in changes {
+                        topology.add(change);
+                    }
+                    pending.changed(Instant::now());
+                }
+                Ok(_) => {}
                 Err(error) => {
                     eprintln!("Device events stopped; using periodic discovery: {error}");
                     monitor = None;
+                    topology = TopologyChanges {
+                        all: true,
+                        ..Default::default()
+                    };
                     next_status = Instant::now();
                 }
             }
@@ -305,15 +373,18 @@ mod tests {
         fn fd(&self) -> RawFd {
             self.0.as_raw_fd()
         }
-        fn drain(&mut self) -> io::Result<bool> {
-            let mut changed = false;
+        fn drain(&mut self) -> io::Result<Vec<DeviceChange>> {
+            let mut changed = Vec::new();
             loop {
                 let mut byte = [0];
                 match self.0.recv(&mut byte) {
                     Ok(_) if byte[0] == 255 => {
                         return Err(io::Error::other("monitor disconnected"));
                     }
-                    Ok(_) => changed = true,
+                    Ok(_) => changed.push(DeviceChange {
+                        node: Some("/dev/fixture".into()),
+                        path: "/sys/fixture".into(),
+                    }),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(changed),
                     Err(e) => return Err(e),
                 }
@@ -358,10 +429,18 @@ mod tests {
         for _ in 0..20 {
             trigger.send(&[1]).unwrap();
         }
+        let changed = events.recv_timeout(Duration::from_secs(1));
         let event = events.recv_timeout(Duration::from_secs(1));
         drop(tx);
         join.join().unwrap();
-        assert!(event.is_ok(), "hotplug did not wake the worker");
+        assert!(
+            matches!(changed, Ok(Event::DevicesChanged(_))),
+            "missing topology invalidation"
+        );
+        assert!(
+            matches!(event, Ok(Event::Reply { .. })),
+            "hotplug did not wake the worker"
+        );
         assert!(start.elapsed() < Duration::from_secs(1));
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 2, "event burst made redundant requests");
@@ -388,6 +467,7 @@ mod tests {
     fn monitor_failure_retains_periodic_discovery_and_manual_requests() {
         let (tx, events, trigger, join, _calls) = fixture(Duration::from_millis(100));
         trigger.send(&[255]).unwrap();
+        let invalidated = events.recv_timeout(Duration::from_secs(1));
         let fallback = events.recv_timeout(Duration::from_secs(1));
         let periodic = events.recv_timeout(Duration::from_secs(1));
         tx.send(Request::StopMicrophone).unwrap();
@@ -395,7 +475,13 @@ mod tests {
         let mut command_seen = false;
         while Instant::now() < deadline {
             if let Ok(event) = events.recv_timeout(Duration::from_millis(100))
-                && matches!(event.request, Some(Request::StopMicrophone))
+                && matches!(
+                    event,
+                    Event::Reply {
+                        request: Some(Request::StopMicrophone),
+                        ..
+                    }
+                )
             {
                 command_seen = true;
                 break;
@@ -403,7 +489,35 @@ mod tests {
         }
         drop(tx);
         join.join().unwrap();
-        assert!(fallback.is_ok() && periodic.is_ok());
+        assert!(matches!(
+            invalidated,
+            Ok(Event::DevicesChanged(TopologyChanges { all: true, .. }))
+        ));
+        assert!(
+            matches!(fallback, Ok(Event::Reply { .. }))
+                && matches!(periodic, Ok(Event::Reply { .. }))
+        );
         assert!(command_seen);
+    }
+    #[test]
+    fn topology_metadata_coalesces_duplicates_and_overflow_requests_full_invalidation() {
+        let mut changes = TopologyChanges::default();
+        for n in 0..128 {
+            changes.add(DeviceChange {
+                node: None,
+                path: format!("/sys/device-{n}").into(),
+            });
+        }
+        changes.add(DeviceChange {
+            node: None,
+            path: "/sys/device-0".into(),
+        });
+        assert!(!changes.all, "a duplicate at capacity is not overflow");
+        changes.add(DeviceChange {
+            node: None,
+            path: "/sys/one-more-device".into(),
+        });
+        assert!(changes.all);
+        assert!(changes.paths.is_empty() && changes.nodes.is_empty());
     }
 }

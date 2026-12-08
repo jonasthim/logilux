@@ -1,9 +1,10 @@
 //! Processed device-event monitoring and bounded hotplug burst coalescing.
 
-use super::DeviceMonitor;
+use super::{DeviceChange, DeviceMonitor};
 use std::{
     io,
     os::fd::AsRawFd,
+    path::PathBuf,
     time::{Duration, Instant},
 };
 pub(super) struct Monitor(udev::MonitorSocket);
@@ -22,18 +23,23 @@ impl DeviceMonitor for Monitor {
     fn fd(&self) -> std::os::fd::RawFd {
         self.0.as_raw_fd()
     }
-    fn drain(&mut self) -> io::Result<bool> {
-        let mut changed = false;
+    fn drain(&mut self) -> io::Result<Vec<DeviceChange>> {
+        let mut changed = Vec::new();
         // Bound each drain so continuous events cannot monopolize the worker.
         for event in self.0.iter().take(128) {
-            changed |= matches!(
+            if matches!(
                 event.event_type(),
                 udev::EventType::Add
                     | udev::EventType::Remove
                     | udev::EventType::Change
                     | udev::EventType::Bind
                     | udev::EventType::Unbind
-            );
+            ) {
+                changed.push(DeviceChange {
+                    node: event.devnode().map(PathBuf::from),
+                    path: event.syspath().into(),
+                });
+            }
         }
         Ok(changed)
     }

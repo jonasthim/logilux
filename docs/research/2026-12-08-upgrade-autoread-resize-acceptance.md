@@ -42,6 +42,18 @@ input acceptance, final review/CI and all9 published artifact checks remain.
 
 ## Automatic getter boundary
 
+Delivery audit reproduced a fast coalesced remove/add with unchanged device ID
+retaining old values. Bounded topology paths/nodes now retire matching camera
+and HID receiver/child epochs before the settled inventory. Component ancestry
+keeps USB port 1-2 distinct from 1-20. Overflow or monitor loss invalidates all
+cached observations conservatively. Automatic getters wait for the fresh
+inventory; drafts remain intact. Added regression cases pass in the full suite.
+
+An unrelated inherited APPIMAGE could also launch a terminal as the daemon.
+The launcher now requires the current executable's directory to belong to
+APPDIR/usr/bin before reusing APPIMAGE. Native and own-extraction regression
+cases pass, including a removed extraction executable.
+
 Five fake-clock scheduling regressions and initial epoch allocation failed before
 implementation; all pass. App cases cover dirty-draft/no-toast success, late and
 duplicate old reply rejection, new pending request ownership, user-action

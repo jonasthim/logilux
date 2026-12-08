@@ -13,12 +13,14 @@ use std::{
 struct Connection {
     usb_id: String,
     hid_path: Option<PathBuf>,
+    usb_path: Option<PathBuf>,
     address: Option<crate::devices::registry::HidppAddress>,
 }
 impl Connection {
     fn compatible(&self, other: &Self) -> bool {
         self.usb_id == other.usb_id
             && self.hid_path == other.hid_path
+            && self.usb_path == other.usb_path
             && match (&self.address, &other.address) {
                 (None, None) => true,
                 (Some(a), Some(b)) => {
@@ -49,6 +51,23 @@ impl From<&Device> for Connection {
         Self {
             usb_id: device.usb_id.clone(),
             hid_path: device.hid_path.clone(),
+            usb_path: (device.kind == "CAMERA")
+                .then(|| {
+                    device
+                        .id
+                        .split_once(":usb-path:")?
+                        .1
+                        .split_once(':')
+                        .map(|(_, path)| path)
+                })
+                .flatten()
+                .filter(|path| {
+                    path.starts_with("devices/")
+                        && !std::path::Path::new(path)
+                            .components()
+                            .any(|c| matches!(c, std::path::Component::ParentDir))
+                })
+                .map(|path| std::path::Path::new("/sys").join(path)),
             address: device.hidpp.clone(),
         }
     }
@@ -70,6 +89,32 @@ pub(super) struct Readings {
 }
 
 impl Readings {
+    pub fn topology_changed(&mut self, paths: &[PathBuf], nodes: &[PathBuf], all: bool) -> bool {
+        let targets: Vec<_> = self
+            .connections
+            .iter()
+            .filter(|(_, connection)| {
+                all || connection
+                    .hid_path
+                    .as_ref()
+                    .is_some_and(|node| nodes.contains(node))
+                    || connection.usb_path.as_ref().is_some_and(|usb| {
+                        paths
+                            .iter()
+                            .any(|path| path.starts_with(usb) || usb.starts_with(path))
+                    })
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &targets {
+            if self.times.contains_key(id) {
+                self.retire(id, "Device connection changed · reading again");
+            }
+            self.next_epoch = self.next_epoch.wrapping_add(1);
+            self.epochs.insert(id.clone(), self.next_epoch);
+        }
+        !targets.is_empty()
+    }
     pub fn connection_epoch(&self, id: &str) -> Option<u64> {
         self.epochs.get(id).copied()
     }
@@ -538,5 +583,74 @@ mod tests {
         assert_eq!(readings.connection_epoch(&d.id), None);
         readings.observe(&snapshot(vec![d.clone()]), at(4));
         assert_ne!(readings.connection_epoch(&d.id), Some(first));
+    }
+    #[test]
+    fn coalesced_camera_reconnect_retires_old_values_even_when_snapshot_identity_is_unchanged() {
+        let mut d = device("046d:086b:usb-path:abcd:devices/pci/usb1/1-2", None);
+        d.kind = "CAMERA".into();
+        d.hid_path = None;
+        d.hidpp = None;
+        let mut readings = Readings::default();
+        readings.observe(&snapshot(vec![d.clone()]), at(1));
+        readings.observe(
+            &Response::CameraControls {
+                device_id: d.id.clone(),
+                controls: vec![],
+            },
+            at(2),
+        );
+        let epoch = readings.connection_epoch(&d.id);
+        let changed = readings.topology_changed(
+            &[std::path::PathBuf::from(
+                "/sys/devices/pci/usb1/1-2/1-2:1.0/video4linux/video0",
+            )],
+            &[],
+            false,
+        );
+        assert!(
+            changed,
+            "observed hotplug must trigger a new epoch even when IDs/nodes are reused"
+        );
+        assert_ne!(readings.connection_epoch(&d.id), epoch);
+        assert!(!readings.cameras.contains_key(&d.id));
+        assert!(readings.current_stamp(&d.id).is_none());
+        assert_eq!(readings.last_read(&d.id), Some(at(2)));
+    }
+    #[test]
+    fn topology_matching_uses_path_components_and_preserves_a_neighbor_camera() {
+        let mut a = device("046d:086b:usb-path:abcd:devices/pci/usb1/1-2", None);
+        a.kind = "CAMERA".into();
+        a.hid_path = None;
+        a.hidpp = None;
+        let mut b = a.clone();
+        b.id = "046d:086b:usb-path:abcd:devices/pci/usb1/1-20".into();
+        let mut readings = Readings::default();
+        readings.observe(&snapshot(vec![a.clone(), b.clone()]), at(1));
+        for d in [&a, &b] {
+            readings.observe(
+                &Response::CameraControls {
+                    device_id: d.id.clone(),
+                    controls: vec![],
+                },
+                at(2),
+            );
+        }
+        let other_epoch = readings.connection_epoch(&b.id);
+        assert!(readings.topology_changed(&["/sys/devices/pci/usb1/1-2".into()], &[], false));
+        assert!(!readings.cameras.contains_key(&a.id));
+        assert!(readings.cameras.contains_key(&b.id));
+        assert_eq!(readings.connection_epoch(&b.id), other_epoch);
+    }
+    #[test]
+    fn a_hidraw_event_retires_receiver_and_child_observations_on_that_endpoint() {
+        let parent = device("receiver", None);
+        let child = device("child", Some("receiver"));
+        let mut readings = Readings::default();
+        readings.observe(&snapshot(vec![parent.clone(), child.clone()]), at(1));
+        readings.observe(&response(&[parent.clone(), child.clone()]), at(2));
+        assert!(readings.topology_changed(&[], &[parent.hid_path.clone().unwrap()], false));
+        assert!(readings.hidpp.is_empty());
+        assert!(!readings.verified(&parent.id, Feature::Battery));
+        assert!(!readings.verified(&child.id, Feature::Battery));
     }
 }

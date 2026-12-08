@@ -356,8 +356,23 @@ struct Launch {
     appimage: bool,
 }
 impl Launch {
-    fn resolve(executable: PathBuf, appimage: Option<std::ffi::OsString>) -> Result<Self> {
-        if let Some(appimage) = appimage {
+    fn resolve(
+        executable: PathBuf,
+        appimage: Option<std::ffi::OsString>,
+        appdir: Option<std::ffi::OsString>,
+    ) -> Result<Self> {
+        // A terminal can export its own APPIMAGE. Only use this executable's AppDir.
+        let own_image = appdir
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .is_some_and(|dir| {
+                let expected = dir.join("usr/bin");
+                executable.parent().is_some_and(|parent| {
+                    parent.canonicalize().unwrap_or_else(|_| parent.into())
+                        == expected.canonicalize().unwrap_or(expected)
+                })
+            });
+        if let Some(appimage) = appimage.filter(|_| own_image) {
             let path = PathBuf::from(appimage);
             if !path.is_absolute() || !path.is_file() {
                 return Err(Error::Unavailable("The original AppImage launcher is unavailable. Reopen the AppImage from its saved location.".into()));
@@ -391,7 +406,11 @@ impl Launch {
     }
 }
 fn launch(state: &Path, deadline: Instant) -> Result<()> {
-    let source = Launch::resolve(std::env::current_exe()?, std::env::var_os("APPIMAGE"))?;
+    let source = Launch::resolve(
+        std::env::current_exe()?,
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+    )?;
     launch_with(state, &source, deadline)
 }
 fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
@@ -497,8 +516,9 @@ mod tests {
         let image = t.path().join("Logilux test.AppImage");
         fs::write(&image, b"fixture").unwrap();
         let launch = Launch::resolve(
-            PathBuf::from("/deleted/extraction/logilux"),
+            PathBuf::from("/deleted/extraction/usr/bin/logilux"),
             Some(image.clone().into_os_string()),
+            Some("/deleted/extraction".into()),
         )
         .unwrap();
         let command = launch.command(t.path());
@@ -513,8 +533,9 @@ mod tests {
         );
         assert!(
             Launch::resolve(
-                PathBuf::from("/deleted/extraction/logilux"),
-                Some(t.path().join("missing").into_os_string())
+                PathBuf::from("/deleted/extraction/usr/bin/logilux"),
+                Some(t.path().join("missing").into_os_string()),
+                Some("/deleted/extraction".into())
             )
             .is_err()
         );
@@ -615,5 +636,23 @@ mod tests {
             !was_running,
             "launcher timeout left its extraction/helper child alive"
         );
+    }
+    #[test]
+    fn native_binary_does_not_reuse_an_unrelated_inherited_appimage_launcher() {
+        let t = tempfile::tempdir().unwrap();
+        let foreign = t.path().join("Terminal.AppImage");
+        fs::write(&foreign, b"fixture").unwrap();
+        let native = PathBuf::from("/usr/bin/logilux");
+        let launch = Launch::resolve(
+            native.clone(),
+            Some(foreign.into_os_string()),
+            Some(t.path().join("Terminal.AppDir").into_os_string()),
+        )
+        .unwrap();
+        assert!(
+            !launch.appimage,
+            "inherited terminal APPIMAGE must not become the daemon launcher"
+        );
+        assert_eq!(launch.executable, native);
     }
 }
