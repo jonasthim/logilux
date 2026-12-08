@@ -13,6 +13,10 @@ and 399 dependency notices retained. Packaging contracts/Actionlint/Python check
 pass. Independent review and its single regression-tested fix pass are complete;
 final CI and release downloads remain to verify.
 
+Ubuntu OCR casing on Off is handled by an explicit exact-word case-fold option
+for that selector only. Three helper regressions and the full 49-command character
+flow pass; saved values and operation-count checks remain exact.
+
 ## Requested character voices — real virtual output verified
 
 The actual PipeWire route passes for Off and Giant: a synthetic 1kHz input stays

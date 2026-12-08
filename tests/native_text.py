@@ -1,8 +1,10 @@
 """Exact OCR targets, allowing whitespace segmentation differences."""
 
 
-def find_text(rows, text):
+def find_text(rows, text, *, ignore_case=False):
     needle = ''.join(text.split())
+    if ignore_case:
+        needle = needle.casefold()
     if not needle:
         return None
     for start, first in enumerate(rows):
@@ -12,7 +14,8 @@ def find_text(rows, text):
         for row in rows[start:start + 16]:
             if (row['block_num'], row['par_num'], row['line_num']) != line:
                 break
-            combined += ''.join(row['text'].split())
+            word = ''.join(row['text'].split())
+            combined += word.casefold() if ignore_case else word
             group.append(row)
             if combined == needle:
                 return group

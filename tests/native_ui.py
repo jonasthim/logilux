@@ -154,7 +154,7 @@ try:
     scale=2;image_path=qa/'click-normalized.png'
     subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
    tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
-   rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'])
+   rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
    x=(left+right)//(2*scale);y=(top+bottom)//(2*scale)

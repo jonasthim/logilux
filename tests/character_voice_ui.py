@@ -8,7 +8,7 @@ def key(*keys):add('key',keys=keys)
 def counts(saves,starts=0,stops=0):
     add('assert_ops',sequence=[],counts={'SaveProfile':saves,'StartMicrophone':starts,'StopMicrophone':stops,'ApplyDevice':0,'RunMacro':0})
 def choose(name,value,saves,starts=0,stops=0):
-    add('click_text',text=name);counts(saves-1,starts,stops)
+    add('click_text',text=name,ignore_case=name=='Off');counts(saves-1,starts,stops)
     key('Control_L','s');add('assert_character',value=value);counts(saves,starts,stops)
 add('route',query='pro x 2 microphone');add('click_text',text='Character')
 add('assert_text',contains=['Character voice','Giant','Chipmunk','Robot','Radio']);counts(0)

@@ -158,3 +158,12 @@ The default source stayed unchanged and all owned test resources were removed.
 This does not characterize every calling app's policy; 0.8 documents that callers
 may need to reselect the input after Restart. Preserving an existing consumer
 connection is the next audio-lifecycle quality task, not a completed claim.
+
+## Cross-distribution native selector correction
+
+Ubuntu CI's OCR read the Off label as lowercase “off” while this host retained
+“Off”. The character selector now explicitly allows case folding for that one
+exact word; other selectors retain their existing case-sensitive behavior.
+A focused regression rejects “offset” and still requires the default exact case.
+Three helper tests pass after observed RED; the 49-command native flow passes
+again with unchanged exact saved-payload and operation-count assertions.
