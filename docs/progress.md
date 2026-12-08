@@ -8,7 +8,7 @@ clipboard, failed/successful edited-copy saves, support-report clipboard content
 both window sizes and zero activation/apply/capture requests.
 
 Native clipboard QA exposed disabled eframe OS clipboard support; it is now
-explicitly enabled, with395 resolved-crate license notices regenerated. X11
+explicitly enabled, with 395 resolved-crate license notices regenerated. X11
 clipboard reads prove actual copy behavior. Error notices were moved above the
 bottom dock after native QA showed them covering header retry controls. All QA
 uses a private runtime directory and isolated Xvfb clipboard. Pre-1.0 schema/IPC
@@ -27,7 +27,7 @@ retry fixture now accurately labels its transient failure.
 ## Recovery loop — cycle 1 of 3
 
 Added local Export draft copy for unsaved profile settings, with a fresh importable
-identity, revision0 and no persistent override. Saved exports remain distinct.
+identity, revision 0 and no persistent override. Saved exports remain distinct.
 Six focused helper/desktop regressions pass: import beside original, settings
 preservation, Unicode name bounds, validation/size failures, stopped-worker export
 and delayed saved-export protection. Docs update with this cycle. Pre-1.0 schema

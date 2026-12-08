@@ -7,8 +7,8 @@ Pre-1.0 schema/IPC changes are allowed; compatibility migrations are not a goal.
 Existing personal data must not be reset as an incidental effect of development.
 
 1. Export draft copy: locally serialize current edited settings without service
-   access. Fresh identity/revision0 and no persistent override permit importing
-   alongside the original. Validate contents and enforce the existing1MiB import
+   access. Fresh identity/revision 0 and no persistent override permit importing
+   alongside the original. Validate contents and enforce the existing 1 MiB import
    bound. Clearly distinguish saved JSON from draft copies, including during
    service failure. Exports are explicit clipboard/JSON actions, not auto-upload.
 2. Save copy: persist current edited settings under a new identity, leaving the

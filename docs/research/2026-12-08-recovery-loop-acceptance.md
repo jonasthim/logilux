@@ -28,7 +28,7 @@ The formatter uses known catalogue facts and validated USB IDs, includes only
 structured field-presence metadata, and caps devices at64. Three desktop tests
 cover local previews, frozen content across updates and guarded background saves.
 
-A40-command native fixture copies profile JSON and support reports, then reads
+A 40-command native fixture copies profile JSON and support reports, then reads
 UTF8 text from the actual clipboard on its private X11 server. It validates fresh
 recovery identity/name/revision, reviewed report contents, failed/successful copies,
 original-profile preservation, both window sizes and zero activation/apply/capture
@@ -50,6 +50,7 @@ cargo test --locked --no-default-features
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --release --locked --test highpass --test native_limiter
 cargo build --release --locked --all-features
+python3 tests/test_native_text.py
 python3 tests/profile_switch_ui.py
 LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < target/profile-switch-ui/commands.jsonl
 python3 tests/recovery_loop_ui.py
@@ -57,19 +58,24 @@ LOGILUX_UI_OUT="$PWD/target/recovery-loop-ui" python3 tests/native_ui.py < targe
 ```
 
 Both native sequences run in Rust CI. The release workflow validates installed
-packages separately. Screenshots and final verification are recorded with0.7.0.
+packages separately. Screenshots and final verification are recorded with 0.7.0.
+
+CI's Tesseract output can merge spaces in button labels. The locator accepts
+whitespace segmentation differences while requiring exact letters, case and one
+OCR line. Regression tests cover merged labels, extra letters and split lines;
+profile-save and actual clipboard assertions remain unchanged.
 
 ## Integrated local verification
 
-Version0.7.0:234 full-feature Rust tests,190 headless tests and18 optimized native
+Version 0.7.0: 234 full-feature Rust tests, 190 headless tests and 18 optimized native
 DSP fixture tests pass. Strict Clippy, formatting, packaging contracts and
-Actionlint pass. Both55-command profile-switch and40-command recovery/report
-native workflows pass. License notices cover395 resolved crates.
+Actionlint pass. Both 55-command profile-switch and 40-command recovery/report
+native workflows pass. License notices cover 395 resolved crates.
 
 ![Draft export](../images/v0.7.0/draft-export.png)
 
 ![Saved edited copy, original still active](../images/v0.7.0/edited-copy.png)
 
-![Diagnostics,1280x800](../images/v0.7.0/diagnostics.png)
+![Diagnostics, 1280x800](../images/v0.7.0/diagnostics.png)
 
-![Diagnostics,940x640](../images/v0.7.0/diagnostics-940.png)
+![Diagnostics, 940x640](../images/v0.7.0/diagnostics-940.png)

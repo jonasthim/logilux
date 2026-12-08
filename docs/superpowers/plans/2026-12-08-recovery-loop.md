@@ -21,7 +21,7 @@ with each behavior change. Preserve published release notes and private preview.
 - Size/validation failures leave drafts and any previous export unchanged.
 - Failed/delayed copy acknowledgements never discard newer edits or overwrite sources.
 - Diagnostics must omit sensitive free-form data and clearly label disconnected snapshots.
-- Native controls work at1280x800/940x640 and preserve saved-export semantics.
+- Native controls work at 1280x800/940x640 and preserve saved-export semantics.
 
 ### Cycle 1: Offline draft backup
 
