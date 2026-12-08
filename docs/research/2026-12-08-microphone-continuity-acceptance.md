@@ -86,7 +86,7 @@ The0.8.1 binary passes277 full-feature/210 headless tests,28 optimized DSP and10
 optimized headless character checks, strict Clippy/fmt and all5 serial optimized
 synthetic route/service lifecycle checks. Two packaging contracts and all399
 resolved dependency notices remain valid. No dependency changes were needed.
-The current0.8.1 native build again passes49 character,26 retry/pending-Stop and
+The current0.8.1 native build again passes49 character, 26 retry/pending-Stop and
 221 full-matrix commands with80 fresh images and empty fixture errors. Earlier
 69/40/56 profile/recovery/macro flows passed the same IPC7 implementation.
 
@@ -136,3 +136,20 @@ saved/requested input identities are asserted. Both window sizes and an unavaila
 selection are captured. Fixture errors are empty; no physical writes or capture.
 Current screenshots were refreshed after the fix pass. Final CI and published
 package/download acceptance remain before release. No second review was requested.
+
+## Published 0.8.1 acceptance
+
+[0.8.1](https://github.com/jonasthim/logilux/releases/tag/v0.8.1) is a public
+prerelease at merge/tag `635c7f60a2b09b89642ee6d1749621ee04589fdf`. Final PR Rust
+48073857453/48073837810, package 48073857343, main CI48074989552 and release
+48074994724 passed. All nine downloaded manifest hashes and GitHub digests/sizes
+match. Authored notes, frozen portable source and AUR archive hash match.
+
+The downloaded AppImage's actual service held one synthetic recording consumer
+and source index through Off at 1000 Hz (magnitude 0.30000) to Giant at 667.42 Hz
+(magnitude 0.22501). A missing-input restart kept that stream alive; Stop removed
+its source/FIFO and left the default microphone unchanged. The downloaded
+AppImage also passes 27 source-only, 26 retry/held-Stop and 49 character native
+commands, with empty fixture errors and no physical writes. Owned QA processes
+were removed; the user's existing preview was preserved. Feature branches are
+deleted. Overall 1.0 acceptance continues; this prerelease does not complete it.

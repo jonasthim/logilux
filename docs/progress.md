@@ -1,3 +1,27 @@
+## Private Wayland reference baseline
+
+The unchanged0.8.1 desktop renders through native Wayland on owned Weston/Pixman.
+Actual draft/report clipboard reads and the40-command recovery flow pass at both
+sizes. Existing X11 recovery40/character49/input27/retry26 remain green. Failed
+compositor startup reaps the already-started display and closes descriptors.
+The expanded43-command flow verifies exact UTF-8 draft copying and external
+JSON paste/import with Robot character settings, zero unrelated operations and
+both window sizes. The downloaded0.8.1 AppImage passes the same flow. CI explicitly
+runs both Wayland sequences; failure artifacts include protocol/compositor logs.
+An injected display-connection failure exposed and verified a harness cleanup
+fix. This is reference Weston acceptance, not KWin/GNOME/physical hardware
+equivalence. See the
+[focused record](research/2026-12-08-wayland-acceptance.md).
+
+## 0.8.1 published and downloaded artifacts verified
+
+The public prerelease at 635c7f6 passes final/main CI and clean package checks.
+All nine downloaded hashes/digests, notes, frozen source and AUR checksum match.
+The downloaded AppImage passes actual synthetic Off→Giant consumer continuity,
+missing-input rejection and Stop cleanup, plus 27/26/49 native input/retry/character
+flows. No physical input was captured or default route changed. The 1.0 goal
+continues with desktop/compositor acceptance; published notes remain immutable.
+
 ## 0.8.1 final review fixes verified
 
 The single review pass corrected permanent Stop/wake races, disconnected

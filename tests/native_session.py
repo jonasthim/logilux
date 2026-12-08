@@ -1,0 +1,157 @@
+"""Owned, isolated native QA displays; never use the user's desktop or clipboard."""
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import subprocess
+import time
+
+class NativeSession:
+    def __init__(self, output, state, backend):
+        if backend not in ('x11', 'wayland'):
+            raise ValueError('LOGILUX_UI_BACKEND must be x11 or wayland')
+        self.output, self.state, self.backend = Path(output), Path(state), backend
+        self.xvfb = self.compositor = None
+        self.clipboard = None
+        self.logs = []
+        self.display = None
+        self.app_env = None
+
+    @staticmethod
+    def stop_process(process):
+        if process is not None and not getattr(process, '_logilux_group_stopped', False):
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+            # The launcher may have exited before cleanup, or during SIGTERM,
+            # while a child in its owned group survives. Retire that group too.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=3)
+            process._logilux_group_stopped = True
+
+    def start(self):
+        try:
+            xlog = (self.output / 'xvfb.log').open('w')
+            self.logs.append(xlog)
+            self.xvfb = subprocess.Popen(
+                ['Xvfb', '-displayfd', '1', '-screen', '0', '1280x900x24', '-nolisten', 'tcp'],
+                stdout=subprocess.PIPE, stderr=xlog, text=True, start_new_session=True)
+            assert select.select([self.xvfb.stdout], [], [], 5)[0], 'Xvfb did not announce a display'
+            number = self.xvfb.stdout.readline().strip()
+            assert number.isdigit() and self.xvfb.poll() is None, 'Xvfb failed to start'
+            self.display = ':' + number
+            env = os.environ.copy()
+            for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'DBUS_SESSION_BUS_ADDRESS',
+                        'DBUS_STARTER_ADDRESS', 'DBUS_STARTER_BUS_TYPE', 'XAUTHORITY',
+                        'SESSION_MANAGER', 'DESKTOP_STARTUP_ID', 'XDG_ACTIVATION_TOKEN',
+                        'WINIT_UNIX_BACKEND', 'WAYLAND_DEBUG'):
+                env.pop(key, None)
+            env.update(DISPLAY=self.display, XDG_RUNTIME_DIR=str(self.state),
+                       XDG_SESSION_TYPE='x11', LIBGL_ALWAYS_SOFTWARE='1')
+            for key, folder in (('XDG_CONFIG_HOME', 'config'), ('XDG_CACHE_HOME', 'cache'),
+                                ('XDG_DATA_HOME', 'data')):
+                path = self.state / folder
+                path.mkdir(exist_ok=True)
+                env[key] = str(path)
+            self.app_env = env.copy()
+            if self.backend == 'wayland':
+                weston = os.environ.get('LOGILUX_WESTON_BINARY') or shutil.which('weston')
+                assert weston, 'Install Weston or set LOGILUX_WESTON_BINARY for Wayland QA'
+                assert shutil.which('wl-paste') and shutil.which('wl-copy'), 'Install wl-clipboard for Wayland QA'
+                help_text = subprocess.check_output([weston, '--help'], env=env, text=True, timeout=5)
+                renderer = '--renderer=pixman' if '--renderer=' in help_text else '--use-pixman'
+                log = (self.output / 'weston.log').open('w')
+                self.logs.append(log)
+                self.compositor = subprocess.Popen(
+                    [weston, '--backend=x11-backend.so', renderer, '--shell=kiosk-shell.so',
+                     '--socket=logilux-qa', '--width=1280', '--height=800', '--no-config', '--idle-time=0'],
+                    env=env, stdout=log, stderr=log, start_new_session=True)
+                deadline = time.monotonic() + 10
+                while not (self.state / 'logilux-qa').is_socket():
+                    assert self.compositor.poll() is None, 'Weston exited; inspect weston.log'
+                    assert time.monotonic() < deadline, 'Weston did not create its private socket'
+                    time.sleep(.025)
+                self.app_env.pop('DISPLAY')
+                self.app_env.update(WAYLAND_DISPLAY='logilux-qa', XDG_SESSION_TYPE='wayland', WAYLAND_DEBUG='1')
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def ensure_alive(self, app):
+        assert self.xvfb.poll() is None, 'Private Xvfb exited'
+        if self.compositor is not None:
+            assert self.compositor.poll() is None, 'Private Weston exited'
+        assert app.poll() is None, ('Application exited', app.returncode)
+
+    def wait_client(self, app, log):
+        if self.backend == 'wayland':
+            deadline = time.monotonic() + 15
+            while True:
+                self.ensure_alive(app)
+                text = Path(log).read_text()
+                if 'wl_registry' in text and '.attach(wl_buffer' in text:
+                    break
+                assert time.monotonic() < deadline, ('No actual Wayland client frame', text[-4000:])
+                time.sleep(.05)
+
+    def assert_backend(self, app, log, requested):
+        self.ensure_alive(app)
+        assert self.backend == requested
+        if requested == 'wayland':
+            assert 'DISPLAY' not in self.app_env and 'WAYLAND_SOCKET' not in self.app_env
+            assert self.app_env['WAYLAND_DISPLAY'] == 'logilux-qa'
+            assert (self.state / 'logilux-qa').is_socket()
+            text = Path(log).read_text()
+            assert 'wl_registry' in text and '.attach(wl_buffer' in text, 'Missing native Wayland protocol/frame evidence'
+
+    def clipboard_text(self):
+        assert self.backend == 'wayland'
+        env = self.app_env.copy()
+        env.pop('WAYLAND_DEBUG', None)
+        return subprocess.check_output(
+            ['wl-paste', '--no-newline', '--type', 'text/plain;charset=utf-8'],
+            env=env, text=True, encoding='utf-8', timeout=4)
+
+    def set_clipboard(self, text):
+        assert self.backend == 'wayland'
+        self.stop_process(self.clipboard)
+        env = self.app_env.copy()
+        env.pop('WAYLAND_DEBUG', None)
+        log = (self.output / 'clipboard.log').open('a')
+        self.logs.append(log)
+        self.clipboard = subprocess.Popen(
+            ['wl-copy', '--foreground', '--type', 'text/plain;charset=utf-8'],
+            env=env, stdin=subprocess.PIPE, stdout=log, stderr=log,
+            text=True, encoding='utf-8', start_new_session=True)
+        self.clipboard.stdin.write(text)
+        self.clipboard.stdin.close()
+        deadline = time.monotonic() + 6
+        while True:
+            assert self.clipboard.poll() is None, 'Private clipboard producer exited'
+            try:
+                if self.clipboard_text() == text:
+                    return
+            except subprocess.CalledProcessError:
+                pass  # The compositor has not installed the new offer yet.
+            assert time.monotonic() < deadline, 'Private clipboard offer did not arrive'
+            time.sleep(.05)
+
+    def close(self):
+        self.stop_process(self.clipboard)
+        self.stop_process(self.compositor)
+        self.stop_process(self.xvfb)
+        if self.xvfb is not None and self.xvfb.stdout is not None:
+            self.xvfb.stdout.close()
+        for log in self.logs:
+            log.close()
+        self.logs.clear()
