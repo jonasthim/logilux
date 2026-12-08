@@ -1,3 +1,14 @@
+## Processed udev hotplug refresh candidate
+
+The worker now listens for USB/hidraw/video4linux device events and wakes promptly
+instead of waiting for the three-second status interval. A20-event burst that
+failed to wake the old loop now coalesces into one snapshot within one second.
+Fake event-socket tests cover manual-command wakeup, last-sender teardown,
+continuous-event debounce bounds and fallback after monitor failure. Real udev
+uses the maintained0.9.3 crate; development/runtime dependencies and redistribution
+notices are updated. Settings auto-read scheduling is not implemented yet, and
+physical plug/unplug acceptance remains open. Full319/headless229 Rust tests, strict Clippy/fmt, optimized desktop build and packaging2 pass. The11-command no-HID BRIO UI flow passes on private X11 and Weston Wayland with two manual reads, zero writes/capture and complete state cleanup. No settings writes or capture.
+
 ## Upgrade / automatic read / resize work in progress
 
 The reported BRIO4K Stream046d:086b is confirmed visible in Gear on CachyOS after

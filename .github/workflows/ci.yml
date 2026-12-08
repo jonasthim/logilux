@@ -19,7 +19,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config \
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-0 libx11-xcb1 \
             python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri \

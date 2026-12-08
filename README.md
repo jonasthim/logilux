@@ -148,6 +148,14 @@ confirmed; failures and newer edits remain open.
 
 Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.
 
+Device changes wake discovery through processed udev USB, HID and video events.
+Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
+three-second service status refresh remains a fallback when monitoring is
+unavailable or an event is missed. This detects attachment; automatic settings
+reads are still in development. It starts no microphone or camera stream.
+Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
+`systemd-libs` on Arch/Fedora); source builds also need its development headers.
+
 ## Profiles, upgrades and diagnostics
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.

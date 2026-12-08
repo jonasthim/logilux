@@ -41,7 +41,7 @@ Interfaces: ServiceInfo{build_version,protocol_version,voice_active,macro_active
 
 ## Task 2: Automatic read lifecycle
 
-Files: new desktop auto-read helper, readings.rs/mod.rs/shell.rs, device_results.rs, protocol/service adapter, pure scheduler/App tests and native fixtures/flow.
+Files: desktop worker/hotplug helper and package dependencies, new desktop auto-read helper, readings.rs/mod.rs/shell.rs, device_results.rs, protocol/service adapter, pure scheduler/App tests and native fixtures/flow.
 
 - [ ] Test processed udev USB/hidraw/video4linux event wakeups, burst coalescing, monitoring failure fallback and worker teardown. Use the maintained udev crate with build/runtime package dependencies updated. Then reproduce initial/reconnect/periodic scheduling, selected priority, retry cap, stale completion and receiver-enrichment cases with a fake clock.
 - [ ] Add AutomaticReadDevice routed only to existing getters; add connection epochs and result validation. Keep observation/draft boundaries and one in-flight request.

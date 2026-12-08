@@ -8,7 +8,7 @@ Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the sys
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libgl-dev libwayland-dev \
+sudo apt-get install build-essential pkg-config libudev-dev libgl-dev libwayland-dev \
   libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --locked --all-features

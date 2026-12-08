@@ -13,7 +13,10 @@ for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Inst
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
 ctypes.CDLL("libXtst.so.6");ctypes.CDLL("libX11.so.6")
 from pathlib import Path
-root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
+root=Path(__file__).resolve().parents[1]
+import re
+build_version=re.search(r'^version = "([0-9.]+)"', (root/'Cargo.toml').read_text(), re.M)[1]
+qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
 profile={'schema_version':5,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
@@ -44,7 +47,7 @@ def serve():
     req=json.loads(line);op=req['request']['op'];requests.append(op)
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
-     c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
+     c.sendall(json.dumps({'version':req['version'],'service_version':build_version,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
@@ -53,7 +56,7 @@ def serve():
     elif op=='SaveMacro':
      m=copy.deepcopy(req['request']['data']['definition']);old=next((x for x in snapshot['macros'] if x['id']==m['id']),None)
      if (old is not None and old['revision']!=m['revision']) or (old is None and m['revision']!=0):
-      c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
+      c.sendall(json.dumps({'version':req['version'],'service_version':build_version,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
@@ -65,7 +68,7 @@ def serve():
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):snapshot['voice'].update(phase='Processing',input=req['request']['data']['source'],output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
-    c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+    c.sendall(json.dumps({'version':req['version'],'service_version':build_version,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
 session=app=log=None;completed=False
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')

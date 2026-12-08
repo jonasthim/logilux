@@ -2,13 +2,17 @@ use super::*;
 use presentation::{Destination, Section, Support};
 use widgets::{Icon, badge, small_icon};
 impl App {
-    pub(super) fn new(state: PathBuf, tx: Sender<Request>, rx: Receiver<worker::Event>) -> Self {
+    pub(super) fn new(
+        state: PathBuf,
+        tx: impl Into<worker::RequestSender>,
+        rx: Receiver<worker::Event>,
+    ) -> Self {
         let preferences = presentation::Preferences::load(&state).unwrap_or_default();
         Self {
             editor: EditorState::default(),
             page: Page::Devices,
             tab: DeviceTab::Overview,
-            tx,
+            tx: tx.into(),
             rx,
             pending: 0,
             connected: false,

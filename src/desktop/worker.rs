@@ -1,52 +1,333 @@
+mod hotplug;
 use crate::{
     client::{Client, ensure_service},
     protocol::{Request, Response},
 };
 use std::{
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::net::UnixStream,
+    },
     path::PathBuf,
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
-    time::Duration,
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, Sender, TryRecvError},
+    },
+    time::{Duration, Instant},
 };
 pub struct Event {
     pub request: Option<Request>,
     pub result: std::result::Result<Response, String>,
 }
-pub fn spawn(state: PathBuf, ctx: eframe::egui::Context) -> (Sender<Request>, Receiver<Event>) {
-    let (tx, rx) = mpsc::channel::<Request>();
+/// A request queue with a pollable wakeup. Dropping the last sender also wakes
+/// the worker through socket EOF; no monitor thread retains the queue sender.
+#[derive(Clone)]
+pub(super) struct RequestSender {
+    tx: Sender<Request>,
+    wake: Option<Arc<UnixStream>>,
+}
+impl From<Sender<Request>> for RequestSender {
+    fn from(tx: Sender<Request>) -> Self {
+        Self { tx, wake: None }
+    }
+}
+impl RequestSender {
+    pub fn send(&self, request: Request) -> Result<(), ()> {
+        self.tx.send(request).map_err(|_| ())?;
+        if let Some(wake) = &self.wake {
+            // A full nonblocking wake socket is already readable. Other failures
+            // retain the periodic fallback; the queued command is never lost.
+            let _ = (&**wake).write(&[1]);
+        }
+        Ok(())
+    }
+}
+fn request_channel() -> io::Result<(RequestSender, Receiver<Request>, UnixStream)> {
+    let (writer, reader) = UnixStream::pair()?;
+    writer.set_nonblocking(true)?;
+    reader.set_nonblocking(true)?;
+    let (tx, rx) = mpsc::channel();
+    Ok((
+        RequestSender {
+            tx,
+            wake: Some(Arc::new(writer)),
+        },
+        rx,
+        reader,
+    ))
+}
+pub(super) fn spawn(
+    state: PathBuf,
+    ctx: eframe::egui::Context,
+) -> io::Result<(RequestSender, Receiver<Event>)> {
+    let (tx, rx, wake) = request_channel()?;
     let (out, events) = mpsc::channel();
-    std::thread::spawn(move || {
-        let client = Client::new(&state);
-        let initial = ensure_service(&state)
-            .and_then(|_| client.request(Request::Snapshot))
-            .map_err(|e| e.to_string());
-        if out
+    std::thread::Builder::new()
+        .name("logilux-service".into())
+        .spawn(move || {
+            // Subscribe before the first snapshot: devices arriving during discovery
+            // remain queued on the monitor rather than slipping through startup.
+            let monitor = match hotplug::Monitor::new() {
+                Ok(monitor) => Some(monitor),
+                Err(error) => {
+                    eprintln!("Device events unavailable; using periodic discovery: {error}");
+                    None
+                }
+            };
+            let client = Client::new(&state);
+            run_worker(
+                rx,
+                wake,
+                monitor,
+                out,
+                Duration::from_secs(3),
+                |operation| {
+                    if matches!(operation, Request::Snapshot) {
+                        ensure_service(&state).and_then(|_| client.request(operation))
+                    } else {
+                        client.request(operation)
+                    }
+                    .map_err(|error| error.to_string())
+                },
+                || ctx.request_repaint(),
+            );
+        })?;
+    Ok((tx, events))
+}
+trait DeviceMonitor {
+    fn fd(&self) -> RawFd;
+    fn drain(&mut self) -> io::Result<bool>;
+}
+fn run_worker<M: DeviceMonitor>(
+    rx: Receiver<Request>,
+    mut wake: UnixStream,
+    mut monitor: Option<M>,
+    out: Sender<Event>,
+    interval: Duration,
+    mut request: impl FnMut(Request) -> Result<Response, String>,
+    repaint: impl Fn(),
+) {
+    let send = |pending: Option<Request>,
+                request: &mut dyn FnMut(Request) -> Result<Response, String>| {
+        let result = request(pending.clone().unwrap_or(Request::Snapshot));
+        let alive = out
             .send(Event {
-                request: None,
-                result: initial,
+                request: pending,
+                result,
             })
-            .is_err()
-        {
+            .is_ok();
+        repaint();
+        alive
+    };
+    if !send(None, &mut request) {
+        return;
+    }
+    let mut next_status = Instant::now() + interval;
+    let mut pending = hotplug::Debounce::default();
+    loop {
+        // User commands take priority; there is never a separate event thread
+        // racing the UI worker's request ordering.
+        match rx.try_recv() {
+            Ok(command) => {
+                if !send(Some(command), &mut request) {
+                    return;
+                }
+                continue;
+            }
+            Err(TryRecvError::Disconnected) => return,
+            Err(TryRecvError::Empty) => {}
+        }
+        // Drain wake bytes, then recheck the queue. A concurrent send between
+        // try_recv and drain must not leave a queued command asleep in poll.
+        let mut bytes = [0; 256];
+        match wake.read(&mut bytes) {
+            Ok(0) => return,
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return,
+        }
+        let now = Instant::now();
+        if pending.take_due(now) || now >= next_status {
+            if !send(None, &mut request) {
+                return;
+            }
+            next_status = Instant::now() + interval;
+            continue;
+        }
+        let deadline = pending
+            .deadline()
+            .map_or(next_status, |due| due.min(next_status));
+        let mut descriptors = [
+            libc::pollfd {
+                fd: wake.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: monitor.as_ref().map_or(-1, DeviceMonitor::fd),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let timeout = deadline
+            .saturating_duration_since(now)
+            .as_millis()
+            .max(1)
+            .min(i32::MAX as u128) as i32;
+        // SAFETY: descriptors is a live two-element pollfd array; all nonnegative
+        // fds are owned by this worker for the entire call. poll does not retain it.
+        let ready = unsafe {
+            libc::poll(
+                descriptors.as_mut_ptr(),
+                descriptors.len() as libc::nfds_t,
+                timeout,
+            )
+        };
+        if ready < 0 {
+            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
             return;
         }
-        ctx.request_repaint();
-        loop {
-            let request = match rx.recv_timeout(Duration::from_secs(3)) {
-                Ok(r) => Some(r),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => break,
-            };
-            let operation = request.clone().unwrap_or(Request::Snapshot);
-            let result = if matches!(operation, Request::Snapshot) {
-                ensure_service(&state).and_then(|_| client.request(operation))
+        let events = descriptors[1].revents;
+        if events != 0 {
+            let changed = if events & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                Err(io::Error::other("device event socket closed"))
             } else {
-                client.request(operation)
+                monitor.as_mut().expect("polled live monitor").drain()
+            };
+            match changed {
+                Ok(true) => pending.changed(Instant::now()),
+                Ok(false) => {}
+                Err(error) => {
+                    eprintln!("Device events stopped; using periodic discovery: {error}");
+                    monitor = None;
+                    next_status = Instant::now();
+                }
             }
-            .map_err(|e| e.to_string());
-            if out.send(Event { request, result }).is_err() {
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io,
+        os::{
+            fd::{AsRawFd, RawFd},
+            unix::net::UnixDatagram,
+        },
+        sync::{Arc, Mutex},
+        time::Instant,
+    };
+
+    struct FakeMonitor(UnixDatagram);
+    impl DeviceMonitor for FakeMonitor {
+        fn fd(&self) -> RawFd {
+            self.0.as_raw_fd()
+        }
+        fn drain(&mut self) -> io::Result<bool> {
+            let mut changed = false;
+            loop {
+                let mut byte = [0];
+                match self.0.recv(&mut byte) {
+                    Ok(_) if byte[0] == 255 => {
+                        return Err(io::Error::other("monitor disconnected"));
+                    }
+                    Ok(_) => changed = true,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(changed),
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    type Fixture = (
+        RequestSender,
+        Receiver<Event>,
+        UnixDatagram,
+        std::thread::JoinHandle<()>,
+        Arc<Mutex<Vec<Request>>>,
+    );
+    fn fixture(interval: Duration) -> Fixture {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let seen = calls.clone();
+        let worker = std::thread::spawn(move || {
+            run_worker(
+                rx,
+                wake,
+                Some(FakeMonitor(monitor)),
+                out,
+                interval,
+                move |request| {
+                    seen.lock().unwrap().push(request);
+                    Ok(Response::Snapshot(Box::default()))
+                },
+                || {},
+            );
+        });
+        events.recv_timeout(Duration::from_secs(1)).unwrap(); // Initial snapshot.
+        (tx, events, trigger, worker, calls)
+    }
+    #[test]
+    fn hotplug_wakes_idle_worker_and_coalesces_events_before_three_second_poll() {
+        let (tx, events, trigger, join, calls) = fixture(Duration::from_secs(3));
+        let start = Instant::now();
+        for _ in 0..20 {
+            trigger.send(&[1]).unwrap();
+        }
+        let event = events.recv_timeout(Duration::from_secs(1));
+        drop(tx);
+        join.join().unwrap();
+        assert!(event.is_ok(), "hotplug did not wake the worker");
+        assert!(start.elapsed() < Duration::from_secs(1));
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 2, "event burst made redundant requests");
+        assert!(calls.iter().all(|r| matches!(r, Request::Snapshot)));
+    }
+    #[test]
+    fn commands_wake_worker_and_last_sender_drop_releases_it_promptly() {
+        let (tx, events, _trigger, join, calls) = fixture(Duration::from_secs(60));
+        let last = tx.clone();
+        drop(tx);
+        last.send(Request::StopMicrophone).unwrap();
+        let event = events.recv_timeout(Duration::from_secs(1));
+        let start = Instant::now();
+        drop(last);
+        join.join().unwrap();
+        assert!(event.is_ok());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(matches!(
+            calls.lock().unwrap().last(),
+            Some(Request::StopMicrophone)
+        ));
+    }
+    #[test]
+    fn monitor_failure_retains_periodic_discovery_and_manual_requests() {
+        let (tx, events, trigger, join, _calls) = fixture(Duration::from_millis(100));
+        trigger.send(&[255]).unwrap();
+        let fallback = events.recv_timeout(Duration::from_secs(1));
+        let periodic = events.recv_timeout(Duration::from_secs(1));
+        tx.send(Request::StopMicrophone).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut command_seen = false;
+        while Instant::now() < deadline {
+            if let Ok(event) = events.recv_timeout(Duration::from_millis(100))
+                && matches!(event.request, Some(Request::StopMicrophone))
+            {
+                command_seen = true;
                 break;
             }
-            ctx.request_repaint();
         }
-    });
-    (tx, events)
+        drop(tx);
+        join.join().unwrap();
+        assert!(fallback.is_ok() && periodic.is_ok());
+        assert!(command_seen);
+    }
 }

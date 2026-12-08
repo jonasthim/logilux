@@ -115,3 +115,14 @@ and disables capture/restart until an available input is chosen explicitly.
 [unavailable selection](images/v0.8.1/input-unavailable.png) use synthetic sources.
 Confirmed Stop replaces older restart/error feedback with its own status; cleanup
 failures remain errors.
+
+## Event-driven attachment refresh (0.8.4 candidate)
+
+The desktop worker subscribes to processed udev USB/hidraw/video4linux events
+before its first discovery snapshot. Interface bursts coalesce for150ms, bounded
+by500ms under continuous events. Device events and user requests wake the same
+worker through pollable descriptors; no background monitor retains its request
+sender after closing the window. Manual commands retain priority. Periodic
+three-second service status refresh remains for audio/battery/wireless state and
+missed-event/monitor failure recovery. This alone does not grant hardware-read
+proof or start capture; automatic getter scheduling is still in development.

@@ -33,10 +33,7 @@ use crate::{
     view_model::EditorState,
 };
 use eframe::egui::{self, RichText};
-use std::{
-    path::PathBuf,
-    sync::mpsc::{Receiver, Sender},
-};
+use std::{path::PathBuf, sync::mpsc::Receiver};
 use theme::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -70,7 +67,7 @@ struct App {
     editor: EditorState,
     page: Page,
     tab: DeviceTab,
-    tx: Sender<Request>,
+    tx: worker::RequestSender,
     rx: Receiver<worker::Event>,
     pending: usize,
     connected: bool,
@@ -132,7 +129,7 @@ pub fn run(state: PathBuf) -> Result<()> {
         options,
         Box::new(move |cc| {
             configure(&cc.egui_ctx);
-            let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone());
+            let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone())?;
             Ok(Box::new(App::new(state, tx, rx)))
         }),
     )
