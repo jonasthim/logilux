@@ -46,6 +46,6 @@ with each behavior change. Preserve published release notes and private preview.
 
 ### Integration
 
-- [ ] Full tests/lints/build and synthetic GUI acceptance; update version/notes.
+- [x] Full tests/lints/build and synthetic GUI acceptance; update version/notes.
 - [ ] One fresh whole-branch review; resolve important issues and verify CI.
 - [ ] Merge, remove feature branches, publish and verify assets.

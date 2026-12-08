@@ -13,7 +13,7 @@ initial focus; Escape or clicking outside keeps the draft. Save and switch waits
 for the exact successful save response. Failures, conflicts, removed destinations
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
-Make active remains the separate activation action. [Dialog screenshot](images/v0.6.1/profile-switch.png).
+Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
 
 Device readings and their timestamps change only after an explicit read response. Support labels distinguish verified reads, implemented paths, saved preferences, recognised models and unbuilt features. The catalogue's 150 definitions do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and zone-lighting controls remain available even though they were absent from the older handoff.
 

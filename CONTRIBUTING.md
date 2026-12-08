@@ -63,7 +63,16 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
-The Rust CI workflow runs the same sequence.
+The Rust CI workflow runs the same sequence. Recovery/report clipboard acceptance
+also reads the actual selection on that isolated X11 server:
+
+```sh
+python3 tests/recovery_loop_ui.py
+LOGILUX_UI_OUT="$PWD/target/recovery-loop-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
+```
+
+This is a40-command synthetic flow; it does not read or write your desktop
+clipboard. Wayland clipboard acceptance still needs a compositor-specific check.
 
 ## Submit evidence with your change
 
