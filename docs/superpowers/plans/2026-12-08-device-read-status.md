@@ -58,18 +58,18 @@ reply identities in App.receive before
 observing results; failed/unexpected read invalidates only request scope. Existing
 native fixture can replace camera controls and return synthetic read errors.
 
-- [ ] Reproduce failed read, wrong-target/wrong-variant/duplicate HID++ reply and
+- [x] Reproduce failed read, wrong-target/wrong-variant/duplicate HID++ reply and
   Apply report mismatch through real App events. Assert no proof/other-device
   pollution, no pending Apply clearance on mismatch, dirty drafts unchanged.
   Native sequence first fails against the old empty/stale-control UI.
-- [ ] Integrate validated/scoped observation and failed-read invalidation; render
+- [x] Integrate validated/scoped observation and failed-read invalidation; render
   persistent status on device pages and “Camera returned no controls” with retry.
   Native sequence checks camera read→empty→retry, fail→retry, disconnect/reconnect,
   both sizes and zero Save/Apply/RunMacro/Start/Restart operations.
-- [ ] Run all affected Rust/full/headless/fmt/Clippy checks and existing native
+- [x] Run all affected Rust/full/headless/fmt/Clippy checks and existing native
   flows, plus new sequence on X11 and Wayland. Add explicit CI step/artifacts,
   update docs/images and authored0.8.2 notes/version. Commit after GREEN.
-- [ ] One fresh final review, single RED→GREEN fix pass, final CI and authorized
+- [x] One fresh final review, single RED→GREEN fix pass, final CI and authorized
   merge/branch cleanup. Dispatch release, verify all9 published assets/source/notes,
   downloaded AppImage new native sequence and package provenance. Record delivery
   after implementation task completion, archive ledger/remove only owned scratch.

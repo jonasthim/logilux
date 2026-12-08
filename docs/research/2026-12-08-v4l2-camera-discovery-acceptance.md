@@ -70,7 +70,34 @@ and active microphone streams are unchanged.
   build, packaging2, native-session5 and Actionlint pass. The11-command BRIO flow
   passes both X11 and private Weston Wayland on the final source, with2reads,
   zero writes/capture and successful cleanup for each. Hosted CI and downloaded
-  release acceptance remain pending.
+  release acceptance completed below.
 
 All new hardware scenarios are synthetic sysfs/scripted probes. No physical BRIO
 acceptance, camera recording, preview acceptance or full vendor parity is claimed.
+
+## Delivered0.8.3
+
+PR11 merged at c429f44ba95676546459d6bf57da7b46e7a6bf09. Required PR Rust CI
+48128794659 and package48128794704 passed. The merged tree exactly matches the
+verified branch tree. Feature branch deleted locally/remotely and pruned.
+Release48131030883 published v0.8.3 with nine assets. Every downloaded asset's
+size/digest/manifest hash, frozen source, authored notes, tag and AUR portable
+checksum match. Published notes and assets remain immutable.
+
+The downloaded AppImage passes the11-command BRIO/no-HID flow on X11 and private
+Weston Wayland, with two reads including940px input, zero writes/capture and clean
+session teardown per run. Its actual read-only inventory finds one StreamCam
+and one headset; the new camera identity resolves17 actual StreamCam controls.
+These metadata reads do not start a camera stream or prove physical BRIO support.
+Remote BRIO/CachyOS confirmation has been requested and remains pending.
+
+Upgrades require closing all old windows and stopping the existing daemon before
+launching the new build. IPC7 alone cannot distinguish the older0.8.2 discovery
+implementation. The installed real microphone stream was not stopped during
+release acceptance. Prerelease AUR recipe is included; AUR registry publication
+is separate and was not claimed. Existing AppStream/Node-action build warnings
+are retained for packaging polish before1.0.
+
+The user-prioritized headphone EQ workflow follows this fix. Preview's committed
+design/plan and uncommitted codec milestone are preserved in its feature branch
+and named stash; no preview functionality is claimed by this release.

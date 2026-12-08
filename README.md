@@ -48,6 +48,15 @@ cargo build --release --locked --all-features
 
 The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live microphone processing requires PipeWire, `pw-cat` and its PulseAudio compatibility server. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
+Distribution packages, including the AUR recipe, install an optional
+`logilux.service` user unit. The GUI starts its own daemon when none is running,
+so an inactive optional systemd unit does not mean the backend is missing.
+After upgrading, save your work, close all older windows, run `logilux stop`,
+then reopen the new app. An already-running daemon continues to use its old code,
+even when its IPC version is compatible. Stopping it ends microphone processing
+and macro playback; saved profiles remain in the state directory. See
+[upgrades and diagnostics](#profiles-upgrades-and-diagnostics).
+
 From a release archive, run `bin/logilux` or install as your normal user:
 
 ```sh
@@ -109,6 +118,12 @@ Report preview with synthetic fixture data.
 Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
+
+On KDE Plasma, the volume panel can hide virtual devices: enable **Show virtual
+devices** in its **⋯** menu. **Logilux Microphone** must also be selected in the
+receiving application. An app using an ALSA-only device list may expose only a
+generic PulseAudio/PipeWire plugin; its backend must enumerate server sources to
+show the virtual microphone by name.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same

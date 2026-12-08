@@ -1,3 +1,15 @@
+## BRIO discovery0.8.3 published and verified
+
+PR11 merged atc429f44 after green Rust/package CI. All nine public release
+artifacts match their digests, frozen source, authored notes and AUR checksum.
+The downloaded AppImage passes both11-command X11/Wayland BRIO flows and reads
+17 actual StreamCam controls without capture or writes. Remote physical BRIO
+confirmation remains pending. Close old windows and stop the old daemon before
+running the new build; prerelease AUR registry publication is separate.
+The next user priority is a functional headphone EQ with draggable bands and
+inline presets. Its design records the virtual-output feasibility evidence and
+preserves the independent microphone stream. Preview work remains preserved.
+
 ## Video-only BRIO discovery candidate
 
 The reported BRIO 4K Stream Edition USB ID046d:086b was already in the catalogue,
@@ -18,7 +30,8 @@ startup timeout reproduced with a deliberately delayed display; the bounded
 readiness helper now handles slow/partial announcements with cleanup. Final
 post-correction311 full /226 headless, strict Clippy/fmt, optimized build, native-
 session5, packaging2 and both11-command X11/Wayland BRIO flows pass. Physical
-BRIO/CachyOS acceptance and publication are pending. See the
+BRIO/CachyOS acceptance remains pending; publication and downloaded acceptance
+completed as recorded above. See the
 [focused record](research/2026-12-08-v4l2-camera-discovery-acceptance.md).
 
 ## Device read-status candidate
