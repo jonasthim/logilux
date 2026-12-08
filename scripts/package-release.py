@@ -42,6 +42,8 @@ def copy(source, target, mode=0o644):
 
 def stage_native(root, binary, stage):
     copy(binary, stage / 'usr/bin/logilux', 0o755)
+    copy(root / 'packaging/60-logilux.rules', stage / 'usr/lib/udev/rules.d/60-logilux.rules')
+    copy(root / 'packaging/logilux.conf', stage / 'usr/lib/modules-load.d/logilux.conf')
     docs = stage / 'usr/share/doc/logilux'
     for source, name in (
         ('LICENSE', 'LICENSE'), ('THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md'),
@@ -83,9 +85,10 @@ def portable_archive(root, binary, out, version):
 def aur_recipe(out, version, archive):
     aur = out / 'aur'
     aur.mkdir(exist_ok=True)
-    dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon libxkbcommon-x11 wayland libglvnd systemd-libs'.split()
+    dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon libxkbcommon-x11 wayland libglvnd systemd-libs systemd kmod'.split()
     optional = ['libpulse: audio inventory and volume', 'pipewire: live microphone processing',
-                'pipewire-pulse: virtual microphone routing']
+                'pipewire-pulse: virtual microphone routing', 'polkit: administrator authentication for device setup repair']
+    copy(ROOT / 'packaging/logilux.install', aur / 'logilux.install')
     source = f'{URL}/releases/download/v{version}/{archive.name}'
     checksum = sha256(archive)
     pkg = f'''# Maintainer: Logilux contributors <https://github.com/jonasthim/logilux>
@@ -101,12 +104,15 @@ optdepends=({' '.join(repr(d) for d in optional)})
 provides=('logilux')
 conflicts=('logilux')
 options=('!strip')
+install=logilux.install
 source=("{source}")
 sha256sums=('{checksum}')
 
 package() {{
     cd "logilux-$pkgver-linux-x86_64"
     install -Dm755 bin/logilux "$pkgdir/usr/bin/logilux"
+    install -Dm644 packaging/60-logilux.rules "$pkgdir/usr/lib/udev/rules.d/60-logilux.rules"
+    install -Dm644 packaging/logilux.conf "$pkgdir/usr/lib/modules-load.d/logilux.conf"
     install -Dm644 packaging/logilux.desktop "$pkgdir/usr/share/applications/logilux.desktop"
     install -Dm644 packaging/logilux.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/logilux.svg"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/logilux-bin/LICENSE"
@@ -120,7 +126,7 @@ package() {{
 }}
 '''
     (aur / 'PKGBUILD').write_text(pkg)
-    srcinfo = f'pkgbase = logilux-bin\n\tpkgdesc = Native Rust Logitech device configuration for Linux\n\tpkgver = {version}\n\tpkgrel = 1\n\turl = {URL}\n\tarch = x86_64\n\tlicense = GPL-3.0-or-later\n'
+    srcinfo = f'pkgbase = logilux-bin\n\tpkgdesc = Native Rust Logitech device configuration for Linux\n\tpkgver = {version}\n\tpkgrel = 1\n\turl = {URL}\n\tinstall = logilux.install\n\tarch = x86_64\n\tlicense = GPL-3.0-or-later\n'
     for key, values in [('depends', dependencies), ('optdepends', optional),
                         ('provides', ['logilux']), ('conflicts', ['logilux']),
                         ('options', ['!strip']), ('source', [source]), ('sha256sums', [checksum])]:
@@ -141,12 +147,16 @@ Architecture: amd64
 Maintainer: Logilux contributors <logilux@users.noreply.github.com>
 Homepage: {URL}
 Installed-Size: {sum(p.stat().st_size for p in stage.rglob('*') if p.is_file()) // 1024}
-Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libxcursor1, libxi6, libxrandr2, libxcb1, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libgl1, libudev1
+Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libxcursor1, libxi6, libxrandr2, libxcb1, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libgl1, libudev1, udev, kmod
 Recommends: pulseaudio-utils, pipewire-bin
 Description: Native Rust Logitech device configuration for Linux
  Independent device manager with profiles, lighting and microphone processing.
  Full hardware and Blue VO!CE parity remains in development.
 ''')
+    (deb / 'DEBIAN/postinst').write_text("#!/bin/sh\nset -e\nif [ \"$1\" = configure ]; then\n  /usr/bin/logilux device-access activate-system || printf '%s\\n' 'Logilux: device policy activation deferred; retry setup in Settings.' >&2\nfi\n")
+    (deb / 'DEBIAN/postinst').chmod(0o755)
+    (deb / 'DEBIAN/postrm').write_text("#!/bin/sh\nif command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || true; fi\n")
+    (deb / 'DEBIAN/postrm').chmod(0o755)
     run('dpkg-deb', '--root-owner-group', '--build', deb, out / f'logilux_{version}_amd64.deb')
     for directory in ('BUILD', 'BUILDROOT', 'RPMS', 'SOURCES', 'SPECS', 'SRPMS'):
         (temp / 'rpm' / directory).mkdir(parents=True)
@@ -163,14 +173,20 @@ URL: {URL}
 Source0: native.tar.gz
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libX11-xcb, libxkbcommon, libxkbcommon-x11, libwayland-client.so.0()(64bit), mesa-libEGL, mesa-libGL, systemd-libs
+Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libX11-xcb, libxkbcommon, libxkbcommon-x11, libwayland-client.so.0()(64bit), mesa-libEGL, mesa-libGL, systemd-libs, systemd-udev, kmod
 Recommends: pulseaudio-utils, pipewire-utils
 %description
 Independent Logitech device manager. Full device and DSP parity is in development.
 %install
 mkdir -p "%{{buildroot}}"
 tar -xf "%{{SOURCE0}}" -C "%{{buildroot}}"
+%post
+/usr/bin/logilux device-access activate-system || :
+%postun
+if command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || :; fi
 %files
+/usr/lib/udev/rules.d/60-logilux.rules
+/usr/lib/modules-load.d/logilux.conf
 /usr/bin/logilux
 /usr/share/applications/logilux.desktop
 /usr/share/icons/hicolor/scalable/apps/logilux.svg

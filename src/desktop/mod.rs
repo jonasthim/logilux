@@ -4,6 +4,7 @@ mod automatic;
 mod camera;
 mod catalogue;
 mod character_voice;
+mod device_access;
 mod device_controls;
 mod device_results;
 mod devices;
@@ -100,6 +101,7 @@ struct App {
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
     topology_pending: bool,
+    device_access: device_access::Setup,
     preferences: presentation::Preferences,
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
@@ -549,6 +551,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive();
+        self.poll_device_access();
         if let Some(d) = self
             .editor
             .snapshot

@@ -63,3 +63,12 @@ scripts/validate-packages.sh dist/local-check
 The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop
 and graphics libraries; they are not glibc-independent bundles.
+
+Native packages own `/usr/lib/udev/rules.d/60-logilux.rules` and
+`/usr/lib/modules-load.d/logilux.conf`; installation activates policy without
+starting the app. AUR releases include `logilux.install` in both the recipe
+archive and optional registry publication. Portable setup writes its distinct
+fixed `/etc` policy only through an authenticated one-shot helper. Test normal
+installer invocation, policy presence/ownership, native install hooks, deferred
+activation in containers, removal, and the GUI retry path. Never activate test
+rules on the development host or run the GUI/session daemon as root.

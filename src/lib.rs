@@ -3,6 +3,7 @@ pub mod camera;
 pub mod client;
 #[cfg(feature = "desktop")]
 pub mod desktop;
+pub mod device_access;
 pub mod devices;
 pub mod dsp;
 pub mod error;

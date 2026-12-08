@@ -174,3 +174,17 @@ contain exactly four native resize requests and committed client dimensions.
 This is reference-compositor acceptance, not a KWin/GNOME hardware claim.
 
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
+
+Device access setup appears in Gear when Logilux's own policy is missing or
+outdated, and always remains inspectable in Settings. **Set up device access**
+opens administrator authentication in a separate local job, outside device RPC.
+Cancellation leaves drafts, queued device work and live microphone processing
+intact. Success refreshes inventory and automatic getters; it never applies
+profile settings or restarts audio. Administrative masks are shown with their
+path for review. The GUI and session service stay unprivileged.
+
+Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
+[Settings at 940×640](images/v0.8.4/device-access-settings-940.png).
+
+Settings also offers **Repair device access** to reapply an installed policy
+after deferred activation, with explicit administrator authentication.

@@ -650,6 +650,28 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(1));
         }
+        if close_writer {
+            // comm="sleep" does not establish that every transient writer
+            // inherited by concurrent spawns has closed. Establish the exact
+            // POLLIN|POLLHUP fault before testing the production readiness check.
+            loop {
+                let mut probe = libc::pollfd {
+                    fd: stream.reader.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                assert!(unsafe { libc::poll(&mut probe, 1, 0) } >= 0);
+                if probe.revents & libc::POLLHUP != 0 {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "fixture writer still open, revents={}",
+                    probe.revents
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
         stream
     }
     #[test]

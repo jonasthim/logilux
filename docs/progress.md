@@ -1,3 +1,15 @@
+## Installer-owned access candidate
+
+Logilux now ships its own active-seat device policy and uinput boot setup.
+Native package hooks activate it; portable installation requests administrator
+setup, and Gear/Settings provide an explicit asynchronous retry. Cancellation
+preserves drafts and live audio. Temporary-filesystem, real CLI, user-installer,
+AUR staging and X11/Wayland setup checks pass; full366/headless255 Rust tests.
+Fourteen inert-authenticator native commands and the actual AppImage daemon
+extraction lifetime/Stop cleanup pass in a disposable Arch container. Native
+package installation/removal and final review acceptance are next. See the
+[focused acceptance](research/2026-12-08-device-access-acceptance.md).
+
 ## Delivery resilience and installer follow-up
 
 The 0.8.4 delivery audit adds unchanged-ID fast reconnect invalidation and

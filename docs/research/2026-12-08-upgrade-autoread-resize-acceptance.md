@@ -34,11 +34,11 @@ synthetic. Logs/images: `target/service-upgrade-ui-{x11,wayland}`. No installed
 daemon or live microphone was restarted. Physical CachyOS upgrade acceptance is
 not claimed; the user's earlier manual restart confirmed0.8.3 BRIO discovery only.
 
-## Hotplug and remaining work
+## Hotplug monitor baseline
 
-Processed udev worker tests and11-command no-HID BRIO UI flow passed at previous
-319/full229/headless boundary. Automatic control reads, epochs, resizing/native
-input acceptance, final review/CI and all9 published artifact checks remain.
+Processed udev worker tests and11-command no-HID BRIO UI flow passed at the
+initial319/full229/headless boundary. Later acceptance for automatic reads and
+resizing follows below; final review/CI and all9 published artifact checks remain.
 
 ## Automatic getter boundary
 
@@ -98,3 +98,13 @@ that native regression now passes. Outputs: target/native-resize-{x11,wayland}.
 Extracted local Weston15 helper emits cursor/input-method and shutdown-layer
 warnings; geometry/input/app closure assertions pass. This remains reference
 Weston acceptance, not KWin/GNOME physical acceptance.
+
+## AppImage artifact regression
+
+The actual local candidate exposed a shared content-addressed extraction cache,
+which mocked launcher tests could not establish. The daemon now gets a private
+0700 cache and fixed-argument shell supervisor, independent of client lifetime
+and inherited NO_CLEANUP. An ordinary-user disposable Arch container verifies
+parent exit, separate daemon executable cache, second client, explicit Stop and
+owned directory removal. Published Ubuntu-baseline artifact acceptance remains.
+See the [installer acceptance](2026-12-08-device-access-acceptance.md).

@@ -33,6 +33,27 @@ extern "C" fn terminate(_signal: libc::c_int) {
 }
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Administrator setup is independent of HOME, profiles and the user service.
+    if args.first().is_some_and(|arg| arg == "device-access") {
+        let usage = || {
+            Error::Protocol(
+                "Usage: logilux device-access status | setup | install-system | activate-system"
+                    .into(),
+            )
+        };
+        if args.len() != 2 {
+            return Err(usage());
+        }
+        let value = match args[1].as_str() {
+            "status" => serde_json::to_value(logilux::device_access::status())?,
+            "setup" => serde_json::to_value(logilux::device_access::setup()?)?,
+            "install-system" => serde_json::to_value(logilux::device_access::install_system()?)?,
+            "activate-system" => serde_json::to_value(logilux::device_access::activate_system()?)?,
+            _ => return Err(usage()),
+        };
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
     let mut state = state_directory()?;
     if let Some(index) = args.iter().position(|a| a == "--state-dir") {
         if index + 1 >= args.len() {

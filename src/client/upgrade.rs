@@ -388,13 +388,17 @@ impl Launch {
             })
         }
     }
-    fn command(&self, state: &Path) -> Command {
+    fn executable_command(&self) -> Command {
         let mut command = Command::new(&self.executable);
         if self.appimage {
             command
                 .arg("--appimage-extract-and-run")
                 .env_remove("APPDIR");
         }
+        command
+    }
+    fn command(&self, state: &Path) -> Command {
+        let mut command = self.executable_command();
         command
             .arg("daemon")
             .arg("--state-dir")
@@ -404,6 +408,14 @@ impl Launch {
             .stderr(Stdio::null());
         command
     }
+}
+pub(crate) fn current_executable_command() -> Result<Command> {
+    Ok(Launch::resolve(
+        std::env::current_exe()?,
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+    )?
+    .executable_command())
 }
 fn launch(state: &Path, deadline: Instant) -> Result<()> {
     let source = Launch::resolve(
@@ -419,10 +431,35 @@ fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
     let socket = state.join("service.sock");
     let before = io::owned_socket(&socket).ok().map(|m| (m.dev(), m.ino()));
     let mut command = source.command(state);
+    let cache = if source.appimage {
+        use std::os::unix::fs::DirBuilderExt;
+        let cache = state.join(format!(".appimage-{}", uuid::Uuid::new_v4().simple()));
+        fs::DirBuilder::new().mode(0o700).create(&cache)?;
+        // The runtime's content-addressed extraction name is shared by all
+        // invocations in one TMPDIR. Keep daemon extraction separate from every
+        // GUI/CLI invocation. This supervisor outlives the launching Rust client.
+        let mut supervisor = Command::new("/bin/sh");
+        supervisor.args(["-c", "logilux_cache=$1; shift; trap '/bin/rm -rf -- \"$logilux_cache\"' EXIT; trap 'exit 143' TERM HUP INT; \"$@\"", "logilux-appimage-daemon"])
+            .arg(&cache).arg(command.get_program()).args(command.get_args())
+            .env("TMPDIR", &cache).env_remove("APPDIR").env_remove("NO_CLEANUP")
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command = supervisor;
+        Some(cache)
+    } else {
+        None
+    };
     // Extraction wrappers may spawn the real daemon. Own the complete startup
     // process group so a pre-bind timeout cannot leave wrapper children behind.
     command.process_group(0);
-    let mut child = command.spawn()?;
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            if let Some(cache) = cache {
+                let _ = fs::remove_dir_all(cache);
+            }
+            return Err(error.into());
+        }
+    };
     let result = loop {
         match inspect(&socket, None, deadline) {
             Ok(info) if info.matching() => break Ok(()),
@@ -459,6 +496,11 @@ fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
             unsafe {
                 libc::kill(group, libc::SIGKILL);
             }
+            let _ = child.wait();
+            if let Some(cache) = cache {
+                let _ = fs::remove_dir_all(cache);
+            }
+            return result;
         }
     }
     // Reap both successful long-lived daemons and failed wrappers without

@@ -57,7 +57,7 @@ sh scripts/install-user.sh
 ~/.local/bin/logilux
 ```
 
-The installer adds the binary, desktop entry, original icon, license notices and optional user service unit. It does not enable startup, change permissions or apply device settings. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
+The installer adds the binary, desktop entry, original icon, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
 
 ## Editing profiles
 
@@ -148,6 +148,18 @@ write. Discard waits while operations are pending, so it cannot restore an old
 base underneath a save. A macro is marked saved only after its content and next revision are
 confirmed; failures and newer edits remain open.
 
+Logilux ships its own active-desktop-session access policy for Logitech HID and
+camera controls and uinput macro playback. Solaar is not required. AppImage users
+choose **Set up device access** in Gear or Settings and authenticate once;
+portable user installation requests this automatically. Setup loads uinput and
+refreshes device permissions where udev is running. An offline install applies
+on the next desktop boot. If controls remain unavailable, reconnect the device
+or sign in again; inactive/SSH sessions and application sandboxes may have
+additional restrictions. Setup respects administrator policy masks and keeps
+all ordinary app processes unprivileged. Its repair/status commands are
+`logilux device-access setup` and `logilux device-access status`; normal onboarding
+uses the installer or GUI.
+
 Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.
 
 Device changes wake discovery through processed udev USB, HID and video events.
@@ -201,7 +213,7 @@ logilux stop
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 
-To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. User data is preserved.
+To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
 
 ## Contributing
 
@@ -215,3 +227,6 @@ cargo test --release --locked --test highpass --test native_limiter
 ```
 
 Three additional PipeWire tests are opt-in and use synthetic sources only. No vendor executable, installer, UI bundle, encrypted depot, private research workspace or vendor artwork is distributed. Numerical preset/measurement data includes provenance. GPL-3.0-or-later; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+Settings also offers **Repair device access** to reapply an installed policy
+after deferred activation, with explicit administrator authentication.

@@ -180,3 +180,12 @@ is ready before testing. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can sele
 private runtimes; an extracted Weston can also set
 LOGILUX_WESTON_DESKTOP_CLIENT to its desktop-shell helper. No host install is
 performed by either test. Outputs live in target/native-resize-{x11,wayland}.
+
+Device-access setup is part of installation. Native packages install Logilux's
+own udev/modules-load policy. In a source build, the GUI offers **Set up device
+access** when needed; authenticate the one-shot helper only. Keep the GUI and
+session daemon unprivileged. `python3 tests/device_access_install.py` and
+`python3 tests/release_packaging.py` use inert binaries/temporary destinations;
+Rust policy tests use temporary filesystems. Do not trigger host udev or load
+modules for synthetic QA. Full package activation/removal checks belong in the
+disposable containers used by `scripts/validate-packages.sh`.

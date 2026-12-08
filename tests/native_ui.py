@@ -126,11 +126,15 @@ try:
    xtest.fake_input(xc,X.KeyPress,code);xtest.fake_input(xc,X.KeyRelease,code)
    if shift:xtest.fake_input(xc,X.KeyRelease,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
   xc.sync()
- def read_text(path):
+ def read_text(path,region=None):
   # Tesseract 4 misreads light text on dark pills; normalize contrast and scale.
   normalized=qa/'ocr-input.png'
-  subprocess.run([shutil.which('magick') or 'convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
-  return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+  crop=[]
+  if region is not None:
+   x,y,width,height=map(int,region);assert x>=0 and y>=0 and width>0 and height>0
+   crop=['-crop',f'{width}x{height}+{x}+{y}','+repage']
+  subprocess.run([shutil.which('magick') or 'convert',str(path),*crop,'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
+  return subprocess.check_output(['tesseract',str(normalized),'stdout',*(['--psm','7'] if region is not None else [])],stderr=subprocess.DEVNULL,text=True).casefold()
  def clipboard_text():
   if backend=='wayland':return session.clipboard_text()
   import select
@@ -211,7 +215,7 @@ try:
    continue
   if action in ['assert_text','assert_capture_text']:
    if action=='assert_text':capture('assertion.png')
-   actual=' '.join(read_text(qa/command.get('path','assertion.png')).split())
+   actual=' '.join(read_text(qa/command.get('path','assertion.png'),command.get('region')).split())
    for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
    for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
    continue

@@ -4,6 +4,9 @@ import importlib.util
 from pathlib import Path
 import tarfile
 import tempfile
+import subprocess
+import os
+import shutil
 import re
 import unittest
 
@@ -20,6 +23,43 @@ class Packaging(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release.validate_version(ROOT, version)
         self.assertEqual(release.validate_version(ROOT, VERSION), VERSION)
+
+    @unittest.skipUnless(shutil.which('makepkg'), 'Arch makepkg not installed; container validation covers it')
+    def test_generated_aur_metadata_matches_makepkg_with_install_hook(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            archive = root / 'fixture.tar.gz'
+            archive.write_bytes(b'fixture')
+            recipe = release.aur_recipe(root, VERSION, archive)
+            actual = subprocess.check_output(['makepkg', '--printsrcinfo'], cwd=recipe, text=True)
+            self.assertEqual((recipe / '.SRCINFO').read_text(), actual)
+
+    def test_native_and_aur_install_own_device_policy_and_activation_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            binary = tmp / 'logilux'
+            binary.write_text('#!/bin/sh\necho test\n')
+            binary.chmod(0o755)
+            stage = tmp / 'stage'
+            release.stage_native(ROOT, binary, stage)
+            policy = stage / 'usr/lib/udev/rules.d/60-logilux.rules'
+            self.assertTrue(policy.is_file(), 'native package omits its device policy')
+            self.assertEqual((stage / 'usr/lib/modules-load.d/logilux.conf').read_text().splitlines()[-1], 'uinput')
+            archive = tmp / f'logilux-{VERSION}-linux-x86_64.tar.gz'
+            archive.write_bytes(b'fixture')
+            aur = release.aur_recipe(tmp, VERSION, archive)
+            self.assertTrue((aur / 'logilux.install').is_file(), 'AUR activation hook missing')
+            source = tmp / f'logilux-{VERSION}-linux-x86_64'
+            source.mkdir()
+            (source / 'bin').mkdir()
+            (source / 'bin/logilux').symlink_to(binary)
+            for path in ('packaging', 'assets', 'LICENSE', 'THIRD_PARTY_NOTICES.md'):
+                (source / path).symlink_to(ROOT / path, target_is_directory=(ROOT / path).is_dir())
+            aur_stage = tmp / 'aur-stage'
+            environment = dict(os.environ, pkgdir=str(aur_stage))
+            subprocess.run(['bash', '-ec', 'source "$1"; package', 'qa', str(aur / 'PKGBUILD')], cwd=tmp, env=environment, check=True, capture_output=True)
+            self.assertEqual((aur_stage / 'usr/lib/udev/rules.d/60-logilux.rules').read_bytes(), policy.read_bytes())
+            self.assertTrue((aur_stage / 'usr/lib/modules-load.d/logilux.conf').is_file())
 
     def test_layout_and_archive_include_licenses_and_matching_source(self):
         with tempfile.TemporaryDirectory(prefix='logilux package ') as tmp:

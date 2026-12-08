@@ -1,0 +1,188 @@
+//! Fixed-path writes use directory descriptors; no shell or user-provided paths.
+use crate::error::Result;
+use std::{
+    ffi::CString,
+    fs::File,
+    io::{self, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::fs::MetadataExt,
+    },
+    path::Path,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+fn trusted(file: &File, uid: u32, directory: bool) -> io::Result<()> {
+    let m = file.metadata()?;
+    if m.uid() != uid
+        || m.mode() & 0o022 != 0
+        || if directory {
+            !m.is_dir()
+        } else {
+            !m.is_file() || m.nlink() != 1
+        }
+    {
+        return Err(io::Error::other(
+            "Device setup requires root-owned, non-writable directories and regular policy files",
+        ));
+    }
+    Ok(())
+}
+fn open_directory(parent: Option<&File>, name: &std::ffi::CStr) -> io::Result<File> {
+    let fd = unsafe {
+        libc::openat(
+            parent.map_or(libc::AT_FDCWD, AsRawFd::as_raw_fd),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+}
+pub(super) fn write_fixed(root: &Path, relative: &str, bytes: &[u8], uid: u32) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut directory = open_directory(
+        None,
+        &CString::new(root.as_os_str().as_bytes()).map_err(io::Error::other)?,
+    )?;
+    trusted(&directory, uid, true)?;
+    let path = Path::new(relative);
+    for component in path.parent().expect("fixed file parent").components() {
+        let std::path::Component::Normal(name) = component else {
+            return Err(io::Error::other("Invalid fixed policy path").into());
+        };
+        let name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
+        let result = unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o755) };
+        if result != 0 && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists {
+            return Err(io::Error::last_os_error().into());
+        }
+        directory = open_directory(Some(&directory), &name)?;
+        trusted(&directory, uid, true)?;
+        // Only directories just created by this installer get a public traversal
+        // mode. Preserve every existing administrator-chosen directory mode.
+        if result == 0 && unsafe { libc::fchmod(directory.as_raw_fd(), 0o755) } != 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+    }
+    let name = CString::new(path.file_name().unwrap().as_bytes()).map_err(io::Error::other)?;
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd >= 0 {
+        trusted(&unsafe { File::from_raw_fd(fd) }, uid, false)?;
+    } else if io::Error::last_os_error().kind() != io::ErrorKind::NotFound {
+        return Err(io::Error::last_os_error().into());
+    }
+    let temporary = CString::new(format!(".logilux-{}", uuid::Uuid::new_v4().simple())).unwrap();
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            temporary.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    let result = (|| -> io::Result<()> {
+        file.write_all(bytes)?;
+        if unsafe { libc::fchmod(file.as_raw_fd(), 0o644) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        file.sync_all()?;
+        if unsafe {
+            libc::renameat(
+                directory.as_raw_fd(),
+                temporary.as_ptr(),
+                directory.as_raw_fd(),
+                name.as_ptr(),
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        directory.sync_all()
+    })();
+    if result.is_err() {
+        unsafe {
+            libc::unlinkat(directory.as_raw_fd(), temporary.as_ptr(), 0);
+        }
+    }
+    Ok(result?)
+}
+fn tool(paths: &[&str], args: &[&str], deadline: Instant) -> bool {
+    use std::os::unix::process::CommandExt;
+    let Some(path) = paths.iter().find(|path| Path::new(path).is_file()) else {
+        return false;
+    };
+    if Instant::now() >= deadline {
+        return false;
+    }
+    let Ok(mut child) = Command::new(path)
+        .args(args)
+        .env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+    else {
+        return false;
+    };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+pub(super) fn activate() -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut notes = Vec::new();
+    if !tool(
+        &["/usr/sbin/modprobe", "/usr/bin/modprobe", "/sbin/modprobe"],
+        &["uinput"],
+        deadline,
+    ) {
+        notes.push("uinput could not be loaded now; macro playback may require a reboot or kernel module support.".into());
+    }
+    let udev = ["/usr/bin/udevadm", "/bin/udevadm", "/sbin/udevadm"];
+    if !tool(&udev, &["control", "--reload-rules"], deadline) {
+        notes.push(
+            "udev is unavailable; device policy is installed for the next desktop boot.".into(),
+        );
+        return notes;
+    }
+    for subsystem in ["hidraw", "video4linux", "misc"] {
+        let args = ["trigger", "--action=change", "--subsystem-match", subsystem];
+        if !tool(&udev, &args, deadline) {
+            notes.push(format!(
+                "Could not refresh {subsystem} access; reconnect gear or sign in again."
+            ));
+        }
+    }
+    if !tool(&udev, &["settle", "--timeout=2"], deadline) {
+        notes.push(
+            "Device events are still settling; reconnect gear if controls remain unavailable."
+                .into(),
+        );
+    }
+    notes
+}

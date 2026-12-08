@@ -43,6 +43,7 @@ impl App {
             readings: Default::default(),
             automatic: Default::default(),
             topology_pending: false,
+            device_access: Default::default(),
             preferences,
             last_device: None,
             pending_apply: Default::default(),
