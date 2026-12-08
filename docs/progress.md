@@ -10,7 +10,8 @@ shortcuts and both supported window sizes. See the [acceptance record](research/
 CI also exposed existing cross-fixture fork/descriptor races in service tests.
 A deterministic fork experiment reproduced both inherited-lock and listener
 conditions. Test-only service fixture serialization retains all security and
-restart assertions; production guards remain unchanged.
+restart assertions; production guards remain unchanged. Native CI now waits for
+the actual window with a 15-second deadline and retains failure diagnostics.
 
 Documentation maintenance is now required in AGENTS.md and CONTRIBUTING.md.
 README, feature ledger, desktop design, QA instructions and screenshots are

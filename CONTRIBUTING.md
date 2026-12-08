@@ -56,7 +56,7 @@ IPC for screenshots, without accessing physical devices or personal profiles.
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh
-sudo apt-get install python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb
+sudo apt-get install python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
 cargo build --release --locked --all-features
 python3 tests/profile_switch_ui.py
 LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < target/profile-switch-ui/commands.jsonl

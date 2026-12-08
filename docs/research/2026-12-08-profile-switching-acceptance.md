@@ -29,6 +29,10 @@ Make active and hardware Apply remain separate actions.
 
 ![Profile switching, 940x640](../images/v0.6.1/profile-switch-940.png)
 
+The native harness waits up to 15 seconds for the actual window instead of
+assuming two seconds is enough on every CI runner. Process exits/timeouts include
+its log, and CI retains synthetic screenshots and logs on failure.
+
 ## Service fixture isolation
 
 CI exposed existing intermittent bind/rebind failures when the six socket-service

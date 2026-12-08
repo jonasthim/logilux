@@ -85,8 +85,14 @@ def read_text(path):
 def capture(name):
  subprocess.run(['import','-display',env['DISPLAY'],'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
 try:
- time.sleep(2);assert app.poll() is None
- w=next(w for w in xc.screen().root.query_tree().children if w.get_wm_name()=='Logilux');w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
+ deadline=time.monotonic()+15;w=None
+ while time.monotonic()<deadline:
+  assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
+  w=next((window for window in xc.screen().root.query_tree().children if window.get_wm_name()=='Logilux' and window.get_attributes().map_state==X.IsViewable),None)
+  if w is not None:break
+  time.sleep(.1)
+ assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
+ w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
  assert ('connect your gear' if os.environ.get('QA_MODE')=='empty' else '2 devices detected') in initial,initial
  for line in sys.stdin:
