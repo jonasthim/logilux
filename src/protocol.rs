@@ -5,7 +5,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
+pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Snapshot {
@@ -30,6 +31,8 @@ pub struct Snapshot {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", content = "data")]
 pub enum Request {
+    ServiceInfo,
+    ShutdownIfIdle,
     Shutdown,
     Snapshot,
     SaveProfile {
@@ -95,8 +98,29 @@ pub enum Request {
     },
     StopMicrophone,
 }
+impl Request {
+    pub fn is_bootstrap(&self) -> bool {
+        matches!(
+            self,
+            Self::ServiceInfo | Self::ShutdownIfIdle | Self::Shutdown
+        )
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ServiceInfo {
+    pub build_version: String,
+    pub protocol_version: u32,
+    pub voice_active: bool,
+    pub macro_active: bool,
+}
+impl ServiceInfo {
+    pub fn idle(&self) -> bool {
+        !self.voice_active && !self.macro_active
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Response {
+    ServiceInfo(ServiceInfo),
     Snapshot(Box<Snapshot>),
     ProfileExport(String),
     ProfileCreated(Profile),
@@ -114,6 +138,8 @@ pub enum Response {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WireRequest {
+    #[serde(default)]
+    pub client_version: Option<String>,
     pub version: u32,
     pub id: u64,
     pub request: Request,
@@ -125,6 +151,8 @@ pub struct RemoteError {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WireResponse {
+    #[serde(default)]
+    pub service_version: Option<String>,
     pub version: u32,
     pub id: u64,
     pub result: std::result::Result<Response, RemoteError>,

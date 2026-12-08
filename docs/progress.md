@@ -1,3 +1,19 @@
+## Upgrade / automatic read / resize work in progress
+
+The reported BRIO4K Stream046d:086b is confirmed visible in Gear on CachyOS after
+restarting a daemon whose executable had been replaced. Version0.8.3 discovery
+was working in the CLI; the stale service was the GUI discrepancy. This confirms
+discovery only, not camera setters or capture.
+
+The0.8.4 candidate now identifies client/service package versions as well as IPC8.
+A same-protocol older or unidentified client is rejected before profile mutation;
+read-only bootstrap service information and atomic idle shutdown are available.
+The regression first reproduced accepted stale writes and then passed, alongside
+client metadata/bootstrap tests. Profile schema5 is unchanged. Automatic upgrade,
+udev-driven discovery/automatic reads and native resize acceptance are still in
+progress, not delivered. The udev design uses processed device events and retains
+periodic status/fallback refresh. See the [design](superpowers/specs/2026-12-08-upgrade-autoread-resize-design.md).
+
 ## Video-only BRIO discovery candidate
 
 The reported BRIO 4K Stream Edition USB ID046d:086b was already in the catalogue,

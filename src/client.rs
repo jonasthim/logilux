@@ -24,12 +24,10 @@ impl Client {
         stream.set_read_timeout(Some(Duration::from_secs(8)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let version = if matches!(request, Request::Shutdown) {
-            1
-        } else {
-            VERSION
-        };
+        let bootstrap = request.is_bootstrap();
+        let version = if bootstrap { 1 } else { VERSION };
         let body = serde_json::to_vec(&WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
             version,
             id,
             request,
@@ -41,13 +39,21 @@ impl Client {
         stream.write_all(b"\n")?;
         let bytes = read_message(BufReader::new(stream))?;
         let response: WireResponse = serde_json::from_slice(&bytes)?;
-        if response.version != version {
-            return Err(Error::Unavailable("The background service belongs to an older build. Close all Logilux windows, run logilux stop, then reopen the app.".into()));
+        if response.version != version
+            || (!bootstrap && response.service_version.as_deref() != Some(BUILD_VERSION))
+        {
+            return Err(Error::ServiceBuild {
+                protocol_version: response.version,
+                build_version: response.service_version,
+            });
         }
         if response.id != id {
             return Err(Error::Protocol("Service response identity mismatch".into()));
         }
-        response.result.map_err(|e| Error::Protocol(e.message))
+        response.result.map_err(|e| Error::Remote {
+            kind: e.kind,
+            message: e.message,
+        })
     }
 }
 pub(crate) fn read_message(reader: impl BufRead) -> Result<Vec<u8>> {

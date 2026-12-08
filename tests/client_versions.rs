@@ -6,6 +6,11 @@ use std::{
 fn fake_server(
     reply: impl FnOnce(WireRequest) -> WireResponse + Send + 'static,
 ) -> (tempfile::TempDir, std::thread::JoinHandle<()>) {
+    fake_json_server(move |wire| serde_json::to_value(reply(wire)).unwrap())
+}
+fn fake_json_server(
+    reply: impl FnOnce(WireRequest) -> serde_json::Value + Send + 'static,
+) -> (tempfile::TempDir, std::thread::JoinHandle<()>) {
     let t = tempfile::tempdir().unwrap();
     let socket = UnixListener::bind(t.path().join("service.sock")).unwrap();
     let worker = std::thread::spawn(move || {
@@ -23,6 +28,7 @@ fn fake_server(
 #[test]
 fn older_background_service_returns_actionable_upgrade_error() {
     let (t, worker) = fake_server(|wire| WireResponse {
+        service_version: Some(BUILD_VERSION.into()),
         version: 1,
         id: wire.id,
         result: Ok(Response::Snapshot(Box::default())),
@@ -40,6 +46,7 @@ fn explicit_stop_still_works_with_version_one_service() {
         assert_eq!(wire.version, 1);
         assert!(matches!(wire.request, Request::Shutdown));
         WireResponse {
+            service_version: Some(BUILD_VERSION.into()),
             version: 1,
             id: wire.id,
             result: Ok(Response::Message("stopped".into())),
@@ -52,6 +59,7 @@ fn explicit_stop_still_works_with_version_one_service() {
 #[test]
 fn version_two_service_cannot_silently_drop_highpass_configuration() {
     let (t, worker) = fake_server(|wire| WireResponse {
+        service_version: Some(BUILD_VERSION.into()),
         version: 2,
         id: wire.id,
         result: Ok(Response::Snapshot(Box::default())),
@@ -67,6 +75,7 @@ fn version_two_service_cannot_silently_drop_highpass_configuration() {
 #[test]
 fn version_three_service_cannot_silently_drop_full_voice_configuration() {
     let (t, worker) = fake_server(|wire| WireResponse {
+        service_version: Some(BUILD_VERSION.into()),
         version: 3,
         id: wire.id,
         result: Ok(Response::Snapshot(Box::default())),
@@ -82,6 +91,7 @@ fn version_three_service_cannot_silently_drop_full_voice_configuration() {
 #[test]
 fn version_four_service_cannot_accept_receiver_controls_without_identity_routing() {
     let (t, worker) = fake_server(|wire| WireResponse {
+        service_version: Some(BUILD_VERSION.into()),
         version: 4,
         id: wire.id,
         result: Ok(Response::Snapshot(Box::default())),
@@ -91,5 +101,43 @@ fn version_four_service_cannot_accept_receiver_controls_without_identity_routing
         .unwrap_err()
         .to_string();
     assert!(error.contains("older build"), "{error}");
+    worker.join().unwrap();
+}
+
+#[test]
+fn matching_protocol_alone_does_not_establish_a_current_service_build() {
+    for service_version in [None, Some("0.8.2")] {
+        let (t, worker) = fake_json_server(move |wire| {
+            let mut response = serde_json::json!({"version": VERSION, "id": wire.id,
+                "result": {"Ok": {"Snapshot": Snapshot::default()}}});
+            if let Some(version) = service_version {
+                response["service_version"] = version.into();
+            }
+            response
+        });
+        let result = Client::new(t.path()).request(Request::Snapshot);
+        worker.join().unwrap();
+        assert!(
+            result.is_err(),
+            "missing/different service build was silently accepted"
+        );
+    }
+}
+
+#[test]
+fn bootstrap_service_info_is_available_without_normal_ipc_compatibility() {
+    let (t, worker) = fake_json_server(|wire| {
+        assert_eq!(wire.version, 1);
+        serde_json::json!({"version": 1, "id": wire.id, "result": {"Ok": {
+            "ServiceInfo": {"build_version": "0.8.4", "protocol_version": 8,
+                "voice_active": false, "macro_active": false}
+        }}})
+    });
+    let request = serde_json::from_value(serde_json::json!({"op":"ServiceInfo"}));
+    assert!(
+        request.is_ok(),
+        "read-only bootstrap service inspection is missing"
+    );
+    assert!(Client::new(t.path()).request(request.unwrap()).is_ok());
     worker.join().unwrap();
 }

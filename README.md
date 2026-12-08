@@ -152,7 +152,7 @@ Macro playback requires access to `/dev/uinput`. Physical recording, hardware tr
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-The current source uses database/profile schema 5 and IPC 7. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database/profile schema 5 and IPC 8. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

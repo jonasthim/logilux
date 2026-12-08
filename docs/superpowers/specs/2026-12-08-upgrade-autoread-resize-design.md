@@ -62,6 +62,16 @@ while testing this workflow.
 
 ## Automatic reads
 
+Listen to processed udev events for USB, hidraw and video4linux, not raw kernel
+events before device-node rules complete. Use the maintained Rust udev crate and
+update build/runtime package dependencies. Subscribe before initial discovery,
+wake the worker for hotplug changes, coalesce interface bursts with bounded
+debouncing, and release monitoring when the window closes. Retain the existing
+status refresh as a missed-event/monitor-unavailable fallback; battery and
+wireless receiver connection changes do not always produce USB hotplug events.
+Event-triggered discovery queues the same automatic getters as initial discovery.
+No privileged udev rules or root event injection are needed for testing.
+
 Queue existing read-only adapters for supported connected devices: Centurion
 PROX2, HID++ endpoints/receivers and V4L2 cameras. Metadata-only catalogue entries
 with no implemented getter remain labelled accordingly. Read automatically on a

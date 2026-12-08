@@ -10,6 +10,15 @@ pub enum Error {
     Model(#[from] crate::model::ModelError),
     #[error("{0}")]
     Protocol(String),
+    #[error("{message}")]
+    Remote { kind: String, message: String },
+    #[error(
+        "The background service belongs to an older build or a different release ({build_version:?}, IPC {protocol_version}). Reopen the installed app to update the service."
+    )]
+    ServiceBuild {
+        protocol_version: u32,
+        build_version: Option<String>,
+    },
     #[error("{0}")]
     Unavailable(String),
     #[error("Operation timed out")]

@@ -301,6 +301,7 @@ impl App {
                         self.voice_saved_while_live = false;
                     }
                     match response {
+                        Response::ServiceInfo(_) => {}
                         Response::Snapshot(snapshot) => {
                             let snapshot = *snapshot;
                             if let Some(Request::SaveProfile { profile, .. }) = &event.request {
