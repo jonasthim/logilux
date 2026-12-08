@@ -65,12 +65,12 @@ README.md, docs/desktop-design.md, docs/images/v0.8.0/, docs/progress.md.
 **Interfaces:** Existing VoiceConfig draft and restart flag; no new service operation.
 Typed preset selectors show descriptions, explicit Off and latency/restart wording.
 
-- [ ] Failing desktop tests: preset changes only draft; Save retains setting and
+- [x] Failing desktop tests: preset changes only draft; Save retains setting and
   marks running audio for restart; no auto-start/apply; global bypass unchanged.
-- [ ] Implement compact controls using existing design tokens and layout.
-- [ ] Native sequence selects/Off/restores presets, saves, checks payload and explicit
+- [x] Implement compact controls using existing design tokens and layout.
+- [x] Native sequence selects/Off/restores presets, saves, checks payload and explicit
   restart, both window sizes. Other profile/macro/recovery sequences pass on current IPC.
-- [ ] Record synthetic screenshots and UI evidence, commit code/docs.
+- [x] Record synthetic screenshots and UI evidence, commit code/docs.
 
 ### Task 4: End-to-end and delivery
 

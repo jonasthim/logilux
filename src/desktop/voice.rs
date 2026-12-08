@@ -14,8 +14,12 @@ impl App {
             ui.heading("Microphone");
             widgets::segmented(
                 ui,
-                &mut self.voice_cleanup,
-                &[(false, "Equalizer"), (true, "Signal cleanup")],
+                &mut self.voice_panel,
+                &[
+                    (VoicePanel::Equalizer, "Equalizer"),
+                    (VoicePanel::Cleanup, "Signal cleanup"),
+                    (VoicePanel::Character, "Character"),
+                ],
             );
             widgets::badge(ui, presentation::Support::Implemented);
         });
@@ -27,6 +31,17 @@ impl App {
         self.microphone_transport(ui, device_id, profile_id, config, changed);
         ui.label(RichText::new("Save, then restart the microphone to hear edited settings. Noise reduction and limiting add 14 ms of delay.").small().color(MUTED));
         ui.add_space(12.);
+        if self.voice_panel == VoicePanel::Character {
+            ui.add_enabled_ui(!config.bypass, |ui| {
+                *changed |= character_voice::controls(ui, config);
+            });
+            if config.bypass {
+                ui.label(
+                    RichText::new("Turn on Processing above to use character voices.").color(MUTED),
+                );
+            }
+            return;
+        }
         let width = ui.available_width();
         let list = if width > 760. { 200. } else { 156. };
         ui.horizontal_top(|ui| {
@@ -41,8 +56,8 @@ impl App {
                 ui.add_space(10.);
                 ui.add_enabled_ui(!config.bypass, |ui| {
                     if let Some(effects) = &mut config.blue_voice {
-                        *changed |= voice_effects::controls(ui, effects, self.voice_cleanup, &mut self.voice_advanced);
-                    } else { *changed |= legacy_voice(ui, config, self.voice_cleanup); }
+                        *changed |= voice_effects::controls(ui, effects, self.voice_panel == VoicePanel::Cleanup, &mut self.voice_advanced);
+                    } else { *changed |= legacy_voice(ui, config, self.voice_panel == VoicePanel::Cleanup); }
                 });
                 ui.add_space(12.);
                 ui.collapsing("Processing compatibility", |ui| {

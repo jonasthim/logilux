@@ -90,3 +90,18 @@ In the pull request, describe the user-visible change, how you tested it and wha
 For protocol and DSP work, link the public source and revision used to derive the behavior. For synthetic numerical fixtures, include their provenance, input format, parameters and expected output. State which cases were measured and which were inferred from source. The [high-pass fixture notes](tests/fixtures/highpass/README.md) show how to document the boundary.
 
 Submit code and materials you can distribute under the project's [GPL-3.0-or-later license](LICENSE). Keep vendor installers, native vendor binaries, extracted artwork, credentials and private research inputs out of issues, pull requests and their attachments. A short redacted observation or a reproducible synthetic measurement is usually enough.
+
+Character DSP is checked in desktop, headless and optimized headless builds:
+
+```sh
+cargo test --locked --test character --test character_persistence
+cargo test --release --locked --no-default-features --test character
+python3 tests/character_voice_ui.py
+LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
+```
+
+Rust CI caches build artifacts by Ubuntu24/toolchain/Cargo.lock and saves
+successful compilation before GUI acceptance, so a failed GUI fixture does not
+force another cold dependency build. Release packaging retains a separate
+Ubuntu22 cache to preserve its glibc2.35 baseline. Tests and actual native flows
+still run for each revision; cache reuse does not skip acceptance.

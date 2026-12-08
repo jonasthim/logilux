@@ -1,0 +1,136 @@
+//! Character selection edits only the existing microphone profile draft.
+use super::*;
+use crate::dsp::{VoiceConfig, character::CharacterVoice};
+
+fn choice(
+    ui: &mut egui::Ui,
+    current: &mut CharacterVoice,
+    value: CharacterVoice,
+    name: &str,
+    description: &str,
+) {
+    let selected = *current == value;
+    egui::Frame::new()
+        .fill(if selected { RAISED } else { PANEL })
+        .stroke(egui::Stroke::new(1., if selected { ACCENT } else { LINE }))
+        .corner_radius(12)
+        .inner_margin(4)
+        .show(ui, |ui| {
+            if widgets::row(ui, format!("{name}\n{description}"), selected, 46.).clicked() {
+                *current = value;
+            }
+        });
+}
+pub(super) fn controls(ui: &mut egui::Ui, config: &mut VoiceConfig) -> bool {
+    let before = config.character;
+    ui.label(title("Character voice", 18.));
+    ui.label(
+        RichText::new("Choose how you sound. Your microphone cleanup stays in place.").color(MUTED),
+    );
+    ui.label(
+        RichText::new("Pitch changes add about 22 ms of delay.")
+            .small()
+            .color(MUTED),
+    );
+    ui.add_space(8.);
+    choice(
+        ui,
+        &mut config.character,
+        CharacterVoice::Off,
+        "Off",
+        "Natural voice, with your existing microphone cleanup",
+    );
+    ui.add_space(8.);
+    ui.columns(2, |columns| {
+        choice(
+            &mut columns[0],
+            &mut config.character,
+            CharacterVoice::Giant,
+            "Giant",
+            "Deep voice, seven semitones lower",
+        );
+        choice(
+            &mut columns[1],
+            &mut config.character,
+            CharacterVoice::Chipmunk,
+            "Chipmunk",
+            "Bright voice, seven semitones higher",
+        );
+    });
+    ui.add_space(8.);
+    ui.columns(2, |columns| {
+        choice(
+            &mut columns[0],
+            &mut config.character,
+            CharacterVoice::Robot,
+            "Robot",
+            "Metallic voice with a steady robotic tone",
+        );
+        choice(
+            &mut columns[1],
+            &mut config.character,
+            CharacterVoice::Radio,
+            "Radio",
+            "Narrow voice band with a gritty edge",
+        );
+    });
+    before != config.character
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn saving_a_character_preserves_cleanup_and_only_requests_explicit_restart() {
+        let state = tempfile::tempdir().unwrap();
+        let (tx, requests) = std::sync::mpsc::channel();
+        let (events, rx) = std::sync::mpsc::channel();
+        let mut a = App::new(state.path().into(), tx, rx);
+        let mut profile = Profile::new("Voice").unwrap();
+        profile.revision = 1;
+        let mut settings = DeviceSettings::default();
+        settings.voice.blue_voice = Some(crate::dsp::bluevoice::presets()[0].settings.clone());
+        settings.voice.bypass = true;
+        profile.devices.insert("headset".into(), settings);
+        a.editor.snapshot.profiles = vec![profile.clone()];
+        a.editor.snapshot.voice.phase = "Processing".into();
+        a.editor.draft = Some(profile.clone());
+        a.editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .devices
+            .get_mut("headset")
+            .unwrap()
+            .voice
+            .character = CharacterVoice::Giant;
+        a.editor.dirty = true;
+        assert!(requests.try_recv().is_err());
+        a.save();
+        let request = requests.try_recv().unwrap();
+        let Request::SaveProfile {
+            profile: submitted, ..
+        } = &request
+        else {
+            panic!("save")
+        };
+        let mut expected = profile.devices["headset"].voice.clone();
+        expected.character = CharacterVoice::Giant;
+        assert_eq!(submitted.devices["headset"].voice, expected);
+        let mut saved = submitted.clone();
+        saved.revision = 2;
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.profiles = vec![saved];
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.voice_saved_while_live);
+        assert!(a.pending_apply.is_empty());
+        assert!(!a.editor.dirty);
+        assert!(requests.try_recv().is_err());
+    }
+}

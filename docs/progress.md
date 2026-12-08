@@ -1,3 +1,18 @@
+## Requested character voices — native controls verified
+
+Added the Character tab within the existing Microphone page, retaining the
+handoff design and explicit Off/Processing/Save/Restart behavior. Compact choices
+and the pitch-delay note fit940x640. The46-command native sequence verifies all
+presets, saved payloads, unchanged cleanup, three explicit starts/stops, live
+restart and no automatic hardware Apply/macro playback. Current IPC6 also passes
+profile-switch69, macro56 and recovery40 sequences. A controller test preserves
+bypass and cleanup while marking saved live changes for explicit restart.
+
+Native screenshots and docs are updated. CI adds desktop/headless/optimized
+character coverage and caches Ubuntu24 builds separately from release Ubuntu22,
+retaining successful compilation before GUI checks. Actual virtual-route audio
+and release acceptance remain next; the1.0 loop is still active.
+
 ## Requested character voices — chain and persistence
 
 Character effects now process the actual VoiceStream after either existing

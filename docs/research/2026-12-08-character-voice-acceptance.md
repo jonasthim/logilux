@@ -74,3 +74,25 @@ data or claiming save success. Four focused regressions pass after observed RED.
 273 full-feature/209 headless Rust tests and28 optimized character/HP/limiter
 checks pass. Native fixtures are updated to the current wire version. Character
 UI and actual virtual microphone signal acceptance remain the next tasks.
+
+## Native controls
+
+Character is a third Microphone panel beside Equalizer and Signal cleanup. Off
+is explicit/default. Preset cards change only the draft; the global Processing
+bypass remains in place. A controller test verifies save/restart state while
+preserving all other cleanup fields and bypass. No automatic apply/capture.
+
+The46-command isolated native sequence selects every preset, saves Off back to
+its omitted representation, verifies stored settings/unchanged cleanup, captures
+both1280x800/940x640, starts explicitly, saves live changes, and restarts/stops
+explicitly. Exactly5 profile saves,3 starts and3 stops; no hardware Apply or macro
+playback. All profile-switch69/macro56/recovery40 sequences pass on current IPC6.
+Primary Start and global Stop use inspected coordinates; Restart uses the exact
+button word because OCR truncated its suffix. Assertions retain exact request
+counts, saved payload and final Stopped status.
+
+The latency note was moved above compact cards so it remains visible at minimum
+size. Screenshots are synthetic. Actual PipeWire routing acceptance follows.
+Rust CI also exercises headless and optimized headless character processing;
+Ubuntu24 build caching is separate from the Ubuntu22 release baseline and retains
+successful compilation before GUI checks. Cache hits never skip acceptance.

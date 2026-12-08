@@ -2,6 +2,7 @@ mod artwork;
 mod assignments;
 mod camera;
 mod catalogue;
+mod character_voice;
 mod device_controls;
 mod devices;
 mod graphs;
@@ -57,6 +58,12 @@ enum DeviceTab {
     SoftwareEq,
     Image,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VoicePanel {
+    Equalizer,
+    Cleanup,
+    Character,
+}
 struct App {
     editor: EditorState,
     page: Page,
@@ -86,7 +93,7 @@ struct App {
     audio_volume: u8,
     microphone_selection: String,
     presets_voice: bool,
-    voice_cleanup: bool,
+    voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
     preferences: presentation::Preferences,

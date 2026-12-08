@@ -126,6 +126,13 @@ try:
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
    continue
+  if action=='assert_character':
+   actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
+   assert actual.get('character','off')==command['value'],actual
+   assert actual['blue_voice']==settings['voice']['blue_voice'],actual
+   assert actual['bypass'] is False and actual['eq']==[0.]*10
+   assert actual['gate_db']==-48. and actual['threshold_db']==-18. and actual['ratio']==3.
+   continue
   if action=='assert_clipboard_profile':
    data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False
    assert data['id'] not in [p['id'] for p in snapshot['profiles']];continue

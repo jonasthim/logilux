@@ -33,7 +33,7 @@ impl App {
             audio_volume: 0,
             microphone_selection: String::new(),
             presets_voice: true,
-            voice_cleanup: false,
+            voice_panel: VoicePanel::Equalizer,
             voice_advanced: None,
             readings: Default::default(),
             preferences,

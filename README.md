@@ -109,6 +109,17 @@ Create a profile and open a device. Settings remain a draft until **Save profile
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active.
 
+On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
+**Radio**. Character effects preserve your cleanup settings and use the same
+Save/Start/Restart workflow. Off is the default; Processing bypass also bypasses
+characters. Giant/Chipmunk shift pitch down/up seven semitones and add about22 ms
+of processing delay. Robot gives a metallic tone; Radio narrows and saturates the
+voice band. These are Logilux effects, not vendor or person-identity models.
+
+![Character voice presets](docs/images/v0.8.0/character-voices.png)
+
+Character controls shown with synthetic fixture data.
+
 Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, in addition to audio-server/device latency. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
 
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
