@@ -66,3 +66,10 @@ Diagnostics reproduced comm=sleep/fd1 closed while the pipe still had POLLIN
 without HUP. The fixture now establishes the actual HUP precondition with a
 bounded wait before exercising the unchanged production rejection guard.
 Twenty-five complete parallel unit-suite repetitions and the full suite pass.
+
+The fifteen-command existing-policy repair flow also passes with an ordinary
+GUI user in the disposable container. Its visible lime button required a
+single-line OCR region; a real pointer click then produced the cancelled-auth
+notice and preserved the unsaved character choice. The complete fixture reports
+no writes/audio starts/Shutdown and clean teardown. Native package artifacts
+still require the distro installation/removal matrix in release CI.
