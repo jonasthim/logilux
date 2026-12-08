@@ -7,6 +7,11 @@ remains separate from activation and hardware Apply. Ten regression tests and a
 55-command native GUI sequence cover save/retry/discard, safe focus, dismissal,
 shortcuts and both supported window sizes. See the [acceptance record](research/2026-12-08-profile-switching-acceptance.md).
 
+CI also exposed existing cross-fixture fork/descriptor races in service tests.
+A deterministic fork experiment reproduced both inherited-lock and listener
+conditions. Test-only service fixture serialization retains all security and
+restart assertions; production guards remain unchanged.
+
 Documentation maintenance is now required in AGENTS.md and CONTRIBUTING.md.
 README, feature ledger, desktop design, QA instructions and screenshots are
 updated together. Published release notes remain version-specific. IPC5/profile

@@ -29,6 +29,20 @@ Make active and hardware Apply remain separate actions.
 
 ![Profile switching, 940x640](../images/v0.6.1/profile-switch-940.png)
 
+## Service fixture isolation
+
+CI exposed existing intermittent bind/rebind failures when the six socket-service
+fixtures ran concurrently. Other fixtures launch `pactl`; forked children can
+retain a different fixture's listener and advisory-lock descriptors until exec.
+An isolated fork/pipe experiment reproduced both lock contention and apparently
+live sockets after the original owner closed its descriptors. The conditions
+ended when the child exited, consistent with [Linux flock descriptor semantics](https://man7.org/linux/man-pages/man2/flock.2.html).
+
+The service integration fixtures now share a test-only mutex, so a fixture's
+listener/lock lifecycle cannot overlap another fixture's subprocess spawn.
+The duplicate-instance, permissions, stale-socket and restart assertions are
+retained. Production instance-lock and socket checks remain unchanged.
+
 ## Reproduce
 
 Install the native QA dependencies described in CONTRIBUTING.md, then run:

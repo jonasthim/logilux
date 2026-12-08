@@ -11,8 +11,14 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+// These fixtures create/destroy listeners and advisory locks while other cases
+// spawn pactl. Forked children temporarily inherit every open descriptor until
+// exec, so independent service fixtures must not overlap inside this process.
+static SERVICE_FIXTURES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn first_launch_profile_flow_uses_real_private_socket_and_database() {
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let t = private_temp();
     let server = Service::bind(t.path()).unwrap();
     assert_eq!(
@@ -66,6 +72,7 @@ fn first_launch_profile_flow_uses_real_private_socket_and_database() {
 }
 #[test]
 fn stale_socket_recovers_but_symlink_state_is_rejected() {
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
     use std::os::unix::{fs::symlink, net::UnixListener};
     let t = private_temp();
     let socket = UnixListener::bind(t.path().join("service.sock")).unwrap();
@@ -79,6 +86,7 @@ fn stale_socket_recovers_but_symlink_state_is_rejected() {
 }
 #[test]
 fn oversized_and_malformed_requests_do_not_kill_service() {
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
     use std::{
         io::{Read, Write},
         os::unix::net::UnixStream,
@@ -111,6 +119,7 @@ fn private_temp() -> tempfile::TempDir {
 }
 #[test]
 fn publicly_accessible_state_directory_is_rejected() {
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let t = private_temp();
     std::fs::set_permissions(t.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(Service::bind(t.path()).is_err());
@@ -118,6 +127,7 @@ fn publicly_accessible_state_directory_is_rejected() {
 
 #[test]
 fn multiple_large_profiles_remain_loadable_through_the_socket() {
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let t = private_temp();
     let server = Service::bind(t.path()).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
@@ -151,6 +161,7 @@ fn multiple_large_profiles_remain_loadable_through_the_socket() {
 
 #[test]
 fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_fail() {
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
     use logilux::{
         model::DeviceSettings,
         protocol::{WireRequest, WireResponse},
