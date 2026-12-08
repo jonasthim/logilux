@@ -34,9 +34,12 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
+service_build='0.8.2' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
+if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 expected_imports=[]
 def serve():
+ global service_build
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -47,8 +50,14 @@ def serve():
     req=json.loads(line);op=req['request']['op'];requests.append(op)
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
-     c.sendall(json.dumps({'version':req['version'],'service_version':build_version,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
+     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
+    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':8,'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False}}
+    elif op=='Shutdown' and os.environ.get('QA_MODE')=='service_upgrade':
+     # Simulate another matching session winning the post-shutdown launch race.
+     # Keep the entire fixture synthetic; the spawned candidate sees this valid
+     # current peer and never binds or inventories physical devices.
+     service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
     elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
@@ -56,7 +65,7 @@ def serve():
     elif op=='SaveMacro':
      m=copy.deepcopy(req['request']['data']['definition']);old=next((x for x in snapshot['macros'] if x['id']==m['id']),None)
      if (old is not None and old['revision']!=m['revision']) or (old is None and m['revision']!=0):
-      c.sendall(json.dumps({'version':req['version'],'service_version':build_version,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
+      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
@@ -68,7 +77,7 @@ def serve():
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):snapshot['voice'].update(phase='Processing',input=req['request']['data']['source'],output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
-    c.sendall(json.dumps({'version':req['version'],'service_version':build_version,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+    c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
 session=app=log=None;completed=False
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
@@ -83,7 +92,7 @@ def cleanup():
  shutil.rmtree(state)
  (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
 try:
- listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2)
+ listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
  thread=threading.Thread(target=serve,daemon=True);thread.start()
  session=NativeSession(qa,state,backend);session.start();env=session.app_env
  log=(qa/'ui-fixture.log').open('w')
@@ -146,7 +155,8 @@ try:
  assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
  w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- assert ('connect your gear' if os.environ.get('QA_MODE')=='empty' else '2 devices detected') in initial,initial
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ assert initial_expected in initial,initial
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   if action=='quit':break

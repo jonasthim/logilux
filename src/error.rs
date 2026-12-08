@@ -20,6 +20,8 @@ pub enum Error {
         build_version: Option<String>,
     },
     #[error("{0}")]
+    Upgrade(Box<crate::client::upgrade::UpgradeNotice>),
+    #[error("{0}")]
     Unavailable(String),
     #[error("Operation timed out")]
     Timeout,

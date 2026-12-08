@@ -126,3 +126,18 @@ sender after closing the window. Manual commands retain priority. Periodic
 three-second service status refresh remains for audio/battery/wireless state and
 missed-event/monitor failure recovery. This alone does not grant hardware-read
 proof or start capture; automatic getter scheduling is still in development.
+
+## Service replacement (0.8.4 candidate)
+
+Before showing gear or profile creation, an unavailable or mismatched service
+shows a connecting/upgrade state. Older idle services upgrade automatically.
+Active or unknown work has an explicit Restart action explaining that it stops
+processing; the action targets the peer inspected by this window. Newer services
+are preserved. Device-read failures from a reachable service do not mark it
+unavailable, and version recovery never replays a failed settings write.
+
+![Synthetic active service upgrade](images/v0.8.4/service-upgrade-active.png)
+
+![Synthetic matching service after Restart](images/v0.8.4/service-upgrade-complete.png)
+
+These images use private fake inventory, not user devices or profiles.

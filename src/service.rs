@@ -654,6 +654,32 @@ impl Drop for Service {
 mod tests {
     use super::*;
     #[test]
+    fn atomic_idle_shutdown_preserves_work_started_after_service_inspection() {
+        let t = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        assert!(service.info().idle());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let job = std::thread::spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(crate::macros::ExecutionReport::default())
+        });
+        service.macro_job = Some((cancel.clone(), job));
+        assert!(service.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(!service.shutdown_requested);
+        assert!(!cancel.load(Ordering::Relaxed));
+        assert!(service.dispatch(Request::Shutdown).is_ok());
+        assert!(service.shutdown_requested);
+        drop(service);
+        assert!(cancel.load(Ordering::Relaxed));
+    }
+
+    #[test]
     fn deleting_active_profile_cancels_running_macro() {
         let t = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))

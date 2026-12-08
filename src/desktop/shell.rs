@@ -16,6 +16,7 @@ impl App {
             rx,
             pending: 0,
             connected: false,
+            upgrade: None,
             notice: None,
             new_profile: "Desktop".into(),
             macro_draft: None,
@@ -529,7 +530,9 @@ impl App {
                     .inner_margin(14)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            if self.editor.snapshot.profiles.is_empty() {
+                            if !self.connected {
+                                ui.label("Profiles load when the service connects.");
+                            } else if self.editor.snapshot.profiles.is_empty() {
                                 ui.label("Create a profile to keep your device settings.");
                                 if ui.add(widgets::primary("Create Desktop profile")).clicked() {
                                     self.new_profile = "Desktop".into();
@@ -560,13 +563,22 @@ impl App {
                                     if ui.button("Diagnostics").clicked() {
                                         self.page = Page::Settings;
                                     }
-                                    let text = self
-                                        .editor
-                                        .snapshot
-                                        .diagnostics
-                                        .first()
-                                        .map(String::as_str)
-                                        .unwrap_or("Service ready");
+                                    let text = if !self.connected {
+                                        if self.upgrade.is_some() {
+                                            "Service upgrade required"
+                                        } else if self.notice.is_some() {
+                                            "Service unavailable"
+                                        } else {
+                                            "Connecting to service…"
+                                        }
+                                    } else {
+                                        self.editor
+                                            .snapshot
+                                            .diagnostics
+                                            .first()
+                                            .map(String::as_str)
+                                            .unwrap_or("Service ready")
+                                    };
                                     ui.add_sized(
                                         [(ui.available_width() - 12.).max(60.), 32.],
                                         egui::Label::new(RichText::new(text).small().color(
@@ -1555,5 +1567,66 @@ mod tests {
                 assert!(a.readings.hidpp.contains_key(&expected));
             }
         }
+    }
+    #[test]
+    fn upgrade_prompt_preserves_dirty_draft_and_clears_after_matching_snapshot() {
+        let (mut a, _, events, _t) = app();
+        a.connected = true;
+        a.editor.draft.as_mut().unwrap().name = "Unsaved edits".into();
+        a.editor.dirty = true;
+        let draft = a.editor.draft.clone();
+        let notice = crate::client::upgrade::UpgradeNotice {
+            peer: crate::client::upgrade::ServicePeer {
+                pid: 123,
+                uid: 1000,
+                device: 1,
+                inode: 2,
+            },
+            reason: "Older service is processing microphone audio".into(),
+            can_restart: true,
+        };
+        events
+            .send(worker::Event {
+                request: None,
+                result: Err(Error::Upgrade(Box::new(notice)).into()),
+            })
+            .unwrap();
+        a.receive();
+        assert!(!a.connected);
+        assert!(a.upgrade.as_ref().is_some_and(|n| n.can_restart));
+        assert!(a.editor.dirty);
+        assert_eq!(a.editor.draft, draft);
+        let snapshot = a.editor.snapshot.clone();
+        events
+            .send(worker::Event {
+                request: Some(Request::Snapshot),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.connected && a.upgrade.is_none());
+        assert!(a.editor.dirty);
+        assert_eq!(a.editor.draft, draft);
+    }
+    #[test]
+    fn a_reachable_device_error_keeps_the_service_connected() {
+        let (mut a, _, events, _t) = app();
+        a.connected = true;
+        events
+            .send(worker::Event {
+                request: Some(Request::ProbeDevice {
+                    device_id: "headset".into(),
+                }),
+                result: Err(Error::Remote {
+                    kind: "unavailable".into(),
+                    message: "Read permission denied".into(),
+                }
+                .into()),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.connected);
+        assert!(a.upgrade.is_none());
+        assert!(a.notice.as_ref().unwrap().0.contains("permission"));
     }
 }

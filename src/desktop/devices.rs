@@ -7,7 +7,14 @@ impl App {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(title("Your gear", 24.));
-                ui.label(RichText::new(format!("{} devices detected", devices.len())).color(MUTED));
+                ui.label(
+                    RichText::new(if self.connected {
+                        format!("{} devices detected", devices.len())
+                    } else {
+                        "Waiting for device inventory".into()
+                    })
+                    .color(MUTED),
+                );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("↻  Refresh").clicked() {
@@ -27,7 +34,50 @@ impl App {
             });
         });
         ui.add_space(36.);
-        if devices.is_empty() {
+        if !self.connected {
+            ui.vertical_centered(|ui| {
+                ui.add_space(36.);
+                ui.label(title(
+                    if self.upgrade.is_some() {
+                        "Service upgrade required"
+                    } else if self.notice.is_some() {
+                        "Service unavailable"
+                    } else {
+                        "Connecting to service…"
+                    },
+                    28.,
+                ));
+                let message = self
+                    .upgrade
+                    .as_ref()
+                    .map(|u| u.reason.as_str())
+                    .or_else(|| self.notice.as_ref().map(|n| n.0.as_str()))
+                    .unwrap_or("Starting the private background service.");
+                ui.add(egui::Label::new(RichText::new(message).color(MUTED)).wrap());
+                ui.add_space(20.);
+                if let Some(notice) = self.upgrade.clone() {
+                    if notice.can_restart
+                        && ui
+                            .add_enabled(
+                                self.pending == 0,
+                                widgets::primary("Restart service · stops active work"),
+                            )
+                            .clicked()
+                    {
+                        if self.tx.restart_service(notice.peer).is_ok() {
+                            self.pending += 1;
+                        } else {
+                            self.notice = Some((
+                                "Device service worker stopped. Relaunch the app.".into(),
+                                true,
+                            ));
+                        }
+                    }
+                } else if ui.button("Retry connection").clicked() {
+                    self.send(Request::Snapshot);
+                }
+            });
+        } else if devices.is_empty() {
             ui.vertical_centered(|ui| {
                 ui.add_space(36.);
                 ui.label(title("Connect your gear", 28.));

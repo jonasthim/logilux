@@ -69,34 +69,5 @@ pub(crate) fn read_message(reader: impl BufRead) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub fn ensure_service(state: &Path) -> Result<()> {
-    use std::process::{Command, Stdio};
-    if UnixStream::connect(state.join("service.sock")).is_ok() {
-        return Ok(());
-    }
-    let mut child = Command::new(std::env::current_exe()?)
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(state)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
-    loop {
-        if UnixStream::connect(state.join("service.sock")).is_ok() {
-            return Ok(());
-        }
-        if let Some(status) = child.try_wait()? {
-            return Err(Error::Unavailable(format!(
-                "Device service failed to start ({status}); run the daemon command for details"
-            )));
-        }
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(Error::Timeout);
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-}
+pub mod upgrade;
+pub use upgrade::ensure_service;

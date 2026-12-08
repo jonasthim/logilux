@@ -1,6 +1,10 @@
 mod hotplug;
 use crate::{
-    client::{Client, ensure_service},
+    client::{
+        Client, ensure_service,
+        upgrade::{ServicePeer, UpgradeNotice, restart_service},
+    },
+    error::Error,
     protocol::{Request, Response},
 };
 use std::{
@@ -11,14 +15,59 @@ use std::{
     },
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     time::{Duration, Instant},
 };
 pub struct Event {
     pub request: Option<Request>,
-    pub result: std::result::Result<Response, String>,
+    pub result: std::result::Result<Response, Failure>,
+}
+#[derive(Clone, Debug)]
+pub struct Failure {
+    pub message: String,
+    pub upgrade: Option<UpgradeNotice>,
+    pub reachable: bool,
+}
+impl std::ops::Deref for Failure {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.message
+    }
+}
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            upgrade: None,
+            reachable: true,
+        }
+    }
+}
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        let message = error.to_string();
+        let reachable = matches!(
+            error,
+            Error::Remote { .. } | Error::Model(_) | Error::Store(_)
+        );
+        let upgrade = if let Error::Upgrade(notice) = error {
+            Some(*notice)
+        } else {
+            None
+        };
+        Self {
+            message,
+            upgrade,
+            reachable,
+        }
+    }
 }
 /// A request queue with a pollable wakeup. Dropping the last sender also wakes
 /// the worker through socket EOF; no monitor thread retains the queue sender.
@@ -26,13 +75,23 @@ pub struct Event {
 pub(super) struct RequestSender {
     tx: Sender<Request>,
     wake: Option<Arc<UnixStream>>,
+    restart: Arc<Mutex<Option<ServicePeer>>>,
 }
 impl From<Sender<Request>> for RequestSender {
     fn from(tx: Sender<Request>) -> Self {
-        Self { tx, wake: None }
+        Self {
+            tx,
+            wake: None,
+            restart: Arc::default(),
+        }
     }
 }
 impl RequestSender {
+    pub fn restart_service(&self, peer: ServicePeer) -> Result<(), ()> {
+        let mut pending = self.restart.lock().map_err(|_| ())?;
+        *pending = Some(peer);
+        self.send(Request::Snapshot)
+    }
     pub fn send(&self, request: Request) -> Result<(), ()> {
         self.tx.send(request).map_err(|_| ())?;
         if let Some(wake) = &self.wake {
@@ -52,6 +111,7 @@ fn request_channel() -> io::Result<(RequestSender, Receiver<Request>, UnixStream
         RequestSender {
             tx,
             wake: Some(Arc::new(writer)),
+            restart: Arc::default(),
         },
         rx,
         reader,
@@ -63,6 +123,7 @@ pub(super) fn spawn(
 ) -> io::Result<(RequestSender, Receiver<Event>)> {
     let (tx, rx, wake) = request_channel()?;
     let (out, events) = mpsc::channel();
+    let restart = tx.restart.clone();
     std::thread::Builder::new()
         .name("logilux-service".into())
         .spawn(move || {
@@ -83,12 +144,27 @@ pub(super) fn spawn(
                 out,
                 Duration::from_secs(3),
                 |operation| {
-                    if matches!(operation, Request::Snapshot) {
-                        ensure_service(&state).and_then(|_| client.request(operation))
+                    let forced = restart.lock().ok().and_then(|mut slot| slot.take());
+                    let result = if let Some(peer) = forced {
+                        restart_service(&state, &peer).and_then(|_| client.request(operation))
                     } else {
-                        client.request(operation)
-                    }
-                    .map_err(|error| error.to_string())
+                        let snapshot = matches!(operation, Request::Snapshot);
+                        client.request(operation.clone()).or_else(|error| {
+                            // Recover inventory only. A failed mutation is never
+                            // silently replayed against a replacement service.
+                            if snapshot
+                                && matches!(
+                                    error,
+                                    Error::Io(_) | Error::Json(_) | Error::ServiceBuild { .. }
+                                )
+                            {
+                                ensure_service(&state).and_then(|_| client.request(operation))
+                            } else {
+                                Err(error)
+                            }
+                        })
+                    };
+                    result.map_err(Failure::from)
                 },
                 || ctx.request_repaint(),
             );
@@ -105,11 +181,11 @@ fn run_worker<M: DeviceMonitor>(
     mut monitor: Option<M>,
     out: Sender<Event>,
     interval: Duration,
-    mut request: impl FnMut(Request) -> Result<Response, String>,
+    mut request: impl FnMut(Request) -> Result<Response, Failure>,
     repaint: impl Fn(),
 ) {
     let send = |pending: Option<Request>,
-                request: &mut dyn FnMut(Request) -> Result<Response, String>| {
+                request: &mut dyn FnMut(Request) -> Result<Response, Failure>| {
         let result = request(pending.clone().unwrap_or(Request::Snapshot));
         let alive = out
             .send(Event {

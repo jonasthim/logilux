@@ -71,6 +71,7 @@ struct App {
     rx: Receiver<worker::Event>,
     pending: usize,
     connected: bool,
+    upgrade: Option<crate::client::upgrade::UpgradeNotice>,
     notice: Option<(String, bool)>,
     new_profile: String,
     macro_draft: Option<MacroDefinition>,
@@ -205,10 +206,11 @@ impl App {
                     ) {
                         self.mic_start_pending = false;
                     }
-                    if event.request.is_none() {
+                    if event.request.is_none() || !error.reachable {
                         self.connected = false;
                     }
-                    self.notice = Some((error, true));
+                    self.upgrade = error.upgrade;
+                    self.notice = Some((error.message, true));
                 }
                 Ok(response) => {
                     if matches!(
@@ -246,6 +248,7 @@ impl App {
                         continue;
                     }
                     self.connected = true;
+                    self.upgrade = None;
                     if matches!(event.request, Some(Request::RestartMicrophone { .. }))
                         && let Response::Snapshot(snapshot) = &response
                     {

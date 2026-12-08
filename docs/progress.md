@@ -1,3 +1,26 @@
+## Service upgrade recovery candidate
+
+The0.8.4 service upgrade transaction passes ten private process tests: idle
+legacy/current-protocol old builds, active/unknown/newer protection, concurrent
+launch, active work during final quiesced inspection, abandoned recovery, actual
+SIGKILL recovery and stale reviewed-peer refusal. Five original end-to-end cases
+failed under the old socket-presence check and pass after implementation.
+Partial replies extended a60ms management budget to300ms; the shared deadline
+regression now passes. A timed-out fake AppImage left its child alive; owned
+startup process-group cleanup now passes. A newly exported/live service is
+preserved because another window may already be using it. Original AppImage
+launch path/arguments are checked; actual packaged mount lifetime remains for
+final artifact acceptance.
+
+Typed desktop errors retain connectivity after hardware-read failures and expose
+a reviewed-peer Restart action for active older services. Invalid service state
+shows an upgrade/connect message before empty gear or profile creation. Drafts
+survive errors and the matching snapshot. A7-command synthetic native Restart
+flow passes on X11 and Weston Wayland with one explicit shutdown, zero settings
+writes/capture and complete state cleanup. Full336/headless244 tests, strict
+Clippy/fmt and optimized build pass. Final branch review/CI/publication remain.
+See the [acceptance record](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
+
 ## Processed udev hotplug refresh candidate
 
 The worker now listens for USB/hidraw/video4linux device events and wakes promptly
@@ -20,9 +43,9 @@ The0.8.4 candidate now identifies client/service package versions as well as IPC
 A same-protocol older or unidentified client is rejected before profile mutation;
 read-only bootstrap service information and atomic idle shutdown are available.
 The regression first reproduced accepted stale writes and then passed, alongside
-client metadata/bootstrap tests. Profile schema5 is unchanged. Automatic upgrade,
-udev-driven discovery/automatic reads and native resize acceptance are still in
-progress, not delivered. The udev design uses processed device events and retains
+client metadata/bootstrap tests. Profile schema5 is unchanged. Service upgrade recovery and udev discovery are now implemented in the candidate;
+automatic settings reads and native resize acceptance remain in progress. Nothing
+from this candidate is published yet. The udev design uses processed device events and retains
 periodic status/fallback refresh. See the [design](superpowers/specs/2026-12-08-upgrade-autoread-resize-design.md).
 
 ## Video-only BRIO discovery candidate
