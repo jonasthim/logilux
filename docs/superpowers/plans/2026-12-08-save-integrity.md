@@ -60,9 +60,9 @@ Uses Snapshot macros already reconciled by receive; returns confirmation status.
 **Interfaces:** Extend synthetic fixture only for SaveMacro persistence; command
 assertions count requests and verify unchanged existing macro/profile content.
 
-- [ ] Add native sequence for create/edit/save macro, repeated Ctrl+S, failed save,
+- [x] Add native sequence for create/edit/save macro, repeated Ctrl+S, failed save,
   newer edits and modal shortcut blocking; require exact expected save counts.
-- [ ] Run native sequence at1280x800/940x640; expect assertions pass and no physical
+- [x] Run native sequence at1280x800/940x640; expect assertions pass and no physical
   input/apply/capture requests. Run existing profile-switch/recovery sequences.
-- [ ] Run full/headless tests, strict Clippy/fmt and relevant Python/Actionlint.
+- [x] Run full/headless tests, strict Clippy/fmt and relevant Python/Actionlint.
 - [ ] Record evidence, commit, one fresh review, CI, merge and branch cleanup.

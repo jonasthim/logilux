@@ -48,3 +48,11 @@ The native desktop enables eframe clipboard support. Actual X11 selection reads
 verify JSON/report copying; enabling a button alone is not clipboard acceptance.
 Wayland backend support is enabled but a real compositor clipboard check remains
 separate from the X11 synthetic acceptance.
+
+## Save confirmation quality iteration
+
+Profile and macro saves require exact persisted content and next-revision
+confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Clean
+shortcuts do not write. The existing controls and layout are retained; native
+checks cover held acknowledgements and edits made while saving. See the
+[save-integrity acceptance](research/2026-12-08-save-integrity-acceptance.md).

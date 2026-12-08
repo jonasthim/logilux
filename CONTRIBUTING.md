@@ -74,6 +74,15 @@ LOGILUX_UI_OUT="$PWD/target/recovery-loop-ui" python3 tests/native_ui.py < targe
 This is a40-command synthetic flow; it does not read or write your desktop
 clipboard. Wayland clipboard acceptance still needs a compositor-specific check.
 
+The save-integrity sequence checks actual keyboard/button saves, clean and repeated
+shortcuts, a deliberately held response, newer edits, a failed write and modal
+blocking. It uses synthetic IPC and never runs a macro or injects device input:
+
+```sh
+python3 tests/save_integrity_ui.py
+LOGILUX_UI_OUT="$PWD/target/save-integrity-ui" python3 tests/native_ui.py < target/save-integrity-ui/commands.jsonl
+```
+
 ## Submit evidence with your change
 
 In the pull request, describe the user-visible change, how you tested it and what still needs hardware confirmation. For device controls, distinguish discovery, a successful getter, a setter with readback, and persistence after reconnect. A catalogue entry identifies a model. Claiming support for a setter or firmware operation requires evidence for that operation on the relevant hardware. Update the feature ledger when the evidence changes.

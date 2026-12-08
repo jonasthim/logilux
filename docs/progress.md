@@ -1,3 +1,15 @@
+## 1.0 quality loop — native save acceptance
+
+The published 0.7.0 app reproduced two unwanted macro writes from two clean
+Ctrl+S presses. The corrected build issues zero. A 55-command native sequence
+passes for held acknowledgements/newer edits, failed save/retry, modal guards,
+original macro preservation and both supported window sizes. Four SaveMacro
+attempts include one deliberate failure; no input playback/apply/capture occurs.
+Existing 55-command profile-switch and 40-command recovery/clipboard sequences
+also pass. 249 full-feature/194 headless tests, strict Clippy/fmt, optimized build,
+Python syntax, Actionlint and OCR locator tests pass. See the focused
+[acceptance record](research/2026-12-08-save-integrity-acceptance.md).
+
 ## 1.0 quality loop — macro save integrity
 
 Macro Save and Ctrl+S now share the dirty/pending/modal guard. Clean shortcuts

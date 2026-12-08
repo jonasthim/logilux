@@ -150,7 +150,7 @@ To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if yo
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development, device reports and fixture provenance. Start with the [support matrix](docs/parity.md) and [roadmap](docs/superpowers/plans/2026-12-07-full-parity-next.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development, device reports and fixture provenance. The ongoing [1.0 readiness loop](docs/1.0-readiness.md) improves existing behavior and tracks the remaining acceptance gates. Start with the [support matrix](docs/parity.md) and [roadmap](docs/superpowers/plans/2026-12-07-full-parity-next.md).
 
 ```sh
 cargo test --locked --all-features
