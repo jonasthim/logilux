@@ -4,7 +4,7 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/logilux-home.png)
+![Logilux device view](docs/images/v0.6.0/home.png)
 
 Native Logilux 0.6 interface shown with synthetic device fixture data.
 
@@ -20,9 +20,13 @@ Native Logilux 0.6 interface shown with synthetic device fixture data.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-![Logilux voice controls](docs/images/logilux-voice.png)
+![Logilux voice controls](docs/images/v0.6.0/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
+
+![Logilux signal cleanup controls](docs/images/v0.6.0/cleanup.png)
+
+Signal cleanup controls with synthetic fixture data.
 
 ## Build and run
 
