@@ -135,5 +135,11 @@ jobs:
             target/device-read-wayland-ui/*.png
             target/device-read-wayland-ui/*.log
             target/device-read-wayland-ui/*result.json
+            target/brio-camera-ui/*.png
+            target/brio-camera-ui/*.log
+            target/brio-camera-ui/*result.json
+            target/brio-camera-wayland-ui/*.png
+            target/brio-camera-wayland-ui/*.log
+            target/brio-camera-wayland-ui/*result.json
           if-no-files-found: ignore
           retention-days: 7

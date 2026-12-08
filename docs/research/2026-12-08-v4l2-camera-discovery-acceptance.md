@@ -48,7 +48,11 @@ identity when another same-serial unit is connected/disconnected.
 - Final local310 full-feature /225 headless Rust tests, strict Clippy/fmt and
   optimized build pass. The11-command synthetic BRIO desktop flow passes on X11
   with no HID path, two explicit control reads (including940×640), zero writes and
-  owned-session cleanup. The same flow is retained in tests/brio_camera_ui.py and CI.
+  owned-session cleanup. The same flow passes on private Weston Wayland and is
+  retained in tests/brio_camera_ui.py and CI, with failure artifacts. Its first
+  local Wayland run exceeded the existing15-second startup/first-frame bound
+  before any fixture request; the unchanged-source retry passed. This startup
+  observation is retained, and clean hosted native checks remain a delivery gate.
   Hosted package checks and downloaded release acceptance
   remain pending.
 
