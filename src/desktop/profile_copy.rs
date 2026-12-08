@@ -50,17 +50,8 @@ impl App {
             return false;
         }
         let pending = self.copy_save.take().expect("matching pending copy");
-        let saved = self
-            .editor
-            .snapshot
-            .profiles
-            .iter()
-            .find(|p| p.id == profile.id);
-        let confirmed = saved.is_some_and(|saved| {
-            let mut expected = pending.submitted.clone();
-            expected.revision = saved.revision;
-            saved.revision > 0 && expected == *saved
-        });
+        let confirmed =
+            crate::view_model::confirmed_profile_save(&pending.submitted, &self.editor.snapshot);
         if !confirmed {
             self.notice = Some((
                 "The saved copy could not be confirmed. Your original edits remain open.".into(),
@@ -124,8 +115,8 @@ mod tests {
         events
             .send(worker::Event {
                 request: Some(Request::SaveProfile {
+                    expected_revision: p.revision,
                     profile: p,
-                    expected_revision: 0,
                 }),
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
@@ -167,8 +158,8 @@ mod tests {
         events
             .send(worker::Event {
                 request: Some(Request::SaveProfile {
+                    expected_revision: p.revision,
                     profile: p,
-                    expected_revision: 0,
                 }),
                 result: Err("Unavailable".into()),
             })
@@ -257,5 +248,36 @@ mod tests {
         let _copy = request(&rx);
         a.save();
         assert!(rx.try_recv().is_err());
+    }
+    #[test]
+    fn unconfirmed_profile_save_preserves_edits_without_saved_indicators() {
+        let (mut a, requests, events, _t) = app();
+        let mut settings = DeviceSettings::default();
+        settings.headset.sidetone = 15;
+        settings.voice.bypass = true;
+        a.editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .devices
+            .insert("headset".into(), settings);
+        let before = a.editor.draft.clone();
+        a.editor.snapshot.voice.phase = "Processing".into();
+        a.save();
+        let Request::SaveProfile { profile, .. } = requests.try_recv().unwrap() else {
+            panic!("save")
+        };
+        let mut result = a.editor.snapshot.clone();
+        let mut altered = profile.clone();
+        altered.name = "Unrelated saved content".into();
+        altered.revision += 1;
+        result.profiles = vec![altered];
+        ack(&mut a, &events, profile, result);
+        assert_eq!(a.editor.draft, before);
+        assert!(a.editor.dirty);
+        assert!(a.pending_apply.is_empty());
+        assert!(!a.voice_saved_while_live);
+        assert!(a.notice.as_ref().unwrap().1);
+        assert!(requests.try_recv().is_err());
     }
 }

@@ -30,13 +30,13 @@ tests/editor.rs; README.md, docs/parity.md, docs/progress.md.
 EditorState::acknowledge_save -> bool and copy confirmation. Normalize only
 schema/revision as Store::save_profile does; exact next revision required.
 
-- [ ] Add failing editor regressions for changed body, unchanged/skipped revision,
+- [x] Add failing editor regressions for changed body, unchanged/skipped revision,
   overflow and late old acknowledgements. Existing in-flight-edit test remains.
-- [ ] Run `cargo test --locked --test editor`; expect new assertions to fail.
-- [ ] Implement confirmation and gate desktop notices/pending-apply/restart flags;
+- [x] Run `cargo test --locked --test editor`; expect new assertions to fail.
+- [x] Implement confirmation and gate desktop notices/pending-apply/restart flags;
   unconfirmed profile-switch save remains open with error.
-- [ ] Run `cargo test --locked --all-features`; expect all tests pass, docs updated.
-- [ ] Commit this independently testable correction.
+- [x] Run `cargo test --locked --all-features`; expect all tests pass, docs updated.
+- [x] Commit this independently testable correction.
 
 ### Task 2: Guard and confirm macro saves
 

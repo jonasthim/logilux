@@ -1,5 +1,14 @@
 use crate::{model::Profile, protocol::Snapshot};
 use uuid::Uuid;
+pub(crate) fn confirmed_profile_save(submitted: &Profile, snapshot: &Snapshot) -> bool {
+    let Some(revision) = submitted.revision.checked_add(1) else {
+        return false;
+    };
+    let mut expected = submitted.clone();
+    expected.revision = revision;
+    expected.schema_version = crate::model::PROFILE_SCHEMA;
+    snapshot.profiles.iter().any(|saved| saved == &expected)
+}
 #[derive(Default)]
 pub struct EditorState {
     pub snapshot: Snapshot,
@@ -24,8 +33,10 @@ impl EditorState {
         }
         self.snapshot = snapshot;
     }
-    pub fn acknowledge_save(&mut self, submitted: &Profile, snapshot: Snapshot) {
-        if let Some(saved) = snapshot.profiles.iter().find(|p| p.id == submitted.id)
+    pub fn acknowledge_save(&mut self, submitted: &Profile, snapshot: Snapshot) -> bool {
+        let confirmed = confirmed_profile_save(submitted, &snapshot);
+        if confirmed
+            && let Some(saved) = snapshot.profiles.iter().find(|p| p.id == submitted.id)
             && let Some(draft) = &mut self.draft
             && draft.id == submitted.id
             && draft.revision == submitted.revision
@@ -37,7 +48,9 @@ impl EditorState {
                 draft.revision = saved.revision;
             }
         }
-        self.reconcile(snapshot);
+        // A save reply must not replace a different or already newer editor.
+        self.snapshot = snapshot;
+        confirmed
     }
     pub fn acknowledge_created(&mut self, source: Uuid, created: Profile) {
         if !self.dirty && self.draft.as_ref().is_some_and(|p| p.id == source) {

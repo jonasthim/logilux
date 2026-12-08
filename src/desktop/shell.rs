@@ -964,7 +964,9 @@ mod tests {
         a.save();
         let request = requests.recv().unwrap();
         let mut snapshot = a.editor.snapshot.clone();
-        snapshot.profiles = vec![p.clone()];
+        let mut saved = p.clone();
+        saved.revision += 1;
+        snapshot.profiles = vec![saved];
         events
             .send(worker::Event {
                 request: Some(request),

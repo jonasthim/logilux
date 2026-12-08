@@ -198,30 +198,6 @@ impl App {
                     if matches!(event.request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
                     }
-                    if let Some(Request::SaveProfile { profile, .. }) = &event.request {
-                        let before = self
-                            .editor
-                            .snapshot
-                            .profiles
-                            .iter()
-                            .find(|p| p.id == profile.id);
-                        for (id, after) in &profile.devices {
-                            let default = DeviceSettings::default();
-                            let old = before.and_then(|p| p.devices.get(id)).unwrap_or(&default);
-                            if old.headset != after.headset
-                                || old.onboard_eq != after.onboard_eq
-                                || old.camera != after.camera
-                                || old.report_rate != after.report_rate
-                                || old.dpi.get(old.active_dpi) != after.dpi.get(after.active_dpi)
-                                || old.lighting != after.lighting
-                            {
-                                self.pending_apply.insert((profile.id, id.clone()));
-                            }
-                            if self.voice_running() && old.voice != after.voice {
-                                self.voice_saved_while_live = true;
-                            }
-                        }
-                    }
                     if matches!(event.request, Some(Request::StartMicrophone { .. })) {
                         self.voice_saved_while_live = false;
                         self.mic_start_pending = false;
@@ -236,10 +212,52 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             let snapshot = *snapshot;
                             if let Some(Request::SaveProfile { profile, .. }) = &event.request {
-                                self.editor.acknowledge_save(profile, snapshot);
+                                let before = self
+                                    .editor
+                                    .snapshot
+                                    .profiles
+                                    .iter()
+                                    .find(|p| p.id == profile.id)
+                                    .cloned();
+                                let confirmed = self.editor.acknowledge_save(profile, snapshot);
+                                if confirmed {
+                                    for (id, after) in &profile.devices {
+                                        let default = DeviceSettings::default();
+                                        let old = before
+                                            .as_ref()
+                                            .and_then(|p| p.devices.get(id))
+                                            .unwrap_or(&default);
+                                        if old.headset != after.headset
+                                            || old.onboard_eq != after.onboard_eq
+                                            || old.camera != after.camera
+                                            || old.report_rate != after.report_rate
+                                            || old.dpi.get(old.active_dpi)
+                                                != after.dpi.get(after.active_dpi)
+                                            || old.lighting != after.lighting
+                                        {
+                                            self.pending_apply.insert((profile.id, id.clone()));
+                                        }
+                                        if self.voice_running() && old.voice != after.voice {
+                                            self.voice_saved_while_live = true;
+                                        }
+                                    }
+                                }
                                 if !self.copy_saved(profile) {
-                                    self.profile_switch_saved(profile);
-                                    self.notice = Some(("Profile saved".into(), false));
+                                    if confirmed {
+                                        self.profile_switch_saved(profile);
+                                        // A switch error (for example newer edits) remains visible.
+                                        if self
+                                            .profile_switch
+                                            .as_ref()
+                                            .is_none_or(|t| t.error.is_none())
+                                        {
+                                            self.notice = Some(("Profile saved".into(), false));
+                                        }
+                                    } else {
+                                        let error = "The profile save could not be confirmed. Your edits remain open.";
+                                        self.profile_switch_failed(profile, error);
+                                        self.notice = Some((error.into(), true));
+                                    }
                                 }
                             } else if let Some(Request::DeleteProfile { id }) = &event.request {
                                 self.editor.acknowledge_delete(*id, snapshot);

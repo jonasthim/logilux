@@ -1,3 +1,15 @@
+## 1.0 quality loop — profile save integrity
+
+Profile save acknowledgements now require the exact persisted body and next
+revision, with only the store's schema normalization allowed. Four new editor
+regressions reproduced content loss, false dirty clearing and revision rewind;
+a desktop regression also reproduced misleading saved/apply/restart indicators.
+All five pass after the correction, alongside the full Rust suite. An older
+save fixture now models the actual next-revision database response. Copy saves
+share the same confirmation contract; failed profile switching stays open.
+The ongoing [1.0 readiness gates](1.0-readiness.md) keep remaining compatibility
+and physical acceptance work visible. This iteration adds no product features.
+
 ## Recovery loop — cycle 3 of 3 (0.7.0)
 
 Added reviewed, locally copied diagnostic reports with allowlisted metadata,

@@ -62,6 +62,8 @@ Choose a profile in the title bar or Profiles list to open its editor. If there
 are unsaved changes, choose **Save and switch**, **Discard and switch**, or
 **Keep editing**. Escape keeps the edits. Save and switch waits for confirmation;
 validation errors, revision conflicts and service failures keep the draft open.
+A save is confirmed only when its returned content and next revision match the
+submitted profile. Missing or altered confirmations keep the edits open.
 If newer edits arrive during the save, those edits also remain open.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
