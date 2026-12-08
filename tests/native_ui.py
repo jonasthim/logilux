@@ -13,7 +13,7 @@ for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Inst
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
 ctypes.CDLL("libXtst.so.6");ctypes.CDLL("libX11.so.6")
 from pathlib import Path
-root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-'));state.chmod(0o700)
+root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
 profile={'schema_version':5,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
@@ -31,7 +31,7 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
-listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2);stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
+listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 expected_imports=[]
 def serve():
  while not stop.is_set():
@@ -45,7 +45,7 @@ def serve():
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
      c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
-    if op=='ExportProfile':result={'ProfileExport':json.dumps(snapshot['profiles'][0])}
+    if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
     elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
@@ -67,18 +67,21 @@ def serve():
     else:raise RuntimeError('Disallowed fixture operation: '+op)
     c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
-thread=threading.Thread(target=serve,daemon=True);thread.start()
 session=app=log=None;completed=False
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
 def cleanup():
  release_reply.set()
  if app is not None:NativeSession.stop_process(app)
- stop.set();thread.join(timeout=2);listener.close()
+ stop.set()
+ if thread is not None and thread.ident is not None:thread.join(timeout=2)
+ if listener is not None:listener.close()
  if session is not None:session.close()
  if log is not None:log.close()
  shutil.rmtree(state)
  (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
 try:
+ listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2)
+ thread=threading.Thread(target=serve,daemon=True);thread.start()
  session=NativeSession(qa,state,backend);session.start();env=session.app_env
  log=(qa/'ui-fixture.log').open('w')
  app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log,start_new_session=True)
@@ -168,6 +171,9 @@ try:
   if action=='assert_clipboard_profile':
    data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False
    assert data['id'] not in [p['id'] for p in snapshot['profiles']];continue
+  if action=='assert_clipboard_saved':
+   assert json.loads(clipboard_text())==snapshot['profiles'][0], 'Saved clipboard body differs from persisted fixture profile'
+   continue
   if action=='assert_clipboard_report':
    raw=clipboard_text();data=json.loads(raw);assert data['application']['name']=='Logilux';assert data['inventory']['profiles']==len(snapshot['profiles'])
    for private in ['qa-headset','qa_input','Push to mute',*command.get('absent',[])]:assert private not in raw,(private,raw)

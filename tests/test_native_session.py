@@ -5,10 +5,36 @@ import subprocess
 import tempfile
 import unittest
 import sys
+import signal
+import time
 from unittest.mock import patch
 from native_session import NativeSession
 
 class FailedSession(unittest.TestCase):
+    def test_cleanup_kills_owned_children_even_after_the_launcher_exits(self):
+        for exited in (True,False):
+            with self.subTest(launcher_already_exited=exited):
+                # The child deliberately inherits ignored SIGTERM; cleanup must escalate.
+                script='trap "" TERM; sleep 60 & echo $!; '
+                script+='exit 0' if exited else 'trap "exit 0" TERM; wait'
+                launcher=subprocess.Popen(['bash','-c',script],stdout=subprocess.PIPE,
+                                          text=True,start_new_session=True)
+                child=int(launcher.stdout.readline())
+                try:
+                    if exited:launcher.wait(timeout=3)
+                    NativeSession.stop_process(launcher)
+                    deadline=time.monotonic()+1
+                    while time.monotonic()<deadline:
+                        stat=Path(f'/proc/{child}/stat')
+                        if not stat.exists() or stat.read_text().split()[2]=='Z':break
+                        time.sleep(.02)
+                    else:self.fail(f'Owned child {child} is still running after cleanup')
+                    NativeSession.stop_process(launcher)  # Idempotent after the whole group retires.
+                finally:
+                    try:os.killpg(launcher.pid,signal.SIGKILL)
+                    except ProcessLookupError:pass
+                    launcher.wait(timeout=3);launcher.stdout.close()
+
     def test_ui_connection_failure_still_cleans_the_owned_session(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(prefix='logilux-ui-failure-') as name:
@@ -29,6 +55,8 @@ with patch.object(NativeSession, 'start', start), patch('Xlib.display.Display', 
             env=os.environ.copy()
             env.update(LOGILUX_UI_OUT=str(output),LOGILUX_UI_BACKEND='x11',
                        LOGILUX_UI_BINARY='/bin/false',PYTHONPATH=str(root/'tests'))
+            long_tmp=output/('valid-tmp-'+'x'*95);long_tmp.mkdir()
+            env['TMPDIR']=str(long_tmp)
             try:
                 result=subprocess.run([sys.executable,'-c',script],cwd=root,env=env,
                                       capture_output=True,text=True,timeout=15)

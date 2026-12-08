@@ -4,7 +4,7 @@ The unchanged0.8.1 desktop renders through native Wayland on owned Weston/Pixman
 Actual draft/report clipboard reads and the40-command recovery flow pass at both
 sizes. Existing X11 recovery40/character49/input27/retry26 remain green. Failed
 compositor startup reaps the already-started display and closes descriptors.
-The expanded38-command flow verifies exact UTF-8 draft copying and external
+The expanded43-command flow verifies exact UTF-8 draft copying and external
 JSON paste/import with Robot character settings, zero unrelated operations and
 both window sizes. The downloaded0.8.1 AppImage passes the same flow. CI explicitly
 runs both Wayland sequences; failure artifacts include protocol/compositor logs.

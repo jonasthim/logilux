@@ -20,7 +20,7 @@ class NativeSession:
 
     @staticmethod
     def stop_process(process):
-        if process is not None and process.poll() is None:
+        if process is not None and not getattr(process, '_logilux_group_stopped', False):
             try:
                 os.killpg(process.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -28,11 +28,15 @@ class NativeSession:
             try:
                 process.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait(timeout=3)
+                pass
+            # The launcher may have exited before cleanup, or during SIGTERM,
+            # while a child in its owned group survives. Retire that group too.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=3)
+            process._logilux_group_stopped = True
 
     def start(self):
         try:

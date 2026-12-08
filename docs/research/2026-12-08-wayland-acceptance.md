@@ -7,7 +7,7 @@ Rendered content is checked separately through the private compositor output.
 
 The initial 19-command baseline reads draft JSON and a redacted support report using
 `wl-paste`, including navigation after the reader briefly takes focus. The expanded
-38-command sequence copies a draft named `Åäö — voix`, reads its exact UTF-8 JSON,
+43-command sequence copies a draft named `Åäö — voix`, reads its exact UTF-8 JSON,
 then pastes external JSON offered by a private foreground `wl-copy` into Import.
 The fixture checks the complete received body, fresh identity and Robot character
 setting, with exactly one import and zero save/device/macro/microphone operations.
@@ -46,8 +46,16 @@ results. The release packaging workflow retains its existing X11 defaults and
 Ubuntu 22/glibc 2.35 build baseline. No product Rust code, schema, IPC, version or
 published 0.8.1 artifact changes in this acceptance branch.
 
-The downloaded published 0.8.1 AppImage also passes the same 38-command native
+The downloaded published 0.8.1 AppImage also passes the same 43-command native
 Wayland clipboard/import flow. Store and character-persistence tests pass
 (20 tests); both release-packaging contracts, three OCR selector tests and the
-two failed-startup tests pass. Published package provenance and checksums remain
+three cleanup tests pass. Published package provenance and checksums remain
 recorded in the [0.8.1 acceptance](2026-12-08-microphone-continuity-acceptance.md).
+
+Final review added the distinct saved-export route: one `ExportProfile`, then an
+actual clipboard read matching the persisted ID, revision and complete body.
+Owned process-group cleanup now handles an already-exited launcher and a child
+that ignores SIGTERM, with both cases reproduced before the fix. A writable long
+`TMPDIR` also reproduced an AF_UNIX bind failure; the fixture now uses a short
+private `/tmp` runtime and guards socket setup as part of cleanup. Three cleanup
+tests cover those cases plus compositor/display startup failure.
