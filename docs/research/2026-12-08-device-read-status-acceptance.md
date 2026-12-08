@@ -33,7 +33,9 @@ identity enrichment from a conflicting known identity. Endpoint replies must hav
 canonical parent/slot/unit IDs, unique slots and the known transport; child reads
 cannot authorize another child. Known snapshot adapters distinguish Centurion and
 HID++ response families. An unexpected Start response releases pending state and
-allows retry, just as Restart does. All297 Rust tests and strict Clippy pass.
+allows retry, just as Restart does. All298 Rust tests and strict Clippy pass. The automatic review also reproduced
+identity loss on a partial HID++ read; the added regression passes after keeping
+prior known identity until a conflicting snapshot retires its values.
 
 Two smaller review items are deferred: the new recovery sequence checks small-window
 visibility but performs retries at 1280x800, and unused `live_camera`/`live_headset`

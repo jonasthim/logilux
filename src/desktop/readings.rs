@@ -149,8 +149,11 @@ impl Readings {
                 for entry in entries {
                     let id = &entry.device.id;
                     self.issues.remove(id);
-                    self.connections
-                        .insert(id.clone(), Connection::from(&entry.device));
+                    let mut connection = Connection::from(&entry.device);
+                    if let Some(previous) = self.connections.get(id) {
+                        connection.retain_known_identity(previous);
+                    }
+                    self.connections.insert(id.clone(), connection);
                     if let Some(parent) = entry
                         .device
                         .hidpp
@@ -435,5 +438,43 @@ mod tests {
         changed.hidpp.as_mut().unwrap().identity = Some("different-unit".into());
         r.observe(&snapshot(vec![changed]), at(300));
         assert!(r.status("receiver").is_some());
+    }
+    #[test]
+    fn partial_read_keeps_prior_identity_until_a_conflicting_snapshot_retires_its_values() {
+        use crate::devices::registry::endpoint_device;
+        let mut physical = device("root", None);
+        physical.hidpp.as_mut().unwrap().identity = None;
+        let mut r = Readings::default();
+        let request = Request::ProbeDevice {
+            device_id: "root".into(),
+        };
+        for (identity, battery, time) in [(Some("first-unit"), 74, 100), (None, 42, 200)] {
+            let state = HidppState {
+                identity: identity.map(str::to_owned),
+                battery: Some(Battery {
+                    percent: Some(battery),
+                    charging: false,
+                    level: None,
+                }),
+                ..Default::default()
+            };
+            let entry = ProbedDevice {
+                device: endpoint_device(&physical, 255, &state),
+                state,
+            };
+            r.observe_for(
+                Some(&request),
+                &Response::HidppStates(vec![entry]),
+                at(time),
+            );
+        }
+        assert_eq!(r.hidpp["root"].battery.as_ref().unwrap().percent, Some(42));
+        assert!(r.verified("root", Feature::Battery));
+        physical.hidpp.as_mut().unwrap().identity = Some("different-unit".into());
+        r.observe(&snapshot(vec![physical]), at(300));
+        assert!(!r.verified("root", Feature::Battery));
+        assert!(!r.hidpp.contains_key("root"));
+        assert!(r.status("root").is_some());
+        assert_eq!(r.last_read("root"), Some(at(200)));
     }
 }
