@@ -1,3 +1,26 @@
+## Video-only BRIO discovery candidate
+
+The reported BRIO 4K Stream Edition USB ID046d:086b was already in the catalogue,
+but discovery returned only HID devices and stopped early when hidraw was absent.
+Independent USB-video enumeration now groups interfaces by physical USB ancestry,
+preserves the scored HID control interface and keeps separate units distinct.
+Camera IDs consistently include USB location plus serial where available; later
+hot-plug regression prevents duplicate-serial identity transfer. Old development
+camera preferences require saving under the new ID; no migration is introduced. The same
+identities resolve camera control nodes with per-node capture capability filtering
+and ambiguity rejection. Discovery uses only sysfs; no capture or hardware write.
+Regression tests cover missing HID, unknown Logitech video, duplicate/empty
+serials, multiple interfaces, HID/video joins, renumbering and exact control
+identity. The single final review exposed cross-source identity collisions and a
+lost HID control winner; both are regression-tested RED→GREEN. Prior310 full /
+225 headless tests, strict Clippy/fmt and optimized build passed. A PR CI Xvfb
+startup timeout reproduced with a deliberately delayed display; the bounded
+readiness helper now handles slow/partial announcements with cleanup. Final
+post-correction311 full /226 headless, strict Clippy/fmt, optimized build, native-
+session5, packaging2 and both11-command X11/Wayland BRIO flows pass. Physical
+BRIO/CachyOS acceptance and publication are pending. See the
+[focused record](research/2026-12-08-v4l2-camera-discovery-acceptance.md).
+
 ## Device read-status candidate
 
 Reproduced stale camera controls after an empty reply, cached proof after failed
@@ -8,8 +31,7 @@ and private Weston Wayland: six reads, zero writes/capture, dirty draft retained
 The221-command page matrix and213 headless tests pass. After the single final
 review fix pass and partial-identity regression,298 Rust tests pass; receiver metadata/canonical slots, adapter
 reply families and unexpected microphone Start retry have regression coverage. Current
-synthetic screenshots are refreshed under v0.8.2. Final review, hosted CI and
-0.8.2 published package acceptance remain. See the
+synthetic screenshots are refreshed under v0.8.2. Final/main hosted CI, clean package checks and all nine downloaded0.8.2 assets passed; the published AppImage passed both41-command X11 and private Weston Wayland recovery flows. See the
 [focused record](research/2026-12-08-device-read-status-acceptance.md).
 
 ## Private Wayland reference baseline

@@ -3,6 +3,7 @@ pub mod hidpp;
 pub mod hidpp_controls;
 pub mod registry;
 pub mod transport;
+pub(crate) mod video;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -32,15 +33,19 @@ struct CatalogModel {
     capabilities: Vec<String>,
 }
 pub fn discover(sysfs: &Path) -> Vec<Device> {
+    discover_with_video_locations(sysfs).0
+}
+pub(crate) fn discover_with_video_locations(
+    sysfs: &Path,
+) -> (Vec<Device>, std::collections::BTreeMap<String, PathBuf>) {
     use std::{collections::BTreeMap, fs};
     let catalog: Catalog = serde_json::from_str(include_str!("../../data/device-catalog.json"))
         .expect("built-in catalogue must parse");
-    let Ok(entries) = fs::read_dir(sysfs.join("class/hidraw")) else {
-        return vec![];
-    };
+    let entries = fs::read_dir(sysfs.join("class/hidraw"));
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();
     let mut scores: BTreeMap<String, u8> = BTreeMap::new();
-    for entry in entries.flatten() {
+    let mut hid_usb: BTreeMap<PathBuf, Vec<(Device, u8)>> = BTreeMap::new();
+    for entry in entries.into_iter().flatten().flatten() {
         let Ok(text) = fs::read_to_string(entry.path().join("device/uevent")) else {
             continue;
         };
@@ -68,16 +73,7 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
         }
         let serial = values.get("HID_UNIQ").copied().unwrap_or("");
         let phys = values.get("HID_PHYS").copied().unwrap_or("");
-        let location = if !serial.is_empty() && serial.chars().any(|c| c != '0') {
-            serial.to_owned()
-        } else if !phys.is_empty() {
-            phys.split("/input").next().unwrap_or(phys).to_owned()
-        } else {
-            fs::canonicalize(entry.path().join("device"))
-                .ok()
-                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
-                .unwrap_or_else(|| entry.file_name().to_string_lossy().to_string())
-        };
+        let location = hid_location(serial, phys, &entry.path());
         let id = format!("{usb_id}:{location}");
         let path = Path::new("/dev").join(entry.file_name());
         let descriptor =
@@ -122,6 +118,12 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
                 identity: None,
             }),
         };
+        if let Some(usb) = video::usb_parent(&entry.path().join("device")) {
+            hid_usb
+                .entry(usb)
+                .or_default()
+                .push((candidate.clone(), score));
+        }
         if !devices.contains_key(&id)
             || score > scores[&id]
             || (score == scores[&id] && candidate.hid_path < devices[&id].hid_path)
@@ -130,7 +132,95 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
             devices.insert(id, candidate);
         }
     }
-    devices.into_values().collect()
+    let mut cameras: BTreeMap<PathBuf, (video::UsbVideo, bool)> = video::enumerate(sysfs)
+        .into_iter()
+        .map(|camera| (camera.path.clone(), (camera, true)))
+        .collect();
+    // Include HID-only catalogue cameras in identity allocation, so their IDs
+    // cannot be overwritten by a video-only camera's USB serial.
+    for (path, entries) in &hid_usb {
+        if entries.iter().any(|(device, _)| device.kind == "CAMERA")
+            && let Some(camera) = video::UsbVideo::read(path.clone())
+        {
+            cameras.entry(path.clone()).or_insert((camera, false));
+        }
+    }
+    let mut candidates = Vec::new();
+    for (camera, has_video) in cameras.values() {
+        let model = catalog
+            .models
+            .iter()
+            .find(|m| m.usb_ids.contains(&camera.usb_id));
+        if !camera.usb_id.starts_with("046d:") && !model.is_some_and(|m| m.kind == "CAMERA") {
+            continue;
+        }
+        if model.is_some_and(|m| m.kind != "CAMERA") {
+            continue;
+        }
+        let mut existing = hid_usb.get(&camera.path).cloned().unwrap_or_default();
+        // Same report-score and lexicographic endpoint preference as HID discovery.
+        existing.sort_by(|(a, sa), (b, sb)| {
+            sb.cmp(sa)
+                .then_with(|| a.hid_path.cmp(&b.hid_path))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let old = existing.first().map(|(device, _)| device);
+        for (entry, _) in &existing {
+            devices.remove(&entry.id);
+        }
+        let id = camera.path_id(sysfs);
+        let device = Device {
+            id,
+            model_id: model.map(|m| m.model_id.clone()).unwrap_or_default(),
+            name: model.map(|m| m.name.clone()).unwrap_or_else(|| {
+                if camera.product.is_empty() {
+                    "Logitech camera".into()
+                } else {
+                    camera.product.clone()
+                }
+            }),
+            kind: "CAMERA".into(),
+            usb_id: camera.usb_id.clone(),
+            hid_path: old.and_then(|d| d.hid_path.clone()),
+            capabilities: model.map(|m| m.capabilities.clone()).unwrap_or_default(),
+            status: if *has_video {
+                "USB video camera detected; read controls to check access and supported settings"
+                    .into()
+            } else {
+                old.map(|d| d.status.clone()).unwrap_or_default()
+            },
+            battery: old.and_then(|d| d.battery),
+            hidpp: old.and_then(|d| d.hidpp.clone()),
+        };
+        candidates.push((camera, *has_video, device));
+    }
+    let mut locations = BTreeMap::new();
+    for (camera, has_video, device) in candidates {
+        if has_video {
+            locations.insert(device.id.clone(), camera.path.clone());
+        }
+        devices.insert(device.id.clone(), device);
+    }
+    (devices.into_values().collect(), locations)
+}
+
+fn hid_location(serial: &str, phys: &str, entry: &Path) -> String {
+    if !serial.is_empty() && serial.chars().any(|c| c != '0') {
+        serial.to_owned()
+    } else if !phys.is_empty() {
+        phys.split("/input").next().unwrap_or(phys).to_owned()
+    } else {
+        std::fs::canonicalize(entry.join("device"))
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
+            .unwrap_or_else(|| {
+                entry
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string()
+            })
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct ApplyReport {

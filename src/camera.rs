@@ -196,52 +196,53 @@ pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
     ))
 }
 pub fn find_node(device: &Device) -> Result<PathBuf> {
-    let entries = fs::read_dir("/sys/class/video4linux")
+    find_node_in(device, Path::new("/sys"), Path::new("/dev"), capture_bus)
+}
+fn capture_bus(path: &Path) -> Result<Option<String>> {
+    let file = open(path, false)?;
+    // SAFETY: Capability contains only integers and byte arrays.
+    let mut cap: Capability = unsafe { std::mem::zeroed() };
+    ioctl(&file, QUERY_CAP, &mut cap)?;
+    let caps = if cap.capabilities & 0x80000000 != 0 {
+        cap.device_caps
+    } else {
+        cap.capabilities
+    };
+    Ok((caps & 1 != 0).then(|| text(&cap.bus)))
+}
+fn find_node_in(
+    device: &Device,
+    sysfs: &Path,
+    dev: &Path,
+    probe: impl Fn(&Path) -> Result<Option<String>>,
+) -> Result<PathBuf> {
+    // Bind identity to a physical USB unit before considering node access. A
+    // denied/disconnected selected unit must never fall back to another one.
+    let (fresh, locations) = crate::devices::discover_with_video_locations(sysfs);
+    let selected_usb = locations
+        .get(&device.id)
+        .filter(|_| {
+            fresh
+                .iter()
+                .any(|d| d.id == device.id && d.usb_id == device.usb_id && d.kind == "CAMERA")
+        })
+        .ok_or_else(|| {
+            Error::Unavailable(
+                "No video interface matches this camera's current identity; refresh devices".into(),
+            )
+        })?;
+    let entries = fs::read_dir(sysfs.join("class/video4linux"))
         .map_err(|e| Error::Unavailable(format!("Video devices: {e}")))?;
     let mut matches = Vec::new();
     for entry in entries.flatten() {
-        let Ok(resolved) = fs::canonicalize(entry.path().join("device")) else {
+        let Some(usb) = crate::devices::video::usb_parent(&entry.path().join("device")) else {
             continue;
         };
-        let Some(usb) = resolved
-            .ancestors()
-            .find(|p| p.join("idVendor").exists() && p.join("idProduct").exists())
-        else {
-            continue;
-        };
-        let vid = fs::read_to_string(usb.join("idVendor")).unwrap_or_default();
-        let pid = fs::read_to_string(usb.join("idProduct")).unwrap_or_default();
-        if format!("{}:{}", vid.trim(), pid.trim()) != device.usb_id {
+        if &usb != selected_usb {
             continue;
         }
-        let path = Path::new("/dev").join(entry.file_name());
-        let Ok(file) = open(&path, false) else {
-            continue;
-        };
-        // SAFETY: Capability contains only integers and byte arrays.
-        let mut cap: Capability = unsafe { std::mem::zeroed() };
-        if ioctl(&file, QUERY_CAP, &mut cap).is_err() {
-            continue;
-        }
-        let caps = if cap.capabilities & 0x80000000 != 0 {
-            cap.device_caps
-        } else {
-            cap.capabilities
-        };
-        if caps & 1 == 0 {
-            continue;
-        }
-        let serial = fs::read_to_string(usb.join("serial")).unwrap_or_default();
-        let serial = serial.trim();
-        let bus = text(&cap.bus);
-        let identity = if !serial.is_empty() && serial.chars().any(|c| c != '0') {
-            device.id.ends_with(&format!(":{serial}"))
-        } else if !bus.is_empty() {
-            device.id.ends_with(&format!(":{bus}"))
-        } else {
-            false
-        };
-        if identity {
+        let path = dev.join(entry.file_name());
+        if let Ok(Some(_)) = probe(&path) {
             matches.push(path);
         }
     }
@@ -309,4 +310,115 @@ pub fn apply(device: &Device, desired: &BTreeMap<u32, i32>) -> Result<ApplyRepor
         }
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod node_identity_tests {
+    use super::*;
+
+    fn usb_video(root: &Path, port: &str, serial: &str, names: &[&str]) {
+        let usb = root.join("devices/usb5").join(port);
+        let interface = usb.join(format!("{port}:1.0"));
+        fs::create_dir_all(&interface).unwrap();
+        for (name, value) in [
+            ("idVendor", "046d"),
+            ("idProduct", "086b"),
+            ("serial", serial),
+        ] {
+            fs::write(usb.join(name), value).unwrap();
+        }
+        for name in names {
+            let entry = root.join("class/video4linux").join(name);
+            fs::create_dir_all(&entry).unwrap();
+            std::os::unix::fs::symlink(&interface, entry.join("device")).unwrap();
+        }
+    }
+
+    #[test]
+    fn video_only_camera_resolves_its_own_capture_node_without_a_serial() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "", &["video4", "video5"]);
+        usb_video(t.path(), "5-3", "", &["video6", "video7"]);
+        let devices = crate::devices::discover(t.path());
+        let camera = devices.iter().find(|d| d.id.ends_with("5-2")).unwrap();
+        let result = find_node_in(camera, t.path(), Path::new("/fake-dev"), |path| {
+            Ok((path.ends_with("video4") || path.ends_with("video6"))
+                .then(|| "usb-controller".into()))
+        })
+        .unwrap();
+        assert_eq!(result, Path::new("/fake-dev/video4"));
+    }
+
+    #[test]
+    fn ambiguous_capture_nodes_are_rejected_and_metadata_or_access_failure_are_not_targets() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "BRIO-A", &["video4", "video5"]);
+        let devices = crate::devices::discover(t.path());
+        assert!(
+            find_node_in(&devices[0], t.path(), Path::new("/fake-dev"), |_| Ok(Some(
+                "usb-controller".into()
+            )))
+            .unwrap_err()
+            .to_string()
+            .contains("Multiple capture")
+        );
+        assert!(find_node_in(&devices[0], t.path(), Path::new("/fake-dev"), |_| Ok(None)).is_err());
+        assert!(
+            find_node_in(&devices[0], t.path(), Path::new("/fake-dev"), |_| Err(
+                Error::Unavailable("permission denied".into())
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn inaccessible_selected_composite_camera_never_falls_back_to_another_units_duplicate_serial() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "duplicate", &["video4"]);
+        usb_video(t.path(), "5-3", "duplicate", &["video6"]);
+        let hid = t.path().join("devices/usb5/5-2/5-2:1.2/hid");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(
+            hid.join("uevent"),
+            "HID_ID=0003:0000046D:0000086B\nHID_UNIQ=duplicate\n",
+        )
+        .unwrap();
+        let entry = t.path().join("class/hidraw/hidraw4");
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+        let devices = crate::devices::discover(t.path());
+        let camera = devices.iter().find(|d| d.hid_path.is_some()).unwrap();
+        let selected = find_node_in(camera, t.path(), Path::new("/fake-dev"), |path| {
+            if path.ends_with("video4") {
+                Err(Error::Unavailable("permission denied".into()))
+            } else {
+                Ok(Some("usb-controller".into()))
+            }
+        });
+        assert!(
+            selected.is_err(),
+            "must never select the accessible other camera: {selected:?}"
+        );
+        assert_eq!(
+            find_node_in(camera, t.path(), Path::new("/fake-dev"), |_| Ok(Some(
+                "usb-controller".into()
+            )))
+            .unwrap(),
+            Path::new("/fake-dev/video4")
+        );
+    }
+
+    #[test]
+    fn serial_identity_must_match_exactly_and_never_just_a_suffix() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "BRIO-A", &["video4"]);
+        let mut device = crate::devices::discover(t.path()).remove(0);
+        device.id = "046d:086b:other-prefix:BRIO-A".into();
+        assert!(
+            find_node_in(&device, t.path(), Path::new("/fake-dev"), |_| Ok(Some(
+                "usb-controller".into()
+            )))
+            .is_err()
+        );
+    }
 }

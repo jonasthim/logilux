@@ -77,6 +77,44 @@ with patch.object(NativeSession, 'start', start), patch('Xlib.display.Display', 
                     import shutil
                     shutil.rmtree(json.loads((output/'owned.json').read_text())['state'],ignore_errors=True)
 
+    def test_slow_display_start_waits_for_readiness_and_still_cleans_up(self):
+        original = subprocess.Popen
+        def start(args, **kwargs):
+            if args[0] == 'Xvfb':
+                args = [sys.executable, '-c',
+                        'import os,sys,time; time.sleep(5.2); os.execvp(sys.argv[1], sys.argv[1:])', *args]
+            return original(args, **kwargs)
+        with tempfile.TemporaryDirectory(prefix='logilux-slow-display-') as name:
+            state = Path(name); state.chmod(0o700)
+            session = NativeSession(state, state, 'x11')
+            try:
+                with patch('native_session.subprocess.Popen', side_effect=start):
+                    session.start()
+                self.assertRegex(session.display, r'^:[0-9]+$')
+                self.assertIsNone(session.xvfb.poll())
+            finally:
+                session.close()
+            self.assertIsNotNone(session.xvfb.poll())
+
+    def test_incomplete_display_announcement_times_out_and_reaps_the_owned_process(self):
+        original = subprocess.Popen
+        def start(args, **kwargs):
+            if args[0] == 'Xvfb':
+                args = [sys.executable, '-c', 'import os,time; os.write(1,b"9"); time.sleep(60)']
+            return original(args, **kwargs)
+        with tempfile.TemporaryDirectory(prefix='logilux-partial-display-') as name:
+            state = Path(name); state.chmod(0o700)
+            session = NativeSession(state, state, 'x11')
+            began = time.monotonic()
+            try:
+                with patch('native_session.subprocess.Popen', side_effect=start), patch('native_session.DISPLAY_START_TIMEOUT', .15, create=True):
+                    with self.assertRaisesRegex((AssertionError, RuntimeError), 'display'):
+                        session.start()
+            finally:
+                session.close()
+            self.assertLess(time.monotonic() - began, 2.)
+            self.assertIsNotNone(session.xvfb.poll())
+
     def test_failed_compositor_start_reaps_the_already_started_display(self):
         with tempfile.TemporaryDirectory(prefix='logilux-session-test-') as name:
             state=Path(name);state.chmod(0o700)
