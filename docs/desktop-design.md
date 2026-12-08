@@ -157,3 +157,20 @@ No capture, hardware settings writes or saved/draft replacement occurs.
 ![Automatic camera controls](images/v0.8.4/camera-automatic.png)
 
 ![Automatic reconnect preserving a dirty draft](images/v0.8.4/camera-automatic-reconnected-940.png)
+
+## Frameless native resizing (0.8.4 candidate)
+
+Five-point edge strips and ten-point corner regions request native resizing with
+directional cursors. Maximized/fullscreen windows suppress the grips; title-bar
+buttons stay interactive. The minimum remains940×640, including interactive
+Wayland resize when a compositor ignores minimum hints. One-point native
+increments keep free resize behavior while enabling the pinned window backend's
+minimum constraint. A small bottom-right mark makes the interaction discoverable.
+
+Actual pointer drags pass seven checks on private Openbox/X11 and Weston desktop
+Wayland: edge, both opposite corners, minimum, maximized suppression, Restore and
+Close. These checks do not substitute XConfigure for a user drag. Wayland logs
+contain exactly four native resize requests and committed client dimensions.
+This is reference-compositor acceptance, not a KWin/GNOME hardware claim.
+
+![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)

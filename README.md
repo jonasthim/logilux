@@ -46,6 +46,8 @@ cargo build --release --locked --all-features
 ./target/release/logilux
 ```
 
+The native egui window supports X11 and Wayland. Drag its edges or corners to
+resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
 The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live microphone processing requires PipeWire, `pw-cat` and its PulseAudio compatibility server. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 From a release archive, run `bin/logilux` or install as your normal user:

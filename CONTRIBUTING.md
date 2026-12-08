@@ -161,3 +161,22 @@ switches, unavailable-source intent and the minimum window size:
 python3 tests/microphone_input_ui.py
 LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-ui/commands.jsonl
 ```
+
+## Actual window resize verification
+
+Install Openbox with the native QA dependencies. The following starts only owned
+Xvfb/Openbox or Weston desktop sessions; it never sends input to your desktop:
+
+```sh
+python3 tests/native_resize.py
+LOGILUX_UI_BACKEND=wayland python3 tests/native_resize.py
+```
+
+Unlike screenshot-layout resizing, these checks drag real edges/corners, enforce
+940×640, verify maximized suppression, and use the actual Restore/Close buttons.
+Wayland evidence includes four native xdg_toplevel resize requests and committed
+client geometry. The private desktop shell disables startup animation so input
+is ready before testing. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can select
+private runtimes; an extracted Weston can also set
+LOGILUX_WESTON_DESKTOP_CLIENT to its desktop-shell helper. No host install is
+performed by either test. Outputs live in target/native-resize-{x11,wayland}.

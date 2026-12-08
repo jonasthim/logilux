@@ -26,6 +26,7 @@ mod theme;
 mod voice;
 mod voice_effects;
 mod widgets;
+mod window_chrome;
 mod worker;
 use crate::{
     error::{Error, Result},
@@ -124,6 +125,7 @@ pub fn run(state: PathBuf) -> Result<()> {
             .with_title("Logilux")
             .with_inner_size([1280., 800.])
             .with_decorations(false)
+            .with_resizable(true)
             .with_min_inner_size([940., 640.]),
         ..Default::default()
     };
@@ -132,6 +134,7 @@ pub fn run(state: PathBuf) -> Result<()> {
         options,
         Box::new(move |cc| {
             configure(&cc.egui_ctx);
+            window_chrome::initialize(&cc.egui_ctx);
             let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone())?;
             Ok(Box::new(App::new(state, tx, rx)))
         }),
@@ -647,5 +650,6 @@ impl eframe::App for App {
                 egui::StrokeKind::Outside,
             );
         }
+        window_chrome::resize_edges(ui.ctx());
     }
 }

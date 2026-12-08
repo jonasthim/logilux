@@ -10,10 +10,12 @@ import time
 DISPLAY_START_TIMEOUT = 15.
 
 class NativeSession:
-    def __init__(self, output, state, backend):
+    def __init__(self, output, state, backend, *, desktop=False):
         if backend not in ('x11', 'wayland'):
             raise ValueError('LOGILUX_UI_BACKEND must be x11 or wayland')
         self.output, self.state, self.backend = Path(output), Path(state), backend
+        self.desktop=desktop
+        self.window_manager=None
         self.xvfb = self.compositor = None
         self.clipboard = None
         self.logs = []
@@ -68,7 +70,7 @@ class NativeSession:
             xlog = (self.output / 'xvfb.log').open('w')
             self.logs.append(xlog)
             self.xvfb = subprocess.Popen(
-                ['Xvfb', '-displayfd', '1', '-screen', '0', '1280x900x24', '-nolisten', 'tcp'],
+                ['Xvfb', '-displayfd', '1', '-screen', '0', '1600x1000x24' if self.desktop else '1280x900x24', '-nolisten', 'tcp'],
                 stdout=subprocess.PIPE, stderr=xlog, text=True, start_new_session=True)
             self.display = self.wait_display()
             env = os.environ.copy()
@@ -85,6 +87,23 @@ class NativeSession:
                 path.mkdir(exist_ok=True)
                 env[key] = str(path)
             self.app_env = env.copy()
+            if self.desktop and self.backend=='x11':
+                manager=os.environ.get('LOGILUX_OPENBOX_BINARY') or shutil.which('openbox')
+                assert manager,'Install Openbox or set LOGILUX_OPENBOX_BINARY for native resize QA'
+                config=self.state/'openbox.xml'
+                config.write_text('<openbox_config xmlns="http://openbox.org/3.4/rc"><focus><focusNew>yes</focusNew></focus><theme><name>Clearlooks</name><keepBorder>no</keepBorder></theme><desktops><number>1</number></desktops></openbox_config>')
+                log=(self.output/'openbox.log').open('w');self.logs.append(log)
+                self.window_manager=subprocess.Popen([manager,'--sm-disable','--config-file',str(config)],env=env,stdout=log,stderr=log,start_new_session=True)
+                from Xlib import display as xd,X
+                connection=xd.Display(self.display)
+                try:
+                    atom=connection.intern_atom('_NET_SUPPORTING_WM_CHECK')
+                    deadline=time.monotonic()+5
+                    while not connection.screen().root.get_full_property(atom,X.AnyPropertyType):
+                        if self.window_manager.poll() is not None:raise RuntimeError('Private window manager exited; inspect openbox.log')
+                        if time.monotonic()>=deadline:raise RuntimeError('Private window manager did not become ready')
+                        time.sleep(.025)
+                finally:connection.close()
             if self.backend == 'wayland':
                 weston = os.environ.get('LOGILUX_WESTON_BINARY') or shutil.which('weston')
                 assert weston, 'Install Weston or set LOGILUX_WESTON_BINARY for Wayland QA'
@@ -93,9 +112,17 @@ class NativeSession:
                 renderer = '--renderer=pixman' if '--renderer=' in help_text else '--use-pixman'
                 log = (self.output / 'weston.log').open('w')
                 self.logs.append(log)
+                if self.desktop:
+                    config=self.state/'weston-resize.ini'
+                    contents='[shell]\npanel-position=none\nlocking=false\nanimation=none\nstartup-animation=none\nbackground-color=0xff203040\n'
+                    client=os.environ.get('LOGILUX_WESTON_DESKTOP_CLIENT')
+                    if client:contents+='client='+client+'\n'
+                    config.write_text(contents)
+                    shell=['--shell=desktop-shell.so','--width=1600','--height=1000','--config='+str(config)]
+                else:shell=['--shell=kiosk-shell.so','--width=1280','--height=800','--no-config']
                 self.compositor = subprocess.Popen(
-                    [weston, '--backend=x11-backend.so', renderer, '--shell=kiosk-shell.so',
-                     '--socket=logilux-qa', '--width=1280', '--height=800', '--no-config', '--idle-time=0'],
+                    [weston, '--backend=x11-backend.so', renderer,*shell,
+                     '--socket=logilux-qa','--idle-time=0'],
                     env=env, stdout=log, stderr=log, start_new_session=True)
                 deadline = time.monotonic() + 10
                 while not (self.state / 'logilux-qa').is_socket():
@@ -171,6 +198,7 @@ class NativeSession:
     def close(self):
         self.stop_process(self.clipboard)
         self.stop_process(self.compositor)
+        self.stop_process(self.window_manager)
         self.stop_process(self.xvfb)
         if self.xvfb is not None and self.xvfb.stdout is not None:
             self.xvfb.stdout.close()

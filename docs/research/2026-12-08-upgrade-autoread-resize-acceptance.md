@@ -59,3 +59,30 @@ app assertions. Native outputs are `target/automatic-read-ui-{x11,wayland}`,
 `auto-device-read-{x11,wayland}`, `auto-brio-{x11,wayland}`, `auto-input-x11`,
 `auto-restart-x11`, `auto-native-matrix`. All report clean owned-state teardown.
 Physical hardware automatic reads remain unaccepted; no installed daemon changed.
+
+## Native resize boundary
+
+Old source failed an actual private Openbox east drag (expected1360×800, actual
+1280×800). Eight direction/primary/max/fullscreen/interior unit checks pass after
+explicitly handling egui texture deltas and its initially noninteractive Area
+sizing pass. Native Session failed-WM cleanup reproduced before implementation
+and now passes among6 helper cases.
+
+Seven pointer-driven checks pass on each private Openbox and Weston desktop:
+east edge, SE/NW corners,940×640, max-edge suppression, Restore and Close. Wayland
+geometry is read from actual xdg_surface commits and rendered titlebar position;
+exactly4 native xdg_toplevel.resize requests are required, so the maximized drag
+cannot silently issue an ignored resize. XConfigure is used for initial placement
+only, never to supply a resize assertion. All operations are Snapshot requests;
+owned state/processes are cleaned and no host input/camera capture occurs.
+
+Weston's missing legacy WM_NAME required the existing largest-owned-visible-window
+selection strategy. X server pointer movement initially did not reach the client;
+position/root-field or the established C XTest driver alone did not resolve it.
+Disabling the private desktop shell startup animation did. Native min then failed
+at350×1 despite the actual940×640 protocol hints. Pinned winit's one-point resize
+increments clamp interactive minimums while excluding max/fullscreen/tiled states;
+that native regression now passes. Outputs: target/native-resize-{x11,wayland}.
+Extracted local Weston15 helper emits cursor/input-method and shutdown-layer
+warnings; geometry/input/app closure assertions pass. This remains reference
+Weston acceptance, not KWin/GNOME physical acceptance.

@@ -23,7 +23,7 @@ jobs:
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-0 libx11-xcb1 \
             python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri \
-            weston wl-clipboard libegl1
+            weston wl-clipboard libegl1 openbox
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Identify toolchain for build cache
@@ -96,6 +96,10 @@ jobs:
           python3 tests/wayland_clipboard_ui.py
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-ui" python3 tests/native_ui.py < target/wayland-ui/commands.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-recovery-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
+      - name: Exercise real native edge and corner resizing
+        run: |
+          python3 tests/native_resize.py
+          LOGILUX_UI_BACKEND=wayland python3 tests/native_resize.py
       - name: Exercise automatic reads, reconnects and preserved drafts
         run: |
           python3 tests/automatic_read_ui.py
@@ -115,6 +119,9 @@ jobs:
         with:
           name: native-profile-switch-diagnostics
           path: |
+            target/native-resize-*/*.png
+            target/native-resize-*/*.log
+            target/native-resize-*/*.json
             target/automatic-read-ui-*/*.png
             target/automatic-read-ui-*/*.log
             target/automatic-read-ui-*/*result.json

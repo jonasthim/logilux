@@ -1,3 +1,23 @@
+## Native resizing candidate
+
+The old frameless window ignored an actual east-edge drag. Eight native hit
+regions now handle direction/cursor/primary presses, with maximized/fullscreen
+suppression and adjacent title-bar controls preserved. Unit8-direction checks
+pass. Both private Openbox/X11 and Weston desktop Wayland pass seven actual drag,
+minimum, max-suppression, Restore and Close checks. Wayland commits real client
+geometry and exactly four native resize requests; no assertion uses direct
+window configuration as a substitute for dragging.
+
+Weston desktop startup fade blocked pointer delivery even while the app rendered;
+disabling that fixture animation admitted actual pointer events. Its interactive
+resize then reached350×1 despite recorded940×640 minimum hints. One-point native
+resize increments activate the pinned winit constraint path and the actual
+minimum regression now passes, without overriding maximized/fullscreen/tiled
+sizes. Source initialization uses the supported viewport command. Six native
+session cleanup/readiness tests pass, including the new failed-WM cleanup case.
+Full348 tests and strict Clippy/fmt pass before final integrated review. All
+runtime extraction/input was private; no host packages or desktop were changed.
+
 ## Automatic device reads candidate
 
 Camera/PRO X2/HID++ getters now run on connect/reconnect and30s freshness, selected

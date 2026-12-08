@@ -77,6 +77,19 @@ with patch.object(NativeSession, 'start', start), patch('Xlib.display.Display', 
                     import shutil
                     shutil.rmtree(json.loads((output/'owned.json').read_text())['state'],ignore_errors=True)
 
+    def test_failed_window_manager_start_reaps_the_owned_display(self):
+        with tempfile.TemporaryDirectory(prefix='logilux-resize-session-') as name:
+            state=Path(name);state.chmod(0o700)
+            before=len(list(Path('/proc/self/fd').iterdir()))
+            session=NativeSession(state,state,'x11',desktop=True)
+            try:
+                with patch.dict(os.environ,{'LOGILUX_OPENBOX_BINARY':'/bin/false'}):
+                    with self.assertRaisesRegex(RuntimeError,'window manager'):
+                        session.start()
+            finally:session.close()
+            self.assertIsNotNone(session.xvfb.poll())
+            self.assertEqual(len(list(Path('/proc/self/fd').iterdir())),before)
+
     def test_slow_display_start_waits_for_readiness_and_still_cleans_up(self):
         original = subprocess.Popen
         def start(args, **kwargs):
