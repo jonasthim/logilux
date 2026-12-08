@@ -16,6 +16,7 @@ mod profile_copy;
 mod profile_recovery;
 mod profile_switch;
 mod profiles;
+mod readings;
 mod settings;
 mod shell;
 mod support_report;

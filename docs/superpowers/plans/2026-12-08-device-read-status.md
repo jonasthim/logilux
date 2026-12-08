@@ -36,14 +36,14 @@ Readings::invalidate_read(&str) targets device/receiver children; Readings::stat
 returns an optional persistent status; connection identities track USB/HID address,
 not battery/status text. Existing times stay frozen until an actual successful read.
 
-- [ ] Add failing real-model tests: nonempty camera→empty replaces vector/proof,
+- [x] Add failing real-model tests: nonempty camera→empty replaces vector/proof,
   targeted failure preserves siblings/time, receiver failure removes all children,
   empty rescan removes prior children, disconnect/reconnect and changed endpoint
   revoke proof, ordinary snapshot preserves values/time. Run focused tests; expect
   empty-list regression FAIL before implementation.
-- [ ] Implement the minimal observation model and Readings::observe_for for request-scoped receiver replacement. No snapshot grants hardware proof.
+- [x] Implement the minimal observation model and Readings::observe_for for request-scoped receiver replacement. No snapshot grants hardware proof.
   Test fresh successful retry restores only its target, including camera0 controls.
-- [ ] Run focused model and full Rust suite; docs note exact boundaries. Commit
+- [x] Run focused model and full Rust suite; docs note exact boundaries. Commit
   only after GREEN and task-done records the verified command.
 
 ### Task 2: Desktop read-result integrity, native acceptance and delivery

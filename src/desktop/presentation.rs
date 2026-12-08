@@ -1,16 +1,11 @@
 //! UI-only models. Hardware truth stays in adapter responses, never catalogue labels.
-use crate::{
-    devices::Device,
-    model::Profile,
-    protocol::{Response, Snapshot},
-};
+use crate::{devices::Device, model::Profile, protocol::Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     io::{Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Support {
@@ -49,97 +44,7 @@ pub(super) enum Feature {
     Pairing,
     Preview,
 }
-#[derive(Default)]
-pub(super) struct Readings {
-    times: BTreeMap<String, SystemTime>,
-    proof: BTreeMap<String, BTreeSet<Feature>>,
-    pub hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
-    pub headsets: BTreeMap<String, crate::devices::centurion::HeadsetState>,
-    pub cameras: BTreeMap<String, Vec<crate::camera::CameraControl>>,
-}
-impl Readings {
-    pub fn observe(&mut self, response: &Response, at: SystemTime) {
-        match response {
-            Response::HeadsetState { device_id, state } => {
-                self.headsets.insert(device_id.clone(), state.clone());
-                let mut f = BTreeSet::from([Feature::Battery]);
-                if state.sidetone.is_some() {
-                    f.insert(Feature::Sidetone);
-                }
-                if state.sleep_minutes.is_some() {
-                    f.insert(Feature::Sleep);
-                }
-                if state.onboard_eq.is_some() {
-                    f.insert(Feature::OnboardEq);
-                }
-                self.times.insert(device_id.clone(), at);
-                self.proof.insert(device_id.clone(), f);
-            }
-            Response::CameraControls {
-                device_id,
-                controls,
-            } if !controls.is_empty() => {
-                self.cameras.insert(device_id.clone(), controls.clone());
-                self.times.insert(device_id.clone(), at);
-                self.proof
-                    .insert(device_id.clone(), BTreeSet::from([Feature::Image]));
-            }
-            Response::HidppStates(entries) => {
-                for entry in entries {
-                    let id = &entry.device.id;
-                    let s = &entry.state;
-                    let mut f = BTreeSet::new();
-                    if s.identity.is_some() || s.name.is_some() {
-                        f.insert(Feature::Identity);
-                    }
-                    if s.battery.is_some() {
-                        f.insert(Feature::Battery);
-                    }
-                    if s.dpi.is_some() {
-                        f.insert(Feature::Dpi);
-                    }
-                    if s.report_rate.is_some() {
-                        f.insert(Feature::ReportRate);
-                    }
-                    if s.lighting.as_ref().is_some_and(|l| !l.zones.is_empty()) {
-                        f.insert(Feature::Lighting);
-                    }
-                    self.times.insert(id.clone(), at);
-                    self.proof.insert(id.clone(), f);
-                    self.hidpp.insert(id.clone(), s.clone());
-                }
-            }
-            _ => {}
-        }
-    }
-    pub fn last_read(&self, id: &str) -> Option<SystemTime> {
-        self.times.get(id).copied()
-    }
-    pub fn time_label(&self, id: &str) -> String {
-        let Some(time) = self.last_read(id) else {
-            return "Not read".into();
-        };
-        let seconds = time
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as libc::time_t;
-        let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // SAFETY: localtime_r receives valid independent input/output allocations.
-        let value = unsafe {
-            if libc::localtime_r(&seconds, tm.as_mut_ptr()).is_null() {
-                return "Read this session".into();
-            }
-            tm.assume_init()
-        };
-        format!(
-            "{:02}:{:02}:{:02}",
-            value.tm_hour, value.tm_min, value.tm_sec
-        )
-    }
-    pub fn verified(&self, id: &str, feature: Feature) -> bool {
-        self.proof.get(id).is_some_and(|p| p.contains(&feature))
-    }
-}
+pub(super) use super::readings::Readings;
 pub(super) fn feature_support(
     d: &Device,
     feature: Feature,
@@ -503,12 +408,13 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::Response;
     use crate::{
         devices::hidpp_controls::{Battery, HidppState},
         devices::registry::ProbedDevice,
         model::DeviceSettings,
     };
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
     fn mouse() -> Device {
         serde_json::from_value(serde_json::json!({
 "id":"mouse","model_id":"unknown","name":"Mouse","kind":"MOUSE","usb_id":"046d:ffff","hid_path":null,"capabilities":["DPI","RGB"],"status":"Detected","battery":null}
@@ -558,6 +464,46 @@ mod tests {
         assert_eq!(
             feature_support(&d, Feature::Battery, &r, &snapshot),
             Support::VerifiedRead
+        );
+    }
+    #[test]
+    fn empty_camera_read_replaces_old_controls_and_verified_proof() {
+        let mut r = Readings::default();
+        let controls = vec![crate::camera::CameraControl {
+            id: 0x00980900,
+            name: "Brightness".into(),
+            kind: 1,
+            minimum: 0,
+            maximum: 255,
+            step: 1,
+            default: 128,
+            current: Some(100),
+            flags: 0,
+            menu: Default::default(),
+        }];
+        r.observe(
+            &Response::CameraControls {
+                device_id: "camera".into(),
+                controls,
+            },
+            UNIX_EPOCH + Duration::from_secs(100),
+        );
+        assert!(r.verified("camera", Feature::Image));
+        r.observe(
+            &Response::CameraControls {
+                device_id: "camera".into(),
+                controls: vec![],
+            },
+            UNIX_EPOCH + Duration::from_secs(200),
+        );
+        assert!(
+            r.cameras["camera"].is_empty(),
+            "An empty successful read must replace old controls"
+        );
+        assert!(!r.verified("camera", Feature::Image));
+        assert_eq!(
+            r.last_read("camera"),
+            Some(UNIX_EPOCH + Duration::from_secs(200))
         );
     }
     #[test]
