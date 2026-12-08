@@ -74,9 +74,9 @@ remain immutable. New patch notes explain fixed continuity and IPC7 stop/reopen.
 
 - [x] Version0.8.1; full/headless/optimized/native/actual synthetic lifecycle and
   lint/packaging checks pass, docs/links and dependency notices remain accurate.
-- [ ] One fresh final review, re-grade by user effect; one RED→GREEN fix pass and
+- [x] One fresh final review, re-grade by user effect; one RED→GREEN fix pass and
   green suite for Important/Critical. Record reviewer limits and all rulings.
-- [ ] Final CI/package checks, authorized merge and feature branch cleanup;
+- [x] Final CI/package checks, authorized merge and feature branch cleanup;
   publish prerelease and verify downloaded assets/checksums/source SHA/notes/AUR
   recipe plus downloaded AppImage synthetic smoke check. Archive ledger, remove
   only this plan scratch workspace and continue the existing1.0 quality goal.

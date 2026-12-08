@@ -1,3 +1,12 @@
+## 0.8.1 published and downloaded artifacts verified
+
+The public prerelease at 635c7f6 passes final/main CI and clean package checks.
+All nine downloaded hashes/digests, notes, frozen source and AUR checksum match.
+The downloaded AppImage passes actual synthetic Off→Giant consumer continuity,
+missing-input rejection and Stop cleanup, plus 27/26/49 native input/retry/character
+flows. No physical input was captured or default route changed. The 1.0 goal
+continues with desktop/compositor acceptance; published notes remain immutable.
+
 ## 0.8.1 final review fixes verified
 
 The single review pass corrected permanent Stop/wake races, disconnected
