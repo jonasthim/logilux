@@ -4,7 +4,7 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/v0.8.2/home.png)
+![Logilux device view](docs/images/v0.8.4/home.png)
 
 Native Logilux 0.8 interface shown with synthetic device fixture data.
 
@@ -21,11 +21,11 @@ Native Logilux 0.8 interface shown with synthetic device fixture data.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-![Logilux voice controls](docs/images/v0.8.2/voice.png)
+![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
 
-![Logilux signal cleanup controls](docs/images/v0.8.2/cleanup.png)
+![Logilux signal cleanup controls](docs/images/v0.8.4/cleanup.png)
 
 Signal cleanup controls with synthetic fixture data.
 
@@ -125,7 +125,7 @@ Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, 
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 
-![Camera read recovery](docs/images/v0.8.2/camera-read-failed-940.png)
+![Camera read recovery](docs/images/v0.8.4/camera-read-failed-940.png)
 
 Logitech USB webcams are discovered through Linux video interfaces as well as HID.
 This includes the catalogue's BRIO 4K Stream Edition (`046d:086b`), even when it
@@ -136,8 +136,8 @@ serial cannot take over that identity during hot-plug. Moving a camera to anothe
 port changes its identity. In0.8.3, camera IDs change from earlier development
 builds: profiles remain readable, but camera preferences saved under old IDs must
 be entered and saved again for the newly identified camera. Discovery can list a camera before video-node access is available;
-**Read controls** checks access and reports an error if no unique capture node can
-be used. This does not establish physical acceptance of every catalogue model.
+**Refresh controls** retries a read and reports an error if no unique capture
+node can be used. This does not establish physical acceptance of every catalogue model.
 
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
 
@@ -151,8 +151,14 @@ Macro playback requires access to `/dev/uinput`. Physical recording, hardware tr
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
-unavailable or an event is missed. This detects attachment; automatic settings
-reads are still in development. It starts no microphone or camera stream.
+unavailable or an event is missed. Supported camera, PRO X2 and HID++ controls
+read automatically on connection/reconnection and refresh every30seconds while
+the app is open. The selected device goes first; reads run one at a time after
+pending user actions. Failures retry after2s and5s, then wait for a manual
+**Refresh**. Read failures remain visible on the device page. Saved preferences
+and unsaved drafts are retained. Automatic reads start no microphone or camera
+stream and apply no settings. Catalogue-only devices without a read adapter are
+not repeatedly probed.
 Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
 `systemd-libs` on Arch/Fedora); source builds also need its development headers.
 

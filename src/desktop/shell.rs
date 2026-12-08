@@ -41,6 +41,7 @@ impl App {
             voice_panel: VoicePanel::Equalizer,
             voice_advanced: None,
             readings: Default::default(),
+            automatic: Default::default(),
             preferences,
             last_device: None,
             pending_apply: Default::default(),
@@ -1628,5 +1629,169 @@ mod tests {
         assert!(a.connected);
         assert!(a.upgrade.is_none());
         assert!(a.notice.as_ref().unwrap().0.contains("permission"));
+    }
+    #[test]
+    fn automatic_camera_read_populates_controls_without_touching_a_dirty_draft_or_toast() {
+        let (mut a, requests, events, _t) = app();
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.devices = vec![camera_device("camera")];
+        events
+            .send(worker::Event {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        a.editor.draft.as_mut().unwrap().name = "Unsaved edits".into();
+        a.editor.dirty = true;
+        let draft = a.editor.draft.clone();
+        a.notice = Some(("Previous manual feedback".into(), false));
+        a.automatic_reads(&egui::Context::default());
+        let request = requests.try_recv().expect("initial camera getter");
+        assert!(
+            matches!(&request,Request::AutomaticReadDevice{device_id,..} if device_id=="camera")
+        );
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Ok(camera_reply("camera")),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(a.readings.cameras["camera"].len(), 1);
+        assert_eq!(a.editor.draft, draft);
+        assert!(a.editor.dirty);
+        assert_eq!(a.notice.as_ref().unwrap().0, "Previous manual feedback");
+        a.automatic_reads(&egui::Context::default());
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn automatic_reply_from_before_observed_reconnect_cannot_restore_old_controls() {
+        let (mut a, requests, events, _t) = app();
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.devices = vec![camera_device("camera")];
+        events
+            .send(worker::Event {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot.clone()))),
+            })
+            .unwrap();
+        a.receive();
+        a.automatic_reads(&egui::Context::default());
+        let old = requests.try_recv().unwrap();
+        let mut disconnected = snapshot.clone();
+        disconnected.devices.clear();
+        for snapshot in [disconnected, snapshot] {
+            events
+                .send(worker::Event {
+                    request: None,
+                    result: Ok(Response::Snapshot(Box::new(snapshot))),
+                })
+                .unwrap();
+        }
+        events
+            .send(worker::Event {
+                request: Some(old.clone()),
+                result: Ok(camera_reply("camera")),
+            })
+            .unwrap();
+        a.receive();
+        assert!(!a.readings.cameras.contains_key("camera"));
+        a.automatic_reads(&egui::Context::default());
+        let fresh = requests.try_recv().unwrap();
+        assert_ne!(
+            automatic::ticket(Some(&old)),
+            automatic::ticket(Some(&fresh))
+        );
+        events
+            .send(worker::Event {
+                request: Some(old),
+                result: Ok(camera_reply("camera")),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(
+            a.pending, 1,
+            "duplicate old reply must not acknowledge the current read"
+        );
+        assert!(!a.readings.cameras.contains_key("camera"));
+        events
+            .send(worker::Event {
+                request: Some(fresh),
+                result: Ok(camera_reply("camera")),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(a.pending, 0);
+        assert!(a.readings.cameras.contains_key("camera"));
+    }
+    #[test]
+    fn pending_user_action_defers_automatic_reads_and_unsupported_devices_are_skipped() {
+        let (mut a, requests, events, _t) = app();
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.devices = vec![camera_device("camera")];
+        let mut unsupported = camera_device("wheel");
+        unsupported.kind = "WHEEL".into();
+        unsupported.usb_id = "046d:ffff".into();
+        snapshot.devices.push(unsupported);
+        events
+            .send(worker::Event {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        a.pending = 1;
+        a.automatic_reads(&egui::Context::default());
+        assert!(requests.try_recv().is_err());
+        a.pending = 0;
+        a.automatic_reads(&egui::Context::default());
+        let request = requests.try_recv().unwrap();
+        assert!(
+            matches!(&request,Request::AutomaticReadDevice{device_id,..} if device_id=="camera")
+        );
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Ok(camera_reply("camera")),
+            })
+            .unwrap();
+        a.receive();
+        a.automatic_reads(&egui::Context::default());
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn automatic_read_failure_keeps_an_actionable_reason_without_a_recurring_toast() {
+        let (mut a, requests, events, _t) = app();
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.devices = vec![camera_device("camera")];
+        events
+            .send(worker::Event {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        a.notice = Some(("Previous manual feedback".into(), false));
+        a.automatic_reads(&egui::Context::default());
+        let request = requests.try_recv().unwrap();
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Err(Error::Remote {
+                    kind: "permission".into(),
+                    message: "Permission denied opening the camera controls".into(),
+                }
+                .into()),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(
+            a.readings.error_detail("camera"),
+            Some("Permission denied opening the camera controls")
+        );
+        assert!(!a.readings.cameras.contains_key("camera"));
+        assert!(a.connected);
+        assert_eq!(a.notice.as_ref().unwrap().0, "Previous manual feedback");
     }
 }

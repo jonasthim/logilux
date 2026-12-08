@@ -21,9 +21,9 @@ values and verified proof, keeping the prior read time and a persistent reason.
 Reconnect and snapshot polling cannot restore proof. Receiver invalidation is
 scoped to its children; a child failure leaves siblings intact. An empty camera
 reply replaces old controls and shows a retry. Saved preferences and dirty drafts
-stay intact. [Empty result](images/v0.8.2/camera-empty-940.png),
-[read failure](images/v0.8.2/camera-read-failed-940.png) and
-[reconnected device](images/v0.8.2/camera-reconnected-unread-940.png) use synthetic
+stay intact. [Empty result](images/v0.8.4/camera-empty-940.png),
+[read failure](images/v0.8.4/camera-read-failed-940.png) and
+[reconnected device](images/v0.8.4/camera-reconnected-automatic-940.png) use synthetic
 fixtures. Support labels distinguish verified reads, implemented paths, saved
 preferences, recognised models and unbuilt features. The catalogue's 150 definitions
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
@@ -141,3 +141,19 @@ unavailable, and version recovery never replays a failed settings write.
 ![Synthetic matching service after Restart](images/v0.8.4/service-upgrade-complete.png)
 
 These images use private fake inventory, not user devices or profiles.
+
+## Automatic controls (0.8.4 candidate)
+
+Connected supported camera, PRO X2 and HID++ devices read automatically, selected
+first, with one request in flight after user actions. A successful read schedules
+refresh after30seconds; ordinary snapshots cannot renew that deadline or proof.
+Failures retry after2s and5s, then leave Refresh available. Persistent device error
+reasons replace recurring automatic toasts. Manual controls say Refresh; blank
+states explain unavailability/ongoing reads instead of requiring an initial click.
+Connection epochs retire old replies, including a repeated old reply while a new
+read is pending. Actual receiver-child observations avoid redundant child reads.
+No capture, hardware settings writes or saved/draft replacement occurs.
+
+![Automatic camera controls](images/v0.8.4/camera-automatic.png)
+
+![Automatic reconnect preserving a dirty draft](images/v0.8.4/camera-automatic-reconnected-940.png)

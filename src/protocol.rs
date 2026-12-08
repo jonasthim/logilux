@@ -75,6 +75,10 @@ pub enum Request {
     ProbeDevice {
         device_id: String,
     },
+    AutomaticReadDevice {
+        device_id: String,
+        connection_epoch: u64,
+    },
     SetHostControl {
         device_id: String,
         enabled: bool,

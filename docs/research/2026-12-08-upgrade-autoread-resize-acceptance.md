@@ -39,3 +39,23 @@ not claimed; the user's earlier manual restart confirmed0.8.3 BRIO discovery onl
 Processed udev worker tests and11-command no-HID BRIO UI flow passed at previous
 319/full229/headless boundary. Automatic control reads, epochs, resizing/native
 input acceptance, final review/CI and all9 published artifact checks remain.
+
+## Automatic getter boundary
+
+Five fake-clock scheduling regressions and initial epoch allocation failed before
+implementation; all pass. App cases cover dirty-draft/no-toast success, late and
+duplicate old reply rejection, new pending request ownership, user-action
+priority/unsupported getters and actionable bounded permission details. The
+permission message initially disappeared and is now retained until success or
+connection retirement. The service dispatches the distinct AutomaticReadDevice
+intent only through CameraControls/ProbeDevice; it never applies settings/captures.
+
+Full346 tests, strict Clippy/fmt/release build;15-command automatic camera/headset/
+HID++/unsupported/reconnect/draft native flow passes X11 and Weston Wayland, with
+no manual getters, saves, setters or capture. Existing41 recovery/11 BRIO pass
+both;27 input/26 retry and221-command/80-image matrix passX11. Matrix invocation
+first lacked its nested output directory; correcting caller setup preserved all
+app assertions. Native outputs are `target/automatic-read-ui-{x11,wayland}`,
+`auto-device-read-{x11,wayland}`, `auto-brio-{x11,wayland}`, `auto-input-x11`,
+`auto-restart-x11`, `auto-native-matrix`. All report clean owned-state teardown.
+Physical hardware automatic reads remain unaccepted; no installed daemon changed.

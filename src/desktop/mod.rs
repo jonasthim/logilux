@@ -1,5 +1,6 @@
 mod artwork;
 mod assignments;
+mod automatic;
 mod camera;
 mod catalogue;
 mod character_voice;
@@ -96,6 +97,7 @@ struct App {
     voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
+    automatic: automatic::AutomaticReads,
     preferences: presentation::Preferences,
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
@@ -188,13 +190,29 @@ impl App {
     }
     fn receive(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
+            let automatic = automatic::ticket(event.request.as_ref());
+            if let Some(ticket) = &automatic {
+                if !self.automatic.owns(ticket) {
+                    continue;
+                }
+                if self.readings.connection_epoch(&ticket.id) != Some(ticket.epoch) {
+                    self.automatic
+                        .complete(ticket, false, std::time::Instant::now());
+                    self.pending = self.pending.saturating_sub(1);
+                    continue;
+                }
+            }
             if event.request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
             }
             match event.result {
                 Err(error) => {
+                    if let Some(ticket) = &automatic {
+                        self.automatic
+                            .complete(ticket, false, std::time::Instant::now());
+                    }
                     if let Some(target) = device_results::read_target(event.request.as_ref()) {
-                        self.readings.invalidate_read(target);
+                        self.readings.failed(target, &error.message);
                     }
                     if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                         self.profile_switch_failed(profile, &error);
@@ -210,7 +228,9 @@ impl App {
                         self.connected = false;
                     }
                     self.upgrade = error.upgrade;
-                    self.notice = Some((error.message, true));
+                    if automatic.is_none() || !error.reachable {
+                        self.notice = Some((error.message, true));
+                    }
                 }
                 Ok(response) => {
                     if matches!(
@@ -241,10 +261,15 @@ impl App {
                         &self.editor.snapshot,
                     ) {
                         if let Some(target) = device_results::read_target(event.request.as_ref()) {
-                            self.readings.invalidate_read(target);
+                            self.readings.failed(target, error);
                         }
-                        self.notice = Some((error.into(), true));
-                        self.notice_since = Some(std::time::Instant::now());
+                        if let Some(ticket) = &automatic {
+                            self.automatic
+                                .complete(ticket, false, std::time::Instant::now());
+                        } else {
+                            self.notice = Some((error.into(), true));
+                            self.notice_since = Some(std::time::Instant::now());
+                        }
                         continue;
                     }
                     self.connected = true;
@@ -279,12 +304,16 @@ impl App {
                             )
                         });
                     }
+                    if let Some(ticket) = &automatic {
+                        self.automatic
+                            .complete(ticket, true, std::time::Instant::now());
+                    }
                     self.readings.observe_for(
                         event.request.as_ref(),
                         &response,
                         std::time::SystemTime::now(),
                     );
-                    if event.request.is_some() {
+                    if event.request.is_some() && automatic.is_none() {
                         self.notice_since = Some(std::time::Instant::now());
                     }
                     if matches!(event.request, Some(Request::ImportProfile { .. })) {
@@ -416,15 +445,19 @@ impl App {
                             self.send(Request::Snapshot);
                         }
                         Response::HidppStates(entries) => {
-                            self.notice = Some((
-                                format!("Read {} HID++ device endpoint(s)", entries.len()),
-                                false,
-                            ));
+                            if automatic.is_none() {
+                                self.notice = Some((
+                                    format!("Read {} HID++ device endpoint(s)", entries.len()),
+                                    false,
+                                ));
+                            }
                             self.send(Request::Snapshot);
                         }
                         Response::HeadsetState { device_id, state } => {
                             self.live_headset = Some((device_id, state));
-                            self.notice = Some(("Live headset settings read".into(), false));
+                            if automatic.is_none() {
+                                self.notice = Some(("Live headset settings read".into(), false));
+                            }
                             self.send(Request::Snapshot);
                         }
                         Response::CameraControls {
@@ -432,7 +465,9 @@ impl App {
                             controls,
                         } => {
                             self.live_camera = Some((device_id, controls));
-                            self.notice = Some(("Camera controls read".into(), false));
+                            if automatic.is_none() {
+                                self.notice = Some(("Camera controls read".into(), false));
+                            }
                         }
                         Response::Message(message) => {
                             self.notice = Some((message, false));
@@ -441,6 +476,42 @@ impl App {
                     }
                 }
             }
+        }
+    }
+    fn automatic_reads(&mut self, ctx: &egui::Context) {
+        if !self.connected {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let states: Vec<_> = self
+            .editor
+            .snapshot
+            .devices
+            .iter()
+            .filter(|d| automatic::supported(d))
+            .filter_map(|device| {
+                Some(automatic::ReadState {
+                    id: device.id.clone(),
+                    epoch: self.readings.connection_epoch(&device.id)?,
+                    stamp: self.readings.current_stamp(&device.id),
+                })
+            })
+            .collect();
+        self.automatic.reconcile(&states, now);
+        if self.pending > 0 {
+            return;
+        }
+        if let Some(ticket) = self
+            .automatic
+            .next(self.editor.selected_device.as_deref(), now)
+        {
+            self.readings.loading(&ticket.id);
+            self.send(Request::AutomaticReadDevice {
+                device_id: ticket.id,
+                connection_epoch: ticket.epoch,
+            });
+        } else if let Some(wait) = self.automatic.wait(now) {
+            ctx.request_repaint_after(wait);
         }
     }
     fn new_profile(&mut self) {
@@ -565,6 +636,7 @@ impl eframe::App for App {
             self.close_dialog(ui.ctx());
             self.command_palette(ui.ctx());
         }
+        self.automatic_reads(ui.ctx());
         if let Some(id) = ui.ctx().memory(|m| m.focused())
             && let Some(r) = ui.ctx().read_response(id)
         {

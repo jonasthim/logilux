@@ -1,3 +1,25 @@
+## Automatic device reads candidate
+
+Camera/PRO X2/HID++ getters now run on connect/reconnect and30s freshness, selected
+first, one request at a time after pending user actions. Five clock tests and an
+initial epoch regression failed before implementation and pass now. Actual read
+replies update observations; snapshots do not renew freshness. Connection epochs
+and flight ownership reject late/repeated old replies without acknowledging a
+new pending read. Receiver enrichment and manual reads avoid redundant polling.
+Failures retry after2s/5s, then require manual Refresh; a lost automatic permission
+reason reproduced before persistent bounded per-device details were added. Auto
+success/failure does not replace previous manual feedback with recurring toasts.
+Drafts and saved preferences remain separate from observations, with no setters
+or capture. Unimplemented catalogue getters are skipped.
+
+Full346 tests, strict Clippy/fmt and optimized build pass. New15-command automatic
+camera/headset/HID++/unsupported/reconnect/draft flow passes on X11 and Weston;
+41-command read recovery and11-command no-HID BRIO pass bothbackends.27 input/
+26 microphone retry and221-command/80-image native matrix passX11. Logs retain
+all requests plus automatic target/epoch details, no writes/capture and complete
+private-state cleanup. Screenshots are refreshed under v0.8.4. Native resize,
+final review/CI, physical acceptance and published artifacts remain.
+
 ## Service upgrade recovery candidate
 
 The0.8.4 service upgrade transaction passes ten private process tests: idle

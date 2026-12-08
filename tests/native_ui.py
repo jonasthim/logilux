@@ -38,6 +38,11 @@ service_build='0.8.2' if os.environ.get('QA_MODE')=='service_upgrade' else build
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 expected_imports=[]
+request_details=[]
+if os.environ.get('QA_MODE')=='automatic':
+ mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ snapshot['devices']=[headset,camera,mouse,wheel]
+
 def serve():
  global service_build
  while not stop.is_set():
@@ -47,7 +52,7 @@ def serve():
    try:
     line=c.makefile('r').readline()
     if not line:continue
-    req=json.loads(line);op=req['request']['op'];requests.append(op)
+    req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
@@ -59,6 +64,12 @@ def serve():
      # current peer and never binds or inventories physical devices.
      service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
     elif op=='Snapshot':result={'Snapshot':snapshot}
+    elif op=='AutomaticReadDevice':
+     target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
+     if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'controls':controls}}
+     elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
+     elif target.get('hidpp'):result={'HidppStates':[{'device':target,'state':{}}]}
+     else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
     elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
     elif op=='SelectProfile':snapshot['selected']=req['request']['data']['id'];result={'Snapshot':snapshot}
@@ -90,7 +101,7 @@ def cleanup():
  if session is not None:session.close()
  if log is not None:log.close()
  shutil.rmtree(state)
- (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
+ (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
 try:
  listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
  thread=threading.Thread(target=serve,daemon=True);thread.start()
@@ -155,7 +166,7 @@ try:
  assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
  w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
@@ -168,6 +179,13 @@ try:
    imported['devices']['qa-headset']['voice']['character']=command['character']
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
+  if action=='assert_auto_reads':
+   automatic=[r['data']['device_id'] for r in request_details if r['op']=='AutomaticReadDevice']
+   for device_id,count in command.get('counts',{}).items():assert automatic.count(device_id)==count,(device_id,count,automatic)
+   for device_id,count in command.get('minimum',{}).items():assert automatic.count(device_id)>=count,(device_id,count,automatic)
+   assert all(r['data']['connection_epoch']>0 for r in request_details if r['op']=='AutomaticReadDevice')
+   assert not any(op in requests for op in ['ApplyDevice','SetHostControl','StartMicrophone','RestartMicrophone','RunMacro']),requests
+   continue
   if action=='assert_ops':
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
    operations=[op for op in requests if op!='Snapshot'];cursor=0

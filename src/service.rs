@@ -414,6 +414,24 @@ impl Service {
                 });
             }
             Request::SetAudioVolume { sink, percent } => crate::audio::set_volume(&sink, percent)?,
+            Request::AutomaticReadDevice { device_id, .. } => {
+                let physical = crate::devices::discover(Path::new("/sys"));
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                if device.kind == "CAMERA" {
+                    return self.dispatch(Request::CameraControls { device_id });
+                }
+                if device.usb_id == "046d:0af7"
+                    || device
+                        .hidpp
+                        .as_ref()
+                        .is_some_and(|address| address.reports.available())
+                {
+                    return self.dispatch(Request::ProbeDevice { device_id });
+                }
+                return Err(Error::Unavailable(
+                    "No read adapter is implemented for this device".into(),
+                ));
+            }
             Request::ProbeDevice { device_id } => {
                 let devices = crate::devices::discover(Path::new("/sys"));
                 let device = self.device_registry.resolve(&devices, &device_id)?;

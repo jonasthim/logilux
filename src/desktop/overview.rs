@@ -45,11 +45,11 @@ impl App {
                 .add_enabled(
                     can_read && self.pending == 0,
                     egui::Button::new(if d.kind == "CAMERA" {
-                        "Read camera"
+                        "Refresh camera"
                     } else if d.kind == "HEADSET" {
-                        "Read headset"
+                        "Refresh headset"
                     } else {
-                        "Read live settings"
+                        "Refresh device"
                     }),
                 )
                 .clicked()

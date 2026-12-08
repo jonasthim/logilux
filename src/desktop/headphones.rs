@@ -43,7 +43,7 @@ impl App {
             if ui
                 .add_enabled(
                     self.pending == 0 && d.usb_id == "046d:0af7",
-                    egui::Button::new("Read headset"),
+                    egui::Button::new("Refresh headset"),
                 )
                 .clicked()
             {
@@ -117,12 +117,12 @@ impl App {
         } else {
             card().show(ui, |ui| {
                 ui.set_min_height(210.);
-                ui.label(title("Read your headset first", 18.));
-                ui.label("The headset supplies its five band frequencies and current gains.");
+                ui.label(title(if self.readings.status(&d.id).is_some_and(|s|s.starts_with("Reading")){"Reading headset settings…"}else{"Headset settings unavailable"},18.));
+                ui.label("Logilux reads the headset's band frequencies and current gains automatically. Refresh headset to retry.");
                 if widgets::action(
                     ui,
                     d.usb_id == "046d:0af7" && self.pending == 0,
-                    "Read headset",
+                    "Refresh headset",
                 )
                 .clicked()
                 {

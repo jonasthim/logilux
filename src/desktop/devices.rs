@@ -346,7 +346,16 @@ self.page=Page::Catalogue;
             return;
         };
         if let Some(status) = self.readings.status(&device.id) {
-            ui.label(RichText::new(status).color(DANGER));
+            ui.label(
+                RichText::new(status).color(if status.starts_with("Reading") {
+                    MUTED
+                } else {
+                    DANGER
+                }),
+            );
+            if let Some(error) = self.readings.error_detail(&device.id) {
+                ui.label(RichText::new(error).small().color(DANGER));
+            }
             if self.readings.last_read(&device.id).is_some() {
                 ui.label(
                     RichText::new(format!(

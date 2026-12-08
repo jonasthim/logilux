@@ -96,6 +96,11 @@ jobs:
           python3 tests/wayland_clipboard_ui.py
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-ui" python3 tests/native_ui.py < target/wayland-ui/commands.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-recovery-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
+      - name: Exercise automatic reads, reconnects and preserved drafts
+        run: |
+          python3 tests/automatic_read_ui.py
+          QA_MODE=automatic LOGILUX_UI_OUT="$PWD/target/automatic-read-ui-x11" python3 tests/native_ui.py < target/automatic-read-ui/commands.jsonl
+          QA_MODE=automatic LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/automatic-read-ui-wayland" python3 tests/native_ui.py < target/automatic-read-ui/commands.jsonl
       - name: Exercise device read failure, empty results and reconnect recovery
         run: |
           python3 tests/device_read_ui.py
@@ -110,6 +115,9 @@ jobs:
         with:
           name: native-profile-switch-diagnostics
           path: |
+            target/automatic-read-ui-*/*.png
+            target/automatic-read-ui-*/*.log
+            target/automatic-read-ui-*/*result.json
             target/service-upgrade-ui-*/*.png
             target/service-upgrade-ui-*/*.log
             target/service-upgrade-ui-*/*result.json

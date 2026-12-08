@@ -58,8 +58,11 @@ impl From<&Device> for Connection {
 pub(super) struct Readings {
     times: BTreeMap<String, SystemTime>,
     connections: BTreeMap<String, Connection>,
+    epochs: BTreeMap<String, u64>,
+    next_epoch: u64,
     parents: BTreeMap<String, String>,
     issues: BTreeMap<String, &'static str>,
+    errors: BTreeMap<String, String>,
     pub(super) proof: BTreeMap<String, BTreeSet<Feature>>,
     pub hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
     pub headsets: BTreeMap<String, crate::devices::centurion::HeadsetState>,
@@ -67,6 +70,28 @@ pub(super) struct Readings {
 }
 
 impl Readings {
+    pub fn connection_epoch(&self, id: &str) -> Option<u64> {
+        self.epochs.get(id).copied()
+    }
+    fn register_epoch(&mut self, id: &str, connection: &Connection) {
+        if !self.epochs.contains_key(id)
+            || self
+                .connections
+                .get(id)
+                .is_none_or(|old| !old.compatible(connection))
+        {
+            self.next_epoch = self.next_epoch.wrapping_add(1);
+            self.epochs.insert(id.into(), self.next_epoch);
+        }
+    }
+    pub fn current_stamp(&self, id: &str) -> Option<SystemTime> {
+        (!self.issues.contains_key(id))
+            .then(|| self.times.get(id).copied())
+            .flatten()
+    }
+    pub fn loading(&mut self, id: &str) {
+        self.issues.insert(id.into(), "Reading device…");
+    }
     fn scope(&self, id: &str) -> Vec<String> {
         std::iter::once(id.to_owned())
             .chain(
@@ -78,6 +103,7 @@ impl Readings {
             .collect()
     }
     fn retire(&mut self, id: &str, reason: &'static str) {
+        self.errors.remove(id);
         self.proof.remove(id);
         self.cameras.remove(id);
         self.headsets.remove(id);
@@ -89,12 +115,24 @@ impl Readings {
             self.retire(&target, "Read failed · read again");
         }
     }
+    pub fn error_detail(&self, id: &str) -> Option<&str> {
+        self.errors.get(id).map(String::as_str)
+    }
+    pub fn failed(&mut self, id: &str, error: &str) {
+        self.invalidate_read(id);
+        self.errors
+            .insert(id.into(), error.chars().take(512).collect());
+    }
     pub fn status(&self, id: &str) -> Option<&'static str> {
         self.issues.get(id).copied()
     }
     pub fn observe_for(&mut self, request: Option<&Request>, response: &Response, at: SystemTime) {
         if let (
-            Some(Request::ProbeDevice { device_id } | Request::SetHostControl { device_id, .. }),
+            Some(
+                Request::ProbeDevice { device_id }
+                | Request::AutomaticReadDevice { device_id, .. }
+                | Request::SetHostControl { device_id, .. },
+            ),
             Response::HidppStates(entries),
         ) = (request, response)
         {
@@ -108,6 +146,7 @@ impl Readings {
             }
             self.times.insert(device_id.clone(), at);
             self.issues.remove(device_id);
+            self.errors.remove(device_id);
         }
         self.observe(response, at);
     }
@@ -115,6 +154,7 @@ impl Readings {
         match response {
             Response::HeadsetState { device_id, state } => {
                 self.issues.remove(device_id);
+                self.errors.remove(device_id);
                 self.headsets.insert(device_id.clone(), state.clone());
                 let mut f = BTreeSet::from([Feature::Battery]);
                 if state.sidetone.is_some() {
@@ -136,6 +176,7 @@ impl Readings {
                 self.cameras.insert(device_id.clone(), controls.clone());
                 self.times.insert(device_id.clone(), at);
                 self.issues.remove(device_id);
+                self.errors.remove(device_id);
                 self.proof.insert(
                     device_id.clone(),
                     if controls.is_empty() {
@@ -149,10 +190,12 @@ impl Readings {
                 for entry in entries {
                     let id = &entry.device.id;
                     self.issues.remove(id);
+                    self.errors.remove(id);
                     let mut connection = Connection::from(&entry.device);
                     if let Some(previous) = self.connections.get(id) {
                         connection.retain_known_identity(previous);
                     }
+                    self.register_epoch(id, &connection);
                     self.connections.insert(id.clone(), connection);
                     if let Some(parent) = entry
                         .device
@@ -208,10 +251,12 @@ impl Readings {
                     }
                 }
                 for (id, current) in &mut connections {
+                    self.register_epoch(id, current);
                     if let Some(previous) = self.connections.get(id) {
                         current.retain_known_identity(previous);
                     }
                 }
+                self.epochs.retain(|id, _| connections.contains_key(id));
                 self.connections = connections;
             }
             _ => {}
@@ -476,5 +521,22 @@ mod tests {
         assert!(!r.hidpp.contains_key("root"));
         assert!(r.status("root").is_some());
         assert_eq!(r.last_read("root"), Some(at(200)));
+    }
+    #[test]
+    fn automatic_read_epoch_changes_only_for_a_new_or_changed_connection() {
+        let d = device("receiver", None);
+        let mut readings = Readings::default();
+        readings.observe(&snapshot(vec![d.clone()]), at(1));
+        let first = readings
+            .connection_epoch(&d.id)
+            .expect("initial connection epoch");
+        let mut partial = d.clone();
+        partial.hidpp.as_mut().unwrap().identity = None;
+        readings.observe(&snapshot(vec![partial]), at(2));
+        assert_eq!(readings.connection_epoch(&d.id), Some(first));
+        readings.observe(&snapshot(vec![]), at(3));
+        assert_eq!(readings.connection_epoch(&d.id), None);
+        readings.observe(&snapshot(vec![d.clone()]), at(4));
+        assert_ne!(readings.connection_epoch(&d.id), Some(first));
     }
 }
