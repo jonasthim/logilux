@@ -10,6 +10,7 @@ mod macros;
 mod overview;
 mod palette;
 mod presentation;
+mod profile_copy;
 mod profile_recovery;
 mod profile_switch;
 mod profiles;
@@ -95,6 +96,7 @@ struct App {
     notice_key: Option<(String, bool)>,
     close_requested: bool,
     profile_switch: Option<profile_switch::Transition>,
+    copy_save: Option<profile_copy::PendingCopy>,
     palette_open: bool,
     palette_focus: bool,
     palette_query: String,
@@ -141,6 +143,9 @@ impl App {
         }
     }
     fn save(&mut self) {
+        if self.pending > 0 || self.copy_save.is_some() {
+            return;
+        }
         if let Some(profile) = self.editor.draft.clone() {
             match profile.validate() {
                 Ok(()) => self.send(Request::SaveProfile {
@@ -160,6 +165,7 @@ impl App {
                 Err(error) => {
                     if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                         self.profile_switch_failed(profile, &error);
+                        self.copy_failed(profile);
                     }
                     if matches!(event.request, Some(Request::StartMicrophone { .. })) {
                         self.mic_start_pending = false;
@@ -221,8 +227,10 @@ impl App {
                             let snapshot = *snapshot;
                             if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                                 self.editor.acknowledge_save(profile, snapshot);
-                                self.profile_switch_saved(profile);
-                                self.notice = Some(("Profile saved".into(), false));
+                                if !self.copy_saved(profile) {
+                                    self.profile_switch_saved(profile);
+                                    self.notice = Some(("Profile saved".into(), false));
+                                }
                             } else if let Some(Request::DeleteProfile { id }) = &event.request {
                                 self.editor.acknowledge_delete(*id, snapshot);
                             } else {

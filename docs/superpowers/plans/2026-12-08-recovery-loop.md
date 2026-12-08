@@ -32,10 +32,10 @@ with each behavior change. Preserve published release notes and private preview.
 
 ### Cycle 2: Save edited copy
 
-- [ ] Failing request/ack tests: saved source unchanged, failures, duplicate clicks,
+- [x] Failing request/ack tests: saved source unchanged, failures, duplicate clicks,
   changed-in-flight drafts, unrelated and missing saved acknowledgements.
-- [ ] Implement explicit Save copy and correlated response handling.
-- [ ] Focused tests, docs and commit.
+- [x] Implement explicit Save copy and correlated response handling.
+- [x] Focused tests, docs and commit.
 
 ### Cycle 3: Shareable diagnostics
 

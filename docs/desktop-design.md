@@ -27,3 +27,10 @@ override; Import restores a separate recovery profile. Export saved retains the
 stored-profile path. Both dialogs are read-only; a delayed saved-export response
 cannot replace a local draft backup. Invalid or oversized drafts preserve the
 previous buffer and edits.
+
+Save edited copy submits a fresh profile identity from the current draft. It uses
+expected revision0, preserves the original and persistent override, and waits for
+the matching snapshot. The saved body must match the submitted copy before the
+editor can switch. Newer edits, different selection, changed/missing responses
+and failures keep the editor intact. Ctrl S does not queue a competing source
+write while a copy or another operation is pending.

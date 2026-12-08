@@ -62,3 +62,27 @@ fn invalid_or_oversized_backups_fail_without_changing_the_source() {
     assert!(draft_export(&draft).is_err());
     assert!(edited_copy(&draft, "New").is_err());
 }
+
+#[test]
+fn edited_copy_recovers_work_after_a_real_optimistic_revision_conflict() {
+    let t = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&t.path().join("profiles.db")).unwrap();
+    let original = store
+        .save_profile(&Profile::new("Desktop").unwrap(), 0)
+        .unwrap();
+    let mut stale = original.clone();
+    stale.name = "My unsaved edits".into();
+    let mut remote = original.clone();
+    remote.name = "Changed elsewhere".into();
+    let latest = store.save_profile(&remote, original.revision).unwrap();
+    assert!(matches!(
+        store.save_profile(&stale, original.revision),
+        Err(logilux::store::StoreError::Conflict)
+    ));
+    let copy = edited_copy(&stale, "Recovered copy").unwrap();
+    let saved = store.save_profile(&copy, 0).unwrap();
+    assert_eq!(saved.name, "Recovered copy");
+    assert_ne!(saved.id, original.id);
+    assert_eq!(store.profile(original.id).unwrap(), latest);
+    assert_eq!(stale.name, "My unsaved edits");
+}

@@ -1,3 +1,13 @@
+## Recovery loop — cycle 2 of 3
+
+Added Save edited copy with fresh identity and acknowledgement/content checking.
+It preserves saved originals, active/persistent selection, newer in-flight edits
+and all failure paths. Ordinary saving waits while a copy is pending. Seven
+focused desktop tests cover success/failure/races/missing confirmation and
+competing saves. A real SQLite optimistic-conflict test proves edited work can
+be saved as a new copy while the newer original remains intact. The earlier
+retry fixture now accurately labels its transient failure.
+
 ## Recovery loop — cycle 1 of 3
 
 Added local Export draft copy for unsaved profile settings, with a fresh importable

@@ -355,7 +355,7 @@ mod tests {
                     expected_revision: profile.revision,
                     profile: profile.clone(),
                 }),
-                result: Err("Revision conflict".into()),
+                result: Err("Temporary service failure".into()),
             })
             .unwrap();
         app.receive();
@@ -363,7 +363,10 @@ mod tests {
         assert_eq!(app.editor.draft.as_ref(), Some(&profile));
         let transition = app.profile_switch.as_ref().unwrap();
         assert!(transition.submitted.is_none());
-        assert_eq!(transition.error.as_deref(), Some("Revision conflict"));
+        assert_eq!(
+            transition.error.as_deref(),
+            Some("Temporary service failure")
+        );
         app.resolve_profile_switch(Choice::Save);
         saved(&mut app, &events, submitted(&requests));
         assert_eq!(app.editor.draft.as_ref().unwrap().id, target);

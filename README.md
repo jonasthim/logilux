@@ -71,6 +71,11 @@ stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
 normal validation and 1 MiB import limit.
 
+Use **Save edited copy** to keep the current edits as a new “copy” profile while
+preserving the original saved profile. This is also a way to keep your work after
+a revision conflict. The editor opens the copy after a confirmed save; newer
+in-flight edits stay open instead. Saving waits for pending operations.
+
 Use **Make active** on Profiles to activate a saved profile. Hardware settings
 still use the separate **Apply to device** action.
 

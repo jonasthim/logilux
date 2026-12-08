@@ -45,6 +45,7 @@ impl App {
             notice_key: None,
             close_requested: false,
             profile_switch: None,
+            copy_save: None,
             palette_open: false,
             palette_focus: true,
             palette_query: String::new(),

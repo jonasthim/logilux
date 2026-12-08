@@ -130,6 +130,15 @@ impl App {
             {
                 self.export_draft_copy();
             }
+            if ui
+                .add_enabled(
+                    self.editor.dirty && self.pending == 0 && self.copy_save.is_none(),
+                    egui::Button::new("Save edited copy"),
+                )
+                .clicked()
+            {
+                self.save_edited_copy();
+            }
             if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
                 self.delete_profile = Some(p.id);
             }
