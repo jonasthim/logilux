@@ -52,7 +52,7 @@ not battery/status text. Existing times stay frozen until an actual successful r
 tests/device_read_ui.py; tests/native_ui.py; .github/workflows/ci.yml;
 README.md, CONTRIBUTING.md, docs/parity.md, desktop-design.md,1.0-readiness.md,
 progress.md, focused acceptance/images and docs/releases/0.8.2.md; Cargo version.
-**Interfaces:** Consume Task1 invalidation/status APIs. device_results::validate_device_response(Option<&Request>,&Response) -> Result<(),
+**Interfaces:** Consume Task1 invalidation/status APIs. device_results::validate_device_response(Option<&Request>,&Response,&Snapshot) -> Result<(),
 &'static str> validates CameraControls/ProbeDevice/SetHostControl and ApplyDevice
 reply identities in App.receive before
 observing results; failed/unexpected read invalidates only request scope. Existing

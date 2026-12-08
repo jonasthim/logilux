@@ -15,6 +15,35 @@ struct Connection {
     hid_path: Option<PathBuf>,
     address: Option<crate::devices::registry::HidppAddress>,
 }
+impl Connection {
+    fn compatible(&self, other: &Self) -> bool {
+        self.usb_id == other.usb_id
+            && self.hid_path == other.hid_path
+            && match (&self.address, &other.address) {
+                (None, None) => true,
+                (Some(a), Some(b)) => {
+                    a.index == b.index
+                        && a.bluetooth == b.bluetooth
+                        && a.reports == b.reports
+                        && a.parent_id == b.parent_id
+                        && a.identity
+                            .as_ref()
+                            .zip(b.identity.as_ref())
+                            .is_none_or(|(a, b)| a == b)
+                }
+                _ => false,
+            }
+    }
+    fn retain_known_identity(&mut self, previous: &Self) {
+        if self.compatible(previous)
+            && let (Some(current), Some(old)) = (&mut self.address, &previous.address)
+            && current.identity.is_none()
+        {
+            current.identity = old.identity.clone();
+        }
+    }
+}
+
 impl From<&Device> for Connection {
     fn from(device: &Device) -> Self {
         Self {
@@ -155,7 +184,7 @@ impl Readings {
                 }
             }
             Response::Snapshot(snapshot) => {
-                let connections: BTreeMap<_, _> = snapshot
+                let mut connections: BTreeMap<_, _> = snapshot
                     .devices
                     .iter()
                     .map(|d| (d.id.clone(), Connection::from(d)))
@@ -165,11 +194,19 @@ impl Readings {
                     match connections.get(&id) {
                         None => self.retire(&id, "Connection interrupted · read again"),
                         Some(current)
-                            if self.connections.get(&id).is_some_and(|old| old != current) =>
+                            if self
+                                .connections
+                                .get(&id)
+                                .is_some_and(|old| !old.compatible(current)) =>
                         {
                             self.retire(&id, "Device connection changed · read again");
                         }
                         _ => {}
+                    }
+                }
+                for (id, current) in &mut connections {
+                    if let Some(previous) = self.connections.get(id) {
+                        current.retain_known_identity(previous);
                     }
                 }
                 self.connections = connections;
@@ -348,5 +385,55 @@ mod tests {
         assert!(r.verified("other", Feature::Battery));
         assert_eq!(r.last_read("a"), Some(at(100)));
         assert_eq!(r.last_read("receiver"), Some(at(200)));
+    }
+    #[test]
+    fn review_receiver_enrichment_loss_after_successful_rescan_is_not_a_replacement() {
+        use crate::devices::registry::{DeviceRegistry, endpoint_device};
+        let mut physical = device("receiver", None);
+        physical.kind = "RECEIVER".into();
+        physical.hidpp.as_mut().unwrap().identity = None;
+        let mut registry = DeviceRegistry::default();
+        let mut r = Readings::default();
+        r.observe(
+            &snapshot(registry.devices(std::slice::from_ref(&physical))),
+            at(50),
+        );
+        let request = Request::ProbeDevice {
+            device_id: physical.id.clone(),
+        };
+        for (index, kind, identity, time) in [
+            (255, "RECEIVER", "receiver-unit", 100),
+            (1, "MOUSE", "child-unit", 200),
+        ] {
+            let state = HidppState {
+                identity: Some(identity.into()),
+                kind: Some(kind.into()),
+                ..Default::default()
+            };
+            let entry = ProbedDevice {
+                device: endpoint_device(&physical, index, &state),
+                state,
+            };
+            registry.replace(&physical, vec![entry.clone()]);
+            r.observe_for(
+                Some(&request),
+                &Response::HidppStates(vec![entry]),
+                at(time),
+            );
+            assert!(r.status("receiver").is_none());
+            r.observe(
+                &snapshot(registry.devices(std::slice::from_ref(&physical))),
+                at(time + 1),
+            );
+            assert!(
+                r.status("receiver").is_none(),
+                "Losing optional receiver enrichment is not a changed connection"
+            );
+        }
+        // Missing optional metadata must not erase known identity for later conflict detection.
+        let mut changed = physical;
+        changed.hidpp.as_mut().unwrap().identity = Some("different-unit".into());
+        r.observe(&snapshot(vec![changed]), at(300));
+        assert!(r.status("receiver").is_some());
     }
 }

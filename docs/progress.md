@@ -5,7 +5,9 @@ reads, wrong-target/duplicate hardware reply acceptance and mismatched Apply
 confirmation. Focused model/App regressions pass after targeted invalidation and
 reply validation. The new41-command native recovery sequence passes on both X11
 and private Weston Wayland: six reads, zero writes/capture, dirty draft retained.
-The221-command page matrix,292 Rust tests and213 headless tests pass. Current
+The221-command page matrix and213 headless tests pass. After the single final
+review fix pass,297 Rust tests pass; receiver metadata/canonical slots, adapter
+reply families and unexpected microphone Start retry have regression coverage. Current
 synthetic screenshots are refreshed under v0.8.2. Final review, hosted CI and
 0.8.2 published package acceptance remain. See the
 [focused record](research/2026-12-08-device-read-status-acceptance.md).

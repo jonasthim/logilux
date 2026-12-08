@@ -214,11 +214,13 @@ impl App {
                     self.notice = Some((error, true));
                 }
                 Ok(response) => {
-                    if matches!(event.request, Some(Request::RestartMicrophone { .. }))
-                        && !matches!(response, Response::Snapshot(_))
+                    if matches!(
+                        event.request,
+                        Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
+                    ) && !matches!(response, Response::Snapshot(_))
                     {
                         self.mic_start_pending = false;
-                        self.notice = Some(("The service returned an unexpected restart response. Check the microphone status and retry.".into(), true));
+                        self.notice = Some(("The service returned an unexpected microphone response. Check its status and retry.".into(), true));
                         continue;
                     }
                     if matches!(
@@ -234,9 +236,11 @@ impl App {
                         self.notice = Some((error.into(), true));
                         continue;
                     }
-                    if let Err(error) =
-                        device_results::validate_device_response(event.request.as_ref(), &response)
-                    {
+                    if let Err(error) = device_results::validate_device_response(
+                        event.request.as_ref(),
+                        &response,
+                        &self.editor.snapshot,
+                    ) {
                         if let Some(target) = device_results::read_target(event.request.as_ref()) {
                             self.readings.invalidate_read(target);
                         }

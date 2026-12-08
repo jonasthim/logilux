@@ -27,7 +27,18 @@ matrix passes. All292 Rust tests and213 headless tests pass; strict Clippy,
 formatting, two packaging contracts, OCR selectors, Python compilation and
 actionlint pass. Current screenshots live under `docs/images/v0.8.2/`.
 
-Final review, hosted CI and 0.8.2 release acceptance remain in progress. This is
+Final review found four additional failures and their regressions pass after one
+fix pass. Registry-to-readings coverage distinguishes missing optional receiver
+identity enrichment from a conflicting known identity. Endpoint replies must have
+canonical parent/slot/unit IDs, unique slots and the known transport; child reads
+cannot authorize another child. Known snapshot adapters distinguish Centurion and
+HID++ response families. An unexpected Start response releases pending state and
+allows retry, just as Restart does. All297 Rust tests and strict Clippy pass.
+
+Two smaller review items are deferred: the new recovery sequence checks small-window
+visibility but performs retries at 1280x800, and unused `live_camera`/`live_headset`
+fields still duplicate successful observations. Neither field has a current reader.
+Hosted CI and 0.8.2 release acceptance remain in progress. This is
 synthetic verification; physical hardware writes, camera/audio capture, vendor
 equivalence and the separate serial I/O/microphone Stop-latency audit are not
 established here. Apply revision confirmation and unsupported-field coverage are
