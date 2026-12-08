@@ -1,0 +1,78 @@
+# Headphone playback EQ implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans.
+
+**Goal:** Connect the existing ten-band Rust headphone EQ to playback, with draggable bands and inline presets under Headphones.
+
+**Architecture:** An owned PipeWire-Pulse pipe sink feeds a bounded stereo Rust processor, then a playback child pinned to the selected output object. Service requests use saved profile revisions; UI controls and native fixtures keep hardware Apply distinct from software processing.
+
+**Tech Stack:** Rust/std/libc, existing dsp::Equalizer, egui, PipeWire-Pulse module-pipe-sink, pw-cat, existing Python native QA.
+
+**Spec:** docs/superpowers/specs/2026-12-08-headphone-eq-design.md. The full design's builder check produced one crash-cleanup question; next-start orphan recovery is the documented choice. Standing autonomous-work authorization covers routine implementation choices.
+
+## Global constraints
+
+-48kHz F32LE stereo; gains±12dB; processing blocks≤64KiB and partial-frame tail≤7bytes; finite validation before DSP mutation.
+- Startup has an overall5s deadline shared by factory stages. After Stop dispatch, blocked playback worker cleanup≤1s; overall serialized service RPC/Stop latency is a separate1.0 audit.
+- One stable virtual sink through successful gain updates; selected output pinned to current PipeWire object.serial with no reconnect/fallback; reject Logilux exports as targets.
+- No automatic default-audio changes, application rerouting, physical capture/output in automated QA, recording, surround, new presets or claimed hardware/vendor equivalence.
+- Graceful failure/Stop removes child/FIFO/export. SIGKILL stops the playback child; silent export/FIFO may persist until state-scoped next-start orphan recovery. No separate supervisor.
+- Candidate0.9.0, IPC8, profile schema5. No migrations. Existing installed microphone stream remains untouched. Preview's planned version/IPC is renumbered only when resumed.
+- Keep docs/screenshots current. Use a named branch in this checkout; final fresh review, CI, merge/branch cleanup and all-nine-asset acceptance remain required.
+
+## Review focus
+
+- Duplicate/replaced output names must not redirect playback to a different object or the system default.
+- Blocked FIFO/output, target loss and Stop/update races must not leak children, modules or stale acknowledgements.
+- Stale profile revisions, other-window edits and failed updates must not falsely label new settings active.
+- Real graph dragging at both window sizes must alter exactly the intended saved gains and preserve numeric/keyboard editing.
+- A virtual playback export must not become its own target, remove another state instance's module, alter a microphone job or touch real audio defaults during QA.
+
+## Task1: Bounded stereo processor
+
+Files: src/lib.rs, new src/playback.rs, src/playback/processor.rs, tests/playback_processor.rs.
+
+Interfaces: StereoEqStream::new(gains:[f32;10])->Result<Self>; process_pcm(&mut self,bytes:&[u8])->Result<Vec<u8>>; update(&mut self,gains:[f32;10])->Result<()>. Reuse Equalizer::new/process/set_bypass. Keep at most current/fading processors and one coalesced pending update; smooth transition20ms.
+
+- [ ] Write tests for Flat bit preservation, stereo tone response, irregular byte boundaries, invalid finite/length/gain rejection and unchanged state after a rejected call, bounded tails and gain transitions. Observe RED with cargo test --no-default-features --test playback_processor.
+- [ ] Implement the byte adapter and smooth/coalesced gain updates; do not change existing microphone DSP behavior.
+- [ ] Run targeted tests GREEN, fmt/headless checks; document the processor evidence and commit.
+
+## Task2: Owned output route and synthetic graph
+
+Files: new src/playback/route.rs, src/playback/target.rs, tests/playback_route.rs and tests/support/pipewire.rs; src/audio.rs only for bounded/cancellable pactl helpers if needed.
+
+Interfaces: PlaybackOwner{profile_id:Uuid,device_id:String,revision:u64}; PlaybackStatus with phase, owner, exported sink, selected target identity, frames/peak/error; PlaybackJob::start(root:&Path,target_name:&str,gains:[f32;10],owner:PlaybackOwner)->Result<Self>; update(gains,revision)->Result<()>; status/stop/recover_orphans. Match the spec's worker/deadline/ownership bounds.
+
+- [ ] Add failing scripted tests for failed creation, malformed inventory, stale/replaced serial, blocked I/O, Stop races, repeated Stop, update rejection/ack and instance-scoped cleanup.
+- [ ] Confirm PipeWire no-fallback stream properties from primary docs; implement fresh target resolution, FIFO/export/child ownership, cancellation/deadlines, stable export and orphan recovery. Reject Logilux-owned sinks; ordinary explicitly selected virtual outputs may be supported without special QA escapes.
+- [ ] Build opt-in private PipeWire/Pulse/WirePlumber test graph with hardware monitors disabled and private runtime/config/state/DBus. Run the integration body in an owned child with that environment, never mutate process-global environment in parallel Rust tests. Assert no physical nodes before streaming.
+- [ ] Observe actual generated stereo tone at owned output monitors, Flat and gain changes, stable export through Update, target removal with an alternate owned sink (no fallback), Stop/crash/orphan cleanup and unchanged real defaults. Record exact server versions; no physical acceptance claim.
+- [ ] Run targeted/headless checks GREEN, update evidence/docs and commit.
+
+## Task3: Saved-revision service contract
+
+Files: src/protocol.rs, src/service.rs, src/client.rs as needed, service tests and all private IPC fixtures. Bump Cargo.toml/lock0.9.0 and IPC8 together; schema5 unchanged.
+
+Interfaces: Snapshot.playback; StartPlaybackEq{sink,profile_id,device_id,expected_revision}; UpdatePlaybackEq{profile_id,device_id,expected_revision}; StopPlaybackEq. Controller fetches saved eq, default Flat when the saved device entry is absent; revision mismatch fails before route mutation. Update requires the running owner; another owner/target requires Stop first.
+
+- [ ] Reproduce stale revision, deleted owner, different-owner update, independent mic job and failed Start/Update recovery in service tests before implementation.
+- [ ] Add explicit handlers, startup orphan recovery and profile-deletion cleanup; no automatic start or replacement on profile selection. Snapshot reports the acknowledged running revision, never merely the submitted one.
+- [ ] Update fixtures/version contracts together after completed0.8.3 acceptance. Run full/headless/voice regression checks, document and commit.
+
+## Task4: Headphones interaction and setup
+
+Files: src/desktop/headphones.rs, graphs.rs, shell.rs, presentation.rs, settings.rs, mod.rs and focused new playback UI helper/tests. Centralize the existing three software EQ presets for both entry points.
+
+- [ ] Add failing App/native interactions for draggable fixed-frequency handles at1280/940, exact preset persistence, dirty/saved/running revision separation, output selection, Start/Update/Stop and failure/retry. All automation stays on private Xvfb/Weston/fake IPC.
+- [ ] Put playback EQ inside Headphones with inline Flat/Bass lift/Voice clarity and numeric controls. Existing SoftwareEq entry points for headsets open this mode; prevent applying playback presets to microphone-only owners. Keep compatible audio-owner routing sensible.
+- [ ] Add saved-revision controls, active header Stop, status/error and output-selection instructions. Existing hardware Apply proof must be labelled as read proof; persistent last hardware Apply details are a small separate display, not a claim that the current draft/revision was applied. Do not retry physical setters.
+- [ ] Document KDE virtual-device visibility and app backend enumeration. Remove unused duplicate live_camera/live_headset caches if still unreferenced; no implementation-mirroring tests for that cleanup.
+- [ ] Pass X11/Wayland native flows, meaningful profile/RPC assertions, refresh synthetic screenshots and docs, commit.
+
+## Task5: Integrated delivery
+
+- [ ] Run full/headless, fmt/strict Clippy, processor + opt-in private playback integration and affected microphone regressions, native flows, packaging/Actionlint checks; update parity/progress and authored0.9.0 notes.
+- [ ] One fresh whole-branch review; regress each Important fix once, ledger explicit rulings and minor deferrals; no repeated requested review.
+- [ ] Push/CI/package acceptance, merge/delete branch, publish and verify all nine artifacts/frozen source/authored notes plus actual downloaded AppImage synthetic acceptance.
+- [ ] Archive this plan's ledger before deleting only its owned scratch. Continue the recorded hardware Apply/Stop-latency audits and preserved preview work; no premature1.0 claim.
