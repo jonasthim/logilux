@@ -1,0 +1,64 @@
+# Creating a release
+
+The **Release packages** GitHub Actions workflow builds x86_64 `.deb`, `.rpm`,
+AppImage and portable archives on Ubuntu 22.04. A checksum-pinned `logilux-bin`
+AUR recipe and `.SRCINFO` are included. Every package uses the same tested
+Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
+
+1. Update `Cargo.toml` and `Cargo.lock`, and author `docs/releases/vX.Y.Z.md`.
+   Describe shipped behavior, upgrades and known limits. Merge after CI/review.
+2. For a prerelease, push an annotated `vX.Y.Z` tag pointing to that main commit.
+   Tag pushes build, validate and publish automatically as prereleases.
+3. For a stable release, run **Release packages** manually on **main**, with
+   **Publish release** checked and **Mark as prerelease** unchecked. The workflow
+   creates the version tag at the exact tested source SHA if it does not exist.
+   An existing matching tag can also be selected. To promote an already published
+   prerelease, use `gh release edit vX.Y.Z --prerelease=false --latest` and
+   publish its validated AUR recipe manually; assets are not rebuilt or replaced.
+
+A manual run without Publish is a build preview. Pull requests affecting
+packaging build and install packages without publication or AUR secrets.
+Publication requires main or a version-matching tag whose commit is on main.
+Any existing version tag must point to the exact source commit being built. The
+build/test/package/install steps must all pass first. The workflow creates a
+draft, uploads every asset, then publishes it. Existing releases are never
+overwritten. If a failed upload leaves a draft, inspect and delete that draft
+before retrying. Do not move released tags or replace published assets.
+
+The `logilux-release` Actions artifact contains the same files as the release,
+plus an unpacked `aur/` directory. Artifacts expire after 14 days; published
+release assets remain available. BUILD_INFO.txt records the exact source SHA
+and Rust toolchain. APPIMAGE_TOOLS.json records official tool asset IDs and
+SHA256 digests, verified before use. AppImage tooling follows official
+continuous releases; action dependencies are pinned to commit SHAs.
+
+## Optional AUR publication
+
+Create an AUR account and register a dedicated SSH public key there. Add:
+
+- Repository variable `AUR_USERNAME`: your AUR account name.
+- Secret `AUR_SSH_PRIVATE_KEY`: that account's dedicated private key.
+- Secret `AUR_KNOWN_HOSTS`: verified `aur.archlinux.org` host key entries,
+  obtained from the official AUR SSH fingerprints through a trusted channel.
+
+Stable manual publications then push PKGBUILD and .SRCINFO to `logilux-bin`
+after the GitHub release succeeds. SSH requires the configured host key and
+pushes without force. Prereleases never update AUR automatically. With no
+account configured, GitHub packaging/releasing still works; download the AUR
+recipe artifact for review and local `makepkg -si` installation.
+
+## Local verification
+
+Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils and the Rust build
+prerequisites are needed. Package installation checks require Docker.
+
+```sh
+python3 tests/release_packaging.py
+cargo build --release --locked --all-features
+python3 scripts/package-release.py --version 0.6.0 --out dist/local-check
+scripts/validate-packages.sh dist/local-check
+```
+
+The packager rejects nonempty output directories. It never installs on the
+host, enables services or modifies user state. AppImages use system desktop
+and graphics libraries; they are not glibc-independent bundles.
