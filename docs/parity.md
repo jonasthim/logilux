@@ -8,7 +8,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
 | Device discovery | Implemented | Sysfs HID discovery and stable composite identities; actual PRO X2/StreamCam detected |
 | Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |
-| Profile CRUD and selection | Implemented | SQLite transactions/revisions, empty first launch, reopen/restart, manual selection |
+| Profile CRUD and selection | Implemented | SQLite transactions/revisions, empty first launch, reopen/restart, manual activation; Save/Discard/Keep dialog for editor switching, exact save acknowledgement and draft-preserving failure/race tests |
 | Profile import/export | Implemented | Schema4 JSON (legacy1/2/3 accepted), database4 rejects old writers, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
 | Application profiles / persistent override | Partial | Global override and duplication implemented from focused vendor action comparison; foreground detection/automatic selection unfinished |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
@@ -31,6 +31,6 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Firmware update / pairing | Unfinished | No flashing or pairing commands; validation/recovery workflows needed |
 | Lua / SDK / integrations | Unfinished | Public desktop boundary and UI surface identified; Rust runtime/SDK integration needed |
 | Community / login / downloads | Unfinished | Local JSON sharing works; cloud auth/protocols/content integration unfinished |
-| Linux packaging | Implemented | User binary/desktop/icon/optional service, no automatic permissions or startup changes; host-linked x86-64 build |
+| Linux packaging | Implemented | GitHub Actions builds x86_64 Debian/RPM/AppImage/portable archives and an AUR recipe on Ubuntu22.04 (glibc2.35). Clean install/GUI/removal checks on Ubuntu22.04/24.04, Fedora and Arch. Authored notes/checksums/provenance; AUR registry upload requires account/key configuration. No automatic permissions or startup changes |
 
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).

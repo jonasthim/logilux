@@ -9,7 +9,8 @@ Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the sys
 ```sh
 sudo apt-get update
 sudo apt-get install build-essential pkg-config libgl-dev libwayland-dev \
-  libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+  libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcb-render0-dev \
+  libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --locked --all-features
 ```
 
@@ -21,7 +22,7 @@ dev_state=$(mktemp -d)
 ./target/debug/logilux stop --state-dir "$dev_state"
 ```
 
-Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone processing**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
+Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
 
 ## Test a change
 
@@ -31,7 +32,7 @@ Run the tests for the path you changed. CI uses the following commands. The opti
 cargo fmt --all --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
-cargo test --release --locked --test highpass
+cargo test --release --locked --test highpass --test native_limiter
 ```
 
 If you change microphone routing, you can exercise it locally in a PipeWire session with `pw-cat`, `pactl` and the PulseAudio compatibility server. These opt-in tests run sequentially, create temporary virtual audio devices and use generated PCM.
@@ -39,6 +40,30 @@ If you change microphone routing, you can exercise it locally in a PipeWire sess
 ```sh
 cargo test --locked --test voice_route -- --ignored --test-threads=1
 ```
+
+## Keep documentation current
+
+Every behavior, UI, requirement and packaging change must update its docs in the
+same PR. Follow [AGENTS.md](AGENTS.md): update the README workflow, feature ledger,
+desktop design and screenshots as applicable. Include verification and remaining
+limits. Document new releases in a new versioned note; published notes remain a
+record of that release. A docs-only follow-up is not the normal completion path.
+
+Release packaging and publishing are described in [the release guide](docs/releases/README.md).
+The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
+IPC for screenshots, without accessing physical devices or personal profiles.
+
+For the native profile-switch interaction check, install the QA tools and run:
+
+```sh
+sudo apt-get install python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb
+cargo build --release --locked --all-features
+python3 tests/profile_switch_ui.py
+LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < target/profile-switch-ui/commands.jsonl
+```
+
+This checks private synthetic profiles and writes screenshots under `target/`.
+The Rust CI workflow runs the same sequence.
 
 ## Submit evidence with your change
 

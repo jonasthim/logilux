@@ -43,6 +43,7 @@ impl App {
             notice_since: None,
             notice_key: None,
             close_requested: false,
+            profile_switch: None,
             palette_open: false,
             palette_focus: true,
             palette_query: String::new(),
@@ -172,6 +173,9 @@ impl App {
         }
     }
     pub(super) fn request_close(&mut self, ctx: &egui::Context) {
+        if self.profile_switch.is_some() {
+            return;
+        }
         if self.editor.dirty || self.macro_dirty {
             self.close_requested = true;
         } else {

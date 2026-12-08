@@ -1,3 +1,26 @@
+## 0.6.1 — safer profile editing
+
+Implemented native Save and switch / Discard and switch / Keep editing for
+unsaved profile transitions. Exact save acknowledgement, validation/failure,
+revision-conflict and in-flight edit handling preserve drafts. Editing selection
+remains separate from activation and hardware Apply. Ten regression tests and a
+55-command native GUI sequence cover save/retry/discard, safe focus, dismissal,
+shortcuts and both supported window sizes. See the [acceptance record](research/2026-12-08-profile-switching-acceptance.md).
+
+Documentation maintenance is now required in AGENTS.md and CONTRIBUTING.md.
+README, feature ledger, desktop design, QA instructions and screenshots are
+updated together. Published release notes remain version-specific. IPC5/profile
+schema4 and hardware/DSP compatibility boundaries are unchanged.
+
+## 0.6 — automated Linux releases
+
+GitHub Actions now builds and validates Debian, RPM, AppImage and portable
+source/binary archives on Ubuntu22.04, plus a checksum-pinned AUR recipe. Public
+0.6.0 artifacts, authored notes and checksums were verified after publication.
+Clean install/GUI/removal checks pass on Ubuntu22.04/24.04, Fedora and Arch.
+AUR registry publication requires account/key/known-hosts setup; its recipe is
+available independently. See the [release guide](releases/README.md).
+
 ## 0.6 — supplied design handoff
 
 Implemented the native desktop redesign, catalogue/search and full saved-assignment editor. Added frozen reading timestamps, explicit microphone restart ordering and reviewed draft/dock/modal regressions. See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md). Device/DSP compatibility boundaries remain unchanged from 0.5.

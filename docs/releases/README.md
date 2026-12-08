@@ -55,7 +55,8 @@ prerequisites are needed. Package installation checks require Docker.
 ```sh
 python3 tests/release_packaging.py
 cargo build --release --locked --all-features
-python3 scripts/package-release.py --version 0.6.0 --out dist/local-check
+release_version=$(python3 -c 'import re; print(re.search(r"^version = \"([0-9.]+)\"", open("Cargo.toml").read(), re.M)[1])')
+python3 scripts/package-release.py --version "$release_version" --out dist/local-check
 scripts/validate-packages.sh dist/local-check
 ```
 

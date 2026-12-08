@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Generate synthetic native profile-switch acceptance commands."""
+import json
+from pathlib import Path
+commands=[]
+def add(action,**values):commands.append({'action':action,**values})
+def key(*keys):add('key',keys=keys)
+def edit(name):
+    add('click',x=560,y=183);key('Control_L','a');add('text',text=name)
+def target():add('click',x=165,y=195)
+def modal():add('assert_text',contains=['Unsaved profile changes','Save and switch','Discard and switch'])
+def kept():add('assert_text',contains=['Draft desktop'],absent=['Unsaved profile changes'])
+add('profile_add',name='Gaming');add('route',query='profiles');edit('Draft desktop');target();modal()
+add('capture',path='switch-dialog-1280.png');add('resize',width=940,height=640)
+add('capture',path='switch-dialog-940.png');key('Escape');kept();add('resize',width=1280,height=800)
+target();key('Return');kept()
+target();add('click',x=950,y=550);kept()
+target();key('Control_L','s');key('Control_L','k');modal()
+add('assert_ops',sequence=[],counts={'SaveProfile':0,'SelectProfile':0,'ApplyDevice':0});key('Escape')
+target();add('click_text',text='Save and switch')
+add('assert_text',contains=['Saved to Gaming'],absent=['Unsaved profile changes'])
+add('assert_profiles',names=['Draft desktop','Gaming'])
+add('click',x=160,y=140);edit('Recovered desktop');add('fail',ops=['SaveProfile']);target()
+add('click_text',text='Save and switch');add('assert_text',contains=['Unsaved profile changes','permission denied','Recovered desktop'])
+add('capture',path='switch-save-error.png');key('Control_L','s')
+add('assert_ops',sequence=['SaveProfile','SaveProfile'],counts={'SaveProfile':2,'SelectProfile':0,'ApplyDevice':0})
+add('assert_profiles',names=['Draft desktop','Gaming']);add('fail',ops=[])
+add('click_text',text='Save and switch');add('assert_text',contains=['Saved to Gaming'],absent=['Unsaved profile changes'])
+add('assert_profiles',names=['Recovered desktop','Gaming'])
+add('click',x=160,y=140);edit('Discarded draft');target();add('click_text',text='Discard and switch')
+add('assert_text',contains=['Saved to Gaming'],absent=['Unsaved profile changes','Discarded draft'])
+add('assert_profiles',names=['Recovered desktop','Gaming'])
+add('assert_ops',sequence=['SaveProfile','SaveProfile','SaveProfile'],counts={'SaveProfile':3,'SelectProfile':0,'ApplyDevice':0,'StartMicrophone':0})
+add('quit')
+out=Path('target/profile-switch-ui');out.mkdir(parents=True,exist_ok=True)
+(out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))
+print(len(commands),'commands')
