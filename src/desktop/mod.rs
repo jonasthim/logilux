@@ -1,9 +1,18 @@
 mod artwork;
+mod assignments;
 mod camera;
+mod catalogue;
+mod device_controls;
 mod devices;
+mod graphs;
 mod headphones;
 mod macros;
+mod overview;
+mod palette;
+mod presentation;
+mod profiles;
 mod settings;
+mod shell;
 mod theme;
 mod voice;
 mod voice_effects;
@@ -28,7 +37,7 @@ enum Page {
     Profiles,
     Macros,
     Presets,
-    Community,
+    Catalogue,
     Settings,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,6 +48,9 @@ enum DeviceTab {
     Sensitivity,
     Assignments,
     Lighting,
+    Identity,
+    SoftwareEq,
+    Image,
 }
 struct App {
     editor: EditorState,
@@ -53,23 +65,48 @@ struct App {
     macro_draft: Option<MacroDefinition>,
     macro_dirty: bool,
     key_code: u16,
+    assignment_draft: assignments::AssignmentDraft,
     json_open: bool,
     json_buffer: String,
     json_export: bool,
     delete_profile: Option<uuid::Uuid>,
+    delete_macro: Option<uuid::Uuid>,
+    dialog_focus: Option<uuid::Uuid>,
     state_dir: PathBuf,
     live_headset: Option<(String, crate::devices::centurion::HeadsetState)>,
     live_camera: Option<(String, Vec<crate::camera::CameraControl>)>,
     audio_selection: String,
     audio_volume: u8,
     microphone_selection: String,
+    presets_voice: bool,
     voice_cleanup: bool,
+    voice_advanced: Option<usize>,
+    readings: presentation::Readings,
+    preferences: presentation::Preferences,
+    last_device: Option<crate::devices::Device>,
+    pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
+    voice_saved_while_live: bool,
+    restart_after_stop: Option<Request>,
+    mic_start_pending: bool,
+    notice_since: Option<std::time::Instant>,
+    notice_key: Option<(String, bool)>,
+    close_requested: bool,
+    palette_open: bool,
+    palette_focus: bool,
+    palette_query: String,
+    palette_index: usize,
+    catalogue_models: Vec<presentation::CatalogueModel>,
+    catalogue_query: String,
+    catalogue_kind: Option<String>,
+    catalogue_selected: Option<String>,
+    pending_voice_preset: Option<String>,
 }
 pub fn run(state: PathBuf) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Logilux")
-            .with_inner_size([1180., 780.])
+            .with_inner_size([1280., 800.])
+            .with_decorations(false)
             .with_min_inner_size([940., 640.]),
         ..Default::default()
     };
@@ -79,38 +116,18 @@ pub fn run(state: PathBuf) -> Result<()> {
         Box::new(move |cc| {
             configure(&cc.egui_ctx);
             let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone());
-            Ok(Box::new(App {
-                editor: EditorState::default(),
-                page: Page::Devices,
-                tab: DeviceTab::Acoustics,
-                tx,
-                rx,
-                pending: 0,
-                connected: false,
-                notice: None,
-                new_profile: "Desktop".into(),
-                macro_draft: None,
-                macro_dirty: false,
-                key_code: 57,
-                json_open: false,
-                json_buffer: String::new(),
-                json_export: false,
-                delete_profile: None,
-                state_dir: state,
-                live_headset: None,
-                live_camera: None,
-                audio_selection: String::new(),
-                audio_volume: 70,
-                microphone_selection: String::new(),
-                voice_cleanup: false,
-            }))
+            Ok(Box::new(App::new(state, tx, rx)))
         }),
     )
     .map_err(|e| Error::Unavailable(format!("Desktop window: {e}")))
 }
 impl App {
     fn send(&mut self, request: Request) {
+        let starting = matches!(&request, Request::StartMicrophone { .. });
         if self.tx.send(request).is_ok() {
+            if starting {
+                self.mic_start_pending = true;
+            }
             self.pending += 1;
         } else {
             self.notice = Some((
@@ -137,6 +154,12 @@ impl App {
             }
             match event.result {
                 Err(error) => {
+                    if matches!(event.request, Some(Request::StartMicrophone { .. })) {
+                        self.mic_start_pending = false;
+                    }
+                    if matches!(event.request, Some(Request::StopMicrophone)) {
+                        self.restart_after_stop = None;
+                    }
                     if event.request.is_none() {
                         self.connected = false;
                     }
@@ -144,6 +167,48 @@ impl App {
                 }
                 Ok(response) => {
                     self.connected = true;
+                    self.readings
+                        .observe(&response, std::time::SystemTime::now());
+                    if event.request.is_some() {
+                        self.notice_since = Some(std::time::Instant::now());
+                    }
+                    if matches!(event.request, Some(Request::ImportProfile { .. })) {
+                        self.json_open = false;
+                    }
+                    if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                        let before = self
+                            .editor
+                            .snapshot
+                            .profiles
+                            .iter()
+                            .find(|p| p.id == profile.id);
+                        for (id, after) in &profile.devices {
+                            let default = DeviceSettings::default();
+                            let old = before.and_then(|p| p.devices.get(id)).unwrap_or(&default);
+                            if old.headset != after.headset
+                                || old.onboard_eq != after.onboard_eq
+                                || old.camera != after.camera
+                                || old.report_rate != after.report_rate
+                                || old.dpi.get(old.active_dpi) != after.dpi.get(after.active_dpi)
+                                || old.lighting != after.lighting
+                            {
+                                self.pending_apply.insert((profile.id, id.clone()));
+                            }
+                            if self.voice_running() && old.voice != after.voice {
+                                self.voice_saved_while_live = true;
+                            }
+                        }
+                    }
+                    if matches!(event.request, Some(Request::StartMicrophone { .. })) {
+                        self.voice_saved_while_live = false;
+                        self.mic_start_pending = false;
+                    }
+                    if matches!(event.request, Some(Request::StopMicrophone)) {
+                        self.voice_saved_while_live = false;
+                        if let Some(start) = self.restart_after_stop.take() {
+                            self.send(start);
+                        }
+                    }
                     match response {
                         Response::Snapshot(snapshot) => {
                             let snapshot = *snapshot;
@@ -206,6 +271,15 @@ impl App {
                             self.json_open = true;
                         }
                         Response::Applied(report) => {
+                            if report.errors.is_empty()
+                                && !report.applied.is_empty()
+                                && let Some(Request::ApplyDevice {
+                                    profile_id,
+                                    device_id,
+                                }) = &event.request
+                            {
+                                self.pending_apply.remove(&(*profile_id, device_id.clone()));
+                            }
                             let mut lines = report.applied;
                             let failed =
                                 !report.errors.is_empty() || !report.unavailable.is_empty();
@@ -269,298 +343,22 @@ impl App {
             self.editor.select_profile(id);
         }
     }
-    fn sidebar(&mut self, ui: &mut egui::Ui) {
-        use widgets::{Icon, icon_button};
-        egui::Panel::left("navigation")
-            .exact_size(72.)
-            .resizable(false)
-            .frame(egui::Frame::new().fill(BASE).inner_margin(egui::Margin {
-                left: 14,
-                right: 14,
-                top: 12,
-                bottom: 16,
-            }))
-            .show(ui, |ui| {
-                if self.page == Page::Device {
-                    if icon_button(ui, Icon::Back, "All devices", false).clicked() {
-                        self.page = Page::Devices;
-                    }
-                    ui.add_space(20.);
-                    let kind = self
-                        .editor
-                        .snapshot
-                        .devices
-                        .iter()
-                        .find(|d| Some(&d.id) == self.editor.selected_device.as_ref())
-                        .map(|d| d.kind.as_str())
-                        .unwrap_or("");
-                    let mut tabs = match kind {
-                        "HEADSET" | "SPEAKER" | "MICROPHONE" => vec![
-                            (DeviceTab::Acoustics, Icon::Headphones, "Headphones"),
-                            (DeviceTab::Microphone, Icon::Microphone, "Microphone"),
-                            (DeviceTab::Lighting, Icon::Lighting, "Lighting preferences"),
-                            (DeviceTab::Overview, Icon::Device, "Device settings"),
-                        ],
-                        "MOUSE" => vec![
-                            (DeviceTab::Sensitivity, Icon::Device, "Sensitivity"),
-                            (DeviceTab::Assignments, Icon::Assignments, "Assignments"),
-                            (DeviceTab::Lighting, Icon::Lighting, "LIGHTSYNC"),
-                            (DeviceTab::Overview, Icon::Settings, "Device settings"),
-                        ],
-                        "KEYBOARD" => vec![
-                            (DeviceTab::Assignments, Icon::Assignments, "Assignments"),
-                            (DeviceTab::Lighting, Icon::Lighting, "LIGHTSYNC"),
-                            (DeviceTab::Overview, Icon::Device, "Device settings"),
-                        ],
-                        _ => vec![
-                            (DeviceTab::Overview, Icon::Device, "Device settings"),
-                            (DeviceTab::Lighting, Icon::Lighting, "Lighting preferences"),
-                        ],
-                    };
-                    if kind != "MOUSE"
-                        && self
-                            .editor
-                            .selected_device
-                            .as_ref()
-                            .and_then(|id| self.editor.snapshot.hidpp_states.get(id))
-                            .is_some_and(|s| s.report_rate.is_some())
-                    {
-                        tabs.insert(0, (DeviceTab::Sensitivity, Icon::Device, "Report rate"));
-                    }
-                    for (tab, icon, label) in tabs {
-                        if icon_button(ui, icon, label, self.tab == tab).clicked() {
-                            self.tab = tab;
-                        }
-                    }
-                } else {
-                    for (page, icon, label) in [
-                        (Page::Devices, Icon::Home, "Devices"),
-                        (Page::Profiles, Icon::Profiles, "Games & profiles"),
-                        (Page::Macros, Icon::Macro, "Macros"),
-                        (Page::Presets, Icon::Presets, "Presets"),
-                        (Page::Community, Icon::Community, "Community"),
-                    ] {
-                        if icon_button(ui, icon, label, self.page == page).clicked() {
-                            self.page = page;
-                        }
-                        ui.add_space(6.);
-                    }
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    if icon_button(
-                        ui,
-                        Icon::Settings,
-                        "Application settings",
-                        self.page == Page::Settings,
-                    )
-                    .clicked()
-                    {
-                        self.page = Page::Settings;
-                    }
-                });
-            });
-    }
-    fn topbar(&mut self, ui: &mut egui::Ui) {
-        use widgets::{Icon, icon_button};
-        egui::Panel::top("topbar")
-            .exact_size(90.)
-            .resizable(false)
-            .frame(egui::Frame::new().fill(BASE).inner_margin(egui::Margin {
-                left: 26,
-                right: 28,
-                top: 18,
-                bottom: 14,
-            }))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if self.page == Page::Device {
-                        let name = self
-                            .editor
-                            .snapshot
-                            .devices
-                            .iter()
-                            .find(|d| Some(&d.id) == self.editor.selected_device.as_ref())
-                            .map(|d| d.name.clone())
-                            .unwrap_or_else(|| "Device".into());
-                        ui.add_space(70.);
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(
-                                (ui.available_width()
-                                    - if matches!(
-                                        self.editor.snapshot.voice.phase.as_str(),
-                                        "Processing" | "Waiting for audio"
-                                    ) {
-                                        580.
-                                    } else {
-                                        480.
-                                    })
-                                .max(230.),
-                                44.,
-                            ),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.add(egui::Label::new(title(name, 28.)).truncate());
-                            },
-                        );
-                    } else {
-                        ui.label(title("Logilux", 30.));
-                        ui.label(RichText::new("for Logitech gear").small().color(MUTED));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_button(ui, Icon::Refresh, "Refresh devices and settings", false)
-                            .clicked()
-                        {
-                            self.send(Request::Snapshot);
-                        }
-                        let (dot, response) =
-                            ui.allocate_exact_size(egui::vec2(12., 20.), egui::Sense::hover());
-                        ui.painter().circle_filled(
-                            dot.center(),
-                            3.,
-                            if self.connected { ACCENT } else { MUTED },
-                        );
-                        response.on_hover_text(if self.connected {
-                            "Service connected"
-                        } else {
-                            "Connecting to service"
-                        });
-                        let profiles = self.editor.snapshot.profiles.clone();
-                        let label = self
-                            .editor
-                            .draft
-                            .as_ref()
-                            .map(|p| p.name.as_str())
-                            .unwrap_or("Choose profile");
-                        let (_, choice) = widgets::profile_picker(
-                            ui,
-                            label,
-                            &profiles,
-                            self.editor.draft.as_ref().map(|p| p.id),
-                        );
-                        if let Some(id) = choice {
-                            self.switch_profile(id);
-                        }
-                        if matches!(
-                            self.editor.snapshot.voice.phase.as_str(),
-                            "Processing" | "Waiting for audio"
-                        ) && ui
-                            .button("Stop mic")
-                            .on_hover_text("Stop microphone capture")
-                            .clicked()
-                        {
-                            self.send(Request::StopMicrophone);
-                        }
-                        if self.editor.dirty {
-                            ui.label(RichText::new("Unsaved").small().color(ACCENT));
-                        }
-                        if self.pending > 0 {
-                            ui.spinner();
-                        }
-                    });
-                });
-            });
-    }
-    fn profiles(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Games & profiles");
-        ui.label(
-            RichText::new("Keep device settings and assignments together for each application.")
-                .color(MUTED),
-        );
-        ui.add_space(14.);
-        let persistent = self.editor.snapshot.persistent_profile;
-        let persistent_name = persistent
-            .and_then(|id| self.editor.snapshot.profiles.iter().find(|p| p.id == id))
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| "None".into());
-        ui.horizontal(|ui| {
-            ui.label("Persistent profile");
-            ui.add_enabled_ui(self.pending == 0, |ui| {
-                egui::ComboBox::from_id_salt("persistent_profile")
-                    .selected_text(persistent_name)
-                    .show_ui(ui, |ui| {
-                        if ui.selectable_label(persistent.is_none(), "None").clicked() {
-                            self.send(Request::SetPersistentProfile { id: None });
-                        }
-                        for p in self.editor.snapshot.profiles.clone() {
-                            if ui
-                                .selectable_label(persistent == Some(p.id), &p.name)
-                                .clicked()
-                            {
-                                self.send(Request::SetPersistentProfile { id: Some(p.id) });
-                            }
-                        }
-                    });
-            });
-        });
-        ui.label(RichText::new("A persistent profile stays selected. Foreground application detection is still in progress; profiles can be selected manually.").small().color(MUTED));
-        ui.add_space(14.);
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.new_profile)
-                    .hint_text("Profile name")
-                    .desired_width(240.),
-            );
-            if ui
-                .add_enabled(self.pending == 0, egui::Button::new("Create profile"))
-                .clicked()
-            {
-                self.new_profile();
-            }
-            if ui.button("Import JSON").clicked() {
-                self.json_buffer.clear();
-                self.json_export = false;
-                self.json_open = true;
-            }
-        });
-        ui.add_space(16.);
-        if self.editor.snapshot.profiles.is_empty() {
-            ui.add_space(20.);
-            ui.heading("Create your first profile");
-            ui.label(
-                "Name a profile above, then add your device settings. Everything is saved locally.",
-            );
-            return;
-        }
-        ui.columns(2,|columns|{
-   for profile in self.editor.snapshot.profiles.clone(){let chosen=self.editor.draft.as_ref().is_some_and(|p|p.id==profile.id);let active=self.editor.snapshot.selected==Some(profile.id);if columns[0].add_sized([columns[0].available_width(),42.],egui::Button::new(format!("{}{}",profile.name,if active{"  • active"}else{""})).selected(chosen)).clicked(){self.switch_profile(profile.id);}}
-   let ui=&mut columns[1];if let Some(mut profile)=self.editor.draft.clone(){let mut changed=false;ui.label("Profile name");changed|=ui.text_edit_singleline(&mut profile.name).changed();ui.label("Application executable (optional)");let mut application=profile.application.clone().unwrap_or_default();if ui.text_edit_singleline(&mut application).changed(){profile.application=if application.trim().is_empty(){None}else{Some(application)};changed=true;}
-    ui.label(RichText::new("Automatic application switching is not connected yet. Use Make active to select a profile manually.").small().color(MUTED));
-    ui.add_space(12.);let mut save=false;ui.horizontal(|ui|{save=ui.add_enabled(self.pending==0,egui::Button::new("Save profile")).clicked();if ui.button("Discard edits").clicked(){self.editor.discard();}
-if ui.add_enabled(!self.editor.dirty&&profile.revision>0,egui::Button::new(if self.editor.snapshot.persistent_profile.is_some() { "Activate and release persistent profile" } else { "Make active" })).clicked(){self.send(Request::SelectProfile{id:profile.id});}});
-    ui.horizontal(|ui|{if ui.add_enabled(profile.revision>0,egui::Button::new("Export JSON")).clicked(){self.send(Request::ExportProfile{id:profile.id});}
-if ui.add_enabled(!self.editor.dirty&&self.pending==0&&profile.revision>0,egui::Button::new("Duplicate profile")).clicked(){
- let name=format!("{} copy",profile.name.chars().take(75).collect::<String>());
- self.send(Request::DuplicateProfile{id:profile.id,name});
-}
-if ui.button("Delete profile").clicked(){self.delete_profile=Some(profile.id);}});
-    ui.add_space(12.);ui.label(format!("{} configured devices · {} assignments",profile.devices.len(),profile.bindings.len()));
-    if changed{self.editor.draft=Some(profile);self.editor.dirty=true;}
-if save{self.save();}
-   }
-  });
-    }
-    fn dialogs(&mut self, ctx: &egui::Context) {
-        if self.json_open {
-            let mut open = true;
-            let mut close = false;
-            egui::Window::new(if self.json_export{"Export profile"}else{"Import profile"}).open(&mut open).default_width(680.).show(ctx,|ui|{
-   ui.label(if self.json_export{"Copy this JSON to keep a portable backup of the saved profile."}else{"Paste an exported profile. Existing IDs are preserved and will not be overwritten."});ui.add(egui::TextEdit::multiline(&mut self.json_buffer).code_editor().desired_rows(18).desired_width(f32::INFINITY));ui.horizontal(|ui|{if self.json_export{if ui.button("Copy JSON").clicked(){ui.ctx().copy_text(self.json_buffer.clone());}}else if ui.button("Import profile").clicked(){self.send(Request::ImportProfile{json:self.json_buffer.clone()});close=true;}
-if ui.button("Close").clicked(){close=true;}});
-  });
-            self.json_open = open && !close;
-        }
-        if let Some(id) = self.delete_profile {
-            egui::Window::new("Delete profile?").collapsible(false).resizable(false).show(ctx,|ui|{ui.label("This removes the saved local profile. Export it first if you need a backup.");ui.horizontal(|ui|{if ui.button("Delete profile").clicked(){self.send(Request::DeleteProfile{id});self.delete_profile=None;}
-if ui.button("Keep profile").clicked(){self.delete_profile=None;}});});
-        }
-    }
 }
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive();
+        if let Some(d) = self
+            .editor
+            .snapshot
+            .devices
+            .iter()
+            .find(|d| Some(&d.id) == self.editor.selected_device.as_ref())
+        {
+            self.last_device = Some(d.clone());
+        }
         if ui
             .ctx()
-            .input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::S))
+            .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
         {
             if self.page == Page::Macros {
                 if let Some(definition) = self.macro_draft.clone() {
@@ -573,62 +371,87 @@ impl eframe::App for App {
                 self.save();
             }
         }
+        if ui
+            .ctx()
+            .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K))
+        {
+            self.palette_open = !self.palette_open;
+            self.palette_focus = true;
+            self.palette_query.clear();
+            self.palette_index = 0;
+        }
+        if ui.ctx().input(|i| i.viewport().close_requested())
+            && (self.editor.dirty || self.macro_dirty)
+        {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_requested = true;
+        }
         self.topbar(ui);
         self.sidebar(ui);
+        if self.page == Page::Device {
+            self.device_sidebar(ui);
+        }
+        if self.page == Page::Profiles {
+            self.profile_sidebar(ui);
+        }
+        if self.page == Page::Macros {
+            self.macro_sidebar(ui);
+        }
+        self.macro_footer(ui);
+        self.home_footer(ui);
         self.device_footer(ui);
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BASE).inner_margin(egui::Margin {
-                left: 24,
-                right: 32,
-                top: 12,
-                bottom: 24,
-            }))
+            .frame(
+                egui::Frame::new()
+                    .fill(BASE)
+                    .inner_margin(egui::Margin::symmetric(
+                        if self.page == Page::Device && self.tab == DeviceTab::Overview {
+                            46
+                        } else if self.page == Page::Devices {
+                            32
+                        } else {
+                            PAGE_PAD as i8
+                        },
+                        if self.page == Page::Device && self.tab == DeviceTab::Overview {
+                            26
+                        } else {
+                            24
+                        },
+                    )),
+            )
             .show(ui, |ui| {
-                if let Some((message, true)) = self.notice.clone() {
-                    egui::Frame::new()
-                        .fill(egui::Color32::from_rgb(58, 38, 34))
-                        .inner_margin(12)
-                        .corner_radius(6)
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(message);
-                                if ui.small_button("Dismiss").clicked() {
-                                    self.notice = None;
-                                }
-                            });
-                        });
-                    ui.add_space(12.);
-                }
                 egui::ScrollArea::vertical()
-                    .id_salt(("content_scroll", self.page as u8, self.tab as u8))
+                    .id_salt((
+                        "page_scroll",
+                        self.page as u8,
+                        self.tab as u8,
+                        self.editor.selected_device.clone(),
+                    ))
+                    .auto_shrink([false, false])
                     .show(ui, |ui| match self.page {
                         Page::Devices => self.home(ui),
                         Page::Device => self.device(ui),
                         Page::Profiles => self.profiles(ui),
                         Page::Macros => self.macro_editor(ui),
                         Page::Presets => self.presets(ui),
-                        Page::Community => self.community(ui),
+                        Page::Catalogue => self.catalogue(ui),
                         Page::Settings => self.settings(ui),
                     });
             });
-        if let Some((message, false)) = self.notice.clone() {
-            egui::Area::new(egui::Id::unique("success_notice"))
-                .anchor(egui::Align2::RIGHT_BOTTOM, [-20., -16.])
-                .show(ui.ctx(), |ui| {
-                    egui::Frame::new()
-                        .fill(PANEL)
-                        .inner_margin(10)
-                        .corner_radius(4)
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(message).small().color(MUTED));
-                                if ui.small_button("Dismiss").clicked() {
-                                    self.notice = None;
-                                }
-                            });
-                        });
-                });
-        }
+        self.toast(ui.ctx());
         self.dialogs(ui.ctx());
+        self.close_dialog(ui.ctx());
+        self.command_palette(ui.ctx());
+        if let Some(id) = ui.ctx().memory(|m| m.focused())
+            && let Some(r) = ui.ctx().read_response(id)
+        {
+            ui.ctx().layer_painter(r.layer_id).rect_stroke(
+                r.rect.expand(2.),
+                11,
+                egui::Stroke::new(2., ACCENT),
+                egui::StrokeKind::Outside,
+            );
+        }
     }
 }

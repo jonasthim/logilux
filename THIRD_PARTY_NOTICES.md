@@ -14,3 +14,6 @@ The bundled packaging/dependency-licenses.txt preserves cached crate license and
 Logitech, G HUB, LIGHTSPEED, LIGHTSYNC, Blue VO!CE and other product names identify compatibility targets and remain their owners' marks. No vendor executable, artwork or UI bundle is included.
 
 Fira Sans regular and medium fonts are bundled under the SIL Open Font License1.1. Digitized data copyright2012–2018 The Mozilla Foundation, Telefonica S.A., Carrois Corporate GbR and bBox Type GmbH.; see assets/fonts/OFL.txt for the original full notice.
+
+- **Inter** and **JetBrains Mono**, their respective project authors, SIL Open Font License1.1. Google Fonts source commits and static instantiation details in assets/fonts/design-fonts.json; full notices bundled.
+- Device drawings and icon SVGs under assets/design were supplied by the project owner in the Logilux design handoff; shipped as project artwork.

@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Isolated native UI fixture. No real device, microphone or user-state access.
+
+Requires Xvfb, ImageMagick, python3-xlib, libXtst and Tesseract English data.
+JSON-lines commands arrive on stdin; capture paths are relative to target/native-ui.
+"""
+import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,csv,io,shutil
+from Xlib import display as xd,X,XK
+from Xlib.ext import xtest
+for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
+assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
+ctypes.CDLL("libXtst.so.6");ctypes.CDLL("libX11.so.6")
+from pathlib import Path
+root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='ui-state-',dir=qa));state.chmod(0o700)
+# All values in this private IPC fixture are synthetic, never user inventory.
+snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
+profile={'schema_version':4,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
+settings={'dpi':[400,800,1600,3200],'active_dpi':1,'report_rate':1000,'lighting':{'effect':'Static','color':[210,246,90],'brightness':100,'period_ms':3000},'headset':{'sidetone':40,'sleep_minutes':15,'volume':70,'microphone_gain':70,'microphone_muted':False},'eq':[0.]*10,'onboard_eq':[0]*5,'camera':{},'voice':{'blue_voice':next(p['settings'] for p in json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text()) if p['name']=='Broadcaster 1'),'high_pass':{'enabled':False,'cutoff_hz':60.},'eq':[0.]*10,'gate_db':-48.,'threshold_db':-18.,'ratio':3.,'bypass':False}}
+models=json.loads((root/'data/device-catalog.json').read_text())['models']
+def device(usb,kind,name):
+ m=next((m for m in models if usb in m['usb_ids']),None)
+ return {'id':'qa-'+kind.lower(),'model_id':m['model_id'] if m else 'fixture','name':name,'kind':kind,'usb_id':usb,'hid_path':'/dev/fixture-only','capabilities':m['capabilities'] if m else [],'status':'Receiver detected' if kind=='HEADSET' else 'Detected','battery':None}
+headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
+mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
+headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
+controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
+profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
+demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
+snapshot['macros']=[demo_macro]
+snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
+listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2);stop=threading.Event();requests=[];errors=[];fail_ops=set()
+def serve():
+ while not stop.is_set():
+  try:c,_=listener.accept()
+  except socket.timeout:continue
+  with c:
+   try:
+    line=c.makefile('r').readline()
+    if not line:continue
+    req=json.loads(line);op=req['request']['op'];requests.append(op)
+    if op in fail_ops:
+     c.sendall(json.dumps({'version':5,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
+    if op=='ExportProfile':result={'ProfileExport':json.dumps(snapshot['profiles'][0])}
+    elif op=='Snapshot':result={'Snapshot':snapshot}
+    elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
+    elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
+    elif op=='SelectProfile':snapshot['selected']=req['request']['data']['id'];result={'Snapshot':snapshot}
+    elif op=='SaveMacro':
+     m=copy.deepcopy(req['request']['data']['definition']);m['revision']+=1;snapshot['macros']=[m];result={'Snapshot':snapshot}
+    elif op=='SaveProfile':
+     profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;snapshot['profiles']=[profile];result={'Snapshot':snapshot}
+    elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
+    elif op=='StartMicrophone':snapshot['voice'].update(phase='Processing',input='qa_input',output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
+    else:raise RuntimeError('Disallowed fixture operation: '+op)
+    c.sendall(json.dumps({'version':5,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+   except Exception as e:errors.append(str(e))
+thread=threading.Thread(target=serve);thread.start()
+xvfb=subprocess.Popen(['Xvfb','-displayfd','1','-screen','0','1280x900x24','-nolisten','tcp'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);number=xvfb.stdout.readline().strip();assert number.isdigit()
+env=os.environ.copy();env['DISPLAY']=':'+number;env.pop('WAYLAND_DISPLAY',None);env['LIBGL_ALWAYS_SOFTWARE']='1'
+log=(qa/'ui-fixture.log').open('w');app=subprocess.Popen([str(root/'target/release/logilux'),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log)
+from Xlib import display as xd,X,XK
+from Xlib.ext import xtest
+xc=xd.Display(env['DISPLAY']);xtst=ctypes.CDLL('libXtst.so.6');x11=ctypes.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p;x11.XFlush.argtypes=[ctypes.c_void_p]
+display=x11.XOpenDisplay(env['DISPLAY'].encode());xtst.XTestFakeMotionEvent.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_ulong];xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
+def key(names):
+ codes=[xc.keysym_to_keycode(XK.string_to_keysym(n)) for n in names]
+ assert all(codes),names
+ for c in codes:xtest.fake_input(xc,X.KeyPress,c)
+ for c in reversed(codes):xtest.fake_input(xc,X.KeyRelease,c)
+ xc.sync()
+def type_text(value):
+ for char in value:
+  sym=ord(char);code=xc.keysym_to_keycode(sym);assert code,char
+  shift=xc.keycode_to_keysym(code,0)!=sym
+  if shift:xtest.fake_input(xc,X.KeyPress,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
+  xtest.fake_input(xc,X.KeyPress,code);xtest.fake_input(xc,X.KeyRelease,code)
+  if shift:xtest.fake_input(xc,X.KeyRelease,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
+ xc.sync()
+def capture(name):
+ subprocess.run(['import','-display',env['DISPLAY'],'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
+try:
+ time.sleep(2);assert app.poll() is None
+ w=next(w for w in xc.screen().root.query_tree().children if w.get_wm_name()=='Logilux');w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
+ initial=subprocess.check_output(['tesseract',str(qa/'native-home.png'),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+ assert ('connect your gear' if os.environ.get('QA_MODE')=='empty' else '2 devices detected') in initial,initial
+ for line in sys.stdin:
+  command=json.loads(line);action=command['action']
+  if action=='quit':break
+  if action=='capture':capture(command['path']);continue
+  if action=='assert_ops':
+   operations=[op for op in requests if op!='Snapshot'];cursor=0
+   for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
+   for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
+   continue
+  if action=='assert_text':
+   capture('assertion.png');actual=subprocess.check_output(['tesseract',str(qa/'assertion.png'),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+   for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
+   for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
+   continue
+  if action=='click':
+   xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+  elif action=='click_text':
+   capture('click-target.png');tsv=subprocess.check_output(['tesseract',str(qa/'click-target.png'),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+   found=next(row for row in csv.DictReader(io.StringIO(tsv),delimiter='\t') if row['text']==command['text'])
+   x=int(found['left'])+int(found['width'])//2;y=int(found['top'])+int(found['height'])//2
+   xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+  elif action=='key':key(command['keys'])
+  elif action=='text':type_text(command['text'])
+  elif action=='scroll':
+   for _ in range(command.get('count',3)):
+    xtest.fake_input(xc,X.ButtonPress,5 if command.get('down',True) else 4);xtest.fake_input(xc,X.ButtonRelease,5 if command.get('down',True) else 4)
+   xc.sync()
+  elif action=='route':
+   key(['Control_L','k']);time.sleep(.25);type_text(command['query']);time.sleep(.25);key(['Return'])
+  elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
+  elif action=='devices':
+   snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)
+  elif action=='profile_name':
+   snapshot['profiles'][0]['name']=command['name'];time.sleep(2.5)
+  elif action=='fixture':
+   snapshot.update(command['values']);time.sleep(2.5)
+  elif action=='resize':w.configure(width=command['width'],height=command['height']);xc.sync()
+  else:raise ValueError(action)
+  time.sleep(.5);print(json.dumps({'action':action,'running':app.poll() is None,'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
+ assert not errors,errors
+finally:
+ app.terminate();app.wait(timeout=3);stop.set();thread.join(timeout=2);listener.close();xvfb.terminate();xvfb.wait(timeout=3);log.close();(qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state)},indent=2))

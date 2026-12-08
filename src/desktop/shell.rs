@@ -1,0 +1,1075 @@
+use super::*;
+use presentation::{Destination, Section, Support};
+use widgets::{Icon, badge, small_icon};
+impl App {
+    pub(super) fn new(state: PathBuf, tx: Sender<Request>, rx: Receiver<worker::Event>) -> Self {
+        let preferences = presentation::Preferences::load(&state).unwrap_or_default();
+        Self {
+            editor: EditorState::default(),
+            page: Page::Devices,
+            tab: DeviceTab::Overview,
+            tx,
+            rx,
+            pending: 0,
+            connected: false,
+            notice: None,
+            new_profile: "Desktop".into(),
+            macro_draft: None,
+            macro_dirty: false,
+            key_code: 57,
+            assignment_draft: Default::default(),
+            json_open: false,
+            json_buffer: String::new(),
+            json_export: false,
+            delete_profile: None,
+            delete_macro: None,
+            dialog_focus: None,
+            state_dir: state,
+            live_headset: None,
+            live_camera: None,
+            audio_selection: String::new(),
+            audio_volume: 0,
+            microphone_selection: String::new(),
+            presets_voice: true,
+            voice_cleanup: false,
+            voice_advanced: None,
+            readings: Default::default(),
+            preferences,
+            last_device: None,
+            pending_apply: Default::default(),
+            voice_saved_while_live: false,
+            restart_after_stop: None,
+            mic_start_pending: false,
+            notice_since: None,
+            notice_key: None,
+            close_requested: false,
+            palette_open: false,
+            palette_focus: true,
+            palette_query: String::new(),
+            palette_index: 0,
+            catalogue_models: presentation::catalogue(),
+            catalogue_query: String::new(),
+            catalogue_kind: None,
+            catalogue_selected: None,
+            pending_voice_preset: None,
+        }
+    }
+    pub(super) fn voice_running(&self) -> bool {
+        matches!(
+            self.editor.snapshot.voice.phase.as_str(),
+            "Processing" | "Waiting for audio"
+        )
+    }
+    pub(super) fn stop_voice(&mut self) {
+        self.restart_after_stop = None;
+        self.send(Request::StopMicrophone);
+    }
+    pub(super) fn restart_voice(&mut self) {
+        if self.editor.dirty || self.pending > 0 {
+            self.notice = Some((
+                "Save the profile and wait for pending changes before restarting.".into(),
+                true,
+            ));
+            return;
+        }
+        let Some(profile) = self.editor.draft.as_ref().and_then(|p| {
+            self.editor
+                .snapshot
+                .profiles
+                .iter()
+                .find(|saved| saved.id == p.id)
+        }) else {
+            return;
+        };
+        let Some(device_id) = self.editor.selected_device.clone() else {
+            return;
+        };
+        if !profile.devices.contains_key(&device_id)
+            || !self
+                .editor
+                .snapshot
+                .audio_sources
+                .iter()
+                .any(|s| s.name == self.microphone_selection && !s.monitor && !s.processed)
+        {
+            self.notice = Some((
+                "Choose an available raw microphone input before restarting.".into(),
+                true,
+            ));
+            return;
+        }
+        self.restart_after_stop = Some(Request::StartMicrophone {
+            source: self.microphone_selection.clone(),
+            profile_id: profile.id,
+            device_id,
+        });
+        self.send(Request::StopMicrophone);
+    }
+    pub(super) fn current_device(&self) -> Option<crate::devices::Device> {
+        self.editor.selected_device.as_ref().and_then(|id| {
+            self.editor
+                .snapshot
+                .devices
+                .iter()
+                .find(|d| &d.id == id)
+                .cloned()
+                .or_else(|| self.last_device.as_ref().filter(|d| &d.id == id).cloned())
+        })
+    }
+    pub(super) fn open_device(&mut self, id: String, section: Section) {
+        if let Some(d) = self.editor.snapshot.devices.iter().find(|d| d.id == id) {
+            self.last_device = Some(d.clone());
+        }
+        self.editor.selected_device = Some(id);
+        self.page = Page::Device;
+        self.tab = match section {
+            Section::Overview => DeviceTab::Overview,
+            Section::Headphones => DeviceTab::Acoustics,
+            Section::SoftwareEq => DeviceTab::SoftwareEq,
+            Section::Microphone => DeviceTab::Microphone,
+            Section::Sensitivity | Section::ReportRate => DeviceTab::Sensitivity,
+            Section::Assignments => DeviceTab::Assignments,
+            Section::Lighting => DeviceTab::Lighting,
+            Section::Image => DeviceTab::Image,
+            Section::Identity => DeviceTab::Identity,
+        };
+    }
+    pub(super) fn navigate(&mut self, destination: Destination) {
+        match destination {
+            Destination::Gear => self.page = Page::Devices,
+            Destination::Profiles => self.page = Page::Profiles,
+            Destination::Macros => self.page = Page::Macros,
+            Destination::Presets => self.page = Page::Presets,
+            Destination::Catalogue => self.page = Page::Catalogue,
+            Destination::Settings => self.page = Page::Settings,
+            Destination::Device { device_id, section } => self.open_device(device_id, section),
+            Destination::VoicePreset {
+                device_id,
+                preset_id,
+            } => {
+                self.pending_voice_preset = Some(preset_id);
+                self.open_device(device_id, Section::Microphone);
+            }
+            Destination::Macro { id } => {
+                if self.macro_draft.as_ref().is_some_and(|m| m.id == id) {
+                    self.page = Page::Macros;
+                } else if self.macro_dirty {
+                    self.notice = Some((
+                        "Save or discard the current macro before switching.".into(),
+                        true,
+                    ));
+                } else {
+                    self.macro_draft = self
+                        .editor
+                        .snapshot
+                        .macros
+                        .iter()
+                        .find(|m| m.id == id)
+                        .cloned();
+                    self.page = Page::Macros;
+                }
+            }
+        }
+    }
+    pub(super) fn request_close(&mut self, ctx: &egui::Context) {
+        if self.editor.dirty || self.macro_dirty {
+            self.close_requested = true;
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+    pub(super) fn topbar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_BAR)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(CHROME)
+                    .stroke(egui::Stroke::new(1., LINE)),
+            )
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                let width = rect.width();
+                let drag = ui.interact(
+                    rect,
+                    ui.scope_id().with("window_drag"),
+                    egui::Sense::click_and_drag(),
+                );
+                if drag.drag_started() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag.double_clicked() {
+                    let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+                }
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(egui::Rect::from_min_size(
+                            rect.min + egui::vec2(12., 6.),
+                            egui::vec2(160., 36.),
+                        ))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    |ui| {
+                        ui.add_sized(
+                            [22., 22.],
+                            egui::Image::from_bytes(
+                                "bytes://logilux-logo.svg",
+                                include_bytes!("../../assets/design/logo.svg"),
+                            )
+                            .fit_to_exact_size(egui::vec2(22., 22.)),
+                        );
+                        ui.label(title("Logilux", 13.));
+                    },
+                );
+                let profiles = self.editor.snapshot.profiles.clone();
+                let name = self
+                    .editor
+                    .draft
+                    .as_ref()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| "Choose profile".into());
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        egui::pos2(rect.center().x - 105., rect.top() + 6.),
+                        egui::vec2(210., 36.),
+                    )),
+                    |ui| {
+                        let (_, choice) = widgets::profile_picker(
+                            ui,
+                            &name,
+                            &profiles,
+                            self.editor.draft.as_ref().map(|p| p.id),
+                        );
+                        if let Some(id) = choice {
+                            self.switch_profile(id);
+                        }
+                    },
+                );
+                let window_rect = egui::Rect::from_min_size(
+                    egui::pos2(rect.right() - 118., rect.top() + 6.),
+                    egui::vec2(112., 36.),
+                );
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(window_rect)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 3.;
+                        if small_icon(ui, Icon::Minimize, "Minimize window").clicked() {
+                            ui.ctx()
+                                .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        if small_icon(ui, Icon::Maximize, "Maximize or restore window").clicked() {
+                            let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                            ui.ctx()
+                                .send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+                        }
+                        if small_icon(ui, Icon::Close, "Close window").clicked() {
+                            self.request_close(ui.ctx());
+                        }
+                    },
+                );
+                let region_width = if width >= 1100. { 330. } else { 220. };
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(egui::Rect::from_min_size(
+                            egui::pos2(window_rect.left() - region_width - 10., rect.top() + 6.),
+                            egui::vec2(region_width, 36.),
+                        ))
+                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                    |ui| {
+                        let search = if width >= 1100. {
+                            ui.button("Search  Ctrl K")
+                        } else {
+                            small_icon(ui, Icon::Search, "Search (Ctrl K)")
+                        };
+                        if search.clicked() {
+                            self.palette_open = true;
+                            self.palette_focus = true;
+                            self.palette_query.clear();
+                            self.palette_index = 0;
+                        }
+                        if width >= 1100. {
+                            ui.label(RichText::new("Service").small().color(MUTED));
+                        }
+                        let (dot, response) =
+                            ui.allocate_exact_size(egui::vec2(10., 20.), egui::Sense::hover());
+                        ui.painter().circle_filled(
+                            dot.center(),
+                            3.,
+                            if self.connected { OK } else { CAUTION },
+                        );
+                        response.on_hover_text(if self.connected {
+                            "Service connected"
+                        } else {
+                            "Service unavailable"
+                        });
+                        if (self.voice_running()
+                            || self.mic_start_pending
+                            || self.restart_after_stop.is_some())
+                            && ui
+                                .button(
+                                    RichText::new(if self.voice_running() {
+                                        "● Mic live  Stop"
+                                    } else {
+                                        "Mic starting  Stop"
+                                    })
+                                    .color(ACCENT),
+                                )
+                                .on_hover_text("Stop microphone capture")
+                                .clicked()
+                        {
+                            self.stop_voice();
+                        }
+                        if self.pending > 0 {
+                            ui.spinner();
+                        }
+                    },
+                );
+            });
+    }
+    pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::left("global_rail")
+            .exact_size(RAIL)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(CHROME)
+                    .stroke(egui::Stroke::new(1., LINE))
+                    .inner_margin(egui::Margin::symmetric(8, 10)),
+            )
+            .show(ui, |ui| {
+                for (page, icon, name) in [
+                    (Page::Devices, Icon::Home, "Gear"),
+                    (Page::Profiles, Icon::Profiles, "Profiles"),
+                    (Page::Macros, Icon::Macro, "Macros"),
+                    (Page::Presets, Icon::Presets, "Presets"),
+                    (Page::Catalogue, Icon::Community, "Catalogue"),
+                ] {
+                    let selected =
+                        self.page == page || (page == Page::Devices && self.page == Page::Device);
+                    let response = ui.add_sized(
+                        [52., 56.],
+                        egui::Button::new("")
+                            .fill(if selected {
+                                RAISED
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            })
+                            .corner_radius(10)
+                            .stroke(egui::Stroke::NONE),
+                    );
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                    widgets::paint_icon(
+                        ui.painter(),
+                        response.rect.center() - egui::vec2(0., 8.),
+                        icon,
+                        if selected { ACCENT } else { MUTED },
+                    );
+                    ui.painter().text(
+                        response.rect.center() + egui::vec2(0., 14.),
+                        egui::Align2::CENTER_CENTER,
+                        name,
+                        egui::FontId::proportional(10.5),
+                        if selected { TEXT } else { MUTED },
+                    );
+                    if response.on_hover_text(name).clicked() {
+                        self.page = page;
+                    }
+                    ui.add_space(2.);
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                    if widgets::icon_button(
+                        ui,
+                        Icon::Settings,
+                        "Settings and diagnostics",
+                        self.page == Page::Settings,
+                    )
+                    .clicked()
+                    {
+                        self.page = Page::Settings;
+                    }
+                    ui.label(RichText::new("Settings").size(10.5).color(MUTED));
+                });
+            });
+    }
+    pub(super) fn device_sidebar(&mut self, ui: &mut egui::Ui) {
+        let Some(device) = self.current_device() else {
+            return;
+        };
+        let connected = self
+            .editor
+            .snapshot
+            .devices
+            .iter()
+            .any(|d| d.id == device.id);
+        egui::Panel::left("device_sections")
+            .exact_size(SIDE_PANE)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(CHROME)
+                    .stroke(egui::Stroke::new(1., LINE))
+                    .inner_margin(14),
+            )
+            .show(ui, |ui| {
+                if ui.button("‹  All gear").clicked() {
+                    self.page = Page::Devices;
+                }
+                ui.add_space(12.);
+                artwork::draw(ui, &device.kind, egui::vec2(ui.available_width(), 144.));
+                ui.add_space(12.);
+                ui.add(egui::Label::new(title(&device.name, 15.)).wrap());
+                ui.label(
+                    RichText::new(if !connected {
+                        "Disconnected"
+                    } else if device.kind == "HEADSET" {
+                        "Receiver detected"
+                    } else if device.hidpp.as_ref().is_some_and(|h| h.parent_id.is_some()) {
+                        "Last-observed receiver unit"
+                    } else {
+                        "Device detected"
+                    })
+                    .small()
+                    .color(if connected { MUTED } else { DANGER }),
+                );
+                ui.add_space(14.);
+                for (index, section) in presentation::sections(&device, &self.editor.snapshot)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let tab = match section {
+                        Section::Overview => DeviceTab::Overview,
+                        Section::Headphones => DeviceTab::Acoustics,
+                        Section::Microphone => DeviceTab::Microphone,
+                        Section::Sensitivity | Section::ReportRate => DeviceTab::Sensitivity,
+                        Section::Assignments => DeviceTab::Assignments,
+                        Section::Lighting => DeviceTab::Lighting,
+                        Section::Image => DeviceTab::Image,
+                        Section::Identity => DeviceTab::Identity,
+                        Section::SoftwareEq => DeviceTab::SoftwareEq,
+                    };
+                    let chosen = self.tab == tab
+                        || (self.tab == DeviceTab::SoftwareEq && tab == DeviceTab::Acoustics);
+                    let response = ui.add_sized(
+                        [ui.available_width(), 36.],
+                        egui::Button::new("")
+                            .fill(if chosen {
+                                RAISED
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            })
+                            .corner_radius(9)
+                            .stroke(egui::Stroke::NONE),
+                    );
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, section.label())
+                    });
+                    ui.painter().text(
+                        response.rect.left_center() + egui::vec2(10., 0.),
+                        egui::Align2::LEFT_CENTER,
+                        format!("{:02}", index + 1),
+                        egui::FontId::monospace(10.5),
+                        if chosen { ACCENT } else { FAINT },
+                    );
+                    ui.painter().text(
+                        response.rect.left_center() + egui::vec2(38., 0.),
+                        egui::Align2::LEFT_CENTER,
+                        section.label(),
+                        egui::FontId::proportional(13.),
+                        if chosen { TEXT } else { MUTED },
+                    );
+                    if response.clicked() {
+                        self.tab = tab;
+                    }
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    badge(
+                        ui,
+                        presentation::device_support(
+                            &device,
+                            &self.readings,
+                            &self.editor.snapshot,
+                        ),
+                    );
+                    ui.label(label(format!("USB {}", device.usb_id.to_uppercase())));
+                    ui.separator();
+                });
+            });
+    }
+    pub(super) fn home_footer(&mut self, ui: &mut egui::Ui) {
+        if self.page != Page::Devices {
+            return;
+        }
+        egui::Panel::bottom("home_status")
+            .exact_size(92.)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(BASE).inner_margin(egui::Margin {
+                left: 32,
+                right: 32,
+                top: 8,
+                bottom: 24,
+            }))
+            .show(ui, |ui| {
+                egui::Frame::new()
+                    .fill(CHROME)
+                    .stroke(egui::Stroke::new(1., LINE))
+                    .corner_radius(12)
+                    .inner_margin(14)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if self.editor.snapshot.profiles.is_empty() {
+                                ui.label("Create a profile to keep your device settings.");
+                                if ui.add(widgets::primary("Create Desktop profile")).clicked() {
+                                    self.new_profile = "Desktop".into();
+                                    self.new_profile();
+                                }
+                            } else {
+                                let name = self
+                                    .editor
+                                    .snapshot
+                                    .selected
+                                    .and_then(|id| {
+                                        self.editor.snapshot.profiles.iter().find(|p| p.id == id)
+                                    })
+                                    .map(|p| p.name.as_str())
+                                    .unwrap_or("None");
+                                ui.label(label("ACTIVE PROFILE"));
+                                ui.add_sized(
+                                    [160., 32.],
+                                    egui::Label::new(title(name, 13.)).truncate(),
+                                );
+                                if ui.button("Manage").clicked() {
+                                    self.page = Page::Profiles;
+                                }
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Diagnostics").clicked() {
+                                        self.page = Page::Settings;
+                                    }
+                                    let text = self
+                                        .editor
+                                        .snapshot
+                                        .diagnostics
+                                        .first()
+                                        .map(String::as_str)
+                                        .unwrap_or("Service ready");
+                                    ui.add_sized(
+                                        [(ui.available_width() - 12.).max(60.), 32.],
+                                        egui::Label::new(RichText::new(text).small().color(
+                                            if self.editor.snapshot.diagnostics.is_empty() {
+                                                MUTED
+                                            } else {
+                                                CAUTION
+                                            },
+                                        ))
+                                        .truncate(),
+                                    );
+                                },
+                            );
+                        });
+                    });
+            });
+    }
+    pub(super) fn device_dock_visible(&self) -> bool {
+        if self.editor.draft.is_none() {
+            return false;
+        }
+        if self.page == Page::Profiles {
+            return true;
+        }
+        if self.page != Page::Device {
+            return false;
+        }
+        if self.tab == DeviceTab::Microphone {
+            return self.editor.dirty || self.voice_saved_while_live;
+        }
+        if self.tab == DeviceTab::SoftwareEq || self.tab == DeviceTab::Assignments {
+            return self.editor.dirty;
+        }
+        self.editor.dirty
+            || self
+                .editor
+                .draft
+                .as_ref()
+                .zip(self.editor.selected_device.as_ref())
+                .is_some_and(|(p, id)| self.pending_apply.contains(&(p.id, id.clone())))
+    }
+    pub(super) fn device_footer(&mut self, ui: &mut egui::Ui) {
+        if !self.device_dock_visible() {
+            return;
+        }
+        let Some(profile) = self.editor.draft.clone() else {
+            return;
+        };
+        let device = self.current_device();
+        let microphone = self.page == Page::Device && self.tab == DeviceTab::Microphone;
+        let pending = device
+            .as_ref()
+            .is_some_and(|d| self.pending_apply.contains(&(profile.id, d.id.clone())));
+        egui::Panel::bottom("floating_dock_space")
+            .exact_size(84.)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(BASE)
+                    .inner_margin(egui::Margin::symmetric(16, 12)),
+            )
+            .show(ui, |ui| {
+                let width = ui.available_width().min(900.);
+                let left = (ui.available_width() - width) / 2.;
+                ui.add_space(0.);
+                ui.horizontal(|ui| {
+                    ui.add_space(left);
+                    egui::Frame::new()
+                        .fill(FLOAT)
+                        .stroke(egui::Stroke::new(1., LINE_STRONG))
+                        .corner_radius(14)
+                        .inner_margin(egui::Margin::symmetric(16, 10))
+                        .shadow(egui::epaint::Shadow {
+                            offset: [0, 14],
+                            blur: 36,
+                            spread: 0,
+                            color: egui::Color32::from_black_alpha(140),
+                        })
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let changes = presentation::draft_changes(
+                                    self.editor
+                                        .snapshot
+                                        .profiles
+                                        .iter()
+                                        .find(|p| p.id == profile.id),
+                                    &profile,
+                                )
+                                .max(1);
+                                let text = if self.editor.dirty {
+                                    format!(
+                                        "{changes} unsaved change{}",
+                                        if changes == 1 { "" } else { "s" }
+                                    )
+                                } else if microphone && self.voice_saved_while_live {
+                                    "Saved · restart to hear changes".into()
+                                } else {
+                                    format!(
+                                        "Saved to {}{}",
+                                        profile.name,
+                                        if pending { "\nNot yet applied" } else { "" }
+                                    )
+                                };
+                                ui.add_sized(
+                                    [if width < 700. { 150. } else { 220. }, 32.],
+                                    egui::Label::new(RichText::new(text).size(12.)).truncate(),
+                                );
+                                if self.editor.dirty && ui.button("Discard").clicked() {
+                                    self.editor.discard();
+                                }
+                                if microphone && self.voice_saved_while_live && !self.editor.dirty {
+                                    if widgets::action(ui, self.pending == 0, "Restart microphone")
+                                        .clicked()
+                                    {
+                                        self.restart_voice();
+                                    }
+                                } else {
+                                    if widgets::action(
+                                        ui,
+                                        self.editor.dirty && self.pending == 0,
+                                        "1  Save profile",
+                                    )
+                                    .clicked()
+                                    {
+                                        self.save();
+                                    }
+                                    if self.page == Page::Profiles {
+                                        if ui
+                                            .add_enabled(
+                                                !self.editor.dirty
+                                                    && profile.revision > 0
+                                                    && self.pending == 0,
+                                                egui::Button::new("Make active"),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.send(Request::SelectProfile { id: profile.id });
+                                        }
+                                    } else if !microphone {
+                                        let adapter = device.as_ref().is_some_and(|d| {
+                                            presentation::device_support(
+                                                d,
+                                                &self.readings,
+                                                &self.editor.snapshot,
+                                            ) != Support::Recognised
+                                        }) && !matches!(
+                                            self.tab,
+                                            DeviceTab::Assignments | DeviceTab::SoftwareEq
+                                        );
+                                        let allowed = device.as_ref().is_some_and(|d| {
+                                            self.editor
+                                                .snapshot
+                                                .devices
+                                                .iter()
+                                                .any(|connected| connected.id == d.id)
+                                        }) && adapter
+                                            && !self.editor.dirty
+                                            && self.pending == 0
+                                            && device.as_ref().is_some_and(|d| {
+                                                profile.devices.contains_key(&d.id)
+                                            });
+                                        if ui
+                                            .add_enabled(
+                                                allowed,
+                                                if allowed {
+                                                    widgets::primary("2  Apply to device")
+                                                } else {
+                                                    egui::Button::new(if adapter {
+                                                        "2  Apply to device"
+                                                    } else {
+                                                        "Apply needs an adapter"
+                                                    })
+                                                },
+                                            )
+                                            .clicked()
+                                            && let Some(d) = &device
+                                        {
+                                            self.send(Request::ApplyDevice {
+                                                device_id: d.id.clone(),
+                                                profile_id: profile.id,
+                                            });
+                                        }
+                                    }
+                                }
+                            });
+                        });
+                });
+            });
+    }
+    pub(super) fn toast(&mut self, ctx: &egui::Context) {
+        let Some((message, error)) = self.notice.clone() else {
+            self.notice_key = None;
+            return;
+        };
+        if self.notice_key.as_ref() != Some(&(message.clone(), error)) {
+            self.notice_key = Some((message.clone(), error));
+            self.notice_since = Some(std::time::Instant::now());
+        }
+        if !error
+            && self
+                .notice_since
+                .is_some_and(|t| t.elapsed() > std::time::Duration::from_secs(5))
+        {
+            self.notice = None;
+            self.notice_key = None;
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        egui::Area::new(egui::Id::unique("notice_toast"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::RIGHT_TOP, [-20., TITLE_BAR + 16.])
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(FLOAT)
+                    .stroke(egui::Stroke::new(
+                        1.,
+                        if error { DANGER } else { LINE_STRONG },
+                    ))
+                    .corner_radius(14)
+                    .inner_margin(12)
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 14],
+                        blur: 36,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(140),
+                    })
+                    .show(ui, |ui| {
+                        ui.set_max_width(340.);
+                        ui.horizontal_top(|ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&message).size(12.).color(if error {
+                                        DANGER
+                                    } else {
+                                        TEXT
+                                    }),
+                                )
+                                .wrap(),
+                            );
+                            if ui
+                                .small_button("×")
+                                .on_hover_text("Dismiss notice")
+                                .clicked()
+                            {
+                                self.notice = None;
+                            }
+                        });
+                    });
+            });
+    }
+    pub(super) fn close_dialog(&mut self, ctx: &egui::Context) {
+        if !self.close_requested {
+            return;
+        }
+        egui::Modal::new(egui::Id::unique("close_drafts")).show(ctx, |ui| {
+            ui.heading("Unsaved changes");
+            ui.label("Keep editing to save your profile or macro changes.");
+            ui.horizontal(|ui| {
+                if ui.add(widgets::primary("Keep editing")).clicked() {
+                    self.close_requested = false;
+                }
+                if ui.button("Discard and close").clicked() {
+                    self.editor.dirty = false;
+                    self.macro_dirty = false;
+                    self.close_requested = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+        });
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn app() -> (
+        App,
+        std::sync::mpsc::Receiver<Request>,
+        std::sync::mpsc::Sender<worker::Event>,
+        tempfile::TempDir,
+    ) {
+        let t = tempfile::tempdir().unwrap();
+        let (tx, requests) = std::sync::mpsc::channel();
+        let (events, rx) = std::sync::mpsc::channel();
+        let mut app = App::new(t.path().into(), tx, rx);
+        let mut p = Profile::new("Desktop").unwrap();
+        p.revision = 1;
+        p.devices
+            .insert("headset".into(), DeviceSettings::default());
+        app.editor.snapshot.profiles = vec![p.clone()];
+        app.editor.snapshot.selected = Some(p.id);
+        app.editor.draft = Some(p);
+        app.editor.selected_device = Some("headset".into());
+        app.editor
+            .snapshot
+            .audio_sources
+            .push(crate::audio::AudioSource {
+                name: "synthetic".into(),
+                description: "Synthetic test".into(),
+                monitor: false,
+                processed: false,
+                target: "node".into(),
+            });
+        app.microphone_selection = "synthetic".into();
+        app.editor.snapshot.voice.phase = "Processing".into();
+        (app, requests, events, t)
+    }
+    #[test]
+    fn dock_hides_when_done_and_partial_apply_retains_pending_state() {
+        let (mut a, _, events, _t) = app();
+        a.page = Page::Device;
+        a.tab = DeviceTab::Acoustics;
+        let id = a.editor.draft.as_ref().unwrap().id;
+        let pair = (id, "headset".into());
+        assert!(!a.device_dock_visible());
+        a.pending_apply.insert(pair.clone());
+        assert!(a.device_dock_visible());
+        for errors in [vec!["one setting failed".into()], vec![]] {
+            events
+                .send(worker::Event {
+                    request: Some(Request::ApplyDevice {
+                        profile_id: id,
+                        device_id: "headset".into(),
+                    }),
+                    result: Ok(Response::Applied(crate::devices::ApplyReport {
+                        device_id: "headset".into(),
+                        applied: vec!["Sidetone".into()],
+                        unavailable: vec![],
+                        errors: errors.clone(),
+                    })),
+                })
+                .unwrap();
+            a.receive();
+            assert_eq!(a.device_dock_visible(), !errors.is_empty());
+        }
+        a.page = Page::Profiles;
+        assert!(a.device_dock_visible());
+    }
+    #[test]
+    fn reselecting_dirty_macro_preserves_draft_and_other_macro_is_guarded() {
+        let (mut a, requests, _, _t) = app();
+        let mut saved = MacroDefinition::new("Saved");
+        saved.revision = 1;
+        let other = MacroDefinition::new("Other");
+        a.editor.snapshot.macros = vec![saved.clone(), other.clone()];
+        let mut draft = saved.clone();
+        draft.name = "Unsaved".into();
+        a.macro_draft = Some(draft.clone());
+        a.macro_dirty = true;
+        a.navigate(Destination::Macro { id: saved.id });
+        assert_eq!(a.macro_draft, Some(draft.clone()));
+        assert!(a.macro_dirty);
+        a.navigate(Destination::Macro { id: other.id });
+        assert_eq!(a.macro_draft, Some(draft));
+        assert!(a.macro_dirty);
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn escape_dismisses_each_delete_modal_without_deleting() {
+        let (mut a, requests, _, _t) = app();
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let id = a.editor.draft.as_ref().unwrap().id;
+        for profile in [true, false] {
+            if profile {
+                a.delete_profile = Some(id);
+            } else {
+                a.delete_macro = Some(id);
+            }
+            let mut output = ctx.run_ui(Default::default(), |ui| a.dialogs(ui.ctx()));
+            output.textures_delta.clear();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key: egui::Key::Escape,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                },
+                |ui| a.dialogs(ui.ctx()),
+            );
+            output.textures_delta.clear();
+            assert!(a.delete_profile.is_none() && a.delete_macro.is_none());
+        }
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn save_tracks_changes_for_devices_other_than_the_open_page() {
+        let (mut a, requests, events, _t) = app();
+        let mut p = a.editor.draft.clone().unwrap();
+        p.devices.get_mut("headset").unwrap().headset.sidetone = 23;
+        a.editor.draft = Some(p.clone());
+        a.editor.dirty = true;
+        a.editor.selected_device = Some("camera".into());
+        a.save();
+        let request = requests.recv().unwrap();
+        let mut snapshot = a.editor.snapshot.clone();
+        snapshot.profiles = vec![p.clone()];
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.pending_apply.contains(&(p.id, "headset".into())));
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn restart_waits_for_stop_ack_and_uses_saved_profile() {
+        let (mut a, requests, events, _t) = app();
+        let id = a.editor.draft.as_ref().unwrap().id;
+        a.restart_voice();
+        assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
+        assert!(requests.try_recv().is_err());
+        let mut stopped = a.editor.snapshot.clone();
+        stopped.voice.phase.clear();
+        events
+            .send(worker::Event {
+                request: Some(Request::StopMicrophone),
+                result: Ok(Response::Snapshot(Box::new(stopped))),
+            })
+            .unwrap();
+        a.receive();
+        assert!(matches!(requests.recv().unwrap(),Request::StartMicrophone{
+source,profile_id,device_id}
+if source=="synthetic"&&profile_id==id&&device_id=="headset"));
+    }
+    #[test]
+    fn dirty_or_missing_input_does_not_stop_a_running_microphone() {
+        let (mut a, requests, _events, _t) = app();
+        a.editor.dirty = true;
+        a.restart_voice();
+        assert!(requests.try_recv().is_err());
+        a.editor.dirty = false;
+        a.microphone_selection = "missing".into();
+        a.restart_voice();
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn failed_stop_never_starts_another_capture() {
+        let (mut a, requests, events, _t) = app();
+        a.restart_voice();
+        assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
+        events
+            .send(worker::Event {
+                request: Some(Request::StopMicrophone),
+                result: Err("stop failed".into()),
+            })
+            .unwrap();
+        a.receive();
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn global_stop_cancels_pending_restart() {
+        let (mut a, requests, events, _t) = app();
+        a.restart_voice();
+        requests.recv().unwrap();
+        a.stop_voice();
+        assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
+        let mut stopped = a.editor.snapshot.clone();
+        stopped.voice.phase.clear();
+        events
+            .send(worker::Event {
+                request: Some(Request::StopMicrophone),
+                result: Ok(Response::Snapshot(Box::new(stopped))),
+            })
+            .unwrap();
+        a.receive();
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn saving_voice_settings_never_queues_hardware_apply_or_automatic_capture() {
+        let (mut app, requests, events, _state) = app();
+        app.page = Page::Device;
+        app.tab = DeviceTab::Microphone;
+        app.editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .devices
+            .get_mut("headset")
+            .unwrap()
+            .voice
+            .bypass = true;
+        app.editor.dirty = true;
+        app.save();
+        let request = requests.recv().unwrap();
+        let Request::SaveProfile { profile, .. } = &request else {
+            panic!("Save must only save the profile")
+        };
+        let mut snapshot = app.editor.snapshot.clone();
+        let mut saved = profile.clone();
+        saved.revision += 1;
+        snapshot.profiles = vec![saved];
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        assert!(requests.try_recv().is_err());
+        assert!(
+            app.pending_apply.is_empty(),
+            "microphone edits are not hardware settings"
+        );
+        assert!(
+            app.voice_saved_while_live,
+            "saved live edits require an explicit restart"
+        );
+    }
+}

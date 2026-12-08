@@ -1,97 +1,158 @@
 use super::*;
-use egui::{Color32, Sense, Vec2};
+use egui::Sense;
 impl App {
     pub(super) fn home(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(18.);
-        ui.vertical_centered(|ui| {
-            ui.label(title("Your gear", 34.));
-            ui.label(RichText::new("Select a device to make it yours.").color(MUTED));
+        use presentation::{HomeView, Section};
+        let devices = self.editor.snapshot.devices.clone();
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(title("Your gear", 24.));
+                ui.label(RichText::new(format!("{} devices detected", devices.len())).color(MUTED));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("↻  Refresh").clicked() {
+                    self.send(Request::Snapshot);
+                }
+                let before = self.preferences.home_view;
+                widgets::segmented(
+                    ui,
+                    &mut self.preferences.home_view,
+                    &[(HomeView::Tile, "Tile"), (HomeView::List, "List")],
+                );
+                if before != self.preferences.home_view
+                    && let Err(e) = self.preferences.save(&self.state_dir)
+                {
+                    self.notice = Some((format!("Could not save interface preference: {e}"), true));
+                }
+            });
         });
-        ui.add_space(28.);
-        let mut devices = self.editor.snapshot.devices.clone();
-        devices.sort_by_key(|d| if d.kind == "HEADSET" { 0 } else { 1 });
+        ui.add_space(36.);
         if devices.is_empty() {
             ui.vertical_centered(|ui| {
-                ui.add_space(90.);
-                ui.heading(if self.connected {
-                    "Connect your Logitech gear"
-                } else {
-                    "Connecting to your devices"
-                });
-                ui.label("Plug in a USB device or LIGHTSPEED receiver, then refresh.");
-            });
-            return;
-        }
-        let width = ((ui.available_width() - 30.) / 2.).max(300.);
-        let single = devices.len() == 1;
-        ui.horizontal_wrapped(|ui| {
-            if single {
-                ui.add_space(((ui.available_width() - width) * 0.5).max(0.));
-            }
-            for device in devices {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(width, 415.),
-                    egui::Layout::top_down(egui::Align::Center),
-                    |ui| {
-                        let art = super::artwork::draw(ui, &device.kind, Vec2::new(width, 285.));
-                        ui.label(title(&device.name, 22.));
-                        let status = if device.kind == "HEADSET" {
-                            "Receiver detected"
-                        } else if device.hidpp.is_some() {
-                            &device.status
-                        } else {
-                            "Connected"
-                        };
-                        ui.label(RichText::new(status).small().color(MUTED));
-                        ui.add_space(6.);
-                        if ui
-                            .add_sized([150., 34.], super::widgets::primary("Configure"))
-                            .clicked()
-                            || art.interact(Sense::click()).clicked()
-                        {
-                            self.editor.selected_device = Some(device.id.clone());
-                            self.page = Page::Device;
-                            self.tab = match device.kind.as_str() {
-                                "HEADSET" | "SPEAKER" | "MICROPHONE" => DeviceTab::Acoustics,
-                                "MOUSE" => DeviceTab::Sensitivity,
-                                _ => DeviceTab::Overview,
-                            };
-                            if self.pending == 0 {
-                                if device.usb_id == "046d:0af7" || device.hidpp.is_some() {
-                                    self.send(Request::ProbeDevice {
-                                        device_id: device.id.clone(),
-                                    });
-                                } else if device.kind == "CAMERA" {
-                                    self.send(Request::CameraControls {
-                                        device_id: device.id.clone(),
-                                    });
-                                }
-                            }
-                        }
-                    },
+                ui.add_space(36.);
+                ui.label(title("Connect your gear", 28.));
+                ui.label(
+                    RichText::new("Plug in a USB device or wireless receiver, then refresh.")
+                        .color(MUTED),
                 );
-            }
-        });
-        ui.add_space(20.);
-        ui.separator();
-        ui.add_space(12.);
-        ui.horizontal(|ui| {
-            if self.editor.snapshot.profiles.is_empty() {
-                ui.label("Start with a profile to save your settings.");
-                if ui.button("Create Desktop profile").clicked() {
-                    self.new_profile = "Desktop".into();
-                    self.new_profile();
+                ui.add_space(20.);
+                if ui.add(widgets::primary("Refresh devices")).clicked() {
+                    self.send(Request::Snapshot);
                 }
+                ui.add_space(12.);
+                ui.label(label(format!(
+                    "{} models recognised in the catalogue",
+                    self.catalogue_models.len()
+                )));
+            });
+        } else if self.preferences.home_view == HomeView::List {
+            for d in devices {
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .stroke(egui::Stroke::new(1., LINE))
+                    .corner_radius(12)
+                    .inner_margin(12)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            artwork::draw(ui, &d.kind, egui::vec2(80., 68.));
+                            ui.vertical(|ui| {
+                                ui.label(title(&d.name, 16.));
+                                ui.label(label(&d.kind));
+                                ui.label(RichText::new(&d.status).small().color(MUTED));
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Configure  ›").clicked() {
+                                        self.open_device(d.id.clone(), Section::Overview);
+                                    }
+                                    widgets::badge(
+                                        ui,
+                                        presentation::device_support(
+                                            &d,
+                                            &self.readings,
+                                            &self.editor.snapshot,
+                                        ),
+                                    );
+                                },
+                            );
+                        });
+                    });
+                ui.add_space(10.);
+            }
+        } else {
+            let available = ui.available_width();
+            let width = if available >= 1080. {
+                392.
             } else {
-                ui.label(RichText::new("Profiles keep your settings together.").color(MUTED));
-                if ui.button("Games & profiles").clicked() {
-                    self.page = Page::Profiles;
+                ((available - 24.) / 2.).clamp(250., 392.)
+            };
+            for (row_index, row) in devices.chunks(2).enumerate() {
+                ui.horizontal_top(|ui|{
+ui.spacing_mut().item_spacing.x=24.;
+                    if devices.len()<=2&&available>=1080.{
+let used=row.len() as f32*width+216.+24.*row.len() as f32;
+ui.add_space(((available-used)/2.).max(0.));
+}
+                    for d in row{
+ui.allocate_ui_with_layout(egui::vec2(width,476.),egui::Layout::top_down(egui::Align::Center),|ui|{
+                        ui.spacing_mut().item_spacing=egui::vec2(10.,6.);
+                        let stage=artwork::draw(ui,&d.kind,egui::vec2(width-24.,(width-24.)*0.86));
+if stage.interact(Sense::click()).clicked(){
+self.open_device(d.id.clone(),Section::Overview);
+}
+                        ui.add_space(16.);
+ui.label(label(&d.kind));
+ui.add(egui::Label::new(title(&d.name,24.)).truncate());
+                        let reading=if let Some(h)=self.readings.headsets.get(&d.id){
+format!("BATTERY {} % · RECEIVER",h.battery)}
+else if let Some(percent)=self.readings.hidpp.get(&d.id).and_then(|h|h.battery.as_ref()).and_then(|b|b.percent){
+format!("BATTERY {percent} %")}
+else if let Some(controls)=self.readings.cameras.get(&d.id){
+format!("USB · {} CONTROLS READ",controls.len())}
+else if d.hidpp.as_ref().is_some_and(|h|h.parent_id.is_some()){
+"LAST-OBSERVED RECEIVER UNIT".into()}
+else{
+"READ TO INSPECT".into()}
+;
+                        ui.label(mono(reading,10.5).color(MUTED));
+ui.add_space(12.);
+ui.horizontal(|ui|{
+widgets::badge(ui,presentation::device_support(d,&self.readings,&self.editor.snapshot));
+if ui.button("Configure  ›").clicked(){
+self.open_device(d.id.clone(),Section::Overview);
+}
+}
+);
+                    }
+);
+}
+                    if available>=1080.&&row_index==devices.len().div_ceil(2)-1{
+egui::Frame::new().stroke(egui::Stroke::new(1.,LINE_STRONG)).corner_radius(16).inner_margin(20).show(ui,|ui|{
+ui.set_width(174.);
+ui.set_min_height(276.);
+ui.vertical_centered(|ui|{
+ui.add_space(70.);
+ui.label(title("Connect a device",14.));
+ui.add_space(12.);
+ui.label(RichText::new("Plug in a USB device or wireless receiver, then refresh.").small().color(MUTED));
+ui.add_space(18.);
+if ui.link(RichText::new(format!("{} models recognised",self.catalogue_models.len())).color(ACCENT)).clicked(){
+self.page=Page::Catalogue;
+}
+}
+);
+}
+);
+}
                 }
+);
+                ui.add_space(24.);
             }
-        });
+        }
     }
     fn hidpp_device_status(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        let live = self.editor.snapshot.hidpp_states.get(&device.id).cloned();
+        let live = self.readings.hidpp.get(&device.id).cloned();
         ui.horizontal_wrapped(|ui| {
             if let Some(parent_id) = device.hidpp.as_ref().and_then(|a| a.parent_id.as_ref())
                 && ui
@@ -231,51 +292,19 @@ impl App {
             }
             return;
         };
-        if device.kind == "CAMERA" {
+        if self.tab == DeviceTab::Overview {
+            self.overview(ui, &device);
+            return;
+        }
+        if device.kind == "CAMERA" && self.tab != DeviceTab::Identity {
             self.camera_controls(ui, &device);
             return;
         }
         if device.hidpp.is_some() {
             self.hidpp_device_status(ui, &device);
         }
-        if self.tab == DeviceTab::Overview {
-            ui.horizontal(|ui| {
-                illustration(ui, &device.kind, ACCENT, Vec2::new(280., 240.));
-                ui.vertical(|ui| {
-                    ui.label(format!("USB {}", device.usb_id));
-                    ui.label(format!("Model {}", device.model_id));
-                    if let Some(path) = &device.hid_path {
-                        ui.label(
-                            RichText::new(path.display().to_string())
-                                .small()
-                                .color(MUTED),
-                        );
-                    }
-                    if ui
-                        .add_enabled(
-                            device.usb_id == "046d:0af7" && self.pending == 0,
-                            egui::Button::new("Read live settings"),
-                        )
-                        .clicked()
-                    {
-                        self.send(Request::ProbeDevice {
-                            device_id: device.id.clone(),
-                        });
-                    }
-                    ui.label(
-                        RichText::new(
-                            "Firmware updates and pairing are not enabled in this build.",
-                        )
-                        .small()
-                        .color(MUTED),
-                    );
-                });
-            });
-            ui.collapsing("Device capability definitions", |ui| {
-                for capability in &device.capabilities {
-                    ui.label(capability);
-                }
-            });
+        if self.tab == DeviceTab::Identity {
+            self.identity(ui, &device);
             return;
         }
         let Some(mut profile) = self.editor.draft.clone() else {
@@ -288,9 +317,19 @@ impl App {
             }
             return;
         };
-        let added = !profile.devices.contains_key(&device.id);
-        let settings = profile.devices.entry(device.id.clone()).or_default();
-        let mut changed = added;
+        let settings = profile.devices.entry(device.id.clone()).or_insert_with(|| {
+            let mut s = DeviceSettings::default();
+            if let Some(h) = self.readings.headsets.get(&device.id) {
+                if let Some(v) = h.sidetone {
+                    s.headset.sidetone = v;
+                }
+                if let Some(v) = h.sleep_minutes {
+                    s.headset.sleep_minutes = v.min(60);
+                }
+            }
+            s
+        });
+        let mut changed = false;
         match self.tab {
             DeviceTab::Acoustics => self.headphone_controls(ui, &device, settings, &mut changed),
             DeviceTab::Microphone => self.voice_controls(
@@ -300,277 +339,15 @@ impl App {
                 &mut settings.voice,
                 &mut changed,
             ),
-            DeviceTab::Sensitivity => {
-                ui.heading(if device.kind == "MOUSE" {
-                    "Sensitivity"
-                } else {
-                    "Report rate"
-                });
-                let live = self.editor.snapshot.hidpp_states.get(&device.id);
-                if device.kind == "MOUSE" {
-                    let dpi = live.and_then(|s| s.dpi.as_ref());
-                    if let Some(dpi) = dpi {
-                        ui.label(format!(
-                            "Last read: {} DPI · {}–{} advertised ({} values)",
-                            dpi.current,
-                            dpi.values.first().unwrap_or(&0),
-                            dpi.values.last().unwrap_or(&0),
-                            dpi.values.len()
-                        ));
-                        ui.label(RichText::new("Apply sets the selected stage as active DPI. Onboard stage storage is not programmed.").small().color(MUTED));
-                        if ui.button("Use current DPI").clicked() {
-                            settings.dpi[settings.active_dpi] = dpi.current;
-                            changed = true;
-                        }
-                        if !dpi.values.contains(&settings.dpi[settings.active_dpi]) {
-                            ui.colored_label(
-                                egui::Color32::YELLOW,
-                                "Selected DPI is outside this device’s advertised values.",
-                            );
-                        }
-                    } else {
-                        ui.label(RichText::new("Read live settings to discover hardware DPI support. Saved stages remain available as preferences.").color(MUTED));
-                    }
-                    for (i, dpi) in settings.dpi.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            if ui
-                                .radio(settings.active_dpi == i, format!("Stage {}", i + 1))
-                                .clicked()
-                            {
-                                settings.active_dpi = i;
-                                changed = true;
-                            }
-                            changed |= ui
-                                .add(
-                                    egui::DragValue::new(dpi)
-                                        .range(50..=44000)
-                                        .speed(50.)
-                                        .suffix(" DPI"),
-                                )
-                                .changed();
-                        });
-                    }
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(settings.dpi.len() < 5, egui::Button::new("Add stage"))
-                            .clicked()
-                        {
-                            settings.dpi.push(3200);
-                            changed = true;
-                        }
-                        if ui
-                            .add_enabled(
-                                settings.dpi.len() > 1,
-                                egui::Button::new("Remove last stage"),
-                            )
-                            .clicked()
-                        {
-                            settings.dpi.pop();
-                            settings.active_dpi = settings.active_dpi.min(settings.dpi.len() - 1);
-                            changed = true;
-                        }
-                    });
-                }
-                egui::ComboBox::from_id_salt("report_rate")
-                    .selected_text(format!("{} Hz", settings.report_rate))
-                    .show_ui(ui, |ui| {
-                        for rate in [125, 142, 166, 200, 250, 333, 500, 1000, 2000, 4000, 8000] {
-                            if live
-                                .and_then(|s| s.report_rate.as_ref())
-                                .is_some_and(|s| !s.values.contains(&rate))
-                            {
-                                continue;
-                            }
-                            changed |= ui
-                                .selectable_value(
-                                    &mut settings.report_rate,
-                                    rate,
-                                    format!("{rate} Hz"),
-                                )
-                                .changed();
-                        }
-                    });
-            }
-            DeviceTab::Lighting => {
-                ui.heading("LIGHTSYNC profile");
-                if let Some(lighting) = self
-                    .editor
-                    .snapshot
-                    .hidpp_states
-                    .get(&device.id)
-                    .and_then(|s| s.lighting.as_ref())
-                {
-                    ui.label(format!(
-                        "{} lighting zones discovered · Apply writes active RAM only",
-                        lighting.zones.len()
-                    ));
-                    ui.label(RichText::new("Enable software control first. Off, Static, Breathing and Cycle can be applied when every zone advertises the effect. Other effects remain preferences.").small().color(MUTED));
-                } else {
-                    ui.label(RichText::new("Read live settings to discover zone lighting support. These preferences are saved until Apply.").color(MUTED));
-                }
-                let before = settings.lighting.effect;
-                egui::ComboBox::from_id_salt("lighting_effect")
-                    .selected_text(format!("{:?}", settings.lighting.effect))
-                    .show_ui(ui, |ui| {
-                        for effect in [
-                            LightingEffect::Off,
-                            LightingEffect::Static,
-                            LightingEffect::Breathing,
-                            LightingEffect::Cycle,
-                            LightingEffect::Wave,
-                            LightingEffect::Reactive,
-                            LightingEffect::Audio,
-                            LightingEffect::Screen,
-                        ] {
-                            ui.selectable_value(
-                                &mut settings.lighting.effect,
-                                effect,
-                                format!("{effect:?}"),
-                            );
-                        }
-                    });
-                changed |= before != settings.lighting.effect;
-                changed |= ui
-                    .color_edit_button_srgb(&mut settings.lighting.color)
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut settings.lighting.brightness, 0..=100)
-                            .text("Brightness")
-                            .suffix("%"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut settings.lighting.period_ms, 100..=10000)
-                            .text("Period")
-                            .suffix(" ms"),
-                    )
-                    .changed();
-                illustration(
-                    ui,
-                    &device.kind,
-                    Color32::from_rgb(
-                        settings.lighting.color[0],
-                        settings.lighting.color[1],
-                        settings.lighting.color[2],
-                    ),
-                    Vec2::new(340., 220.),
-                );
-                ui.label(RichText::new("Color preview").small().color(MUTED));
-            }
-            DeviceTab::Assignments => {
-                ui.heading("Assignments");
-                ui.label("Saved bindings are part of this profile. Physical button diversion and G-SHIFT are not connected yet.");
-                let bindings: Vec<_> = profile
-                    .bindings
-                    .iter()
-                    .map(|(k, v)| (*k, v.clone()))
-                    .collect();
-                for (key, action) in bindings {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("Key {key}: {action:?}"));
-                        if ui.small_button("Remove").clicked() {
-                            profile.bindings.remove(&key);
-                            changed = true;
-                        }
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Key");
-                    ui.add(egui::DragValue::new(&mut self.key_code).range(1..=767));
-                    if ui.button("Add Space assignment").clicked() {
-                        profile.bindings.insert(self.key_code, Assignment::Key(57));
-                        changed = true;
-                    }
-                });
-            }
-            DeviceTab::Overview => {}
+            DeviceTab::Sensitivity => self.sensitivity(ui, &device, settings, &mut changed),
+            DeviceTab::Lighting => self.lighting(ui, &device, settings, &mut changed),
+            DeviceTab::Assignments => self.assignments(ui, &mut profile, &mut changed),
+            DeviceTab::SoftwareEq => self.software_eq(ui, settings, &mut changed),
+            DeviceTab::Overview | DeviceTab::Identity | DeviceTab::Image => {}
         }
         if changed {
             self.editor.draft = Some(profile);
             self.editor.dirty = true;
         }
     }
-    pub(super) fn device_footer(&mut self, ui: &mut egui::Ui) {
-        if self.page != Page::Device {
-            return;
-        }
-        let Some(device) = self
-            .editor
-            .snapshot
-            .devices
-            .iter()
-            .find(|d| Some(&d.id) == self.editor.selected_device.as_ref())
-            .cloned()
-        else {
-            return;
-        };
-        if self.tab == DeviceTab::Overview && device.kind != "CAMERA" {
-            return;
-        }
-        let Some(profile) = self.editor.draft.clone() else {
-            return;
-        };
-        let can_apply = profile
-            .devices
-            .get(&device.id)
-            .is_some_and(|s| device.kind != "CAMERA" || !s.camera.is_empty());
-        egui::Panel::bottom("device_actions")
-            .exact_size(62.)
-            .resizable(false)
-            .frame(egui::Frame::new().fill(BASE).inner_margin(egui::Margin {
-                left: 24,
-                right: 28,
-                top: 12,
-                bottom: 12,
-            }))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_sized(
-                        [210., 34.],
-                        egui::Label::new(
-                            RichText::new(format!("Profile: {}", profile.name)).color(MUTED),
-                        )
-                        .truncate()
-                        .halign(egui::Align::Min),
-                    );
-                    if ui
-                        .add_enabled(
-                            self.editor.dirty && self.pending == 0,
-                            super::widgets::primary("Save profile"),
-                        )
-                        .clicked()
-                    {
-                        self.save();
-                    }
-                    if self.tab != DeviceTab::Microphone
-                        && ui
-                            .add_enabled(
-                                can_apply && !self.editor.dirty && self.pending == 0,
-                                egui::Button::new(if device.kind == "CAMERA" {
-                                    "Apply to camera"
-                                } else {
-                                    "Apply to device"
-                                }),
-                            )
-                            .clicked()
-                    {
-                        self.send(Request::ApplyDevice {
-                            device_id: device.id,
-                            profile_id: profile.id,
-                        });
-                    }
-                    if ui
-                        .add_enabled(self.editor.dirty, egui::Button::new("Discard"))
-                        .clicked()
-                    {
-                        self.editor.discard();
-                    }
-                });
-            });
-    }
-}
-pub(super) fn illustration(ui: &mut egui::Ui, kind: &str, color: Color32, size: Vec2) {
-    super::artwork::draw_tinted(ui, kind, size, Some(color));
 }

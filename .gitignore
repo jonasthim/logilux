@@ -6,3 +6,5 @@
 *.log
 
 /.superpowers/
+
+__pycache__/
