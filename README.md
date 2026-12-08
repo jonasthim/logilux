@@ -11,7 +11,7 @@ Native Logilux 0.6 interface shown with synthetic device fixture data.
 ## Available now
 
 - Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation.
-- Local profiles, duplication, JSON import/export, a persistent profile override and editors for every saved assignment type.
+- Local profiles, duplication, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
@@ -55,6 +55,21 @@ sh scripts/install-user.sh
 ```
 
 The installer adds the binary, desktop entry, original icon, license notices and optional user service unit. It does not enable startup, change permissions or apply device settings. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
+
+## Editing profiles
+
+Choose a profile in the title bar or Profiles list to open its editor. If there
+are unsaved changes, choose **Save and switch**, **Discard and switch**, or
+**Keep editing**. Escape keeps the edits. Save and switch waits for confirmation;
+validation errors, revision conflicts and service failures keep the draft open.
+If newer edits arrive during the save, those edits also remain open.
+
+Use **Make active** on Profiles to activate a saved profile. Hardware settings
+still use the separate **Apply to device** action.
+
+![Unsaved profile switching](docs/images/v0.6.1/profile-switch.png)
+
+Profile-switch confirmation with synthetic fixture data.
 
 ## Device settings and microphone effects
 

@@ -21,7 +21,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
-            libxcb-shape0-dev libxcb-xfixes0-dev
+            libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-0 libx11-xcb1 \
+            python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Check formatting
@@ -32,3 +33,19 @@ jobs:
         run: cargo +stable test --locked --all-features
       - name: Compare optimized DSP output against fixtures
         run: cargo +stable test --release --locked --test highpass --test native_limiter
+      - name: Exercise native profile switching with synthetic devices
+        run: |
+          cargo +stable build --release --locked --all-features
+          python3 tests/profile_switch_ui.py
+          LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < target/profile-switch-ui/commands.jsonl
+      - name: Retain native GUI diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-profile-switch-diagnostics
+          path: |
+            target/profile-switch-ui/*.png
+            target/profile-switch-ui/*.log
+            target/profile-switch-ui/*result.json
+          if-no-files-found: ignore
+          retention-days: 7

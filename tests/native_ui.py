@@ -49,7 +49,7 @@ def serve():
     elif op=='SaveMacro':
      m=copy.deepcopy(req['request']['data']['definition']);m['revision']+=1;snapshot['macros']=[m];result={'Snapshot':snapshot}
     elif op=='SaveProfile':
-     profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;snapshot['profiles']=[profile];result={'Snapshot':snapshot}
+     profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op=='StartMicrophone':snapshot['voice'].update(phase='Processing',input='qa_input',output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
@@ -80,13 +80,19 @@ def type_text(value):
 def read_text(path):
  # Tesseract 4 misreads light text on dark pills; normalize contrast and scale.
  normalized=qa/'ocr-input.png'
- subprocess.run(['convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
+ subprocess.run([shutil.which('magick') or 'convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
  return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
 def capture(name):
  subprocess.run(['import','-display',env['DISPLAY'],'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
 try:
- time.sleep(2);assert app.poll() is None
- w=next(w for w in xc.screen().root.query_tree().children if w.get_wm_name()=='Logilux');w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
+ deadline=time.monotonic()+15;w=None
+ while time.monotonic()<deadline:
+  assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
+  w=next((window for window in xc.screen().root.query_tree().children if window.get_wm_name()=='Logilux' and window.get_attributes().map_state==X.IsViewable),None)
+  if w is not None:break
+  time.sleep(.1)
+ assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
+ w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
  assert ('connect your gear' if os.environ.get('QA_MODE')=='empty' else '2 devices detected') in initial,initial
  for line in sys.stdin:
@@ -106,9 +112,19 @@ try:
   if action=='click':
    xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='click_text':
-   capture('click-target.png');tsv=subprocess.check_output(['tesseract',str(qa/'click-target.png'),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
-   found=next(row for row in csv.DictReader(io.StringIO(tsv),delimiter='\t') if row['text']==command['text'])
-   x=int(found['left'])+int(found['width'])//2;y=int(found['top'])+int(found['height'])//2
+   capture('click-target.png');image_path=qa/'click-target.png';scale=1
+   if ' ' in command['text']:
+    scale=2;image_path=qa/'click-normalized.png'
+    subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
+   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+   rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];wanted=command['text'].split();found=None
+   for index in range(len(rows)-len(wanted)+1):
+    group=rows[index:index+len(wanted)]
+    if [r['text'] for r in group]==wanted and len({(r['block_num'],r['par_num'],r['line_num']) for r in group})==1:
+     found=group;break
+   assert found,('Text target missing',command['text'],[r['text'] for r in rows])
+   left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
+   x=(left+right)//(2*scale);y=(top+bottom)//(2*scale)
    xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])
@@ -121,6 +137,10 @@ try:
   elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
   elif action=='devices':
    snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)
+  elif action=='profile_add':
+   added=copy.deepcopy(snapshot['profiles'][0]);added['id']=str(uuid.uuid4());added['name']=command['name'];snapshot['profiles'].append(added);time.sleep(2.5)
+  elif action=='assert_profiles':
+   assert sorted(p['name'] for p in snapshot['profiles'])==sorted(command['names']),snapshot['profiles']
   elif action=='profile_name':
    snapshot['profiles'][0]['name']=command['name'];time.sleep(2.5)
   elif action=='fixture':

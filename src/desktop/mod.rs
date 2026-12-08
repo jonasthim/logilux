@@ -10,6 +10,7 @@ mod macros;
 mod overview;
 mod palette;
 mod presentation;
+mod profile_switch;
 mod profiles;
 mod settings;
 mod shell;
@@ -91,6 +92,7 @@ struct App {
     notice_since: Option<std::time::Instant>,
     notice_key: Option<(String, bool)>,
     close_requested: bool,
+    profile_switch: Option<profile_switch::Transition>,
     palette_open: bool,
     palette_focus: bool,
     palette_query: String,
@@ -154,6 +156,9 @@ impl App {
             }
             match event.result {
                 Err(error) => {
+                    if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                        self.profile_switch_failed(profile, &error);
+                    }
                     if matches!(event.request, Some(Request::StartMicrophone { .. })) {
                         self.mic_start_pending = false;
                     }
@@ -214,6 +219,7 @@ impl App {
                             let snapshot = *snapshot;
                             if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                                 self.editor.acknowledge_save(profile, snapshot);
+                                self.profile_switch_saved(profile);
                                 self.notice = Some(("Profile saved".into(), false));
                             } else if let Some(Request::DeleteProfile { id }) = &event.request {
                                 self.editor.acknowledge_delete(*id, snapshot);
@@ -333,16 +339,6 @@ impl App {
             Err(e) => self.notice = Some((e.to_string(), true)),
         }
     }
-    fn switch_profile(&mut self, id: uuid::Uuid) {
-        if self.editor.dirty {
-            self.notice = Some((
-                "Save or discard your current edits before switching profiles.".into(),
-                true,
-            ));
-        } else {
-            self.editor.select_profile(id);
-        }
-    }
 }
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -356,9 +352,10 @@ impl eframe::App for App {
         {
             self.last_device = Some(d.clone());
         }
-        if ui
-            .ctx()
-            .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
+        if self.profile_switch.is_none()
+            && ui
+                .ctx()
+                .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
         {
             if self.page == Page::Macros {
                 if let Some(definition) = self.macro_draft.clone() {
@@ -371,9 +368,10 @@ impl eframe::App for App {
                 self.save();
             }
         }
-        if ui
-            .ctx()
-            .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K))
+        if self.profile_switch.is_none()
+            && ui
+                .ctx()
+                .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K))
         {
             self.palette_open = !self.palette_open;
             self.palette_focus = true;
@@ -385,7 +383,9 @@ impl eframe::App for App {
         {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.close_requested = true;
+            if self.profile_switch.is_none() {
+                self.close_requested = true;
+            }
         }
         self.topbar(ui);
         self.sidebar(ui);
@@ -440,9 +440,13 @@ impl eframe::App for App {
                     });
             });
         self.toast(ui.ctx());
-        self.dialogs(ui.ctx());
-        self.close_dialog(ui.ctx());
-        self.command_palette(ui.ctx());
+        if self.profile_switch.is_some() {
+            self.profile_switch_dialog(ui.ctx());
+        } else {
+            self.dialogs(ui.ctx());
+            self.close_dialog(ui.ctx());
+            self.command_palette(ui.ctx());
+        }
         if let Some(id) = ui.ctx().memory(|m| m.focused())
             && let Some(r) = ui.ctx().read_response(id)
         {

@@ -6,6 +6,15 @@ The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar
 
 Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart waits for Stop acknowledgement; global Stop cancels a queued restart.
 
+Profile selection in the title bar and Profiles list opens an editor. Selecting
+the same profile keeps its draft. Changing profiles with unsaved edits opens a
+Save and switch / Discard and switch / Keep editing dialog. Keep editing has
+initial focus; Escape or clicking outside keeps the draft. Save and switch waits
+for the exact successful save response. Failures, conflicts, removed destinations
+and edits arriving during a save preserve the editor and show an inline error.
+Save controls and navigation shortcuts are guarded while the dialog is waiting.
+Make active remains the separate activation action. [Dialog screenshot](images/v0.6.1/profile-switch.png).
+
 Device readings and their timestamps change only after an explicit read response. Support labels distinguish verified reads, implemented paths, saved preferences, recognised models and unbuilt features. The catalogue's 150 definitions do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and zone-lighting controls remain available even though they were absent from the older handoff.
 
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
