@@ -1,5 +1,6 @@
 //! Rust audio processing. High-pass and default limiter have captured native comparisons.
 pub mod bluevoice;
+pub mod character;
 mod highpass;
 pub mod native_limiter;
 use crate::error::{Error, Result};
@@ -9,6 +10,8 @@ pub const FREQUENCIES: [f64; 10] = [
 ];
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct VoiceConfig {
+    #[serde(default, skip_serializing_if = "character::CharacterVoice::is_off")]
+    pub character: character::CharacterVoice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blue_voice: Option<bluevoice::BlueVoiceSettings>,
     #[serde(default, skip_serializing_if = "HighPassConfig::is_legacy_default")]
@@ -22,6 +25,7 @@ pub struct VoiceConfig {
 impl Default for VoiceConfig {
     fn default() -> Self {
         Self {
+            character: character::CharacterVoice::Off,
             blue_voice: None,
             high_pass: HighPassConfig::default(),
             eq: [0.; 10],
@@ -33,6 +37,7 @@ impl Default for VoiceConfig {
     }
 }
 pub struct VoiceStream {
+    character: character::CharacterProcessor,
     blue_voice: Option<bluevoice::BlueVoiceStream>,
     high_pass: HighPass,
     equalizer: Equalizer,
@@ -42,6 +47,7 @@ pub struct VoiceStream {
 impl VoiceStream {
     pub fn new(config: &VoiceConfig) -> Result<Self> {
         Ok(Self {
+            character: character::CharacterProcessor::new(config.character),
             blue_voice: config
                 .blue_voice
                 .as_ref()
@@ -76,12 +82,14 @@ impl VoiceStream {
         }
         if let Some(processor) = &mut self.blue_voice {
             processor.process(&mut input)?;
+            self.character.process(&mut input)?;
             return Ok(input.into_iter().flat_map(f32::to_le_bytes).collect());
         }
         self.high_pass.process(&mut input)?;
         let mut output = vec![0.; input.len()];
         self.equalizer.process(&input, &mut output)?;
         self.dynamics.process(&mut output)?;
+        self.character.process(&mut output)?;
         Ok(output.into_iter().flat_map(f32::to_le_bytes).collect())
     }
 }

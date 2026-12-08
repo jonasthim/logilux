@@ -2,6 +2,7 @@ mod artwork;
 mod assignments;
 mod camera;
 mod catalogue;
+mod character_voice;
 mod device_controls;
 mod devices;
 mod graphs;
@@ -57,6 +58,12 @@ enum DeviceTab {
     SoftwareEq,
     Image,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VoicePanel {
+    Equalizer,
+    Cleanup,
+    Character,
+}
 struct App {
     editor: EditorState,
     page: Page,
@@ -86,7 +93,7 @@ struct App {
     audio_volume: u8,
     microphone_selection: String,
     presets_voice: bool,
-    voice_cleanup: bool,
+    voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
     preferences: presentation::Preferences,
@@ -200,6 +207,19 @@ impl App {
                     self.notice = Some((error, true));
                 }
                 Ok(response) => {
+                    if matches!(
+                        event.request,
+                        Some(Request::SaveProfile { .. } | Request::SaveMacro { .. })
+                    ) && !matches!(response, Response::Snapshot(_))
+                    {
+                        let error = "The service returned an unexpected save response. Your edits remain open.";
+                        if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                            self.profile_switch_failed(profile, error);
+                            self.copy_failed(profile);
+                        }
+                        self.notice = Some((error.into(), true));
+                        continue;
+                    }
                     self.connected = true;
                     self.readings
                         .observe(&response, std::time::SystemTime::now());

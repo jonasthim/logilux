@@ -1,3 +1,79 @@
+## Character 0.8.0 integrated acceptance
+
+276 full-feature/209 headless tests,28 optimized DSP checks,10 optimized headless
+character checks, strict Clippy/fmt and 3 opt-in synthetic PipeWire lifecycle
+checks pass. The actual published0.7.0 daemon refused a private schema 5 state
+without changing either saved profile or Giant settings. No personal state used.
+
+The complete native matrix passes221 commands/80 fresh screenshots at both
+window sizes, including errors/disconnect/long names. The 49-command character
+flow passes with 0.8.0; earlier69/56/40 profile/macro/recovery flows pass current
+IPC 6. Readme/home/voice/cleanup/character images are refreshed, authored0.8.0 notes
+and 399 dependency notices retained. Packaging contracts/Actionlint/Python checks
+pass. Independent review and its single regression-tested fix pass are complete;
+final CI and release downloads remain to verify.
+
+Ubuntu OCR casing on Off is handled by an explicit exact-word case-fold option
+for that selector only. Three helper regressions and the full 49-command character
+flow pass; saved values and operation-count checks remain exact.
+
+## Requested character voices — real virtual output verified
+
+The actual PipeWire route passes for Off and Giant: a synthetic 1kHz input stays
+at 1kHz with Off and produces the expected 667.42 Hz component with Giant. Both
+one-second captures contain192000 finite/bounded bytes. The shifted bin magnitude
+was0.24201 versus0.00042 at the original frequency; Stop removed source/FIFO and
+the default input remained unchanged. This is synthetic routing acceptance,
+with physical microphone speech quality still open.
+
+Version advanced 0.8.0 and authored prerelease notes are staged. Remaining final
+work is broad UI/lifecycle/package acceptance and one fresh whole-branch review.
+The save-integrity predecessor is merged1205bbe with main CI green; local and
+remote feature branches were removed while character work stayed intact.
+
+## Requested character voices — native controls verified
+
+Added the Character tab within the existing Microphone page, retaining the
+handoff design and explicit Off/Processing/Save/Restart behavior. Compact choices
+and the pitch-delay note fit940x640. The 49-command native sequence verifies all
+presets, saved payloads, unchanged cleanup, three explicit starts/stops, live
+restart and no automatic hardware Apply/macro playback. Current IPC 6 also passes
+profile-switch69, macro56 and recovery40 sequences. A controller test preserves
+bypass and cleanup while marking saved live changes for explicit restart.
+
+Native screenshots and docs are updated. CI adds desktop/headless/optimized
+character coverage and caches Ubuntu 24 builds separately from release Ubuntu 22,
+retaining successful compilation before GUI checks. Actual virtual-route audio
+and release acceptance remain next; the 1.0 loop is still active.
+
+## Requested character voices — chain and persistence
+
+Character effects now process the actual VoiceStream after either existing
+cleanup path. Full-chain tone tests verify shifted output; global bypass keeps
+exact PCM bytes. The typed choice survives real SQLite reopen/export/import and
+socket save/duplicate/import/reopen. Unknown values reject without overwriting
+saved profiles; Off stays omitted from default JSON. Schema/database 5 and IPC 6
+use existing version guards, without new migration machinery.
+
+The two save-review defensive minors are fixed with observed failing regressions:
+ambiguous saved IDs cannot confirm a save, and unexpected successful response
+variants preserve drafts and unlock retry. 273 full-feature/209 headless tests and
+28 optimized character/HP/limiter fixtures pass. UI and actual virtual-route
+acceptance follow; the 1.0 readiness ledger remains open.
+
+## Requested character voices — DSP checkpoint
+
+Implemented standalone Off, Giant, Chipmunk, Robot and Radio processing in Rust.
+Eight tests verify audible pitch changes, sidebands/filtering, arbitrary reads,
+finite bounds, silence and transactional invalid PCM. An optimized/headless
+sparse transient exposed dependency feature-dependent phase math; explicit std
+math corrected the zero-bin NaN rather than hiding invalid output. The same
+regression passes in desktop and optimized headless builds. Actual adapter timing
+is faster than real time on this host; nominal pitch buffering adds21.3 ms.
+The [acceptance note](research/2026-12-08-character-voice-acceptance.md) records
+measurements and remaining integration/UI work. Full tests and strict Clippy
+pass; license notices cover399 crates. No character availability claim yet.
+
 ## 1.0 quality loop — review save races corrected
 
 The single independent branch review reproduced two Important races. Discard

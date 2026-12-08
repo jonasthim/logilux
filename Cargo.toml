@@ -1,6 +1,6 @@
 [package]
 name = "logilux"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Native Rust Logitech device configuration for Linux"
@@ -17,6 +17,10 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 libc = "0.2"
+pitch_shift = "=2.1.0"
+# Ensure pitch_shift uses standard f32 phase math even in headless builds:
+# the no_std approximation produces NaN for silent FFT bins.
+num-complex = { version = "=0.4.6", default-features = false, features = ["std"] }
 eframe = { version = "0.38.0", optional = true, default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "clipboard"] }
 
 egui_extras = { version = "0.38.0", optional = true, default-features = false, features = ["svg"] }

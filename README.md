@@ -4,27 +4,28 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/v0.6.0/home.png)
+![Logilux device view](docs/images/v0.8.0/home.png)
 
-Native Logilux 0.6 interface shown with synthetic device fixture data.
+Native Logilux 0.8 interface shown with synthetic device fixture data.
 
 ## Available now
 
 - Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
-- Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
+- Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
+- Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - StreamCam image controls using the actual V4L2 ranges and modes.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-![Logilux voice controls](docs/images/v0.6.0/voice.png)
+![Logilux voice controls](docs/images/v0.8.0/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
 
-![Logilux signal cleanup controls](docs/images/v0.6.0/cleanup.png)
+![Logilux signal cleanup controls](docs/images/v0.8.0/cleanup.png)
 
 Signal cleanup controls with synthetic fixture data.
 
@@ -107,7 +108,18 @@ Report preview with synthetic fixture data.
 
 Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active.
+On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart currently recreates the virtual input; a calling app may need to select Logilux Microphone again.
+
+On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
+**Radio**. Character effects preserve your cleanup settings and use the same
+Save/Start/Restart workflow. Off is the default; Processing bypass also bypasses
+characters. Giant/Chipmunk shift pitch down/up seven semitones and add about22 ms
+of processing delay. Robot gives a metallic tone; Radio narrows and saturates the
+voice band. These original Logilux effects extend the existing Rust microphone processing.
+
+![Character voice presets](docs/images/v0.8.0/character-voices.png)
+
+Character controls shown with synthetic fixture data.
 
 Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, in addition to audio-server/device latency. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
 
@@ -124,7 +136,7 @@ Macro playback requires access to `/dev/uinput`. Physical recording, hardware tr
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Logilux 0.5.0 uses database/profile schema4 and IPC5. Legacy profile schemas1/2/3 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database/profile schema 5 and IPC 6. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

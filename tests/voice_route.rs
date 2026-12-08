@@ -245,150 +245,190 @@ impl Drop for Resources {
 #[test]
 #[ignore = "requires running PipeWire; captures synthetic null-sink audio only"]
 fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
-    let previous = pactl(&["get-default-source"]);
-    let unique = uuid::Uuid::new_v4().simple().to_string();
-    let name = format!("logilux_synthetic_{unique}");
-    let module = pactl(&[
-        "load-module",
-        "module-null-sink",
-        &format!("sink_name={name}"),
-        "rate=48000",
-        "channels=1",
-        "channel_map=mono",
-        "sink_properties=priority.session=0",
-    ]);
-    let mut resources = Resources {
-        module,
-        children: vec![],
-    };
-    let t = tempfile::Builder::new()
-        .permissions({
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::Permissions::from_mode(0o700)
-        })
-        .tempdir()
-        .unwrap();
-    let source = format!("{name}.monitor");
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !logilux::audio::sources()
-        .unwrap()
-        .iter()
-        .any(|s| s.name == source)
-    {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let config = VoiceConfig {
-        blue_voice: Some(logilux::dsp::bluevoice::presets()[0].settings.clone()),
-        high_pass: logilux::dsp::HighPassConfig {
-            enabled: true,
-            cutoff_hz: 70.,
-        },
-        ..Default::default()
-    };
-    let job = VoiceJob::start(t.path(), &source, &config).unwrap();
-    let output = job.status().output;
-    let mut record = Command::new("pw-cat")
-        .args([
-            "--record",
-            "--raw",
-            "--rate",
-            "48000",
-            "--channels",
-            "1",
-            "--format",
-            "f32",
-            "--sample-count",
-            "24000",
-            "--target",
-            &output,
-            "-",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut reader = record.stdout.take().unwrap();
-    let mut play = Command::new("pw-cat")
-        .args([
-            "--playback",
-            "--raw",
-            "--rate",
-            "48000",
-            "--channels",
-            "1",
-            "--format",
-            "f32",
-            "--target",
-            &name,
-            "-",
-        ])
-        .stdin(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut writer = play.stdin.take().unwrap();
-    resources.children.extend([record, play]);
-    let send = std::thread::spawn(move || {
-        let block: Vec<u8> = (0..48000 * 3)
-            .flat_map(|i| {
-                (0.8f32 * (i as f32 * std::f32::consts::TAU * 1000. / 48000.).sin()).to_le_bytes()
+    for (character, expected_hz) in [
+        (logilux::dsp::character::CharacterVoice::Off, 1000.),
+        (logilux::dsp::character::CharacterVoice::Giant, 667.4199),
+    ] {
+        let previous = pactl(&["get-default-source"]);
+        let unique = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("logilux_synthetic_{unique}");
+        let module = pactl(&[
+            "load-module",
+            "module-null-sink",
+            &format!("sink_name={name}"),
+            "rate=48000",
+            "channels=1",
+            "channel_map=mono",
+            "sink_properties=priority.session=0",
+        ]);
+        let mut resources = Resources {
+            module,
+            children: vec![],
+        };
+        let t = tempfile::Builder::new()
+            .permissions({
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::Permissions::from_mode(0o700)
             })
-            .collect();
-        let _ = writer.write_all(&block);
-    });
-    let receive = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).unwrap();
-        bytes
-    });
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while !resources.children[0].try_wait().unwrap().is_some() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let _ = resources.children[0].kill();
-    let _ = resources.children[0].wait();
-    let bytes = receive.join().unwrap();
-    let live = job.status();
-    let finished = job.stop();
-    for child in &mut resources.children {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    send.join().unwrap();
-    assert!(live.frames > 0, "{live:?}");
-    assert!(finished.error.is_none(), "{finished:?}");
-    assert!(bytes.len() >= 4096, "Only {} captured bytes", bytes.len());
-    let samples: Vec<_> = bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect();
-    assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
-    assert!(
-        samples.iter().any(|v| v.abs() > 0.01),
-        "No synthetic audio reached exported microphone"
-    );
-    assert!(
-        !logilux::audio::sources()
+            .tempdir()
+            .unwrap();
+        let source = format!("{name}.monitor");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !logilux::audio::sources()
             .unwrap()
             .iter()
-            .any(|s| s.name == output),
-        "Exported source leaked"
-    );
-    assert!(
-        std::fs::read_dir(t.path()).unwrap().next().is_none(),
-        "FIFO leaked"
-    );
-    assert_eq!(
-        pactl(&["get-default-source"]),
-        previous,
-        "Default microphone changed"
-    );
-    println!(
-        "Synthetic route passed: {} bytes, {} processed frames; resources removed.",
-        bytes.len(),
-        live.frames
-    );
+            .any(|s| s.name == source)
+        {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let config = VoiceConfig {
+            character,
+            blue_voice: Some(logilux::dsp::bluevoice::presets()[0].settings.clone()),
+            high_pass: logilux::dsp::HighPassConfig {
+                enabled: true,
+                cutoff_hz: 70.,
+            },
+            ..Default::default()
+        };
+        let job = VoiceJob::start(t.path(), &source, &config).unwrap();
+        let output = job.status().output;
+        let mut record = Command::new("pw-cat")
+            .args([
+                "--record",
+                "--raw",
+                "--rate",
+                "48000",
+                "--channels",
+                "1",
+                "--format",
+                "f32",
+                "--sample-count",
+                "48000",
+                "--target",
+                &output,
+                "-",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut reader = record.stdout.take().unwrap();
+        let mut play = Command::new("pw-cat")
+            .args([
+                "--playback",
+                "--raw",
+                "--rate",
+                "48000",
+                "--channels",
+                "1",
+                "--format",
+                "f32",
+                "--target",
+                &name,
+                "-",
+            ])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut writer = play.stdin.take().unwrap();
+        resources.children.extend([record, play]);
+        let send = std::thread::spawn(move || {
+            let block: Vec<u8> = (0..48000 * 3)
+                .flat_map(|i| {
+                    (0.8f32 * (i as f32 * std::f32::consts::TAU * 1000. / 48000.).sin())
+                        .to_le_bytes()
+                })
+                .collect();
+            let _ = writer.write_all(&block);
+        });
+        let receive = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes).unwrap();
+            bytes
+        });
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !resources.children[0].try_wait().unwrap().is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = resources.children[0].kill();
+        let _ = resources.children[0].wait();
+        let bytes = receive.join().unwrap();
+        let live = job.status();
+        let finished = job.stop();
+        for child in &mut resources.children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        send.join().unwrap();
+        assert!(live.frames > 0, "{live:?}");
+        assert!(finished.error.is_none(), "{finished:?}");
+        assert!(
+            bytes.len() >= 48000 * 4,
+            "Only {} captured bytes",
+            bytes.len()
+        );
+        let samples: Vec<_> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+        assert!(
+            samples.iter().any(|v| v.abs() > 0.01),
+            "No synthetic audio reached exported microphone"
+        );
+        let steady = &samples[samples.len() - 24000..];
+        let magnitude = |hz: f64| {
+            let (real, imag) = steady
+                .iter()
+                .enumerate()
+                .fold((0., 0.), |(r, im), (i, sample)| {
+                    let phase = std::f64::consts::TAU * hz * i as f64 / 48000.;
+                    (
+                        r + f64::from(*sample) * phase.cos(),
+                        im + f64::from(*sample) * phase.sin(),
+                    )
+                });
+            real.hypot(imag) / steady.len() as f64
+        };
+        let expected_magnitude = magnitude(expected_hz);
+        assert!(
+            expected_magnitude > 0.003,
+            "{character:?}: missing {expected_hz}Hz in actual virtual microphone ({expected_magnitude})"
+        );
+        if character == logilux::dsp::character::CharacterVoice::Giant {
+            assert!(
+                expected_magnitude > magnitude(1000.) * 4.,
+                "unshifted input dominates the virtual microphone"
+            );
+        }
+        println!(
+            "Actual virtual route {character:?}: {expected_hz:.2}Hz magnitude={expected_magnitude:.5}, original1000Hz={:.5}",
+            magnitude(1000.)
+        );
+        assert!(
+            !logilux::audio::sources()
+                .unwrap()
+                .iter()
+                .any(|s| s.name == output),
+            "Exported source leaked"
+        );
+        assert!(
+            std::fs::read_dir(t.path()).unwrap().next().is_none(),
+            "FIFO leaked"
+        );
+        assert_eq!(
+            pactl(&["get-default-source"]),
+            previous,
+            "Default microphone changed"
+        );
+        println!(
+            "Synthetic route passed: {} bytes, {} processed frames; resources removed.",
+            bytes.len(),
+            live.frames
+        );
+    }
 }

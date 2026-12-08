@@ -246,3 +246,32 @@ fn a_clean_restored_editor_adopts_the_actual_confirmed_save() {
     assert_eq!(editor.draft, Some(saved));
     assert!(!editor.dirty);
 }
+
+#[test]
+fn duplicate_saved_profile_ids_cannot_confirm_or_replace_edits() {
+    for different_body in [false, true] {
+        let mut submitted = Profile::new("Current edits").unwrap();
+        submitted.revision = 1;
+        let mut exact = submitted.clone();
+        exact.revision = 2;
+        let mut first = exact.clone();
+        if different_body {
+            first.name = "Changed body".into();
+        }
+        let mut editor = EditorState {
+            draft: Some(submitted.clone()),
+            dirty: true,
+            ..Default::default()
+        };
+        let confirmed = editor.acknowledge_save(
+            &submitted,
+            Snapshot {
+                profiles: vec![first, exact],
+                ..Default::default()
+            },
+        );
+        assert!(!confirmed);
+        assert_eq!(editor.draft, Some(submitted));
+        assert!(editor.dirty);
+    }
+}

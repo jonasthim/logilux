@@ -1,6 +1,6 @@
 # Native desktop design
 
-Logilux 0.6 implements the project owner's supplied [design handoff](superpowers/specs/2026-12-07-design-handoff.md) in Rust/egui. The earlier slate/cyan prototype is superseded.
+The native Rust desktop follows the project owner's supplied [design handoff](superpowers/specs/2026-12-07-design-handoff.md) in Rust/egui. The earlier slate/cyan prototype is superseded.
 
 The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar, 68 px global rail and 232 px device pane stay fixed while content panes scroll. Profiles and macros use a 300 px list pane. The theme uses near-black chrome, layered dark cards and a lime accent. Inter and JetBrains Mono fonts, original device SVGs and icons are bundled; runtime loading does not require a CDN.
 
@@ -56,3 +56,35 @@ confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Clean
 shortcuts do not write. The existing controls and layout are retained; native
 checks cover held acknowledgements and edits made while saving. See the
 [save-integrity acceptance](research/2026-12-08-save-integrity-acceptance.md).
+
+## Character voice control design
+
+Keep the supplied handoff's existing near-black/lime palette, Inter UI type and
+JetBrains Mono for latency values. Add Character beside Equalizer and Signal
+cleanup inside Microphone. The input/Start/Stop strip remains above the panels;
+characters use the full content width so940x640 does not gain another sidebar.
+
+```text
+Microphone   [Equalizer] [Signal cleanup] [Character]
+[Processing] [Input]                  [Start] [Stop]
+
+Character voice
+[Off / Natural voice, existing cleanup stays]
+[Giant / Lower pitch]  [Chipmunk / Higher]
+[Robot / Metallic]     [Radio / Narrow voice band]
+Save and restart to hear the selected voice.
+```
+
+Left-align names and short sound descriptions, with restrained selected-state
+accent and visible keyboard focus. Use current card/spacing tokens and compact
+rows, without new imagery or animation. Show extra delay on pitch presets so
+users can choose knowingly. Controls change the existing draft; saved changes
+use the existing restart workflow and global Processing bypass.
+
+Character native acceptance covers all choices, persisted payloads, unchanged
+cleanup/bypass, explicit restarts and global Stop. Selecting a factory voice
+preset through Ctrl K leaves Character for Equalizer, where its preset row is
+visible; navigation itself does not change settings or start audio. The pitch-delay note stays
+above the choices at 940x640. [Wide controls](images/v0.8.0/character-voices.png),
+[minimum-size controls](images/v0.8.0/character-voices-940.png), and
+[explicit restart state](images/v0.8.0/character-restart.png) use synthetic fixtures.

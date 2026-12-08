@@ -15,7 +15,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='ui-state-',dir=qa));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
-profile={'schema_version':4,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
+profile={'schema_version':5,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
 settings={'dpi':[400,800,1600,3200],'active_dpi':1,'report_rate':1000,'lighting':{'effect':'Static','color':[210,246,90],'brightness':100,'period_ms':3000},'headset':{'sidetone':40,'sleep_minutes':15,'volume':70,'microphone_gain':70,'microphone_muted':False},'eq':[0.]*10,'onboard_eq':[0]*5,'camera':{},'voice':{'blue_voice':next(p['settings'] for p in json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text()) if p['name']=='Broadcaster 1'),'high_pass':{'enabled':False,'cutoff_hz':60.},'eq':[0.]*10,'gate_db':-48.,'threshold_db':-18.,'ratio':3.,'bypass':False}}
 models=json.loads((root/'data/device-catalog.json').read_text())['models']
 def device(usb,kind,name):
@@ -42,7 +42,7 @@ def serve():
     req=json.loads(line);op=req['request']['op'];requests.append(op)
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
-     c.sendall(json.dumps({'version':5,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
+     c.sendall(json.dumps({'version':6,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(snapshot['profiles'][0])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
@@ -51,14 +51,14 @@ def serve():
     elif op=='SaveMacro':
      m=copy.deepcopy(req['request']['data']['definition']);old=next((x for x in snapshot['macros'] if x['id']==m['id']),None)
      if (old is not None and old['revision']!=m['revision']) or (old is None and m['revision']!=0):
-      c.sendall(json.dumps({'version':5,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
+      c.sendall(json.dumps({'version':6,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op=='StartMicrophone':snapshot['voice'].update(phase='Processing',input='qa_input',output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
-    c.sendall(json.dumps({'version':5,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+    c.sendall(json.dumps({'version':6,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
 thread=threading.Thread(target=serve);thread.start()
 xvfb=subprocess.Popen(['Xvfb','-displayfd','1','-screen','0','1280x900x24','-nolisten','tcp'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);number=xvfb.stdout.readline().strip();assert number.isdigit()
@@ -126,6 +126,13 @@ try:
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
    continue
+  if action=='assert_character':
+   actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
+   assert actual.get('character','off')==command['value'],actual
+   assert actual['blue_voice']==settings['voice']['blue_voice'],actual
+   assert actual['bypass'] is False and actual['eq']==[0.]*10
+   assert actual['gate_db']==-48. and actual['threshold_db']==-18. and actual['ratio']==3.
+   continue
   if action=='assert_clipboard_profile':
    data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False
    assert data['id'] not in [p['id'] for p in snapshot['profiles']];continue
@@ -147,7 +154,7 @@ try:
     scale=2;image_path=qa/'click-normalized.png'
     subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
    tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
-   rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'])
+   rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
    x=(left+right)//(2*scale);y=(top+bottom)//(2*scale)

@@ -25,14 +25,41 @@ jobs:
             python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Identify toolchain for build cache
+        id: rust
+        run: echo "version=$(rustc +stable --version | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+            target/release
+          key: linux-ci-ubuntu24-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-ci-ubuntu24-v1-${{ steps.rust.outputs.version }}-
       - name: Check formatting
         run: cargo +stable fmt --all --check
       - name: Run Clippy
         run: cargo +stable clippy --locked --all-targets --all-features -- -D warnings
       - name: Run tests
         run: cargo +stable test --locked --all-features
+      - name: Run headless tests
+        run: cargo +stable test --locked --no-default-features
       - name: Compare optimized DSP output against fixtures
-        run: cargo +stable test --release --locked --test highpass --test native_limiter
+        run: cargo +stable test --release --locked --test highpass --test native_limiter --test character
+      - name: Verify optimized headless character processing
+        run: cargo +stable test --release --locked --no-default-features --test character
+      - name: Retain successful build cache before GUI checks
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+            target/release
+          key: linux-ci-ubuntu24-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - name: Exercise native profile switching with synthetic devices
         run: |
           cargo +stable build --release --locked --all-features
@@ -47,6 +74,10 @@ jobs:
         run: |
           python3 tests/save_integrity_ui.py
           LOGILUX_UI_OUT="$PWD/target/save-integrity-ui" python3 tests/native_ui.py < target/save-integrity-ui/commands.jsonl
+      - name: Exercise character voice selection and explicit microphone restart
+        run: |
+          python3 tests/character_voice_ui.py
+          LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
       - name: Retain native GUI diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -62,5 +93,8 @@ jobs:
             target/save-integrity-ui/*.png
             target/save-integrity-ui/*.log
             target/save-integrity-ui/*result.json
+            target/character-voice-ui/*.png
+            target/character-voice-ui/*.log
+            target/character-voice-ui/*result.json
           if-no-files-found: ignore
           retention-days: 7

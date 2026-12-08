@@ -516,4 +516,33 @@ mod tests {
         assert!(app.profile_switch.is_none());
         assert!(requests.try_recv().is_err());
     }
+    #[test]
+    fn unexpected_successful_save_response_unlocks_switch_retry_without_losing_edits() {
+        let (mut app, requests, events, _dir, target) = fixture();
+        edit(&mut app);
+        app.switch_profile(target);
+        app.resolve_profile_switch(Choice::Save);
+        let profile = submitted(&requests);
+        events
+            .send(worker::Event {
+                request: Some(Request::SaveProfile {
+                    expected_revision: profile.revision,
+                    profile: profile.clone(),
+                }),
+                result: Ok(Response::Message("Saved".into())),
+            })
+            .unwrap();
+        app.receive();
+        let transition = app.profile_switch.as_ref().unwrap();
+        assert!(transition.submitted.is_none());
+        assert!(transition.error.is_some());
+        assert_eq!(app.editor.draft, Some(profile));
+        assert!(app.editor.dirty && app.notice.as_ref().unwrap().1);
+        assert!(requests.try_recv().is_err());
+        app.resolve_profile_switch(Choice::Save);
+        assert!(matches!(
+            requests.try_recv().unwrap(),
+            Request::SaveProfile { .. }
+        ));
+    }
 }

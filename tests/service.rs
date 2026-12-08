@@ -160,7 +160,7 @@ fn multiple_large_profiles_remain_loadable_through_the_socket() {
 }
 
 #[test]
-fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_fail() {
+fn voice_settings_survive_socket_save_duplicate_import_and_reopen_while_old_writers_fail() {
     let _fixture = SERVICE_FIXTURES.lock().unwrap();
     use logilux::{
         model::DeviceSettings,
@@ -180,6 +180,7 @@ fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_f
         serde_json::json!({"enabled": true, "cutoff_hz": 135.});
     let blue = serde_json::to_value(&logilux::dsp::bluevoice::presets()[0].settings).unwrap();
     json["devices"]["headset"]["voice"]["blue_voice"] = blue.clone();
+    json["devices"]["headset"]["voice"]["character"] = "robot".into();
     let profile: Profile = serde_json::from_value(json).unwrap();
     let id = profile.id;
     let expected = serde_json::json!({"enabled": true, "cutoff_hz": 135.});
@@ -224,13 +225,13 @@ fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_f
                 .unwrap();
             ids.push(import_id);
         }
-        // Simulate v0.2.0 saving a profile that has no high_pass field.
+        // Simulate v0.7.0 saving a profile that has no character field.
         let Response::Snapshot(before) = client.request(Request::Snapshot).unwrap() else {
             panic!("snapshot");
         };
         let current = before.profiles.iter().find(|p| p.id == id).unwrap();
         let mut stale = serde_json::to_value(WireRequest {
-            version: 3,
+            version: 5,
             id: 8,
             request: Request::SaveProfile {
                 profile: current.clone(),
@@ -241,7 +242,7 @@ fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_f
         stale["request"]["data"]["profile"]["devices"]["headset"]["voice"]
             .as_object_mut()
             .unwrap()
-            .remove("high_pass");
+            .remove("character");
         let mut stream = UnixStream::connect(t.path().join("service.sock")).unwrap();
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(3)))
@@ -259,6 +260,10 @@ fn highpass_survives_socket_save_duplicate_import_and_reopen_while_old_writers_f
         assert!(response.result.is_err(), "old writer was accepted");
         for id in &ids {
             let p = after.profiles.iter().find(|p| p.id == *id).unwrap();
+            assert_eq!(
+                serde_json::to_value(p).unwrap()["devices"]["headset"]["voice"]["character"],
+                "robot"
+            );
             assert_eq!(
                 serde_json::to_value(p).unwrap()["devices"]["headset"]["voice"]["blue_voice"],
                 blue

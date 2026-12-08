@@ -4,6 +4,11 @@ from native_text import find_text
 def row(text,line='1'):
     return {'text':text,'block_num':'1','par_num':'1','line_num':line}
 class TextTargets(unittest.TestCase):
+    def test_explicit_case_insensitive_off_still_requires_exact_word(self):
+        rows=[row('off')]
+        self.assertEqual(find_text(rows,'Off',ignore_case=True),rows)
+        self.assertIsNone(find_text([row('offset')],'Off',ignore_case=True))
+        self.assertIsNone(find_text(rows,'Off'))
     def test_split_and_ci_merged_button_words_match(self):
         split=[row('Save'),row('edited'),row('copy')]
         merged=[row(' Saveeditedcopy')]
