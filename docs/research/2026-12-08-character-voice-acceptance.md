@@ -5,8 +5,7 @@
 The requested character processor has Off, Giant(-7 semitones), Chipmunk(+7),
 Robot(70 Hz ring modulation with retained carrier) and Radio(two-pole300 Hz
 high-pass/two-pole3200 Hz low-pass plus saturation). Pitch uses pinned MIT
-[pitch_shift2.1.0](https://docs.rs/pitch_shift/2.1.0/); effects are not vendor or
-person-identity models. This section verifies the standalone processor; live
+[pitch_shift 2.1.0](https://docs.rs/pitch_shift/2.1.0/); the presets use original Logilux effects. This section verifies the standalone processor; live
 integration, persistence and UI acceptance must follow before availability claims.
 
 Eight tests cover exact Off bits (including signed zero/headroom), silence,
@@ -26,17 +25,17 @@ Headless DSP must remain an explicit CI gate, alongside desktop validation.
 
 ## Optimized adapter measurement
 
-The actual application adapter processed2 seconds of mono48k/220Hz synthetic PCM
-in approximately17/18 ms for Giant/Chipmunk,0.8 ms for Robot and1.2 ms for Radio on
+The actual application adapter processed 2 seconds of mono 48k/220 Hz synthetic PCM
+in approximately17/18 ms for Giant/Chipmunk,0.8 ms for Robot and 1.2 ms for Radio on
 this development host. Off took30 microseconds. The steady shifted tone measured
-147/330 positive crossings per second, consistent with146.83/329.63Hz targets.
+147/330 positive crossings per second, consistent with 146.83/329.63 Hz targets.
 These are local CPU/algorithm measurements, not end-to-end microphone latency or
 speech quality evidence.
 
 The pitch adapter queues128 samples in addition to the library's896-sample
-algorithmic latency: nominal1024 samples/21.33ms. With an isolated impulse after
-silence, Giant/Chipmunk peak offsets were1079/1033 samples (22.5/21.5ms), with
-energy above1e-5 through1866/1887 samples. Spectral processing spreads transients;
+algorithmic latency: nominal1024 samples/21.33 ms. With an isolated impulse after
+silence, Giant/Chipmunk peak offsets were1079/1033 samples (22.5/21.5 ms), with
+energy above1e-5 through 1866/1887 samples. Spectral processing spreads transients;
 these peaks are not a universal delay guarantee. Robot adds no block buffering;
 Radio's measured peak offset was1 sample with a decaying filter tail.
 
@@ -47,22 +46,22 @@ Existing cleanup/server/device latency is additional. Off adds no stage delay.
 ## Current validation
 
 All eight character tests pass in desktop, headless and optimized headless builds.
-The full Rust suite and strict Clippy pass. Dependency notices cover399 resolved
+The full Rust suite and strict Clippy pass. Dependency notices cover 399 resolved
 crates, including all four newly resolved packages. The live chain and UI have
 not yet been wired at this checkpoint.
 
 ## Live-chain and persistence boundary
 
 The full VoiceStream now applies character processing after either existing
-cleanup path, unless global bypass is enabled. A 220Hz tone shifts to the
+cleanup path, unless global bypass is enabled. A 220 Hz tone shifts to the
 expected Giant range through both paths with arbitrary reads and unchanged PCM
 length. Global bypass retains exact bytes, including signed zero and headroom.
 
 The typed character choice defaults Off and is omitted from default JSON. Real
 SQLite save/reopen/export/import and two real private service lifetimes preserve
 the choice, including duplication and import through IPC. Unknown character
-values reject without changing existing saved profiles. Schema/database5 and
-IPC6 prevent older writers dropping the setting; only existing generic version
+values reject without changing existing saved profiles. Schema/database 5 and
+IPC 6 prevent older writers dropping the setting; only existing generic version
 guards changed, with no new compatibility migration machinery. The near-limit
 legacy profile round trips continue to pass.
 
@@ -71,7 +70,7 @@ saved IDs no longer confirm/adopt an altered body, and wrong successful response
 variants release switch/copy waiting state as an error without exporting unrelated
 data or claiming save success. Four focused regressions pass after observed RED.
 
-273 full-feature/209 headless Rust tests and28 optimized character/HP/limiter
+273 full-feature/209 headless Rust tests and 28 optimized character/HP/limiter
 checks pass. Native fixtures are updated to the current wire version. Character
 UI and actual virtual microphone signal acceptance remain the next tasks.
 
@@ -82,11 +81,11 @@ is explicit/default. Preset cards change only the draft; the global Processing
 bypass remains in place. A controller test verifies save/restart state while
 preserving all other cleanup fields and bypass. No automatic apply/capture.
 
-The46-command isolated native sequence selects every preset, saves Off back to
+The 46-command isolated native sequence selects every preset, saves Off back to
 its omitted representation, verifies stored settings/unchanged cleanup, captures
-both1280x800/940x640, starts explicitly, saves live changes, and restarts/stops
-explicitly. Exactly5 profile saves,3 starts and3 stops; no hardware Apply or macro
-playback. All profile-switch69/macro56/recovery40 sequences pass on current IPC6.
+both 1280x800/940x640, starts explicitly, saves live changes, and restarts/stops
+explicitly. Exactly5 profile saves,3 starts and 3 stops; no hardware Apply or macro
+playback. All profile-switch69/macro56/recovery40 sequences pass on current IPC 6.
 Primary Start and global Stop use inspected coordinates; Restart uses the exact
 button word because OCR truncated its suffix. Assertions retain exact request
 counts, saved payload and final Stopped status.
@@ -94,5 +93,46 @@ counts, saved payload and final Stopped status.
 The latency note was moved above compact cards so it remains visible at minimum
 size. Screenshots are synthetic. Actual PipeWire routing acceptance follows.
 Rust CI also exercises headless and optimized headless character processing;
-Ubuntu24 build caching is separate from the Ubuntu22 release baseline and retains
+Ubuntu 24 build caching is separate from the Ubuntu 22 release baseline and retains
 successful compilation before GUI checks. Cache hits never skip acceptance.
+
+## Actual PipeWire output
+
+The opt-in route check now runs Off and Giant through a private synthetic null
+sink and the actual virtual microphone. Each capture contains192000 bytes
+(48000 mono float frames). Off's1kHz bin magnitude was0.40000. Giant's expected
+667.42 Hz bin magnitude was0.24201 while the original1kHz bin was0.00042. Both
+captures were finite/bounded; Stop removed the exported source and FIFO, and the
+default microphone stayed unchanged. This establishes synthetic route behavior,
+not physical microphone speech-quality acceptance.
+
+```sh
+cargo test --release --locked --test voice_route synthetic_pcm_reaches -- --ignored --nocapture --test-threads=1
+```
+
+The other opt-in crash/restart and profile-deletion lifecycle checks remain part
+of final acceptance. The tests capture only their explicitly selected synthetic
+monitor and processed virtual output. No physical input is recorded.
+
+## Integrated0.8.0 acceptance
+
+274 full-feature and 209 headless Rust tests pass.28 optimized character/HP/limiter
+checks and 10 optimized headless character tests pass; strict Clippy/fmt pass.
+All 3 opt-in PipeWire lifecycle checks pass, including daemon crash/recovery and
+profile-deletion stop. The 0.8.0 route captures again confirm Off 1kHz and Giant
+667.42 Hz (shifted magnitude0.25387 versus0.00045 at 1kHz), cleanup and unchanged
+input. Values vary slightly with captured phase; the spectral ratio assertions
+use measured audio rather than fixture statuses.
+
+The full native matrix passes221 commands and 80 fresh screenshots across current
+pages, error/disconnect/long-name states and both window sizes. The 46-command
+character flow passes again with the 0.8.0 binary. Versioned screenshots are
+refreshed. Earlier69/56/40 profile/macro/recovery sequences passed current code
+and IPC 6. All UI inventory is synthetic; no physical input or setters are used.
+
+The actual published0.7.0 daemon was also run against a stopped, private schema 5
+state containing ordinary and Giant profiles. It refused the newer database;
+SQL rows and schema version stayed unchanged. This tests old-writer protection
+without opening or changing personal state. Packaging contracts, Actionlint,
+Python syntax and 399-crate notice regeneration pass. Final independent review,
+GitHub CI and public release-asset verification remain before publication.

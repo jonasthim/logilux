@@ -100,8 +100,10 @@ python3 tests/character_voice_ui.py
 LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
 ```
 
-Rust CI caches build artifacts by Ubuntu24/toolchain/Cargo.lock and saves
-successful compilation before GUI acceptance, so a failed GUI fixture does not
+Rust CI caches build artifacts by Ubuntu 24/toolchain/Cargo.lock and saves
+successful compilation before GUI acceptance, with a same-toolchain/distro
+fallback for older dependency caches. Locked builds revalidate changed
+dependencies and source; a failed GUI fixture does not
 force another cold dependency build. Release packaging retains a separate
-Ubuntu22 cache to preserve its glibc2.35 baseline. Tests and actual native flows
+Ubuntu 22 cache to preserve its glibc 2.35 baseline. Tests and actual native flows
 still run for each revision; cache reuse does not skip acceptance.

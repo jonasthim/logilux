@@ -87,12 +87,13 @@ jobs:
             target/debug
             target/release
           key: linux-release-ubuntu22-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-release-ubuntu22-${{ steps.rust.outputs.version }}-
       - name: Check, test and build
         run: |
           cargo +stable fmt --all --check
           cargo +stable clippy --locked --all-targets --all-features -- -D warnings
           cargo +stable test --locked --all-features
-          cargo +stable test --release --locked --test highpass --test native_limiter
+          cargo +stable test --release --locked --test highpass --test native_limiter --test character
           cargo +stable build --release --locked --all-features
           python3 tests/release_packaging.py
       - name: Retain successful build cache before package checks

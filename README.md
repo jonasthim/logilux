@@ -4,27 +4,28 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/v0.6.0/home.png)
+![Logilux device view](docs/images/v0.8.0/home.png)
 
-Native Logilux 0.6 interface shown with synthetic device fixture data.
+Native Logilux 0.8 interface shown with synthetic device fixture data.
 
 ## Available now
 
 - Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
-- Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
+- Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
+- Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - StreamCam image controls using the actual V4L2 ranges and modes.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-![Logilux voice controls](docs/images/v0.6.0/voice.png)
+![Logilux voice controls](docs/images/v0.8.0/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
 
-![Logilux signal cleanup controls](docs/images/v0.6.0/cleanup.png)
+![Logilux signal cleanup controls](docs/images/v0.8.0/cleanup.png)
 
 Signal cleanup controls with synthetic fixture data.
 
@@ -114,7 +115,7 @@ On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robo
 Save/Start/Restart workflow. Off is the default; Processing bypass also bypasses
 characters. Giant/Chipmunk shift pitch down/up seven semitones and add about22 ms
 of processing delay. Robot gives a metallic tone; Radio narrows and saturates the
-voice band. These are Logilux effects, not vendor or person-identity models.
+voice band. These original Logilux effects extend the existing Rust microphone processing.
 
 ![Character voice presets](docs/images/v0.8.0/character-voices.png)
 

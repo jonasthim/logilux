@@ -6,7 +6,7 @@
 **Architecture:** Typed default-Off setting, bounded stateful Rust processor,
 existing profile/IPC persistence and Start/Stop/Restart controls. Pitch adapter
 uses fixed blocks internally while preserving arbitrary external chunk sizes.
-**Tech Stack:** Rust, pitch_shift2.1.0, egui, SQLite and PipeWire.
+**Tech Stack:** Rust, pitch_shift 2.1.0, egui, SQLite and PipeWire.
 **Spec:** ../specs/2026-12-08-character-voices.md
 
 ## Global Constraints
@@ -36,7 +36,7 @@ CharacterVoice::is_off() supports serde omission; processor rate fixed48000.
   -7/+7 semitone ratio within2%, same length and arbitrary-chunk equivalence,
   Robot sidebands, Radio out-of-band attenuation and transactional invalid PCM.
 - [x] Run focused tests; expect missing implementation/failing assertions.
-- [x] Pin pitch_shift2.1.0, implement stateful adapter and bounded original effects.
+- [x] Pin pitch_shift 2.1.0, implement stateful adapter and bounded original effects.
 - [x] Run focused/full tests and optimized measurement; expect tests pass and
   throughput faster than real time. Record actual latency/tail and commit docs/code.
 
@@ -80,9 +80,9 @@ docs/research/2026-12-08-character-voice-acceptance.md, docs/releases/v0.8.0.md,
 docs/1.0-readiness.md, Cargo.toml/Cargo.lock.
 **Interfaces:** Existing explicit virtual microphone pipeline, no default-route changes.
 
-- [ ] Run synthetic source through actual character pipeline and virtual output;
+- [x] Run synthetic source through actual character pipeline and virtual output;
   verify frequency, bounded signal and cleanup after Stop/failure without physical input.
-- [ ] Regenerate exact dependency notices; verify license declarations/provenance.
-- [ ] Version0.8.0, author notes, run full/headless/optimized/native/lint/package checks.
+- [x] Regenerate exact dependency notices; verify license declarations/provenance.
+- [x] Version 0.8.0, author notes, run full/headless/optimized/native/lint/package checks.
 - [ ] One fresh final review, one verified fix pass, CI, authorized merge/branch cleanup,
-  publish prerelease and verify actual assets. Continue the1.0 quality loop afterward.
+  publish prerelease and verify actual assets. Continue the 1.0 quality loop afterward.

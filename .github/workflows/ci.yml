@@ -37,6 +37,7 @@ jobs:
             target/debug
             target/release
           key: linux-ci-ubuntu24-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-ci-ubuntu24-v1-${{ steps.rust.outputs.version }}-
       - name: Check formatting
         run: cargo +stable fmt --all --check
       - name: Run Clippy

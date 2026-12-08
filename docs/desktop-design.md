@@ -1,6 +1,6 @@
 # Native desktop design
 
-Logilux 0.6 implements the project owner's supplied [design handoff](superpowers/specs/2026-12-07-design-handoff.md) in Rust/egui. The earlier slate/cyan prototype is superseded.
+The native Rust desktop follows the project owner's supplied [design handoff](superpowers/specs/2026-12-07-design-handoff.md) in Rust/egui. The earlier slate/cyan prototype is superseded.
 
 The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar, 68 px global rail and 232 px device pane stay fixed while content panes scroll. Profiles and macros use a 300 px list pane. The theme uses near-black chrome, layered dark cards and a lime accent. Inter and JetBrains Mono fonts, original device SVGs and icons are bundled; runtime loading does not require a CDN.
 
@@ -83,6 +83,6 @@ use the existing restart workflow and global Processing bypass.
 
 Character native acceptance covers all choices, persisted payloads, unchanged
 cleanup/bypass, explicit restarts and global Stop. The pitch-delay note stays
-above the choices at940x640. [Wide controls](images/v0.8.0/character-voices.png),
+above the choices at 940x640. [Wide controls](images/v0.8.0/character-voices.png),
 [minimum-size controls](images/v0.8.0/character-voices-940.png), and
 [explicit restart state](images/v0.8.0/character-restart.png) use synthetic fixtures.

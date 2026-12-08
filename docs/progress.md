@@ -1,17 +1,45 @@
+## Character 0.8.0 integrated acceptance
+
+274 full-feature/209 headless tests,28 optimized DSP checks,10 optimized headless
+character checks, strict Clippy/fmt and 3 opt-in synthetic PipeWire lifecycle
+checks pass. The actual published0.7.0 daemon refused a private schema 5 state
+without changing either saved profile or Giant settings. No personal state used.
+
+The complete native matrix passes221 commands/80 fresh screenshots at both
+window sizes, including errors/disconnect/long names. The 46-command character
+flow passes with 0.8.0; earlier69/56/40 profile/macro/recovery flows pass current
+IPC 6. Readme/home/voice/cleanup/character images are refreshed, authored0.8.0 notes
+and 399 dependency notices retained. Packaging contracts/Actionlint/Python checks
+pass. One independent review, CI and release downloads remain to verify.
+
+## Requested character voices — real virtual output verified
+
+The actual PipeWire route passes for Off and Giant: a synthetic 1kHz input stays
+at 1kHz with Off and produces the expected 667.42 Hz component with Giant. Both
+one-second captures contain192000 finite/bounded bytes. The shifted bin magnitude
+was0.24201 versus0.00042 at the original frequency; Stop removed source/FIFO and
+the default input remained unchanged. This is synthetic routing acceptance,
+with physical microphone speech quality still open.
+
+Version advanced 0.8.0 and authored prerelease notes are staged. Remaining final
+work is broad UI/lifecycle/package acceptance and one fresh whole-branch review.
+The save-integrity predecessor is merged1205bbe with main CI green; local and
+remote feature branches were removed while character work stayed intact.
+
 ## Requested character voices — native controls verified
 
 Added the Character tab within the existing Microphone page, retaining the
 handoff design and explicit Off/Processing/Save/Restart behavior. Compact choices
-and the pitch-delay note fit940x640. The46-command native sequence verifies all
+and the pitch-delay note fit940x640. The 46-command native sequence verifies all
 presets, saved payloads, unchanged cleanup, three explicit starts/stops, live
-restart and no automatic hardware Apply/macro playback. Current IPC6 also passes
+restart and no automatic hardware Apply/macro playback. Current IPC 6 also passes
 profile-switch69, macro56 and recovery40 sequences. A controller test preserves
 bypass and cleanup while marking saved live changes for explicit restart.
 
 Native screenshots and docs are updated. CI adds desktop/headless/optimized
-character coverage and caches Ubuntu24 builds separately from release Ubuntu22,
+character coverage and caches Ubuntu 24 builds separately from release Ubuntu 22,
 retaining successful compilation before GUI checks. Actual virtual-route audio
-and release acceptance remain next; the1.0 loop is still active.
+and release acceptance remain next; the 1.0 loop is still active.
 
 ## Requested character voices — chain and persistence
 
@@ -19,14 +47,14 @@ Character effects now process the actual VoiceStream after either existing
 cleanup path. Full-chain tone tests verify shifted output; global bypass keeps
 exact PCM bytes. The typed choice survives real SQLite reopen/export/import and
 socket save/duplicate/import/reopen. Unknown values reject without overwriting
-saved profiles; Off stays omitted from default JSON. Schema/database5 and IPC6
+saved profiles; Off stays omitted from default JSON. Schema/database 5 and IPC 6
 use existing version guards, without new migration machinery.
 
 The two save-review defensive minors are fixed with observed failing regressions:
 ambiguous saved IDs cannot confirm a save, and unexpected successful response
-variants preserve drafts and unlock retry.273 full-feature/209 headless tests and
+variants preserve drafts and unlock retry. 273 full-feature/209 headless tests and
 28 optimized character/HP/limiter fixtures pass. UI and actual virtual-route
-acceptance follow; the1.0 readiness ledger remains open.
+acceptance follow; the 1.0 readiness ledger remains open.
 
 ## Requested character voices — DSP checkpoint
 

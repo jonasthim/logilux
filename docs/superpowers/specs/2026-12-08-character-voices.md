@@ -23,15 +23,15 @@ record a physical microphone or change default routes for verification.
 Mono 48 kHz float PCM, same input/output sample counts, deterministic across
 arbitrary chunk boundaries. Reject non-finite input before mutating state. Off
 is bit-preserving. Enabled effects produce finite output bounded to[-1,1].
-Pitch uses pinned MIT pitch_shift2.1.0 (pure Rust phase vocoder), with 128-sample
+Pitch uses pinned MIT pitch_shift 2.1.0 (pure Rust phase vocoder), with 128-sample
 blocks and an adapter for arbitrary reads. Allocate its state at construction,
 not per sample. Measure and document actual added latency, frequency shift, tail
 and CPU behavior; do not infer quality from control labels. Character processing
 follows existing cleanup, with bounded output. Preserve existing captured HP/
 limiter fixture equality when character effects are Off.
 
-The throwaway candidate trial processed2s of220Hz PCM in17–18ms on this host;
--7/+7 output crossings146/329Hz agree with the intended ratios. This is a feasibility
+The throwaway candidate trial processed 2s of 220 Hz PCM in 17–18 ms on this host;
+-7/+7 output crossings146/329 Hz agree with the intended ratios. This is a feasibility
 measurement, not speech-quality or hardware acceptance. Test the shipped adapter
 and full virtual route independently. Research: https://docs.rs/pitch_shift/2.1.0/
 
@@ -52,9 +52,9 @@ quality fixes, not additional product features.
 ## Delivery
 
 Follow the established inline branch/test/review workflow. The save-integrity
-branch is frozen at67a2ac6 awaiting final CI; this branch starts there, and its
+branch is frozen at 67a2ac6 awaiting final CI; this branch starts there, and its
 PR targets main after that earlier merge. Update docs, synthetic screenshots,
 license notices, parity and authored0.8.0 prerelease notes together. Test private
-PipeWire synthetic sources and virtual output, native UI at1280x800/940x640,
+PipeWire synthetic sources and virtual output, native UI at 1280x800/940x640,
 full/headless/optimized tests and clean packages before authorized publication.
 1.0 remains gated by docs/1.0-readiness.md; this increment alone is not1.0.
