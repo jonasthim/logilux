@@ -22,7 +22,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-0 libx11-xcb1 \
-            python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
+            python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri \
+            weston wl-clipboard libegl1
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Identify toolchain for build cache
@@ -84,6 +85,12 @@ jobs:
           LOGILUX_UI_OUT="$PWD/target/restart-ui" python3 tests/native_ui.py < target/restart-ui/commands.jsonl
           python3 tests/microphone_input_ui.py
           LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-ui/commands.jsonl
+      - name: Exercise native Wayland rendering and real clipboard copy/paste
+        run: |
+          python3 tests/test_native_session.py
+          python3 tests/wayland_clipboard_ui.py
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-ui" python3 tests/native_ui.py < target/wayland-ui/commands.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-recovery-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
       - name: Retain native GUI diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -108,5 +115,11 @@ jobs:
             target/input-ui/*.png
             target/input-ui/*.log
             target/input-ui/*result.json
+            target/wayland-ui/*.png
+            target/wayland-ui/*.log
+            target/wayland-ui/*result.json
+            target/wayland-recovery-ui/*.png
+            target/wayland-recovery-ui/*.log
+            target/wayland-recovery-ui/*result.json
           if-no-files-found: ignore
           retention-days: 7

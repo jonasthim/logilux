@@ -5,8 +5,13 @@ Weston 15.0.1 X11/Pixman/kiosk session. Its environment has no `DISPLAY` or inhe
 Wayland socket; the client log records registry traffic and an attached buffer.
 Rendered content is checked separately through the private compositor output.
 
-The 19-command baseline reads draft JSON and a redacted support report using
-`wl-paste`, including navigation after the reader briefly takes focus. The existing
+The initial 19-command baseline reads draft JSON and a redacted support report using
+`wl-paste`, including navigation after the reader briefly takes focus. The expanded
+38-command sequence copies a draft named `Åäö — voix`, reads its exact UTF-8 JSON,
+then pastes external JSON offered by a private foreground `wl-copy` into Import.
+The fixture checks the complete received body, fresh identity and Robot character
+setting, with exactly one import and zero save/device/macro/microphone operations.
+Draft, import and report dialogs are captured at both sizes. The existing
 40-command recovery flow also passes on Wayland: failed save, retry, separate
 recovery copy, report and draft clipboard reads, modal keyboard guards and both
 1280x800 and 940x640 windows. No device, macro or microphone operations run.
@@ -16,7 +21,10 @@ character49, input27 and retry26 flows, with exact request assertions.
 
 `tests/test_native_session.py` deliberately fails compositor startup after Xvfb
 has started, then checks that the display was reaped and descriptors closed.
-Normal fixture results record private state removal and successful completion.
+An injected X11 client connection failure initially escaped cleanup; the regression
+now verifies failed completion, removed private state and a reaped display after
+the whole setup was moved under the cleanup guard. Normal fixture results record
+private state removal and successful completion.
 The initial backend check failed against the earlier X11-only harness before the
 Wayland helper was implemented. A listening compositor socket alone is insufficient.
 
@@ -32,4 +40,14 @@ requires DRI3 1.2, unavailable in Xvfb; it exited despite creating a socket, so 
 KWin acceptance is claimed. GNOME, physical GPU/input, live speech and individual
 calling applications still require their own acceptance. Synthetic IPC verifies
 desktop intent; actual service and hardware behavior retain their separate tests.
-UTF-8 external paste/import and CI integration are the next acceptance task.
+The Rust CI workflow installs Weston/wl-clipboard and explicitly runs both Wayland
+sequences. Failures retain compositor/client/clipboard logs, captures and fixture
+results. The release packaging workflow retains its existing X11 defaults and
+Ubuntu 22/glibc 2.35 build baseline. No product Rust code, schema, IPC, version or
+published 0.8.1 artifact changes in this acceptance branch.
+
+The downloaded published 0.8.1 AppImage also passes the same 38-command native
+Wayland clipboard/import flow. Store and character-persistence tests pass
+(20 tests); both release-packaging contracts, three OCR selector tests and the
+two failed-startup tests pass. Published package provenance and checksums remain
+recorded in the [0.8.1 acceptance](2026-12-08-microphone-continuity-acceptance.md).

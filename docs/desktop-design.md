@@ -46,8 +46,15 @@ an error cannot cover header recovery actions.
 
 The native desktop enables eframe clipboard support. Actual X11 selection reads
 verify JSON/report copying; enabling a button alone is not clipboard acceptance.
-Wayland backend support is enabled but a real compositor clipboard check remains
-separate from the X11 synthetic acceptance.
+Private Weston/Pixman acceptance also verifies a real native Wayland connection,
+rendered content, UTF-8 clipboard copy/paste and external profile import at both
+window sizes. These checks use actual `wl-copy`/`wl-paste` clients on the private
+socket; the synthetic IPC fixture checks intent without touching hardware.
+[Draft at minimum size](images/wayland-2026-12-08/draft-940.png),
+[external import](images/wayland-2026-12-08/import-940.png) and
+[redacted support report](images/wayland-2026-12-08/report-940.png) are synthetic.
+See the [acceptance record](research/2026-12-08-wayland-acceptance.md) for tool
+versions and compositor-specific limits.
 
 ## Save confirmation quality iteration
 

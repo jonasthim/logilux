@@ -4,7 +4,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
-| Native Linux desktop | Implemented, system clipboard verified on X11 | Rust egui/eframe, actual Xvfb render inspected; X11 tested, Wayland build enabled but compositor acceptance pending |
+| Native Linux desktop | Implemented; system clipboard verified on X11 and private Weston Wayland | Rust egui/eframe; actual native Wayland protocol/frame/render, UTF-8 copy/paste and external profile import verified through an isolated compositor. KWin/GNOME/GPU acceptance remains separate; see the [reference baseline](research/2026-12-08-wayland-acceptance.md) |
 | Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
 | Device discovery | Implemented | Sysfs HID discovery and stable composite identities; actual PRO X2/StreamCam detected |
 | Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |

@@ -13,6 +13,7 @@ class NativeSession:
             raise ValueError('LOGILUX_UI_BACKEND must be x11 or wayland')
         self.output, self.state, self.backend = Path(output), Path(state), backend
         self.xvfb = self.compositor = None
+        self.clipboard = None
         self.logs = []
         self.display = None
         self.app_env = None
@@ -61,7 +62,7 @@ class NativeSession:
             if self.backend == 'wayland':
                 weston = os.environ.get('LOGILUX_WESTON_BINARY') or shutil.which('weston')
                 assert weston, 'Install Weston or set LOGILUX_WESTON_BINARY for Wayland QA'
-                assert shutil.which('wl-paste'), 'Install wl-clipboard for Wayland QA'
+                assert shutil.which('wl-paste') and shutil.which('wl-copy'), 'Install wl-clipboard for Wayland QA'
                 help_text = subprocess.check_output([weston, '--help'], env=env, text=True, timeout=5)
                 renderer = '--renderer=pixman' if '--renderer=' in help_text else '--use-pixman'
                 log = (self.output / 'weston.log').open('w')
@@ -117,7 +118,32 @@ class NativeSession:
             ['wl-paste', '--no-newline', '--type', 'text/plain;charset=utf-8'],
             env=env, text=True, encoding='utf-8', timeout=4)
 
+    def set_clipboard(self, text):
+        assert self.backend == 'wayland'
+        self.stop_process(self.clipboard)
+        env = self.app_env.copy()
+        env.pop('WAYLAND_DEBUG', None)
+        log = (self.output / 'clipboard.log').open('a')
+        self.logs.append(log)
+        self.clipboard = subprocess.Popen(
+            ['wl-copy', '--foreground', '--type', 'text/plain;charset=utf-8'],
+            env=env, stdin=subprocess.PIPE, stdout=log, stderr=log,
+            text=True, encoding='utf-8', start_new_session=True)
+        self.clipboard.stdin.write(text)
+        self.clipboard.stdin.close()
+        deadline = time.monotonic() + 6
+        while True:
+            assert self.clipboard.poll() is None, 'Private clipboard producer exited'
+            try:
+                if self.clipboard_text() == text:
+                    return
+            except subprocess.CalledProcessError:
+                pass  # The compositor has not installed the new offer yet.
+            assert time.monotonic() < deadline, 'Private clipboard offer did not arrive'
+            time.sleep(.05)
+
     def close(self):
+        self.stop_process(self.clipboard)
         self.stop_process(self.compositor)
         self.stop_process(self.xvfb)
         if self.xvfb is not None and self.xvfb.stdout is not None:

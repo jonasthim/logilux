@@ -32,6 +32,7 @@ snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
 listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2);stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
+expected_imports=[]
 def serve():
  while not stop.is_set():
   try:c,_=listener.accept()
@@ -56,6 +57,11 @@ def serve():
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
+    elif op=='ImportProfile':
+     imported=json.loads(req['request']['data']['json'])
+     assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)
+     assert imported['id'] not in [p['id'] for p in snapshot['profiles']]
+     expected_imports.pop(0);snapshot['profiles'].append(imported);result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):snapshot['voice'].update(phase='Processing',input=req['request']['data']['source'],output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
@@ -76,55 +82,52 @@ try:
  session=NativeSession(qa,state,backend);session.start();env=session.app_env
  log=(qa/'ui-fixture.log').open('w')
  app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log,start_new_session=True)
-except BaseException:
- cleanup();raise
-from Xlib import display as xd,X,XK
-from Xlib.ext import xtest
-xc=xd.Display(session.display);xtst=ctypes.CDLL('libXtst.so.6');x11=ctypes.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p;x11.XFlush.argtypes=[ctypes.c_void_p]
-display=x11.XOpenDisplay(session.display.encode());xtst.XTestFakeMotionEvent.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_ulong];xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
-def key(names):
- codes=[xc.keysym_to_keycode(XK.string_to_keysym(n)) for n in names]
- assert all(codes),names
- for c in codes:xtest.fake_input(xc,X.KeyPress,c)
- for c in reversed(codes):xtest.fake_input(xc,X.KeyRelease,c)
- xc.sync()
-def type_text(value):
- for char in value:
-  sym=ord(char);code=xc.keysym_to_keycode(sym);assert code,char
-  shift=xc.keycode_to_keysym(code,0)!=sym
-  if shift:xtest.fake_input(xc,X.KeyPress,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
-  xtest.fake_input(xc,X.KeyPress,code);xtest.fake_input(xc,X.KeyRelease,code)
-  if shift:xtest.fake_input(xc,X.KeyRelease,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
- xc.sync()
-def read_text(path):
- # Tesseract 4 misreads light text on dark pills; normalize contrast and scale.
- normalized=qa/'ocr-input.png'
- subprocess.run([shutil.which('magick') or 'convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
- return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
-def clipboard_text():
- if backend=='wayland':return session.clipboard_text()
- import select
- receiver=xc.screen().root.create_window(0,0,1,1,0,X.CopyFromParent,X.InputOnly,X.CopyFromParent)
- prop=xc.intern_atom('LOGILUX_QA_CLIPBOARD');selection=xc.intern_atom('CLIPBOARD')
- try:
-  receiver.convert_selection(selection,xc.intern_atom('UTF8_STRING'),prop,X.CurrentTime);xc.flush();deadline=time.monotonic()+3
-  while time.monotonic()<deadline:
-   while xc.pending_events():
-    event=xc.next_event()
-    if event.type==X.SelectionNotify and event.selection==selection:
-     assert event.property!=X.NONE,'Clipboard owner rejected UTF8 text'
-     value=receiver.get_full_property(prop,X.AnyPropertyType)
-     assert value is not None,'Clipboard did not return text'
-     return bytes(value.value).decode('utf-8')
-   select.select([xc.fileno()],[],[],.1)
-  raise AssertionError('Clipboard reply timed out')
- finally:receiver.destroy();xc.flush()
-def capture(name):
- # Weston renders its software pointer into the output; keep it off text before OCR.
- if backend=='wayland':
-  xtst.XTestFakeMotionEvent(display,0,2,2,0);x11.XFlush(display);time.sleep(.1)
- subprocess.run(['import','-display',session.display,'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
-try:
+ from Xlib import display as xd,X,XK
+ from Xlib.ext import xtest
+ xc=xd.Display(session.display);xtst=ctypes.CDLL('libXtst.so.6');x11=ctypes.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p;x11.XFlush.argtypes=[ctypes.c_void_p]
+ display=x11.XOpenDisplay(session.display.encode());xtst.XTestFakeMotionEvent.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_ulong];xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
+ def key(names):
+  codes=[xc.keysym_to_keycode(XK.string_to_keysym(n)) for n in names]
+  assert all(codes),names
+  for c in codes:xtest.fake_input(xc,X.KeyPress,c)
+  for c in reversed(codes):xtest.fake_input(xc,X.KeyRelease,c)
+  xc.sync()
+ def type_text(value):
+  for char in value:
+   sym=ord(char);code=xc.keysym_to_keycode(sym);assert code,char
+   shift=xc.keycode_to_keysym(code,0)!=sym
+   if shift:xtest.fake_input(xc,X.KeyPress,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
+   xtest.fake_input(xc,X.KeyPress,code);xtest.fake_input(xc,X.KeyRelease,code)
+   if shift:xtest.fake_input(xc,X.KeyRelease,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
+  xc.sync()
+ def read_text(path):
+  # Tesseract 4 misreads light text on dark pills; normalize contrast and scale.
+  normalized=qa/'ocr-input.png'
+  subprocess.run([shutil.which('magick') or 'convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
+  return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+ def clipboard_text():
+  if backend=='wayland':return session.clipboard_text()
+  import select
+  receiver=xc.screen().root.create_window(0,0,1,1,0,X.CopyFromParent,X.InputOnly,X.CopyFromParent)
+  prop=xc.intern_atom('LOGILUX_QA_CLIPBOARD');selection=xc.intern_atom('CLIPBOARD')
+  try:
+   receiver.convert_selection(selection,xc.intern_atom('UTF8_STRING'),prop,X.CurrentTime);xc.flush();deadline=time.monotonic()+3
+   while time.monotonic()<deadline:
+    while xc.pending_events():
+     event=xc.next_event()
+     if event.type==X.SelectionNotify and event.selection==selection:
+      assert event.property!=X.NONE,'Clipboard owner rejected UTF8 text'
+      value=receiver.get_full_property(prop,X.AnyPropertyType)
+      assert value is not None,'Clipboard did not return text'
+      return bytes(value.value).decode('utf-8')
+    select.select([xc.fileno()],[],[],.1)
+   raise AssertionError('Clipboard reply timed out')
+  finally:receiver.destroy();xc.flush()
+ def capture(name):
+  # Weston renders its software pointer into the output; keep it off text before OCR.
+  if backend=='wayland':
+   xtst.XTestFakeMotionEvent(display,0,2,2,0);x11.XFlush(display);time.sleep(.1)
+  subprocess.run(['import','-display',session.display,'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
  session.wait_client(app,qa/'ui-fixture.log')
  deadline=time.monotonic()+15;w=None
  while time.monotonic()<deadline:
@@ -143,6 +146,11 @@ try:
   if action=='quit':break
   session.ensure_alive(app)
   if action=='assert_backend':session.assert_backend(app,qa/'ui-fixture.log',command['backend']);continue
+  if action=='clipboard_set':session.set_clipboard(command['text']);continue
+  if action=='clipboard_profile':
+   imported=copy.deepcopy(snapshot['profiles'][0]);imported.update(id=str(uuid.uuid4()),name=command['name'],revision=0,persistent=False)
+   imported['devices']['qa-headset']['voice']['character']=command['character']
+   expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
   if action=='assert_ops':
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
@@ -214,6 +222,7 @@ try:
   else:raise ValueError(action)
   time.sleep(.5);print(json.dumps({'action':action,'running':app.poll() is None,'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
  assert not errors,errors
+ assert not expected_imports,('Expected clipboard import was not received',expected_imports)
  completed=True
 finally:
  cleanup()

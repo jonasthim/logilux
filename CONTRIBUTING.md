@@ -88,6 +88,10 @@ that socket too. Requested Wayland mode fails if dependencies or native renderin
 are unavailable. `LOGILUX_WESTON_BINARY` can select an extracted local Weston
 wrapper; `LOGILUX_UI_BINARY` selects the desktop binary under test. Default mode
 remains X11. See the [acceptance boundaries](docs/research/2026-12-08-wayland-acceptance.md).
+The38-command clipboard sequence checks exact UTF-8 draft copying and external
+JSON paste/import with a character voice, at both window sizes. It owns a
+foreground `wl-copy` producer and reads using `wl-paste`; neither accesses your
+desktop clipboard. Rust CI runs it plus recovery40 on its distribution Weston.
 
 The save-integrity sequence checks actual keyboard/button saves, clean and repeated
 shortcuts, a deliberately held response, newer edits, a failed write and modal
