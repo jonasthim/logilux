@@ -4,12 +4,12 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
-| Native Linux desktop | Implemented | Rust egui/eframe, actual Xvfb render inspected; X11 tested, Wayland build enabled but compositor acceptance pending |
+| Native Linux desktop | Implemented, system clipboard verified on X11 | Rust egui/eframe, actual Xvfb render inspected; X11 tested, Wayland build enabled but compositor acceptance pending |
 | Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
 | Device discovery | Implemented | Sysfs HID discovery and stable composite identities; actual PRO X2/StreamCam detected |
 | Device catalogue | Partial | 150 normalized models; classification/capability facts only, not 150 supported adapters |
-| Profile CRUD and selection | Implemented | SQLite transactions/revisions, empty first launch, reopen/restart, manual activation; Save/Discard/Keep dialog for editor switching, exact save acknowledgement and draft-preserving failure/race tests |
-| Profile import/export | Implemented | Schema4 JSON (legacy1/2/3 accepted), database4 rejects old writers, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
+| Profile CRUD and selection | Implemented | Save edited copy preserves current edits under a fresh identity, including after conflicts; confirmed acknowledgement required. SQLite transactions/revisions, empty first launch, reopen/restart, manual activation; Save/Discard/Keep dialog for editor switching, exact save acknowledgement and draft-preserving failure/race tests |
+| Profile import/export | Implemented, including offline draft recovery | Local draft-copy JSON uses fresh identity and the1MiB import bound; saved exports remain distinct. Schema4 JSON (legacy1/2/3 accepted), database4 rejects old writers, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
 | Application profiles / persistent override | Partial | Global override and duplication implemented from focused vendor action comparison; foreground detection/automatic selection unfinished |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
 | PRO X2 sidetone / sleep | Implemented, setters unverified on hardware | Version-aware read/modify/write with parameter readback; actual getter values observed; no setting changes sent during QA |
@@ -17,6 +17,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Other headset adapters | Partial | Generic HID++2 battery/lighting where advertised; other headset controls and physical acceptance remain |
 | StreamCam image controls | Implemented, setters unverified on hardware | Native V4L2; 17 actual controls read; kernel ranges/menu holes/inactive flags respected; explicit write/readback path |
 | Camera capture/preview / HDR / EIS | Unfinished | No video captured during QA; capture and vendor-specific controls need implementation |
+| Shareable support diagnostics | Implemented | Local preview/copy with allowlisted version/count/model/USB/probe metadata;64-device bound; private strings and raw diagnostics excluded; stale status labelled |
 | Linux output audio volume | Implemented | Typed bounded pactl adapter, structured inventory parsing; host inventory read, no volume changes during QA |
 | Live playback/microphone DSP | Partial | Live Rust microphone pipeline with12 recovered PRO X2 presets, parametric EQ, stationary NR, gate, compressor, de-esser/de-popper and measured limiter through PipeWire; synthetic routes verified, playback unfinished |
 | Blue VO!CE / DTS / surround equivalence | In reconstruction | Exact APO binaries/protobuf schemas recovered; guarded synthetic native PCM baseline and bypass/HP/gate/limiter comparisons passed. Bypass and baseline repeat are byte-identical to their references. Rust first-order high-pass now matches all24,576 captured default enabled/disabled sample words. Default limiter also matches all24,576 captured output words, including overload and linked stereo gain. Twelve exact presets now drive functional independent Rust effects; complete chain equivalence and spatial playback remain unfinished; see the [measured reference](research/2026-12-07-native-dsp-reference.md) |

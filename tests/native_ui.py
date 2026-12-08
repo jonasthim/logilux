@@ -7,6 +7,7 @@ JSON-lines commands arrive on stdin; capture paths are relative to target/native
 import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,csv,io,shutil
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
+from native_text import find_text
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
 ctypes.CDLL("libXtst.so.6");ctypes.CDLL("libX11.so.6")
@@ -57,7 +58,7 @@ def serve():
    except Exception as e:errors.append(str(e))
 thread=threading.Thread(target=serve);thread.start()
 xvfb=subprocess.Popen(['Xvfb','-displayfd','1','-screen','0','1280x900x24','-nolisten','tcp'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);number=xvfb.stdout.readline().strip();assert number.isdigit()
-env=os.environ.copy();env['DISPLAY']=':'+number;env.pop('WAYLAND_DISPLAY',None);env['LIBGL_ALWAYS_SOFTWARE']='1'
+env=os.environ.copy();env['DISPLAY']=':'+number;env.pop('WAYLAND_DISPLAY',None);env.pop('WAYLAND_SOCKET',None);env.pop('DBUS_SESSION_BUS_ADDRESS',None);env['XDG_RUNTIME_DIR']=str(state);env['XDG_SESSION_TYPE']='x11';env['LIBGL_ALWAYS_SOFTWARE']='1'
 log=(qa/'ui-fixture.log').open('w');app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log)
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
@@ -82,6 +83,23 @@ def read_text(path):
  normalized=qa/'ocr-input.png'
  subprocess.run([shutil.which('magick') or 'convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
  return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+def clipboard_text():
+ import select
+ receiver=xc.screen().root.create_window(0,0,1,1,0,X.CopyFromParent,X.InputOnly,X.CopyFromParent)
+ prop=xc.intern_atom('LOGILUX_QA_CLIPBOARD');selection=xc.intern_atom('CLIPBOARD')
+ try:
+  receiver.convert_selection(selection,xc.intern_atom('UTF8_STRING'),prop,X.CurrentTime);xc.flush();deadline=time.monotonic()+3
+  while time.monotonic()<deadline:
+   while xc.pending_events():
+    event=xc.next_event()
+    if event.type==X.SelectionNotify and event.selection==selection:
+     assert event.property!=X.NONE,'Clipboard owner rejected UTF8 text'
+     value=receiver.get_full_property(prop,X.AnyPropertyType)
+     assert value is not None,'Clipboard did not return text'
+     return bytes(value.value).decode('utf-8')
+   select.select([xc.fileno()],[],[],.1)
+  raise AssertionError('Clipboard reply timed out')
+ finally:receiver.destroy();xc.flush()
 def capture(name):
  subprocess.run(['import','-display',env['DISPLAY'],'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
 try:
@@ -104,8 +122,15 @@ try:
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
    continue
+  if action=='assert_clipboard_profile':
+   data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False
+   assert data['id'] not in [p['id'] for p in snapshot['profiles']];continue
+  if action=='assert_clipboard_report':
+   raw=clipboard_text();data=json.loads(raw);assert data['application']['name']=='Logilux';assert data['inventory']['profiles']==len(snapshot['profiles'])
+   for private in ['qa-headset','qa_input','Push to mute',*command.get('absent',[])]:assert private not in raw,(private,raw)
+   continue
   if action=='assert_text':
-   capture('assertion.png');actual=read_text(qa/'assertion.png')
+   capture('assertion.png');actual=' '.join(read_text(qa/'assertion.png').split())
    for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
    for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
    continue
@@ -117,11 +142,7 @@ try:
     scale=2;image_path=qa/'click-normalized.png'
     subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
    tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
-   rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];wanted=command['text'].split();found=None
-   for index in range(len(rows)-len(wanted)+1):
-    group=rows[index:index+len(wanted)]
-    if [r['text'] for r in group]==wanted and len({(r['block_num'],r['par_num'],r['line_num']) for r in group})==1:
-     found=group;break
+   rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'])
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
    x=(left+right)//(2*scale);y=(top+bottom)//(2*scale)

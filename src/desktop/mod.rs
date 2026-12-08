@@ -10,10 +10,13 @@ mod macros;
 mod overview;
 mod palette;
 mod presentation;
+mod profile_copy;
+mod profile_recovery;
 mod profile_switch;
 mod profiles;
 mod settings;
 mod shell;
+mod support_report;
 mod theme;
 mod voice;
 mod voice_effects;
@@ -70,6 +73,8 @@ struct App {
     json_open: bool,
     json_buffer: String,
     json_export: bool,
+    json_draft_copy: bool,
+    support_report: Option<String>,
     delete_profile: Option<uuid::Uuid>,
     delete_macro: Option<uuid::Uuid>,
     dialog_focus: Option<uuid::Uuid>,
@@ -93,6 +98,7 @@ struct App {
     notice_key: Option<(String, bool)>,
     close_requested: bool,
     profile_switch: Option<profile_switch::Transition>,
+    copy_save: Option<profile_copy::PendingCopy>,
     palette_open: bool,
     palette_focus: bool,
     palette_query: String,
@@ -138,7 +144,18 @@ impl App {
             ));
         }
     }
+    fn modal_open(&self) -> bool {
+        self.profile_switch.is_some()
+            || self.support_report.is_some()
+            || self.json_open
+            || self.delete_profile.is_some()
+            || self.delete_macro.is_some()
+            || self.close_requested
+    }
     fn save(&mut self) {
+        if self.pending > 0 || self.copy_save.is_some() || self.modal_open() {
+            return;
+        }
         if let Some(profile) = self.editor.draft.clone() {
             match profile.validate() {
                 Ok(()) => self.send(Request::SaveProfile {
@@ -158,6 +175,7 @@ impl App {
                 Err(error) => {
                     if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                         self.profile_switch_failed(profile, &error);
+                        self.copy_failed(profile);
                     }
                     if matches!(event.request, Some(Request::StartMicrophone { .. })) {
                         self.mic_start_pending = false;
@@ -219,8 +237,10 @@ impl App {
                             let snapshot = *snapshot;
                             if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                                 self.editor.acknowledge_save(profile, snapshot);
-                                self.profile_switch_saved(profile);
-                                self.notice = Some(("Profile saved".into(), false));
+                                if !self.copy_saved(profile) {
+                                    self.profile_switch_saved(profile);
+                                    self.notice = Some(("Profile saved".into(), false));
+                                }
                             } else if let Some(Request::DeleteProfile { id }) = &event.request {
                                 self.editor.acknowledge_delete(*id, snapshot);
                             } else {
@@ -272,6 +292,9 @@ impl App {
                             self.send(Request::Snapshot);
                         }
                         Response::ProfileExport(json) => {
+                            if self.json_draft_copy {
+                                continue;
+                            }
                             self.json_buffer = json;
                             self.json_export = true;
                             self.json_open = true;
@@ -352,7 +375,7 @@ impl eframe::App for App {
         {
             self.last_device = Some(d.clone());
         }
-        if self.profile_switch.is_none()
+        if !self.modal_open()
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
@@ -368,7 +391,7 @@ impl eframe::App for App {
                 self.save();
             }
         }
-        if self.profile_switch.is_none()
+        if !self.modal_open()
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K))
@@ -440,7 +463,9 @@ impl eframe::App for App {
                     });
             });
         self.toast(ui.ctx());
-        if self.profile_switch.is_some() {
+        if self.support_report.is_some() {
+            self.support_report_dialog(ui.ctx());
+        } else if self.profile_switch.is_some() {
             self.profile_switch_dialog(ui.ctx());
         } else {
             self.dialogs(ui.ctx());

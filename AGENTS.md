@@ -24,3 +24,9 @@ support changes. Do not leave docs for a later PR.
 Before merging, verify code and docs describe the same shipped behavior.
 After merging, delete remote and local feature branches, switching worktrees
 away first and preserving uncommitted work.
+
+## Pre-1.0 development
+
+Schema and IPC changes are allowed before 1.0. Prefer the current app's clean
+model; do not add compatibility migrations solely to support old development
+builds. Document breaking changes and handle existing personal data deliberately.

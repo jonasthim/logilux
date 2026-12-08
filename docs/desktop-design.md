@@ -13,10 +13,38 @@ initial focus; Escape or clicking outside keeps the draft. Save and switch waits
 for the exact successful save response. Failures, conflicts, removed destinations
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
-Make active remains the separate activation action. [Dialog screenshot](images/v0.6.1/profile-switch.png).
+Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
 
 Device readings and their timestamps change only after an explicit read response. Support labels distinguish verified reads, implemented paths, saved preferences, recognised models and unbuilt features. The catalogue's 150 definitions do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and zone-lighting controls remain available even though they were absent from the older handoff.
 
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
+
+Draft recovery exports serialize the current editor locally, without service
+access. Export draft copy uses a new profile identity, revision0 and no persistent
+override; Import restores a separate recovery profile. Export saved retains the
+stored-profile path. Both dialogs are read-only; a delayed saved-export response
+cannot replace a local draft backup. Invalid or oversized drafts preserve the
+previous buffer and edits.
+
+Save edited copy submits a fresh profile identity from the current draft. It uses
+expected revision0, preserves the original and persistent override, and waits for
+the matching snapshot. The saved body must match the submitted copy before the
+editor can switch. Newer edits, different selection, changed/missing responses
+and failures keep the editor intact. Ctrl S does not queue a competing source
+write while a copy or another operation is pending.
+
+Settings offers Share diagnostics with a read-only JSON preview and explicit
+Copy/Refresh/Close actions. Preview data is frozen until Refresh; it comes from
+the last received service snapshot, not an active probe. An allowlist formatter
+includes only versions, counts, public catalogue names/IDs, validated USB IDs and
+HID++ field-presence flags, with a64-device limit. It excludes all profile/macro
+contents and personal names/paths/raw diagnostic text. Save/navigation shortcuts
+pause while data/report dialogs are open. Notices sit above the bottom dock so
+an error cannot cover header recovery actions.
+
+The native desktop enables eframe clipboard support. Actual X11 selection reads
+verify JSON/report copying; enabling a button alone is not clipboard acceptance.
+Wayland backend support is enabled but a real compositor clipboard check remains
+separate from the X11 synthetic acceptance.
