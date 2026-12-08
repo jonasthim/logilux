@@ -33,15 +33,15 @@ docs/research/2026-12-08-microphone-continuity-acceptance.md, docs/progress.md.
 **Interfaces:** VoiceJob::restart(&mut self, source:&str, config:&VoiceConfig)->Result<()>;
 owned capture helper; bounded worker update plus wake separate from permanent Stop.
 
-- [ ] Add failing synthetic opt-in held-consumer regression: explicit no-fallback/
+- [x] Add failing synthetic opt-in held-consumer regression: explicit no-fallback/
   no-reconnect consumer survives Off→Giant and another synthetic input; same source
   name/node, measured signal after replacement, former capture reaped. Invalid
   config/missing source leaves current stream; Stop removes owned source/FIFO.
-- [ ] Run focused test and observe missing restart API/behavior failure.
-- [ ] Implement owned capture startup/Drop, prevalidated replacement, worker swap
+- [x] Run focused test and observe missing restart API/behavior failure.
+- [x] Implement owned capture startup/Drop, prevalidated replacement, worker swap
   retaining export/FIFO, bounded acknowledged update and cancellation/timeout paths.
   Add deterministic unit checks for update rejection/worker exit where possible.
-- [ ] Run cargo test --locked --all-features and --no-default-features; run all
+- [x] Run cargo test --locked --all-features and --no-default-features; run all
   synthetic voice_route opt-ins serial with actual PipeWire. Expected all GREEN,
   no physical source capture, no leftover owned resources. Record docs and commit.
 
@@ -59,7 +59,7 @@ UI restart_after_stop queue; keep pending/error/retry guards and explicit Stop.
   no intermediate Stop; errors retain restart indication and release pending state.
 - [ ] Run focused tests; expect failures, then implement the request/service/UI
   path and current-wire fixture. Add failure/idle/Stop interaction checks.
-- [ ] Native character sequence expects5Save/3Start/2Restart/1Stop/0Apply/0Macro;
+- [ ] Native character sequence expects5Save/1Start/2Restart/1Stop/0Apply/0Macro;
   verify unchanged settings, explicit operation only and final Stopped status.
   Run profile/macro/recovery/full native matrix on current wire; expected GREEN.
 - [ ] Full/headless, optimized character/HP/limiter, strict Clippy/fmt pass. Update

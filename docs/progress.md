@@ -282,3 +282,18 @@ The synthetic restart audit reproduced a changed output identity and lost consum
 connection on Stop/Start. The next cycle keeps the export in place during explicit
 Restart, validating the replacement first; ordinary Stop retains immediate cleanup.
 The focused spec/plan record validation and failure boundaries before implementation.
+
+## Microphone worker continuity verified
+
+The new worker restart API keeps one actual synthetic recording client connected
+through Off→Giant and an input replacement, with unchanged exported source name
+and index. Measured PCM changes to the expected frequencies. Missing/invalid
+replacements preserve the stream; acknowledged/dropped acknowledgement tests
+verify child retirement/rollback. Stop and all four optimized synthetic lifecycle
+checks pass, with default source unchanged. Full277/headless210/strictClippy/fmt
+pass. The service/UI still use the published Stop→Start path until Task2 is wired.
+See the [focused acceptance](research/2026-12-08-microphone-continuity-acceptance.md).
+
+Character voices shipped in [0.8.0](https://github.com/jonasthim/logilux/releases/tag/v0.8.0):
+all nine downloaded assets match authored notes, source SHA, manifest and GitHub
+digests; the downloaded AppImage also passed the full49-command character flow.

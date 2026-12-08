@@ -307,6 +307,8 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
                 "48000",
                 "--target",
                 &output,
+                "--properties",
+                "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
                 "-",
             ])
             .stdout(Stdio::piped())
@@ -326,6 +328,8 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
                 "f32",
                 "--target",
                 &name,
+                "--properties",
+                "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
                 "-",
             ])
             .stdin(Stdio::piped())
@@ -431,4 +435,187 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             live.frames
         );
     }
+}
+
+#[test]
+#[ignore = "requires running PipeWire; captures synthetic null-sink audio only"]
+fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
+    use logilux::dsp::character::CharacterVoice;
+    use std::{fs::File, os::unix::fs::PermissionsExt};
+    let previous = pactl(&["get-default-source"]);
+    let t = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let mut resources = Vec::new();
+    let mut names = Vec::new();
+    let mut writers = Vec::new();
+    for hz in [1000., 800.] {
+        let name = format!("logilux_restart_{}", uuid::Uuid::new_v4().simple());
+        let module = pactl(&[
+            "load-module",
+            "module-null-sink",
+            &format!("sink_name={name}"),
+            "rate=48000",
+            "channels=1",
+            "channel_map=mono",
+            "sink_properties=priority.session=0",
+        ]);
+        let mut play = Command::new("pw-cat")
+            .args([
+                "--playback",
+                "--raw",
+                "--rate",
+                "48000",
+                "--channels",
+                "1",
+                "--format",
+                "f32",
+                "--target",
+                &name,
+                "--properties",
+                "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
+                "-",
+            ])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut writer = play.stdin.take().unwrap();
+        writers.push(std::thread::spawn(move || {
+            let data: Vec<u8> = (0..48000 * 12)
+                .flat_map(|i| {
+                    (0.3f32 * (i as f32 * std::f32::consts::TAU * hz / 48000.).sin()).to_le_bytes()
+                })
+                .collect();
+            let _ = writer.write_all(&data);
+        }));
+        resources.push(Resources {
+            module,
+            children: vec![play],
+        });
+        names.push(format!("{name}.monitor"));
+    }
+    let config = VoiceConfig {
+        gate_db: -80.,
+        threshold_db: 0.,
+        ratio: 1.,
+        ..Default::default()
+    };
+    let mut job = VoiceJob::start(t.path(), &names[0], &config).unwrap();
+    let output = job.status().output;
+    let output_node = || -> u64 {
+        serde_json::from_str::<serde_json::Value>(&pactl(&["--format=json", "list", "sources"]))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == output)
+            .unwrap()["index"]
+            .as_u64()
+            .unwrap()
+    };
+    let identity = output_node();
+    let captured = t.path().join("consumer.f32");
+    let file = File::create(&captured).unwrap();
+    let consumer = Command::new("pw-cat")
+        .args([
+            "--record",
+            "--raw",
+            "--rate",
+            "48000",
+            "--channels",
+            "1",
+            "--format",
+            "f32",
+            "--target",
+            &output,
+            "--properties",
+            "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
+            "-",
+        ])
+        .stdout(Stdio::from(file))
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    resources[0].children.push(consumer);
+    fn wait_segment(path: &std::path::Path, start: u64, hz: f32, rejected_hz: f32) {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while std::fs::metadata(path).unwrap().len() < start + 48000 * 4 * 3 / 2 {
+            assert!(Instant::now() < deadline, "consumer stopped receiving PCM");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let bytes = std::fs::read(path).unwrap();
+        let length = bytes.len() / 4 * 4;
+        let samples: Vec<_> = bytes[length - 48000 * 4..length]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+        let magnitude = |hz: f32| {
+            let (mut re, mut im) = (0f64, 0f64);
+            for (i, sample) in samples.iter().enumerate() {
+                let phase = i as f64 * std::f64::consts::TAU * hz as f64 / 48000.;
+                re += *sample as f64 * phase.cos();
+                im += *sample as f64 * phase.sin();
+            }
+            (re * re + im * im).sqrt() * 2. / samples.len() as f64
+        };
+        let (actual, rejected) = (magnitude(hz), magnitude(rejected_hz));
+        assert!(
+            actual > 0.02 && actual > rejected * 4.,
+            "expected {hz}Hz ({actual}), rejected {rejected_hz}Hz ({rejected})"
+        );
+        eprintln!(
+            "same consumer: {hz}Hz magnitude {actual:.5}; rejected {rejected_hz}Hz {rejected:.5}"
+        );
+    }
+    wait_segment(&captured, 0, 1000., 667.4199);
+    let before = job.status();
+    assert!(job.restart("missing-logilux-test-input", &config).is_err());
+    let invalid = VoiceConfig {
+        ratio: f32::NAN,
+        ..config.clone()
+    };
+    assert!(job.restart(&names[0], &invalid).is_err());
+    assert_eq!(job.status().input, before.input);
+    assert_eq!(job.status().output, output);
+    assert_eq!(output_node(), identity);
+    let shifted = VoiceConfig {
+        character: CharacterVoice::Giant,
+        ..config
+    };
+    let offset = std::fs::metadata(&captured).unwrap().len();
+    job.restart(&names[0], &shifted).unwrap();
+    assert_eq!(job.status().output, output);
+    assert_eq!(output_node(), identity);
+    wait_segment(&captured, offset, 667.4199, 1000.);
+    assert!(resources[0].children[1].try_wait().unwrap().is_none());
+    let offset = std::fs::metadata(&captured).unwrap().len();
+    job.restart(&names[1], &shifted).unwrap();
+    assert_eq!(job.status().input, names[1]);
+    assert_eq!(output_node(), identity);
+    wait_segment(&captured, offset, 533.9359, 800.);
+    assert!(resources[0].children[1].try_wait().unwrap().is_none());
+    assert!(job.stop().error.is_none());
+    assert!(
+        !logilux::audio::sources()
+            .unwrap()
+            .iter()
+            .any(|s| s.name == output)
+    );
+    assert!(
+        !std::fs::read_dir(t.path()).unwrap().any(|e| e
+            .unwrap()
+            .path()
+            .extension()
+            .is_some_and(|x| x == "fifo"))
+    );
+    drop(resources);
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    assert_eq!(pactl(&["get-default-source"]), previous);
 }
