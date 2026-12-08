@@ -275,3 +275,10 @@ Task 3: Ruling: tempfile directories use default permissions in tempfile3.27; se
 
 - Final review fixes: bounded/truncated profile selector preserves Stop with80-character names; unique advanced-section IDs; mute/unmute preserves the learned noise profile; stop no longer starts/migrates absent services; prototype microphone names remain excluded from capture and recover by exact FIFO path; LIGHTSYNC tint/reset/charging conveniences restored. Eight new regressions were observed failing before the fixes;149 automated tests and optimizedDSP checks pass after them. No findings remain deferred.
 - Native GUI acceptance additionally processed53,248 synthetic-source frames, then stopped via the header at940x640 withW×80. Export removal and unchanged default input verified; owned null/remap modules unloaded. No physical input was recorded.
+
+## Microphone continuity quality cycle started
+
+The synthetic restart audit reproduced a changed output identity and lost consumer
+connection on Stop/Start. The next cycle keeps the export in place during explicit
+Restart, validating the replacement first; ordinary Stop retains immediate cleanup.
+The focused spec/plan record validation and failure boundaries before implementation.
