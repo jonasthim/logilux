@@ -1,3 +1,13 @@
+## 0.8.1 final review fixes verified
+
+The single review pass corrected permanent Stop/wake races, disconnected
+replacement acceptance, hidden input-only Restart, implicit source substitution
+and stale Stop feedback. Each Important finding reproduced before correction.
+Full 283/headless 213, strict Clippy/fmt and all five optimized synthetic audio
+route/service checks pass. Native 27 source-only/26 retry/49 character and full
+221-command/80-image flows pass; screenshots are refreshed. Final CI and public
+package verification remain before the 0.8.1 prerelease.
+
 ## Character 0.8.0 integrated acceptance
 
 276 full-feature/209 headless tests,28 optimized DSP checks,10 optimized headless
@@ -275,3 +285,45 @@ Task 3: Ruling: tempfile directories use default permissions in tempfile3.27; se
 
 - Final review fixes: bounded/truncated profile selector preserves Stop with80-character names; unique advanced-section IDs; mute/unmute preserves the learned noise profile; stop no longer starts/migrates absent services; prototype microphone names remain excluded from capture and recover by exact FIFO path; LIGHTSYNC tint/reset/charging conveniences restored. Eight new regressions were observed failing before the fixes;149 automated tests and optimizedDSP checks pass after them. No findings remain deferred.
 - Native GUI acceptance additionally processed53,248 synthetic-source frames, then stopped via the header at940x640 withW×80. Export removal and unchanged default input verified; owned null/remap modules unloaded. No physical input was recorded.
+
+## Microphone continuity quality cycle started
+
+The synthetic restart audit reproduced a changed output identity and lost consumer
+connection on Stop/Start. The next cycle keeps the export in place during explicit
+Restart, validating the replacement first; ordinary Stop retains immediate cleanup.
+The focused spec/plan record validation and failure boundaries before implementation.
+
+## Microphone worker continuity verified
+
+The new worker restart API keeps one actual synthetic recording client connected
+through Off→Giant and an input replacement, with unchanged exported source name
+and index. Measured PCM changes to the expected frequencies. Missing/invalid
+replacements preserve the stream; acknowledged/dropped acknowledgement tests
+verify child retirement/rollback. Stop and all four optimized synthetic lifecycle
+checks pass, with default source unchanged. Full277/headless210/strictClippy/fmt
+pass. The service/UI still use the published Stop→Start path until Task2 is wired.
+See the [focused acceptance](research/2026-12-08-microphone-continuity-acceptance.md).
+
+Character voices shipped in [0.8.0](https://github.com/jonasthim/logilux/releases/tag/v0.8.0):
+all nine downloaded assets match authored notes, source SHA, manifest and GitHub
+digests; the downloaded AppImage also passed the full49-command character flow.
+
+## Explicit service/UI restart and startup rejection verified
+
+Restart uses one current-wire7 operation and preserves the exported input.
+Actual private-service tests verify profile ownership, old capture reaping and
+invalid input/profile/device rejection. A launched-but-silent replacement
+reproduced a false success; a non-consuming full-frame readiness check now rejects
+it while the old capture continues. Global Stop, failure retry and unexpected
+responses are covered. Native49 character and26 retry/pending-Stop flows pass,
+plus69 profile/40 recovery/56 macro and221-command/80-image full matrix. Final
+whole-branch review and0.8.1 release acceptance remain.
+
+## Integrated0.8.1 candidate
+
+Full277/headless210, optimized28/headlessoptimized10, strictClippy/fmt,5 actual
+synthetic lifecycle checks and2 packaging contracts pass. The0.8.1 native build
+passes49 character/26 retry and221-command/80-image full matrix. README/design
+images are refreshed under v0.8.1; published0.8.0 notes/images stay unchanged.
+Authored0.8.1 notes describe connection continuity, startup rejection and current
+IPC7/schema5. One fresh review, final CI and published package acceptance follow.

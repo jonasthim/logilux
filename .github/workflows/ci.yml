@@ -78,6 +78,12 @@ jobs:
         run: |
           python3 tests/character_voice_ui.py
           LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
+      - name: Exercise microphone restart retry and cancellation
+        run: |
+          python3 tests/microphone_restart_ui.py
+          LOGILUX_UI_OUT="$PWD/target/restart-ui" python3 tests/native_ui.py < target/restart-ui/commands.jsonl
+          python3 tests/microphone_input_ui.py
+          LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-ui/commands.jsonl
       - name: Retain native GUI diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -96,5 +102,11 @@ jobs:
             target/character-voice-ui/*.png
             target/character-voice-ui/*.log
             target/character-voice-ui/*result.json
+            target/restart-ui/*.png
+            target/restart-ui/*.log
+            target/restart-ui/*result.json
+            target/input-ui/*.png
+            target/input-ui/*.log
+            target/input-ui/*result.json
           if-no-files-found: ignore
           retention-days: 7

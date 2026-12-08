@@ -100,7 +100,6 @@ struct App {
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
     voice_saved_while_live: bool,
-    restart_after_stop: Option<Request>,
     mic_start_pending: bool,
     notice_since: Option<std::time::Instant>,
     notice_key: Option<(String, bool)>,
@@ -139,7 +138,10 @@ pub fn run(state: PathBuf) -> Result<()> {
 }
 impl App {
     fn send(&mut self, request: Request) {
-        let starting = matches!(&request, Request::StartMicrophone { .. });
+        let starting = matches!(
+            &request,
+            Request::StartMicrophone { .. } | Request::RestartMicrophone { .. }
+        );
         if self.tx.send(request).is_ok() {
             if starting {
                 self.mic_start_pending = true;
@@ -195,11 +197,11 @@ impl App {
                         self.profile_switch_failed(profile, &error);
                         self.copy_failed(profile);
                     }
-                    if matches!(event.request, Some(Request::StartMicrophone { .. })) {
+                    if matches!(
+                        event.request,
+                        Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
+                    ) {
                         self.mic_start_pending = false;
-                    }
-                    if matches!(event.request, Some(Request::StopMicrophone)) {
-                        self.restart_after_stop = None;
                     }
                     if event.request.is_none() {
                         self.connected = false;
@@ -207,6 +209,13 @@ impl App {
                     self.notice = Some((error, true));
                 }
                 Ok(response) => {
+                    if matches!(event.request, Some(Request::RestartMicrophone { .. }))
+                        && !matches!(response, Response::Snapshot(_))
+                    {
+                        self.mic_start_pending = false;
+                        self.notice = Some(("The service returned an unexpected restart response. Check the microphone status and retry.".into(), true));
+                        continue;
+                    }
                     if matches!(
                         event.request,
                         Some(Request::SaveProfile { .. } | Request::SaveMacro { .. })
@@ -221,6 +230,36 @@ impl App {
                         continue;
                     }
                     self.connected = true;
+                    if matches!(event.request, Some(Request::RestartMicrophone { .. }))
+                        && let Response::Snapshot(snapshot) = &response
+                    {
+                        self.notice = Some(
+                            if snapshot.voice.error.is_none()
+                                && matches!(
+                                    snapshot.voice.phase.as_str(),
+                                    "Processing" | "Waiting for audio"
+                                )
+                            {
+                                ("Microphone restarted".into(), false)
+                            } else {
+                                (snapshot.voice.error.clone().unwrap_or_else(|| "Microphone restart did not remain active. Check its status.".into()), true)
+                            },
+                        );
+                    }
+                    if matches!(event.request, Some(Request::StopMicrophone))
+                        && let Response::Snapshot(snapshot) = &response
+                    {
+                        self.notice = Some(if let Some(error) = &snapshot.voice.error {
+                            (error.clone(), true)
+                        } else if matches!(snapshot.voice.phase.as_str(), "" | "Stopped") {
+                            ("Microphone stopped".into(), false)
+                        } else {
+                            (
+                                "Microphone stop did not complete. Check its status.".into(),
+                                true,
+                            )
+                        });
+                    }
                     self.readings
                         .observe(&response, std::time::SystemTime::now());
                     if event.request.is_some() {
@@ -229,15 +268,15 @@ impl App {
                     if matches!(event.request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
                     }
-                    if matches!(event.request, Some(Request::StartMicrophone { .. })) {
+                    if matches!(
+                        event.request,
+                        Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
+                    ) {
                         self.voice_saved_while_live = false;
                         self.mic_start_pending = false;
                     }
                     if matches!(event.request, Some(Request::StopMicrophone)) {
                         self.voice_saved_while_live = false;
-                        if let Some(start) = self.restart_after_stop.take() {
-                            self.send(start);
-                        }
                     }
                     match response {
                         Response::Snapshot(snapshot) => {

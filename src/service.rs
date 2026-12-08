@@ -512,6 +512,29 @@ impl Service {
                 self.voice_job = Some(job);
                 self.voice_profile_id = Some(profile_id);
             }
+            Request::RestartMicrophone {
+                source,
+                profile_id,
+                device_id,
+            } => {
+                self.voice_status();
+                let job = self.voice_job.as_mut().ok_or_else(|| {
+                    Error::Unavailable(
+                        "Microphone processing is no longer running; start it first".into(),
+                    )
+                })?;
+                let profile = self.store.profile(profile_id)?;
+                let config = &profile
+                    .devices
+                    .get(&device_id)
+                    .ok_or_else(|| {
+                        Error::Unavailable("Save microphone settings in this profile first".into())
+                    })?
+                    .voice;
+                job.restart(&source, config)?;
+                self.last_voice_status = job.status();
+                self.voice_profile_id = Some(profile_id);
+            }
             Request::StopMicrophone => self.stop_voice(),
             Request::CancelMacro => {
                 self.stop_macro()?;

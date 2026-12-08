@@ -4,7 +4,7 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/v0.8.0/home.png)
+![Logilux device view](docs/images/v0.8.1/home.png)
 
 Native Logilux 0.8 interface shown with synthetic device fixture data.
 
@@ -21,11 +21,11 @@ Native Logilux 0.8 interface shown with synthetic device fixture data.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-![Logilux voice controls](docs/images/v0.8.0/voice.png)
+![Logilux voice controls](docs/images/v0.8.1/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
 
-![Logilux signal cleanup controls](docs/images/v0.8.0/cleanup.png)
+![Logilux signal cleanup controls](docs/images/v0.8.1/cleanup.png)
 
 Signal cleanup controls with synthetic fixture data.
 
@@ -108,7 +108,7 @@ Report preview with synthetic fixture data.
 
 Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart currently recreates the virtual input; a calling app may need to select Logilux Microphone again.
+On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same
@@ -117,7 +117,7 @@ characters. Giant/Chipmunk shift pitch down/up seven semitones and add about22 m
 of processing delay. Robot gives a metallic tone; Radio narrows and saturates the
 voice band. These original Logilux effects extend the existing Rust microphone processing.
 
-![Character voice presets](docs/images/v0.8.0/character-voices.png)
+![Character voice presets](docs/images/v0.8.1/character-voices.png)
 
 Character controls shown with synthetic fixture data.
 
@@ -136,7 +136,7 @@ Macro playback requires access to `/dev/uinput`. Physical recording, hardware tr
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-The current source uses database/profile schema 5 and IPC 6. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database/profile schema 5 and IPC 7. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

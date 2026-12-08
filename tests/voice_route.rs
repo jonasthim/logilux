@@ -307,6 +307,8 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
                 "48000",
                 "--target",
                 &output,
+                "--properties",
+                "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
                 "-",
             ])
             .stdout(Stdio::piped())
@@ -326,6 +328,8 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
                 "f32",
                 "--target",
                 &name,
+                "--properties",
+                "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
                 "-",
             ])
             .stdin(Stdio::piped())
@@ -431,4 +435,390 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             live.frames
         );
     }
+}
+
+#[test]
+#[ignore = "requires running PipeWire; captures synthetic null-sink audio only"]
+fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
+    use logilux::dsp::character::CharacterVoice;
+    use std::{fs::File, os::unix::fs::PermissionsExt};
+    let previous = pactl(&["get-default-source"]);
+    let t = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let mut resources = Vec::new();
+    let mut names = Vec::new();
+    let mut writers = Vec::new();
+    for hz in [1000., 800.] {
+        let name = format!("logilux_restart_{}", uuid::Uuid::new_v4().simple());
+        let module = pactl(&[
+            "load-module",
+            "module-null-sink",
+            &format!("sink_name={name}"),
+            "rate=48000",
+            "channels=1",
+            "channel_map=mono",
+            "sink_properties=priority.session=0",
+        ]);
+        let mut play = Command::new("pw-cat")
+            .args([
+                "--playback",
+                "--raw",
+                "--rate",
+                "48000",
+                "--channels",
+                "1",
+                "--format",
+                "f32",
+                "--target",
+                &name,
+                "--properties",
+                "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
+                "-",
+            ])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut writer = play.stdin.take().unwrap();
+        writers.push(std::thread::spawn(move || {
+            let data: Vec<u8> = (0..48000 * 12)
+                .flat_map(|i| {
+                    (0.3f32 * (i as f32 * std::f32::consts::TAU * hz / 48000.).sin()).to_le_bytes()
+                })
+                .collect();
+            let _ = writer.write_all(&data);
+        }));
+        resources.push(Resources {
+            module,
+            children: vec![play],
+        });
+        names.push(format!("{name}.monitor"));
+    }
+    let config = VoiceConfig {
+        gate_db: -80.,
+        threshold_db: 0.,
+        ratio: 1.,
+        ..Default::default()
+    };
+    let mut job = VoiceJob::start(t.path(), &names[0], &config).unwrap();
+    let output = job.status().output;
+    let output_node = || -> u64 {
+        serde_json::from_str::<serde_json::Value>(&pactl(&["--format=json", "list", "sources"]))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == output)
+            .unwrap()["index"]
+            .as_u64()
+            .unwrap()
+    };
+    let identity = output_node();
+    let captured = t.path().join("consumer.f32");
+    let file = File::create(&captured).unwrap();
+    let consumer = Command::new("pw-cat")
+        .args([
+            "--record",
+            "--raw",
+            "--rate",
+            "48000",
+            "--channels",
+            "1",
+            "--format",
+            "f32",
+            "--target",
+            &output,
+            "--properties",
+            "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
+            "-",
+        ])
+        .stdout(Stdio::from(file))
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    resources[0].children.push(consumer);
+    fn wait_segment(path: &std::path::Path, start: u64, hz: f32, rejected_hz: f32) {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while std::fs::metadata(path).unwrap().len() < start + 48000 * 4 * 3 / 2 {
+            assert!(Instant::now() < deadline, "consumer stopped receiving PCM");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let bytes = std::fs::read(path).unwrap();
+        let length = bytes.len() / 4 * 4;
+        let samples: Vec<_> = bytes[length - 48000 * 4..length]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+        let magnitude = |hz: f32| {
+            let (mut re, mut im) = (0f64, 0f64);
+            for (i, sample) in samples.iter().enumerate() {
+                let phase = i as f64 * std::f64::consts::TAU * hz as f64 / 48000.;
+                re += *sample as f64 * phase.cos();
+                im += *sample as f64 * phase.sin();
+            }
+            (re * re + im * im).sqrt() * 2. / samples.len() as f64
+        };
+        let (actual, rejected) = (magnitude(hz), magnitude(rejected_hz));
+        assert!(
+            actual > 0.02 && actual > rejected * 4.,
+            "expected {hz}Hz ({actual}), rejected {rejected_hz}Hz ({rejected})"
+        );
+        eprintln!(
+            "same consumer: {hz}Hz magnitude {actual:.5}; rejected {rejected_hz}Hz {rejected:.5}"
+        );
+    }
+    wait_segment(&captured, 0, 1000., 667.4199);
+    let before = job.status();
+    assert!(job.restart("missing-logilux-test-input", &config).is_err());
+    let invalid = VoiceConfig {
+        ratio: f32::NAN,
+        ..config.clone()
+    };
+    assert!(job.restart(&names[0], &invalid).is_err());
+    assert_eq!(job.status().input, before.input);
+    assert_eq!(job.status().output, output);
+    assert_eq!(output_node(), identity);
+    let shifted = VoiceConfig {
+        character: CharacterVoice::Giant,
+        ..config
+    };
+    let offset = std::fs::metadata(&captured).unwrap().len();
+    job.restart(&names[0], &shifted).unwrap();
+    assert_eq!(job.status().output, output);
+    assert_eq!(output_node(), identity);
+    wait_segment(&captured, offset, 667.4199, 1000.);
+    assert!(resources[0].children[1].try_wait().unwrap().is_none());
+    let offset = std::fs::metadata(&captured).unwrap().len();
+    job.restart(&names[1], &shifted).unwrap();
+    assert_eq!(job.status().input, names[1]);
+    assert_eq!(output_node(), identity);
+    wait_segment(&captured, offset, 533.9359, 800.);
+    assert!(resources[0].children[1].try_wait().unwrap().is_none());
+    assert!(job.stop().error.is_none());
+    assert!(
+        !logilux::audio::sources()
+            .unwrap()
+            .iter()
+            .any(|s| s.name == output)
+    );
+    assert!(
+        !std::fs::read_dir(t.path()).unwrap().any(|e| e
+            .unwrap()
+            .path()
+            .extension()
+            .is_some_and(|x| x == "fifo"))
+    );
+    drop(resources);
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    assert_eq!(pactl(&["get-default-source"]), previous);
+}
+
+#[test]
+#[ignore = "requires running PipeWire; captures synthetic null-sink audio only"]
+fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
+    use logilux::{
+        client::Client,
+        model::{DeviceSettings, Profile},
+        protocol::{Request, Response},
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let previous = pactl(&["get-default-source"]);
+    let name = format!("logilux_restart_service_{}", uuid::Uuid::new_v4().simple());
+    let module = pactl(&[
+        "load-module",
+        "module-null-sink",
+        &format!("sink_name={name}"),
+        "rate=48000",
+        "channels=1",
+        "channel_map=mono",
+        "sink_properties=priority.session=0",
+    ]);
+    let _null = Resources {
+        module,
+        children: vec![],
+    };
+    let t = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let capture_bin = t.path().join("capture-bin");
+    std::fs::create_dir(&capture_bin).unwrap();
+    let wrapper = capture_bin.join("pw-cat");
+    std::fs::write(&wrapper, "#!/bin/sh\nif [ -e \"$LOGILUX_CAPTURE_FAULT\" ]; then exec sleep 30; fi\nexec \"$LOGILUX_REAL_PWCAT\" \"$@\"\n").unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let fault = t.path().join("capture-not-ready");
+    let system_path = std::env::var_os("PATH").unwrap();
+    let real_capture = std::env::split_paths(&system_path)
+        .map(|dir| dir.join("pw-cat"))
+        .find(|path| path.is_file())
+        .expect("pw-cat executable");
+    let capture_path = std::env::join_paths(
+        std::iter::once(capture_bin).chain(std::env::split_paths(&system_path)),
+    )
+    .unwrap();
+    let mut daemon = Daemon {
+        child: Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .env("PATH", capture_path)
+            .env("LOGILUX_CAPTURE_FAULT", &fault)
+            .env("LOGILUX_REAL_PWCAT", real_capture)
+            .args(["daemon", "--state-dir"])
+            .arg(t.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+        state: t.path().into(),
+    };
+    let client = Client::new(t.path());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while client.request(Request::Snapshot).is_err() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut a = Profile::new("Original voice").unwrap();
+    a.devices
+        .insert("synthetic".into(), DeviceSettings::default());
+    let mut b = a.clone();
+    b.id = uuid::Uuid::new_v4();
+    b.name = "Replacement voice".into();
+    b.devices.get_mut("synthetic").unwrap().voice.character =
+        logilux::dsp::character::CharacterVoice::Robot;
+    for profile in [&a, &b] {
+        client
+            .request(Request::SaveProfile {
+                profile: profile.clone(),
+                expected_revision: 0,
+            })
+            .unwrap();
+    }
+    let source = format!("{name}.monitor");
+    assert!(
+        client
+            .request(Request::RestartMicrophone {
+                source: source.clone(),
+                profile_id: a.id,
+                device_id: "synthetic".into()
+            })
+            .is_err()
+    );
+    let Response::Snapshot(started) = client
+        .request(Request::StartMicrophone {
+            source: source.clone(),
+            profile_id: a.id,
+            device_id: "synthetic".into(),
+        })
+        .unwrap()
+    else {
+        panic!("start")
+    };
+    let output = started.voice.output;
+    let children =
+        std::fs::read_to_string(format!("/proc/{0}/task/{0}/children", daemon.child.id())).unwrap();
+    let old_capture = children
+        .split_whitespace()
+        .find(|pid| {
+            std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|s| s.trim() == "pw-cat")
+        })
+        .unwrap()
+        .to_string();
+    let Response::Snapshot(restarted) = client
+        .request(Request::RestartMicrophone {
+            source: source.clone(),
+            profile_id: b.id,
+            device_id: "synthetic".into(),
+        })
+        .unwrap()
+    else {
+        panic!("restart")
+    };
+    assert_eq!(restarted.voice.output, output);
+    assert_eq!(restarted.voice.input, source);
+    assert!(restarted.voice.error.is_none());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while std::path::Path::new(&format!("/proc/{old_capture}")).exists() {
+        assert!(Instant::now() < deadline, "old capture not reaped");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A selected source can exist while its new capture fails to produce PCM.
+    std::fs::write(&fault, []).unwrap();
+    assert!(
+        client
+            .request(Request::RestartMicrophone {
+                source: source.clone(),
+                profile_id: b.id,
+                device_id: "synthetic".into()
+            })
+            .is_err(),
+        "unready capture was committed"
+    );
+    let Response::Snapshot(kept_live) = client.request(Request::Snapshot).unwrap() else {
+        panic!("snapshot after rejected capture")
+    };
+    assert_eq!(kept_live.voice.output, output);
+    assert!(kept_live.voice.error.is_none());
+    assert!(kept_live.voice.frames > restarted.voice.frames);
+    std::fs::remove_file(&fault).unwrap();
+    for (input, profile_id, device_id) in [
+        ("missing-logilux-test-input".into(), b.id, "synthetic"),
+        (source.clone(), uuid::Uuid::new_v4(), "synthetic"),
+        (source.clone(), b.id, "missing-settings"),
+    ] {
+        assert!(
+            client
+                .request(Request::RestartMicrophone {
+                    source: input,
+                    profile_id,
+                    device_id: device_id.into()
+                })
+                .is_err()
+        );
+        let Response::Snapshot(snapshot) = client.request(Request::Snapshot).unwrap() else {
+            panic!("snapshot")
+        };
+        assert_eq!(snapshot.voice.output, output);
+        assert_eq!(snapshot.voice.input, source);
+        assert!(snapshot.voice.error.is_none());
+    }
+    // Ownership follows the restarted saved profile, not the original or active selection.
+    let Response::Snapshot(kept) = client.request(Request::DeleteProfile { id: a.id }).unwrap()
+    else {
+        panic!("delete original")
+    };
+    assert_eq!(kept.voice.output, output);
+    assert!(
+        logilux::audio::sources()
+            .unwrap()
+            .iter()
+            .any(|s| s.name == output)
+    );
+    let Response::Snapshot(stopped) = client.request(Request::DeleteProfile { id: b.id }).unwrap()
+    else {
+        panic!("delete replacement")
+    };
+    assert_eq!(stopped.voice.phase, "Stopped");
+    assert!(
+        !logilux::audio::sources()
+            .unwrap()
+            .iter()
+            .any(|s| s.name == output)
+    );
+    assert!(
+        client
+            .request(Request::RestartMicrophone {
+                source,
+                profile_id: b.id,
+                device_id: "synthetic".into()
+            })
+            .is_err()
+    );
+    client.request(Request::Shutdown).unwrap();
+    daemon.child.wait().unwrap();
+    assert_eq!(pactl(&["get-default-source"]), previous);
 }

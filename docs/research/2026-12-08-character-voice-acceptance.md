@@ -167,3 +167,15 @@ exact word; other selectors retain their existing case-sensitive behavior.
 A focused regression rejects “offset” and still requires the default exact case.
 Three helper tests pass after observed RED; the 49-command native flow passes
 again with unchanged exact saved-payload and operation-count assertions.
+
+## Published package acceptance
+
+[0.8.0](https://github.com/jonasthim/logilux/releases/tag/v0.8.0) is a public
+prerelease at merge/tag `887c9c34ea8a378d431b3f4a3613b613f48609b6`. PR CI
+48061894867/48061884168, package check48061894754, main CI48062933108 and release
+48062951524 pass. All nine downloaded assets match manifest checksums and GitHub
+digests/sizes. Portable source and authored notes match the frozen commit; the
+AUR recipe embeds the correct portable checksum. The downloaded AppImage runs
+help and passes the49-command character native flow with no fixture errors,
+5Save/3Start/3Stop and no hardware apply/macro playback. Feature branches are
+deleted. The overall1.0 quality goal continues in the microphone-continuity cycle.

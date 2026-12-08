@@ -107,3 +107,24 @@ dependencies and source; a failed GUI fixture does not
 force another cold dependency build. Release packaging retains a separate
 Ubuntu 22 cache to preserve its glibc 2.35 baseline. Tests and actual native flows
 still run for each revision; cache reuse does not skip acceptance.
+
+The microphone restart retry/Stop fixture is separate from the character selection
+flow, using only private synthetic IPC:
+
+```sh
+cargo build --release --locked --all-features
+python3 tests/microphone_restart_ui.py
+LOGILUX_UI_OUT="$PWD/target/restart-ui" python3 tests/native_ui.py < target/restart-ui/commands.jsonl
+```
+
+Run the desktop build after optimized headless checks, or copy that executable
+to a dedicated QA path and set `LOGILUX_UI_BINARY`. Cargo integration-test builds
+can replace `target/release/logilux` with the headless variant.
+
+The source-only fixture verifies zero profile saves/Starts/Stops during two input
+switches, unavailable-source intent and the minimum window size:
+
+```sh
+python3 tests/microphone_input_ui.py
+LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-ui/commands.jsonl
+```
