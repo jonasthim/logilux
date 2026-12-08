@@ -4,6 +4,7 @@ mod camera;
 mod catalogue;
 mod character_voice;
 mod device_controls;
+mod device_results;
 mod devices;
 mod graphs;
 mod headphones;
@@ -194,6 +195,9 @@ impl App {
             }
             match event.result {
                 Err(error) => {
+                    if let Some(target) = device_results::read_target(event.request.as_ref()) {
+                        self.readings.invalidate_read(target);
+                    }
                     if let Some(Request::SaveProfile { profile, .. }) = &event.request {
                         self.profile_switch_failed(profile, &error);
                         self.copy_failed(profile);
@@ -230,6 +234,16 @@ impl App {
                         self.notice = Some((error.into(), true));
                         continue;
                     }
+                    if let Err(error) =
+                        device_results::validate_device_response(event.request.as_ref(), &response)
+                    {
+                        if let Some(target) = device_results::read_target(event.request.as_ref()) {
+                            self.readings.invalidate_read(target);
+                        }
+                        self.notice = Some((error.into(), true));
+                        self.notice_since = Some(std::time::Instant::now());
+                        continue;
+                    }
                     self.connected = true;
                     if matches!(event.request, Some(Request::RestartMicrophone { .. }))
                         && let Response::Snapshot(snapshot) = &response
@@ -261,8 +275,11 @@ impl App {
                             )
                         });
                     }
-                    self.readings
-                        .observe(&response, std::time::SystemTime::now());
+                    self.readings.observe_for(
+                        event.request.as_ref(),
+                        &response,
+                        std::time::SystemTime::now(),
+                    );
                     if event.request.is_some() {
                         self.notice_since = Some(std::time::Instant::now());
                     }

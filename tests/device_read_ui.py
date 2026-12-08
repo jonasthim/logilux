@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Synthetic camera empty/failure/reconnect recovery; no hardware writes/capture."""
+import json
+from pathlib import Path
+commands=[]
+def add(action,**values):commands.append({'action':action,**values})
+def both(name):
+ add('capture',path=name+'-1280.png');add('resize',width=940,height=640)
+ add('capture',path=name+'-940.png');add('resize',width=1280,height=800)
+def read():add('click_text',text='Read controls')
+add('route',query='streamcam image');read()
+add('assert_text',contains=['17 controls read','Hardware read verified','Brightness'])
+add('camera_fixture',empty=True);read()
+add('assert_text',contains=['Camera returned no controls','0 controls read'],absent=['Brightness','Hardware read verified'])
+both('camera-empty')
+add('camera_fixture',empty=False);read()
+add('assert_text',contains=['17 controls read','Hardware read verified','Brightness'])
+add('click_text',text='Use defaults');add('fail',ops=['CameraControls']);read()
+add('assert_text',contains=['Read failed','Read your camera first','unsaved'],absent=['Brightness','Hardware read verified'])
+both('camera-read-failed')
+add('fail',ops=[]);read()
+add('assert_text',contains=['17 controls read','Hardware read verified','unsaved'],absent=['Read failed'])
+add('devices',ids=['qa-headset']);add('assert_text',contains=['Device disconnected','unsaved profile edits'])
+add('devices',ids=['qa-headset','qa-camera'])
+add('assert_text',contains=['Read your camera first','Connection interrupted','unsaved'],absent=['Brightness','Hardware read verified'])
+both('camera-reconnected-unread');read()
+add('assert_text',contains=['17 controls read','Hardware read verified','unsaved'],absent=['Connection interrupted','Read failed'])
+both('camera-recovered')
+add('assert_profiles',names=['Desktop'])
+add('assert_ops',sequence=['CameraControls']*6,counts={'CameraControls':6,'SaveProfile':0,'ApplyDevice':0,'RunMacro':0,'StartMicrophone':0,'RestartMicrophone':0})
+add('quit')
+out=Path('target/device-read-ui');out.mkdir(parents=True,exist_ok=True)
+(out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))
+print(len(commands),'commands')

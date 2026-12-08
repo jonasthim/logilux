@@ -15,7 +15,19 @@ and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
 Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
 
-Device readings and their timestamps change only after an explicit read response. Support labels distinguish verified reads, implemented paths, saved preferences, recognised models and unbuilt features. The catalogue's 150 definitions do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and zone-lighting controls remain available even though they were absent from the older handoff.
+Explicit successful reads replace hardware observations and their timestamps.
+Failed reads, observed disconnection or changed USB/HID identity retire cached
+values and verified proof, keeping the prior read time and a persistent reason.
+Reconnect and snapshot polling cannot restore proof. Receiver invalidation is
+scoped to its children; a child failure leaves siblings intact. An empty camera
+reply replaces old controls and shows a retry. Saved preferences and dirty drafts
+stay intact. [Empty result](images/v0.8.2/camera-empty-940.png),
+[read failure](images/v0.8.2/camera-read-failed-940.png) and
+[reconnected device](images/v0.8.2/camera-reconnected-unread-940.png) use synthetic
+fixtures. Support labels distinguish verified reads, implemented paths, saved
+preferences, recognised models and unbuilt features. The catalogue's 150 definitions
+do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
+zone-lighting controls remain available even though they were absent from the older handoff.
 
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 

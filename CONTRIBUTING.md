@@ -104,6 +104,20 @@ LOGILUX_UI_OUT="$PWD/target/save-integrity-ui" python3 tests/native_ui.py < targ
 
 ## Submit evidence with your change
 
+Device read recovery has its own synthetic sequence. It reads no real device,
+captures no video and never saves or applies hardware settings:
+
+```sh
+python3 tests/device_read_ui.py
+LOGILUX_UI_OUT="$PWD/target/device-read-ui" python3 tests/native_ui.py < target/device-read-ui/commands.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/device-read-wayland-ui" python3 tests/native_ui.py < target/device-read-ui/commands.jsonl
+```
+
+The41 commands cover camera read→empty→retry, failed read→retry, a dirty draft
+through disconnect/reconnect, and both window sizes. Exact request counts require
+six camera reads and zero Save/Apply/macro/microphone operations. App/model tests
+separately check receiver/child scope and wrong-target response rejection.
+
 In the pull request, describe the user-visible change, how you tested it and what still needs hardware confirmation. For device controls, distinguish discovery, a successful getter, a setter with readback, and persistence after reconnect. A catalogue entry identifies a model. Claiming support for a setter or firmware operation requires evidence for that operation on the relevant hardware. Update the feature ledger when the evidence changes.
 
 For protocol and DSP work, link the public source and revision used to derive the behavior. For synthetic numerical fixtures, include their provenance, input format, parameters and expected output. State which cases were measured and which were inferred from source. The [high-pass fixture notes](tests/fixtures/highpass/README.md) show how to document the boundary.

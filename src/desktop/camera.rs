@@ -119,6 +119,13 @@ self.read_device(d);
             ))
             .color(MUTED),
         );
+        if controls.is_empty() {
+            card().show(ui, |ui| {
+                ui.label(title("Camera returned no controls", 18.));
+                ui.label("No editable hardware controls were reported. Saved profile settings are kept. Use Read controls to try again.");
+            });
+            return;
+        }
         let Some(mut profile) = self.editor.draft.clone() else {
             ui.label("Create a profile to edit camera preferences.");
             return;
