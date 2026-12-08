@@ -148,3 +148,13 @@ record order. The 49-command native character flow now also returns through
 Ctrl K to Broadcaster 1 and verifies its visible equalizer without extra writes.
 The full suite passes 276 tests; strict Clippy/fmt and the release build pass.
 No further review round was needed after the single tested fix pass.
+
+## Restart continuity audit
+
+A separate private-daemon check confirmed Stop/Start assigns a new virtual-source
+identity. A synthetic-only consumer with PipeWire no-fallback/no-reconnect
+properties exits when its old source is removed, and cannot follow the new name.
+The default source stayed unchanged and all owned test resources were removed.
+This does not characterize every calling app's policy; 0.8 documents that callers
+may need to reselect the input after Restart. Preserving an existing consumer
+connection is the next audio-lifecycle quality task, not a completed claim.
