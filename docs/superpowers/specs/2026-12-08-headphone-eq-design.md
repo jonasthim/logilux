@@ -17,7 +17,7 @@ still read7/4/0/3/6, so do not equate playback processing with repaired onboard 
 ## Approaches and choice
 
 1. Reuse the Rust equalizer with a PipeWire-Pulse module-pipe-sink FIFO input and
-   pw-cat playback pinned to the chosen physical output. Chosen: retains our tested
+   pw-cat playback pinned to the chosen output. Chosen: retains our tested
    DSP, existing audio prerequisites and explicit microphone-style lifecycle.
 2. PipeWire filter-chain builtin EQ: less PCM plumbing but another DSP implementation
    and platform configuration contract to validate.
@@ -36,7 +36,7 @@ Presets and draggable fixed-frequency handles sit beside the numeric inputs.
 Flat/Bass lift/Voice clarity operate on the same saved ten gains. Frequencies
 remain fixed, gains stay within±12dB. Numeric/keyboard editing remains available.
 
-Choose a physical output, Save, then Start playback EQ. Select Logilux Headphones
+Choose an output, Save, then Start playback EQ. Select Logilux Headphones
 as the output in the calling/music app or system settings. Never change real
 system defaults or reroute existing application streams implicitly. Saved edits
 use an explicit Update EQ action; show the running saved profile/revision versus
@@ -48,15 +48,16 @@ No capture, new audio formats, recording, surround processing or extra presets.
 New focused playback module owns an0600 FIFO under the existing0700 private state,
 its module-pipe-sink export, one playback child and one worker. Input is48kHz stereo
 F32LE, bounded blocks and a≤7-byte partial-frame tail. Invalid/nonfinite PCM rejects
-before mutating DSP state. Reuse dsp::Equalizer(48000,2,gains), with bounded normalized
-output and a short smooth transition when applying a new validated saved config.
+before mutating DSP state. Reuse dsp::Equalizer(48000,2,gains), with normalized
+non-Flat output; Flat preserves finite PCM bits/headroom and a short smooth transition when applying a new validated saved config.
 
 AudioSink metadata must supply a current PipeWire object.serial for the selected
-physical output. Pin to that exact object, reject Logilux exported sinks/feedback,
+output. Pin to that exact object, reject Logilux exported sinks/feedback,
 and disable reconnect/fallback behavior. Confirm supported stream properties from
 primary PipeWire documentation; do not assume target names prevent fallback.
 Disconnected/replaced target ends the route with a retryable error. A same-name
-replacement does not silently become the output. No automatic start/reconnect.
+replacement does not silently become the output. No automatic start/reconnect. Ordinary explicitly selected virtual outputs may be
+supported; all Logilux playback exports are excluded to prevent feedback.
 
 FIFO and playback I/O are nonblocking with periodic cancellation; after Stop is
 dispatched, the playback worker must complete cleanup within1s under scripted

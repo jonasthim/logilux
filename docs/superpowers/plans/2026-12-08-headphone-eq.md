@@ -12,7 +12,7 @@
 
 ## Global constraints
 
--48kHz F32LE stereo; gains±12dB; processing blocks≤64KiB and partial-frame tail≤7bytes; finite validation before DSP mutation.
+- 48kHz F32LE stereo; gains±12dB; processing blocks≤64KiB and partial-frame tail≤7bytes; finite validation before DSP mutation.
 - Startup has an overall5s deadline shared by factory stages. After Stop dispatch, blocked playback worker cleanup≤1s; overall serialized service RPC/Stop latency is a separate1.0 audit.
 - One stable virtual sink through successful gain updates; selected output pinned to current PipeWire object.serial with no reconnect/fallback; reject Logilux exports as targets.
 - No automatic default-audio changes, application rerouting, physical capture/output in automated QA, recording, surround, new presets or claimed hardware/vendor equivalence.
@@ -34,9 +34,9 @@ Files: src/lib.rs, new src/playback.rs, src/playback/processor.rs, tests/playbac
 
 Interfaces: StereoEqStream::new(gains:[f32;10])->Result<Self>; process_pcm(&mut self,bytes:&[u8])->Result<Vec<u8>>; update(&mut self,gains:[f32;10])->Result<()>. Reuse Equalizer::new/process/set_bypass. Keep at most current/fading processors and one coalesced pending update; smooth transition20ms.
 
-- [ ] Write tests for Flat bit preservation, stereo tone response, irregular byte boundaries, invalid finite/length/gain rejection and unchanged state after a rejected call, bounded tails and gain transitions. Observe RED with cargo test --no-default-features --test playback_processor.
-- [ ] Implement the byte adapter and smooth/coalesced gain updates; do not change existing microphone DSP behavior.
-- [ ] Run targeted tests GREEN, fmt/headless checks; document the processor evidence and commit.
+- [x] Write tests for Flat bit preservation, stereo tone response, irregular byte boundaries, invalid finite/length/gain rejection and unchanged state after a rejected call, bounded tails and gain transitions. Observe RED with cargo test --no-default-features --test playback_processor.
+- [x] Implement the byte adapter and smooth/coalesced gain updates; do not change existing microphone DSP behavior.
+- [x] Run targeted tests GREEN, fmt/headless checks; document the processor evidence and commit.
 
 ## Task2: Owned output route and synthetic graph
 

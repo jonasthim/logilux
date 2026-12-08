@@ -1,0 +1,55 @@
+# Headphone playback EQ acceptance
+
+## Current boundary
+
+The new playback processor is implemented and synthetically tested. Playback
+routing, service IPC and the new Headphones interaction are still pending.
+The shipped UI remains saved-only for software EQ. This record does not establish
+physical output acceptance, repaired onboard EQ or complete vendor equivalence.
+
+## Stereo processor
+
+Seven tests pass after an initial missing-module RED. The adapter handles48kHz
+F32LE stereo in at most64KiB input calls, retaining at most seven partial-frame
+bytes. Flat preserves finite sample bits, signed zero and headroom. Non-Flat EQ
+reuses the existing Rust Equalizer and bounds processed samples. Tests measure
+500Hz gain, relative2kHz response and channel isolation with generated tones.
+
+Arbitrary byte partitioning preserves filter history and exact output. Invalid
+complete floats, oversized calls and invalid gain updates reject without consuming
+pending bytes or changing processor history.20ms crossfades coalesce pending
+requests to the latest valid gains; rejected updates during a fade leave the
+valid pending change intact. The largest permitted input block is exercised.
+
+Final processor milestone: targeted7, headless233, strict all-target/all-feature
+Clippy and fmt pass. No audio device was opened by these processor tests.
+
+## Output mechanism feasibility
+
+A separate generated-tone probe loaded an owned PipeWire-Pulse module-pipe-sink,
+read8192bytes from its0600 FIFO and observed a0.1 peak. It removed its module,
+producer process and FIFO, and checked both actual audio defaults unchanged.
+There was no physical capture or playback. This verifies only the pipe-sink export
+mechanism. The Rust worker, target pinning and actual processed output still need
+implementation and private-graph acceptance.
+
+The planned target policy follows the primary
+[PipeWire property reference](https://docs.pipewire.org/page_man_pipewire-props_7.html)
+and [WirePlumber linking policy](https://pipewire.pages.freedesktop.org/wireplumber/policies/linking.html):
+use object.serial and set no-fallback/no-reconnect on the stream. Property names
+alone are not proof; synthetic target-loss acceptance remains required.
+
+## Existing onboard mismatch
+
+The user reported a partial hardware Apply: sidetone and sleep readback succeeded,
+but EQ readback differed. A subsequent read-only probe returned80/240/750/2200/
+6600Hz with gains7/4/0/3/6 andQ2 while the selected saved profile requested Flat.
+No setter was repeated and the running microphone was not interrupted. The
+cause of that firmware/transport behavior remains unproven.
+
+Upstream [HeadsetControl PR622](https://github.com/Sapd/HeadsetControl/pull/622)
+removed AdvancedParaEQ020d while retaining five-band OnboardEQ0636; it includes
+an author's hardware write/readback observation. [PR623](https://github.com/Sapd/HeadsetControl/pull/623)
+preserves per-band Q. Logilux's pinned reference and encoder already use0636 and
+preserveQ; neither change by itself explains this reported mismatch. Reference
+payload agreement is not hardware setter acceptance.

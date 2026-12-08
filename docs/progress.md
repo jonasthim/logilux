@@ -1,3 +1,13 @@
+## Headphone EQ processor milestone
+
+The bounded stereo byte adapter passes7 targeted and233 headless tests, strict
+Clippy and fmt: measured tone response/channel isolation, Flat bit preservation,
+fragmented input, atomic rejection and smooth/coalesced gain updates. A separate
+synthetic-only pipe-sink probe verified the export mechanism and cleaned up with
+both real audio defaults unchanged. Playback routing/service/UI remain pending;
+the shipped software EQ is still saved-only. See the
+[focused record](research/2026-12-08-headphone-eq-acceptance.md).
+
 ## BRIO discovery0.8.3 published and verified
 
 PR11 merged atc429f44 after green Rust/package CI. All nine public release
