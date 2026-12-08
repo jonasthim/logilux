@@ -46,46 +46,6 @@ impl UsbVideo {
         let path = self.path.strip_prefix(root).unwrap_or(&self.path);
         format!("{}:usb-path:{}", self.usb_id, path.to_string_lossy())
     }
-
-    pub fn matches(&self, device: &super::Device, sysfs: &Path, bus: &str) -> bool {
-        if device.usb_id != self.usb_id {
-            return false;
-        }
-        if device.id == self.path_id(sysfs)
-            || self
-                .serial
-                .as_ref()
-                .is_some_and(|s| device.id == format!("{}:{s}", self.usb_id))
-            || (!bus.is_empty() && device.id == format!("{}:{bus}", self.usb_id))
-        {
-            return true;
-        }
-        // Keep existing HID camera identities, but only on the same physical USB unit.
-        for entry in fs::read_dir(sysfs.join("class/hidraw"))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let interface = entry.path().join("device");
-            if usb_parent(&interface).as_ref() != Some(&self.path) {
-                continue;
-            }
-            let text = fs::read_to_string(interface.join("uevent")).unwrap_or_default();
-            let values: BTreeMap<_, _> = text
-                .lines()
-                .filter_map(|line| line.split_once('='))
-                .collect();
-            let location = super::hid_location(
-                values.get("HID_UNIQ").copied().unwrap_or(""),
-                values.get("HID_PHYS").copied().unwrap_or(""),
-                &entry.path(),
-            );
-            if device.id == format!("{}:{location}", self.usb_id) {
-                return true;
-            }
-        }
-        false
-    }
 }
 
 pub(crate) fn enumerate(sysfs: &Path) -> Vec<UsbVideo> {

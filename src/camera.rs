@@ -216,6 +216,21 @@ fn find_node_in(
     dev: &Path,
     probe: impl Fn(&Path) -> Result<Option<String>>,
 ) -> Result<PathBuf> {
+    // Bind identity to a physical USB unit before considering node access. A
+    // denied/disconnected selected unit must never fall back to another one.
+    let (fresh, locations) = crate::devices::discover_with_video_locations(sysfs);
+    let selected_usb = locations
+        .get(&device.id)
+        .filter(|_| {
+            fresh
+                .iter()
+                .any(|d| d.id == device.id && d.usb_id == device.usb_id && d.kind == "CAMERA")
+        })
+        .ok_or_else(|| {
+            Error::Unavailable(
+                "No video interface matches this camera's current identity; refresh devices".into(),
+            )
+        })?;
     let entries = fs::read_dir(sysfs.join("class/video4linux"))
         .map_err(|e| Error::Unavailable(format!("Video devices: {e}")))?;
     let mut matches = Vec::new();
@@ -223,18 +238,11 @@ fn find_node_in(
         let Some(usb) = crate::devices::video::usb_parent(&entry.path().join("device")) else {
             continue;
         };
-        let Some(camera) = crate::devices::video::UsbVideo::read(usb) else {
-            continue;
-        };
-        if camera.usb_id != device.usb_id {
+        if &usb != selected_usb {
             continue;
         }
         let path = dev.join(entry.file_name());
-        let Ok(Some(bus)) = probe(&path) else {
-            continue;
-        };
-        let identity = camera.matches(device, sysfs, &bus);
-        if identity {
+        if let Ok(Some(_)) = probe(&path) {
             matches.push(path);
         }
     }
@@ -360,6 +368,43 @@ mod node_identity_tests {
                 Error::Unavailable("permission denied".into())
             ))
             .is_err()
+        );
+    }
+
+    #[test]
+    fn inaccessible_selected_composite_camera_never_falls_back_to_another_units_duplicate_serial() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "duplicate", &["video4"]);
+        usb_video(t.path(), "5-3", "duplicate", &["video6"]);
+        let hid = t.path().join("devices/usb5/5-2/5-2:1.2/hid");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(
+            hid.join("uevent"),
+            "HID_ID=0003:0000046D:0000086B\nHID_UNIQ=duplicate\n",
+        )
+        .unwrap();
+        let entry = t.path().join("class/hidraw/hidraw4");
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+        let devices = crate::devices::discover(t.path());
+        let camera = devices.iter().find(|d| d.hid_path.is_some()).unwrap();
+        let selected = find_node_in(camera, t.path(), Path::new("/fake-dev"), |path| {
+            if path.ends_with("video4") {
+                Err(Error::Unavailable("permission denied".into()))
+            } else {
+                Ok(Some("usb-controller".into()))
+            }
+        });
+        assert!(
+            selected.is_err(),
+            "must never select the accessible other camera: {selected:?}"
+        );
+        assert_eq!(
+            find_node_in(camera, t.path(), Path::new("/fake-dev"), |_| Ok(Some(
+                "usb-controller".into()
+            )))
+            .unwrap(),
+            Path::new("/fake-dev/video4")
         );
     }
 

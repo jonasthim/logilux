@@ -8,7 +8,10 @@ identities resolve camera control nodes with per-node capture capability filteri
 and ambiguity rejection. Discovery uses only sysfs; no capture or hardware write.
 Regression tests cover missing HID, unknown Logitech video, duplicate/empty
 serials, multiple interfaces, HID/video joins, renumbering and exact control
-identity. Physical BRIO/CachyOS acceptance and publication are pending. See the
+identity. The single final review exposed cross-source identity collisions and a
+lost HID control winner; both are regression-tested RED→GREEN. Final310 full /
+225 headless tests, strict Clippy/fmt and optimized build pass. Physical
+BRIO/CachyOS acceptance and publication are pending. See the
 [focused record](research/2026-12-08-v4l2-camera-discovery-acceptance.md).
 
 ## Device read-status candidate

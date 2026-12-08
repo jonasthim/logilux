@@ -299,3 +299,68 @@ fn video_node_renumbering_keeps_no_serial_camera_identity_and_malformed_usb_is_i
     .unwrap();
     assert_eq!(before, discover(t.path()));
 }
+
+#[test]
+fn video_serial_cannot_overwrite_another_units_hid_identity_even_without_its_video_node() {
+    for first_has_video in [true, false] {
+        let t = tempfile::tempdir().unwrap();
+        let usb = video_usb(t.path(), "5-2", "046d", "086b", "A", &["video4"]);
+        if !first_has_video {
+            fs::remove_dir_all(t.path().join("class/video4linux/video4")).unwrap();
+        }
+        let hid = usb.join("5-2:1.2/hid");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(
+            hid.join("uevent"),
+            "HID_ID=0003:0000046D:0000086B\nHID_UNIQ=X\n",
+        )
+        .unwrap();
+        let entry = t.path().join("class/hidraw/hidraw4");
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+        video_usb(t.path(), "5-3", "046d", "086b", "X", &["video6"]);
+        let d = discover(t.path());
+        assert_eq!(
+            d.len(),
+            2,
+            "cross-source identity collision, first_has_video={first_has_video}"
+        );
+        assert_ne!(d[0].id, d[1].id);
+        assert_eq!(d.iter().filter(|d| d.hid_path.is_some()).count(), 1);
+    }
+}
+
+#[test]
+fn video_join_preserves_descriptor_scored_hid_control_interface_and_address() {
+    let t = tempfile::tempdir().unwrap();
+    let usb = video_usb(t.path(), "5-2", "046d", "086b", "BRIO-A", &["video4"]);
+    fs::remove_dir_all(t.path().join("class/video4linux")).unwrap();
+    for (name, reports) in [("hidraw1", false), ("hidraw8", true)] {
+        let hid = usb.join(format!("5-2:1.2/{name}"));
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(
+            hid.join("uevent"),
+            "HID_ID=0003:0000046D:0000086B\nHID_UNIQ=BRIO-A\n",
+        )
+        .unwrap();
+        if reports {
+            fs::write(
+                hid.join("report_descriptor"),
+                [6, 0, 255, 0x85, 16, 0x75, 8, 0x95, 6, 0x81, 0, 0x91, 0],
+            )
+            .unwrap();
+        }
+        let entry = t.path().join("class/hidraw").join(name);
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+    }
+    let before = discover(t.path()).remove(0);
+    assert!(before.hidpp.is_some());
+    let entry = t.path().join("class/video4linux/video4");
+    fs::create_dir_all(&entry).unwrap();
+    std::os::unix::fs::symlink(usb.join("5-2:1.0"), entry.join("device")).unwrap();
+    let after = discover(t.path()).remove(0);
+    assert_eq!(after.id, before.id);
+    assert_eq!(after.hid_path, before.hid_path);
+    assert_eq!(after.hidpp, before.hidpp);
+}

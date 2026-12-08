@@ -33,13 +33,18 @@ struct CatalogModel {
     capabilities: Vec<String>,
 }
 pub fn discover(sysfs: &Path) -> Vec<Device> {
+    discover_with_video_locations(sysfs).0
+}
+pub(crate) fn discover_with_video_locations(
+    sysfs: &Path,
+) -> (Vec<Device>, std::collections::BTreeMap<String, PathBuf>) {
     use std::{collections::BTreeMap, fs};
     let catalog: Catalog = serde_json::from_str(include_str!("../../data/device-catalog.json"))
         .expect("built-in catalogue must parse");
     let entries = fs::read_dir(sysfs.join("class/hidraw"));
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();
     let mut scores: BTreeMap<String, u8> = BTreeMap::new();
-    let mut hid_usb: BTreeMap<PathBuf, Vec<Device>> = BTreeMap::new();
+    let mut hid_usb: BTreeMap<PathBuf, Vec<(Device, u8)>> = BTreeMap::new();
     for entry in entries.into_iter().flatten().flatten() {
         let Ok(text) = fs::read_to_string(entry.path().join("device/uevent")) else {
             continue;
@@ -114,7 +119,10 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
             }),
         };
         if let Some(usb) = video::usb_parent(&entry.path().join("device")) {
-            hid_usb.entry(usb).or_default().push(candidate.clone());
+            hid_usb
+                .entry(usb)
+                .or_default()
+                .push((candidate.clone(), score));
         }
         if !devices.contains_key(&id)
             || score > scores[&id]
@@ -124,8 +132,21 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
             devices.insert(id, candidate);
         }
     }
-    let cameras = video::enumerate(sysfs);
-    for camera in &cameras {
+    let mut cameras: BTreeMap<PathBuf, (video::UsbVideo, bool)> = video::enumerate(sysfs)
+        .into_iter()
+        .map(|camera| (camera.path.clone(), (camera, true)))
+        .collect();
+    // Include HID-only catalogue cameras in identity allocation, so their IDs
+    // cannot be overwritten by a video-only camera's USB serial.
+    for (path, entries) in &hid_usb {
+        if entries.iter().any(|(device, _)| device.kind == "CAMERA")
+            && let Some(camera) = video::UsbVideo::read(path.clone())
+        {
+            cameras.entry(path.clone()).or_insert((camera, false));
+        }
+    }
+    let mut candidates = Vec::new();
+    for (camera, has_video) in cameras.values() {
         let model = catalog
             .models
             .iter()
@@ -133,45 +154,38 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
         if !camera.usb_id.starts_with("046d:") && !model.is_some_and(|m| m.kind == "CAMERA") {
             continue;
         }
-        // Never reinterpret a catalogue's known non-camera model as a webcam.
         if model.is_some_and(|m| m.kind != "CAMERA") {
             continue;
         }
         let mut existing = hid_usb.get(&camera.path).cloned().unwrap_or_default();
-        existing.sort_by(|a, b| (&a.id, &a.hid_path).cmp(&(&b.id, &b.hid_path)));
-        let old = existing.first().cloned();
-        for entry in &existing {
+        // Same report-score and lexicographic endpoint preference as HID discovery.
+        existing.sort_by(|(a, sa), (b, sb)| {
+            sb.cmp(sa)
+                .then_with(|| a.hid_path.cmp(&b.hid_path))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let old = existing.first().map(|(device, _)| device);
+        for (entry, _) in &existing {
             devices.remove(&entry.id);
         }
-        let old_id_unique = old.as_ref().is_some_and(|old| {
-            hid_usb
-                .iter()
-                .filter(|(_, entries)| entries.iter().any(|entry| entry.id == old.id))
-                .count()
-                == 1
-        });
         let serial_unique = camera.serial.as_ref().is_some_and(|serial| {
             cameras
-                .iter()
-                .filter(|other| {
+                .values()
+                .filter(|(other, _)| {
                     other.usb_id == camera.usb_id && other.serial.as_ref() == Some(serial)
                 })
                 .count()
                 == 1
         });
-        let id = old
-            .as_ref()
-            .filter(|_| old_id_unique)
-            .map(|d| d.id.clone())
-            .unwrap_or_else(|| {
-                if serial_unique {
-                    format!("{}:{}", camera.usb_id, camera.serial.as_deref().unwrap())
-                } else {
-                    camera.path_id(sysfs)
-                }
-            });
+        let id = old.map(|d| d.id.clone()).unwrap_or_else(|| {
+            if serial_unique {
+                format!("{}:{}", camera.usb_id, camera.serial.as_deref().unwrap())
+            } else {
+                camera.path_id(sysfs)
+            }
+        });
         let device = Device {
-            id: id.clone(),
+            id,
             model_id: model.map(|m| m.model_id.clone()).unwrap_or_default(),
             name: model.map(|m| m.name.clone()).unwrap_or_else(|| {
                 if camera.product.is_empty() {
@@ -182,18 +196,36 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
             }),
             kind: "CAMERA".into(),
             usb_id: camera.usb_id.clone(),
-            hid_path: old.and_then(|d| d.hid_path),
+            hid_path: old.and_then(|d| d.hid_path.clone()),
             capabilities: model.map(|m| m.capabilities.clone()).unwrap_or_default(),
-            status:
+            status: if *has_video {
                 "USB video camera detected; read controls to check access and supported settings"
-                    .into(),
-            battery: None,
-            hidpp: None,
+                    .into()
+            } else {
+                old.map(|d| d.status.clone()).unwrap_or_default()
+            },
+            battery: old.and_then(|d| d.battery),
+            hidpp: old.and_then(|d| d.hidpp.clone()),
         };
-        devices.insert(id, device);
+        candidates.push((camera, *has_video, device));
     }
-    devices.into_values().collect()
+    let mut counts = BTreeMap::<String, usize>::new();
+    for (_, _, device) in &candidates {
+        *counts.entry(device.id.clone()).or_default() += 1;
+    }
+    let mut locations = BTreeMap::new();
+    for (camera, has_video, mut device) in candidates {
+        if counts[&device.id] > 1 || devices.contains_key(&device.id) {
+            device.id = camera.path_id(sysfs);
+        }
+        if has_video {
+            locations.insert(device.id.clone(), camera.path.clone());
+        }
+        devices.insert(device.id.clone(), device);
+    }
+    (devices.into_values().collect(), locations)
 }
+
 fn hid_location(serial: &str, phys: &str, entry: &Path) -> String {
     if !serial.is_empty() && serial.chars().any(|c| c != '0') {
         serial.to_owned()
