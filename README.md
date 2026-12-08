@@ -127,6 +127,15 @@ Failed device reads and observed reconnects retire cached hardware values and ve
 
 ![Camera read recovery](docs/images/v0.8.2/camera-read-failed-940.png)
 
+Logitech USB webcams are discovered through Linux video interfaces as well as HID.
+This includes the catalogue's BRIO 4K Stream Edition (`046d:086b`), even when it
+has no HID interface. Multiple video/metadata nodes appear as one camera; matching
+uses the physical USB unit, never just the model. A video-only camera without a
+unique serial uses its USB port identity, so moving it to another port changes
+that identity. Discovery can list a camera before video-node access is available;
+**Read controls** checks access and reports an error if no unique capture node can
+be used. This does not establish physical acceptance of every catalogue model.
+
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a

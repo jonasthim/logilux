@@ -3,6 +3,7 @@ pub mod hidpp;
 pub mod hidpp_controls;
 pub mod registry;
 pub mod transport;
+pub(crate) mod video;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -35,12 +36,11 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
     use std::{collections::BTreeMap, fs};
     let catalog: Catalog = serde_json::from_str(include_str!("../../data/device-catalog.json"))
         .expect("built-in catalogue must parse");
-    let Ok(entries) = fs::read_dir(sysfs.join("class/hidraw")) else {
-        return vec![];
-    };
+    let entries = fs::read_dir(sysfs.join("class/hidraw"));
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();
     let mut scores: BTreeMap<String, u8> = BTreeMap::new();
-    for entry in entries.flatten() {
+    let mut hid_usb: BTreeMap<PathBuf, Vec<Device>> = BTreeMap::new();
+    for entry in entries.into_iter().flatten().flatten() {
         let Ok(text) = fs::read_to_string(entry.path().join("device/uevent")) else {
             continue;
         };
@@ -68,16 +68,7 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
         }
         let serial = values.get("HID_UNIQ").copied().unwrap_or("");
         let phys = values.get("HID_PHYS").copied().unwrap_or("");
-        let location = if !serial.is_empty() && serial.chars().any(|c| c != '0') {
-            serial.to_owned()
-        } else if !phys.is_empty() {
-            phys.split("/input").next().unwrap_or(phys).to_owned()
-        } else {
-            fs::canonicalize(entry.path().join("device"))
-                .ok()
-                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
-                .unwrap_or_else(|| entry.file_name().to_string_lossy().to_string())
-        };
+        let location = hid_location(serial, phys, &entry.path());
         let id = format!("{usb_id}:{location}");
         let path = Path::new("/dev").join(entry.file_name());
         let descriptor =
@@ -122,6 +113,9 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
                 identity: None,
             }),
         };
+        if let Some(usb) = video::usb_parent(&entry.path().join("device")) {
+            hid_usb.entry(usb).or_default().push(candidate.clone());
+        }
         if !devices.contains_key(&id)
             || score > scores[&id]
             || (score == scores[&id] && candidate.hid_path < devices[&id].hid_path)
@@ -130,7 +124,93 @@ pub fn discover(sysfs: &Path) -> Vec<Device> {
             devices.insert(id, candidate);
         }
     }
+    let cameras = video::enumerate(sysfs);
+    for camera in &cameras {
+        let model = catalog
+            .models
+            .iter()
+            .find(|m| m.usb_ids.contains(&camera.usb_id));
+        if !camera.usb_id.starts_with("046d:") && !model.is_some_and(|m| m.kind == "CAMERA") {
+            continue;
+        }
+        // Never reinterpret a catalogue's known non-camera model as a webcam.
+        if model.is_some_and(|m| m.kind != "CAMERA") {
+            continue;
+        }
+        let mut existing = hid_usb.get(&camera.path).cloned().unwrap_or_default();
+        existing.sort_by(|a, b| (&a.id, &a.hid_path).cmp(&(&b.id, &b.hid_path)));
+        let old = existing.first().cloned();
+        for entry in &existing {
+            devices.remove(&entry.id);
+        }
+        let old_id_unique = old.as_ref().is_some_and(|old| {
+            hid_usb
+                .iter()
+                .filter(|(_, entries)| entries.iter().any(|entry| entry.id == old.id))
+                .count()
+                == 1
+        });
+        let serial_unique = camera.serial.as_ref().is_some_and(|serial| {
+            cameras
+                .iter()
+                .filter(|other| {
+                    other.usb_id == camera.usb_id && other.serial.as_ref() == Some(serial)
+                })
+                .count()
+                == 1
+        });
+        let id = old
+            .as_ref()
+            .filter(|_| old_id_unique)
+            .map(|d| d.id.clone())
+            .unwrap_or_else(|| {
+                if serial_unique {
+                    format!("{}:{}", camera.usb_id, camera.serial.as_deref().unwrap())
+                } else {
+                    camera.path_id(sysfs)
+                }
+            });
+        let device = Device {
+            id: id.clone(),
+            model_id: model.map(|m| m.model_id.clone()).unwrap_or_default(),
+            name: model.map(|m| m.name.clone()).unwrap_or_else(|| {
+                if camera.product.is_empty() {
+                    "Logitech camera".into()
+                } else {
+                    camera.product.clone()
+                }
+            }),
+            kind: "CAMERA".into(),
+            usb_id: camera.usb_id.clone(),
+            hid_path: old.and_then(|d| d.hid_path),
+            capabilities: model.map(|m| m.capabilities.clone()).unwrap_or_default(),
+            status:
+                "USB video camera detected; read controls to check access and supported settings"
+                    .into(),
+            battery: None,
+            hidpp: None,
+        };
+        devices.insert(id, device);
+    }
     devices.into_values().collect()
+}
+fn hid_location(serial: &str, phys: &str, entry: &Path) -> String {
+    if !serial.is_empty() && serial.chars().any(|c| c != '0') {
+        serial.to_owned()
+    } else if !phys.is_empty() {
+        phys.split("/input").next().unwrap_or(phys).to_owned()
+    } else {
+        std::fs::canonicalize(entry.join("device"))
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
+            .unwrap_or_else(|| {
+                entry
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string()
+            })
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct ApplyReport {

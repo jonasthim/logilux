@@ -138,3 +138,164 @@ fn unrelated_report_51_never_outranks_a_real_hidpp_interface() {
         Some(std::path::Path::new("/dev/hidraw8"))
     );
 }
+
+fn video_usb(
+    root: &std::path::Path,
+    port: &str,
+    vid: &str,
+    pid: &str,
+    serial: &str,
+    names: &[&str],
+) -> std::path::PathBuf {
+    let usb = root.join("devices/pci0000:00/0000:00:14.0/usb5").join(port);
+    let interface = usb.join(format!("{port}:1.0"));
+    fs::create_dir_all(&interface).unwrap();
+    for (name, value) in [
+        ("idVendor", vid),
+        ("idProduct", pid),
+        ("serial", serial),
+        ("product", "BRIO 4K Stream Edition"),
+    ] {
+        fs::write(usb.join(name), value).unwrap();
+    }
+    for name in names {
+        let entry = root.join("class/video4linux").join(name);
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&interface, entry.join("device")).unwrap();
+    }
+    usb
+}
+
+#[test]
+fn video_only_brio_is_visible_without_any_hidraw_directory() {
+    let t = tempfile::tempdir().unwrap();
+    video_usb(
+        t.path(),
+        "5-2",
+        "046d",
+        "086b",
+        "BRIO-A",
+        &["video4", "video5"],
+    );
+    let d = discover(t.path());
+    assert_eq!(
+        d.len(),
+        1,
+        "video interfaces must discover a camera independently of HID"
+    );
+    assert_eq!(d[0].usb_id, "046d:086b");
+    assert_eq!(d[0].model_id, "4kpro");
+    assert_eq!(d[0].kind, "CAMERA");
+    assert_eq!(d[0].id, "046d:086b:BRIO-A");
+    assert_eq!(d[0].hid_path, None);
+}
+
+#[test]
+fn same_model_cameras_remain_distinct_even_with_missing_or_duplicate_serials() {
+    for (first, second) in [
+        ("BRIO-A", "BRIO-B"),
+        ("", "00000000"),
+        ("duplicate", "duplicate"),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        video_usb(
+            t.path(),
+            "5-2",
+            "046d",
+            "086b",
+            first,
+            &["video4", "video5"],
+        );
+        video_usb(
+            t.path(),
+            "5-3",
+            "046d",
+            "086b",
+            second,
+            &["video6", "video7"],
+        );
+        let d = discover(t.path());
+        assert_eq!(d.len(), 2, "serials {first:?}, {second:?}");
+        assert_ne!(d[0].id, d[1].id);
+        assert_eq!(discover(t.path()), d);
+    }
+}
+
+#[test]
+fn hid_and_video_for_the_same_usb_camera_join_without_changing_existing_id() {
+    let t = tempfile::tempdir().unwrap();
+    let usb = video_usb(
+        t.path(),
+        "5-2",
+        "046d",
+        "086b",
+        "BRIO-A",
+        &["video4", "video5"],
+    );
+    let hid = usb.join("5-2:1.2/0003:046D:086B.0001");
+    fs::create_dir_all(&hid).unwrap();
+    fs::write(hid.join("uevent"), "HID_ID=0003:0000046D:0000086B\nHID_NAME=BRIO\nHID_UNIQ=BRIO-A\nHID_PHYS=usb-controller-port/input0\n").unwrap();
+    let entry = t.path().join("class/hidraw/hidraw4");
+    fs::create_dir_all(&entry).unwrap();
+    std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+    let d = discover(t.path());
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].id, "046d:086b:BRIO-A");
+    assert_eq!(
+        d[0].hid_path.as_deref(),
+        Some(std::path::Path::new("/dev/hidraw4"))
+    );
+}
+
+#[test]
+fn unknown_logitech_video_is_a_camera_but_unrelated_video_is_not_claimed() {
+    let t = tempfile::tempdir().unwrap();
+    video_usb(t.path(), "5-2", "046d", "ffff", "A", &["video4"]);
+    video_usb(t.path(), "5-3", "1234", "5678", "B", &["video6"]);
+    let d = discover(t.path());
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].kind, "CAMERA");
+    assert_eq!(d[0].model_id, "");
+}
+
+#[test]
+fn duplicate_serial_hid_video_cameras_do_not_steal_each_others_hid_interface() {
+    let t = tempfile::tempdir().unwrap();
+    for (port, video, hidname) in [("5-2", "video4", "hidraw4"), ("5-3", "video6", "hidraw6")] {
+        let usb = video_usb(t.path(), port, "046d", "086b", "duplicate", &[video]);
+        let hid = usb.join(format!("{port}:1.2/hid"));
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(
+            hid.join("uevent"),
+            "HID_ID=0003:0000046D:0000086B\nHID_UNIQ=duplicate\n",
+        )
+        .unwrap();
+        let entry = t.path().join("class/hidraw").join(hidname);
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+    }
+    let d = discover(t.path());
+    assert_eq!(d.len(), 2);
+    for (port, hid) in [("5-2", "/dev/hidraw4"), ("5-3", "/dev/hidraw6")] {
+        let camera = d
+            .iter()
+            .find(|d| d.id.ends_with(port))
+            .expect("ambiguous serial must use physical identity");
+        assert_eq!(camera.hid_path.as_deref(), Some(std::path::Path::new(hid)));
+    }
+}
+
+#[test]
+fn video_node_renumbering_keeps_no_serial_camera_identity_and_malformed_usb_is_ignored() {
+    let t = tempfile::tempdir().unwrap();
+    video_usb(t.path(), "5-2", "046D", "086B", "00000", &["video4"]);
+    video_usb(t.path(), "5-3", "malformed", "086b", "", &["video6"]);
+    let before = discover(t.path());
+    assert_eq!(before.len(), 1);
+    fs::rename(
+        t.path().join("class/video4linux/video4"),
+        t.path().join("class/video4linux/video42"),
+    )
+    .unwrap();
+    assert_eq!(before, discover(t.path()));
+}
