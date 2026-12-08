@@ -76,12 +76,8 @@ ui.label(RichText::new("Playback needs /dev/uinput. Physical recording and while
                                     "Save macro",
                                 )
                                 .clicked()
-                                    && let Some(d) = self.macro_draft.clone()
                                 {
-                                    match d.validate() {
-                                        Ok(()) => self.send(Request::SaveMacro { definition: d }),
-                                        Err(e) => self.notice = Some((e.to_string(), true)),
-                                    }
+                                    self.save_macro();
                                 }
                             });
                         });

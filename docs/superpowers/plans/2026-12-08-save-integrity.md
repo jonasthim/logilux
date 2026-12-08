@@ -45,13 +45,13 @@ src/desktop/mod.rs; README.md, docs/parity.md, docs/progress.md.
 **Interfaces:** App::save_macro(), App::macro_saved(&MacroDefinition) -> bool.
 Uses Snapshot macros already reconciled by receive; returns confirmation status.
 
-- [ ] Add failing desktop tests: repeated/clean/modal saves send no extra writes;
+- [x] Add failing desktop tests: repeated/clean/modal saves send no extra writes;
   validation/worker failures retain edits; stale/missing/changed acknowledgements
   preserve content/revision; confirmed save keeps newer edits dirty and advances
   only matching revision; old responses do not rewind already newer drafts.
-- [ ] Run focused macro_save tests; expect failures demonstrating current gaps.
-- [ ] Implement guarded save and exact acknowledgement, wire button and shortcut.
-- [ ] Run full suite; expect pass. Update existing-workflow documentation and commit.
+- [x] Run focused macro_save tests; expect failures demonstrating current gaps.
+- [x] Implement guarded save and exact acknowledgement, wire button and shortcut.
+- [x] Run full suite; expect pass. Update existing-workflow documentation and commit.
 
 ### Task 3: Native regression and branch acceptance
 

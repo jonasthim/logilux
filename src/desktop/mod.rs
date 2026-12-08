@@ -6,6 +6,7 @@ mod device_controls;
 mod devices;
 mod graphs;
 mod headphones;
+mod macro_save;
 mod macros;
 mod overview;
 mod palette;
@@ -153,7 +154,12 @@ impl App {
             || self.close_requested
     }
     fn save(&mut self) {
-        if self.pending > 0 || self.copy_save.is_some() || self.modal_open() {
+        if !self.editor.dirty
+            || self.pending > 0
+            || self.copy_save.is_some()
+            || self.modal_open()
+            || self.palette_open
+        {
             return;
         }
         if let Some(profile) = self.editor.draft.clone() {
@@ -265,25 +271,12 @@ impl App {
                                 self.editor.reconcile(snapshot);
                             }
                             if let Some(Request::SaveMacro { definition }) = &event.request {
-                                if let Some(current) = &mut self.macro_draft
-                                    && current.id == definition.id
-                                {
-                                    if current == definition {
-                                        self.macro_dirty = false;
-                                    }
-                                    if let Some(saved) = self
-                                        .editor
-                                        .snapshot
-                                        .macros
-                                        .iter()
-                                        .find(|m| m.id == definition.id)
-                                    {
-                                        current.revision = saved.revision;
-                                    }
-                                }
-                                self.notice = Some(("Macro saved".into(), false));
-                            }
-                            if !self.macro_dirty
+                                self.notice = Some(if self.macro_saved(definition) {
+                                    ("Macro saved".into(), false)
+                                } else {
+                                    ("The macro save could not be confirmed. Your edits remain open.".into(), true)
+                                });
+                            } else if !self.macro_dirty
                                 && let Some(current) = &self.macro_draft
                             {
                                 self.macro_draft = self
@@ -399,12 +392,7 @@ impl eframe::App for App {
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
         {
             if self.page == Page::Macros {
-                if let Some(definition) = self.macro_draft.clone() {
-                    match definition.validate() {
-                        Ok(()) => self.send(Request::SaveMacro { definition }),
-                        Err(e) => self.notice = Some((e.to_string(), true)),
-                    }
-                }
+                self.save_macro();
             } else {
                 self.save();
             }

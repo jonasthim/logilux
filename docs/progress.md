@@ -1,3 +1,14 @@
+## 1.0 quality loop — macro save integrity
+
+Macro Save and Ctrl+S now share the dirty/pending/modal guard. Clean shortcuts
+perform no writes. Four acknowledgement regressions reproduced erased drafts,
+incorrect revision advancement and old responses replacing newer saved editors;
+they pass with exact content/next-revision confirmation. Ten focused macro tests
+also cover successful saves, in-flight edits, invalid drafts, transport/conflict
+failures, repeated shortcuts and modal guards. The full Rust suite passes.
+The user additionally requested character voices; that explicit extension will
+use the existing live microphone chain after this save-integrity iteration.
+
 ## 1.0 quality loop — profile save integrity
 
 Profile save acknowledgements now require the exact persisted body and next
