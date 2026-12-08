@@ -58,7 +58,7 @@ def serve():
 thread=threading.Thread(target=serve);thread.start()
 xvfb=subprocess.Popen(['Xvfb','-displayfd','1','-screen','0','1280x900x24','-nolisten','tcp'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True);number=xvfb.stdout.readline().strip();assert number.isdigit()
 env=os.environ.copy();env['DISPLAY']=':'+number;env.pop('WAYLAND_DISPLAY',None);env['LIBGL_ALWAYS_SOFTWARE']='1'
-log=(qa/'ui-fixture.log').open('w');app=subprocess.Popen([str(root/'target/release/logilux'),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log)
+log=(qa/'ui-fixture.log').open('w');app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log)
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
 xc=xd.Display(env['DISPLAY']);xtst=ctypes.CDLL('libXtst.so.6');x11=ctypes.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p;x11.XFlush.argtypes=[ctypes.c_void_p]
@@ -77,12 +77,17 @@ def type_text(value):
   xtest.fake_input(xc,X.KeyPress,code);xtest.fake_input(xc,X.KeyRelease,code)
   if shift:xtest.fake_input(xc,X.KeyRelease,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
  xc.sync()
+def read_text(path):
+ # Tesseract 4 misreads light text on dark pills; normalize contrast and scale.
+ normalized=qa/'ocr-input.png'
+ subprocess.run(['convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
+ return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
 def capture(name):
  subprocess.run(['import','-display',env['DISPLAY'],'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
 try:
  time.sleep(2);assert app.poll() is None
  w=next(w for w in xc.screen().root.query_tree().children if w.get_wm_name()=='Logilux');w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
- initial=subprocess.check_output(['tesseract',str(qa/'native-home.png'),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+ initial=read_text(qa/'native-home.png')
  assert ('connect your gear' if os.environ.get('QA_MODE')=='empty' else '2 devices detected') in initial,initial
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
@@ -94,7 +99,7 @@ try:
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
    continue
   if action=='assert_text':
-   capture('assertion.png');actual=subprocess.check_output(['tesseract',str(qa/'assertion.png'),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+   capture('assertion.png');actual=read_text(qa/'assertion.png')
    for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
    for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
    continue

@@ -28,6 +28,14 @@ Voice controls with synthetic fixture data. [Design and acceptance checks](docs/
 
 Signal cleanup controls with synthetic fixture data.
 
+## Downloads
+
+GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
+Debian, RPM, AppImage, portable archives and an AUR recipe with release notes
+and SHA256 checksums. Packages require glibc 2.35 or newer and desktop graphics
+libraries. AUR recipe downloads are available even before an AUR account is
+configured. See [release automation](docs/releases/README.md) for publishing.
+
 ## Build and run
 
 Rust 1.95 or newer, a C compiler and Linux desktop graphics libraries are required. Dependencies are pinned in Cargo.lock. Ubuntu build dependencies are listed in the [CI workflow](.github/workflows/ci.yml).
