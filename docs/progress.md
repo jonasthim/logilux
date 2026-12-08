@@ -3,14 +3,21 @@
 The reported BRIO 4K Stream Edition USB ID046d:086b was already in the catalogue,
 but discovery returned only HID devices and stopped early when hidraw was absent.
 Independent USB-video enumeration now groups interfaces by physical USB ancestry,
-preserves joined HID identities and keeps separate units distinct. The same
+preserves the scored HID control interface and keeps separate units distinct.
+Camera IDs consistently include USB location plus serial where available; later
+hot-plug regression prevents duplicate-serial identity transfer. Old development
+camera preferences require saving under the new ID; no migration is introduced. The same
 identities resolve camera control nodes with per-node capture capability filtering
 and ambiguity rejection. Discovery uses only sysfs; no capture or hardware write.
 Regression tests cover missing HID, unknown Logitech video, duplicate/empty
 serials, multiple interfaces, HID/video joins, renumbering and exact control
 identity. The single final review exposed cross-source identity collisions and a
-lost HID control winner; both are regression-tested RED→GREEN. Final310 full /
-225 headless tests, strict Clippy/fmt and optimized build pass. Physical
+lost HID control winner; both are regression-tested RED→GREEN. Prior310 full /
+225 headless tests, strict Clippy/fmt and optimized build passed. A PR CI Xvfb
+startup timeout reproduced with a deliberately delayed display; the bounded
+readiness helper now handles slow/partial announcements with cleanup. Final
+post-correction311 full /226 headless, strict Clippy/fmt, optimized build, native-
+session5, packaging2 and both11-command X11/Wayland BRIO flows pass. Physical
 BRIO/CachyOS acceptance and publication are pending. See the
 [focused record](research/2026-12-08-v4l2-camera-discovery-acceptance.md).
 

@@ -4,7 +4,7 @@
 
 **Goal:** Discover the existing catalogue's BRIO 4K Stream 046d:086b through video4linux, without HID requirements.
 
-**Architecture / short design:** Independently enumerate USB ancestors of video4linux nodes. Group interfaces by physical USB ancestry; join HID entries only when they share that ancestor. Keep existing HID IDs when joining. New video-only cameras use USB serial identity, or a stable sysfs USB path when no unique serial exists. Discovery reads sysfs only; camera control resolution uses the same identities and retains per-node QUERYCAP capture filtering and ambiguity rejection.
+**Architecture / short design:** Independently enumerate USB ancestors of video4linux nodes. Group interfaces by physical USB ancestry; join HID entries only when they share that ancestor. Preserve the descriptor-scored HID endpoint and address when joining. Camera IDs consistently use USB topology plus serial when available, so they cannot transfer during duplicate-serial hot-plug. This supersedes the initial serial-only compatibility choice after a reproduced review finding; old development camera preferences require re-entry, without migration. Discovery reads sysfs only; camera control resolution uses the same identities and retains per-node QUERYCAP capture filtering and ambiguity rejection.
 
 **Tech Stack:** Rust, existing std/libc/sysfs V4L2 adapter. No new dependency, IPC7/schema5 unchanged.
 
@@ -15,13 +15,14 @@
 - No capture, device writes, invented vendor equivalence or physical BRIO acceptance claims.
 - Preserve HID discovery if video4linux is absent and discover video if hidraw is absent.
 - Catalogue labels do not establish hardware acceptance. No pre-1.0 migration machinery.
+- Native QA requires complete Xvfb readiness within15s, bounded partial announcements and owned cleanup; application assertions are unchanged.
 
 ## Review focus
 
 - Missing HID directory must not return before video enumeration.
 - Multiple video/metadata nodes must not duplicate a camera.
 - Same-model cameras and duplicate/empty serials must not select another unit.
-- HID/video composite entries must retain the existing device identity and HID interface.
+- HID/video composite entries must retain the scored HID control interface/address and share one topology-plus-serial identity.
 - Metadata-only nodes must not become camera control targets; ambiguous capture nodes must fail.
 
 ## Task 1: Discovery and identity regression fix

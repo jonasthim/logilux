@@ -7,6 +7,8 @@ import signal
 import subprocess
 import time
 
+DISPLAY_START_TIMEOUT = 15.
+
 class NativeSession:
     def __init__(self, output, state, backend):
         if backend not in ('x11', 'wayland'):
@@ -38,6 +40,29 @@ class NativeSession:
             process.wait(timeout=3)
             process._logilux_group_stopped = True
 
+    def wait_display(self):
+        deadline = time.monotonic() + DISPLAY_START_TIMEOUT
+        announcement = bytearray()
+        while True:
+            if self.xvfb.poll() is not None:
+                raise RuntimeError('Xvfb exited before announcing a display; inspect xvfb.log')
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError('Xvfb did not announce a complete display within its startup deadline')
+            if not select.select([self.xvfb.stdout], [], [], min(.1, remaining))[0]:
+                continue
+            chunk = os.read(self.xvfb.stdout.fileno(), 64)
+            if not chunk:
+                raise RuntimeError('Xvfb closed its display announcement; inspect xvfb.log')
+            announcement.extend(chunk)
+            if len(announcement) > 32:
+                raise RuntimeError('Xvfb returned an invalid display announcement')
+            if b'\n' in announcement:
+                number = bytes(announcement).strip()
+                if not number.isdigit() or self.xvfb.poll() is not None:
+                    raise RuntimeError('Xvfb failed to start a valid display')
+                return ':' + number.decode('ascii')
+
     def start(self):
         try:
             xlog = (self.output / 'xvfb.log').open('w')
@@ -45,10 +70,7 @@ class NativeSession:
             self.xvfb = subprocess.Popen(
                 ['Xvfb', '-displayfd', '1', '-screen', '0', '1280x900x24', '-nolisten', 'tcp'],
                 stdout=subprocess.PIPE, stderr=xlog, text=True, start_new_session=True)
-            assert select.select([self.xvfb.stdout], [], [], 5)[0], 'Xvfb did not announce a display'
-            number = self.xvfb.stdout.readline().strip()
-            assert number.isdigit() and self.xvfb.poll() is None, 'Xvfb failed to start'
-            self.display = ':' + number
+            self.display = self.wait_display()
             env = os.environ.copy()
             for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'DBUS_SESSION_BUS_ADDRESS',
                         'DBUS_STARTER_ADDRESS', 'DBUS_STARTER_BUS_TYPE', 'XAUTHORITY',

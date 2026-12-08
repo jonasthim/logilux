@@ -44,7 +44,20 @@ impl UsbVideo {
     pub fn path_id(&self, sysfs: &Path) -> String {
         let root = fs::canonicalize(sysfs).unwrap_or_else(|_| sysfs.to_path_buf());
         let path = self.path.strip_prefix(root).unwrap_or(&self.path);
-        format!("{}:usb-path:{}", self.usb_id, path.to_string_lossy())
+        // Port + serial is stable across interface enumeration and other units'
+        // hot-plug events. Raw serial alone can transfer between duplicate units.
+        let serial: String = self
+            .serial
+            .as_deref()
+            .unwrap_or("")
+            .bytes()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!(
+            "{}:usb-path:{serial}:{}",
+            self.usb_id,
+            path.to_string_lossy()
+        )
     }
 }
 

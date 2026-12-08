@@ -130,9 +130,12 @@ Failed device reads and observed reconnects retire cached hardware values and ve
 Logitech USB webcams are discovered through Linux video interfaces as well as HID.
 This includes the catalogue's BRIO 4K Stream Edition (`046d:086b`), even when it
 has no HID interface. Multiple video/metadata nodes appear as one camera; matching
-uses the physical USB unit, never just the model. A video-only camera without a
-unique serial uses its USB port identity, so moving it to another port changes
-that identity. Discovery can list a camera before video-node access is available;
+uses the physical USB unit, never just the model. Camera identity combines the
+USB port with the serial when available, so another camera with a duplicate
+serial cannot take over that identity during hot-plug. Moving a camera to another
+port changes its identity. In0.8.3, camera IDs change from earlier development
+builds: profiles remain readable, but camera preferences saved under old IDs must
+be entered and saved again for the newly identified camera. Discovery can list a camera before video-node access is available;
 **Read controls** checks access and reports an error if no unique capture node can
 be used. This does not establish physical acceptance of every catalogue model.
 

@@ -168,22 +168,7 @@ pub(crate) fn discover_with_video_locations(
         for (entry, _) in &existing {
             devices.remove(&entry.id);
         }
-        let serial_unique = camera.serial.as_ref().is_some_and(|serial| {
-            cameras
-                .values()
-                .filter(|(other, _)| {
-                    other.usb_id == camera.usb_id && other.serial.as_ref() == Some(serial)
-                })
-                .count()
-                == 1
-        });
-        let id = old.map(|d| d.id.clone()).unwrap_or_else(|| {
-            if serial_unique {
-                format!("{}:{}", camera.usb_id, camera.serial.as_deref().unwrap())
-            } else {
-                camera.path_id(sysfs)
-            }
-        });
+        let id = camera.path_id(sysfs);
         let device = Device {
             id,
             model_id: model.map(|m| m.model_id.clone()).unwrap_or_default(),
@@ -209,15 +194,8 @@ pub(crate) fn discover_with_video_locations(
         };
         candidates.push((camera, *has_video, device));
     }
-    let mut counts = BTreeMap::<String, usize>::new();
-    for (_, _, device) in &candidates {
-        *counts.entry(device.id.clone()).or_default() += 1;
-    }
     let mut locations = BTreeMap::new();
-    for (camera, has_video, mut device) in candidates {
-        if counts[&device.id] > 1 || devices.contains_key(&device.id) {
-            device.id = camera.path_id(sysfs);
-        }
+    for (camera, has_video, device) in candidates {
         if has_video {
             locations.insert(device.id.clone(), camera.path.clone());
         }

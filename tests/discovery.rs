@@ -186,7 +186,8 @@ fn video_only_brio_is_visible_without_any_hidraw_directory() {
     assert_eq!(d[0].usb_id, "046d:086b");
     assert_eq!(d[0].model_id, "4kpro");
     assert_eq!(d[0].kind, "CAMERA");
-    assert_eq!(d[0].id, "046d:086b:BRIO-A");
+    assert!(d[0].id.starts_with("046d:086b:usb-path:"));
+    assert!(d[0].id.ends_with("5-2"));
     assert_eq!(d[0].hid_path, None);
 }
 
@@ -222,7 +223,7 @@ fn same_model_cameras_remain_distinct_even_with_missing_or_duplicate_serials() {
 }
 
 #[test]
-fn hid_and_video_for_the_same_usb_camera_join_without_changing_existing_id() {
+fn hid_and_video_for_the_same_usb_camera_join_on_the_same_physical_identity() {
     let t = tempfile::tempdir().unwrap();
     let usb = video_usb(
         t.path(),
@@ -240,7 +241,8 @@ fn hid_and_video_for_the_same_usb_camera_join_without_changing_existing_id() {
     std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
     let d = discover(t.path());
     assert_eq!(d.len(), 1);
-    assert_eq!(d[0].id, "046d:086b:BRIO-A");
+    assert!(d[0].id.starts_with("046d:086b:usb-path:"));
+    assert!(d[0].id.ends_with("5-2"));
     assert_eq!(
         d[0].hid_path.as_deref(),
         Some(std::path::Path::new("/dev/hidraw4"))
@@ -363,4 +365,57 @@ fn video_join_preserves_descriptor_scored_hid_control_interface_and_address() {
     assert_eq!(after.id, before.id);
     assert_eq!(after.hid_path, before.hid_path);
     assert_eq!(after.hidpp, before.hidpp);
+}
+
+#[test]
+fn camera_identity_never_transfers_when_a_duplicate_serial_unit_attaches_or_disconnects() {
+    for first_has_hid in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let add_hid = |usb: &std::path::Path, name: &str| {
+            let hid = usb.join(format!("hid/{name}"));
+            fs::create_dir_all(&hid).unwrap();
+            fs::write(
+                hid.join("uevent"),
+                "HID_ID=0003:0000046D:0000086B\nHID_UNIQ=S\n",
+            )
+            .unwrap();
+            let entry = t.path().join("class/hidraw").join(name);
+            fs::create_dir_all(&entry).unwrap();
+            std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+        };
+        let first = video_usb(t.path(), "5-3", "046d", "086b", "S", &["video6"]);
+        if first_has_hid {
+            add_hid(&first, "hidraw6");
+        }
+        let original_id = discover(t.path()).remove(0).id;
+        let second = video_usb(t.path(), "5-2", "046d", "086b", "S", &["video4"]);
+        add_hid(&second, "hidraw4");
+        let both = discover(t.path());
+        assert_eq!(both.len(), 2);
+        let retained = both
+            .iter()
+            .find(|d| d.id == original_id)
+            .expect("first camera ID must stay stable after attach");
+        assert_eq!(
+            retained.hid_path.as_deref(),
+            first_has_hid.then(|| std::path::Path::new("/dev/hidraw6")),
+            "first camera's ID cannot transfer to the second camera"
+        );
+        let second_id = both
+            .iter()
+            .find(|d| d.hid_path.as_deref() == Some(std::path::Path::new("/dev/hidraw4")))
+            .unwrap()
+            .id
+            .clone();
+        assert_ne!(original_id, second_id);
+        fs::remove_dir_all(t.path().join("class/video4linux/video4")).unwrap();
+        fs::remove_dir_all(t.path().join("class/hidraw/hidraw4")).unwrap();
+        let remaining = discover(t.path());
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, original_id);
+        assert_ne!(
+            remaining[0].id, second_id,
+            "disconnected unit's identity must not transfer"
+        );
+    }
 }
