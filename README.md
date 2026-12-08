@@ -114,7 +114,8 @@ Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, 
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
-write. A macro is marked saved only after its content and next revision are
+write. Discard waits while operations are pending, so it cannot restore an old
+base underneath a save. A macro is marked saved only after its content and next revision are
 confirmed; failures and newer edits remain open.
 
 Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.

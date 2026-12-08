@@ -1,3 +1,17 @@
+## 1.0 quality loop — review save races corrected
+
+The single independent branch review reproduced two Important races. Discard
+could restore old content during a pending save, then attach the next revision
+to it; all profile/macro discard controls now wait for pending operations, and
+confirmed clean restores adopt the actual saved body. A profile switch requested
+during an ordinary save now uses its confirmation instead of prompting for a
+second write. Seven focused review-pass tests, full suite (256), headless suite
+(195), native macro (56 commands) and profile-switch (69 commands) checks pass.
+The earlier 40-command recovery/clipboard flow also passed this branch. Two
+malformed-response/snapshot defensive minors are tracked for the next quality
+iteration. Physical and full compatibility acceptance remain in the readiness
+ledger; this is not a 1.0 completion claim.
+
 ## 1.0 quality loop — native save acceptance
 
 The published 0.7.0 app reproduced two unwanted macro writes from two clean

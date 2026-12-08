@@ -11,7 +11,7 @@ def counts(n):
     add('assert_ops',sequence=[],counts={'SaveMacro':n,'SaveProfile':0,'ApplyDevice':0,'RunMacro':0,'StartMicrophone':0})
 add('route',query='push to mute');key('Control_L','s');key('Control_L','s');counts(0)
 add('click',x=185,y=78);name('Shortcut demo');add('click_text',text='+ Press and release')
-add('hold',ops=['SaveMacro']);add('click',x=910,y=764);name('Newer work')
+add('hold',ops=['SaveMacro']);add('click',x=910,y=764);add('click',x=815,y=764);name('Newer work')
 key('Control_L','s');key('Control_L','s');add('release')
 add('assert_macros',names=['Push to mute','Shortcut demo'],saved={'name':'Shortcut demo','revision':1,'steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]})
 add('assert_text',contains=['Newer work','Unsaved macro edits']);counts(1)

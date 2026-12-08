@@ -153,6 +153,11 @@ impl App {
             || self.delete_macro.is_some()
             || self.close_requested
     }
+    pub(super) fn discard_profile(&mut self) {
+        if self.pending == 0 {
+            self.editor.discard();
+        }
+    }
     fn save(&mut self) {
         if !self.editor.dirty
             || self.pending > 0

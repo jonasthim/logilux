@@ -672,8 +672,15 @@ impl App {
                                     [if width < 700. { 150. } else { 220. }, 32.],
                                     egui::Label::new(RichText::new(text).size(12.)).truncate(),
                                 );
-                                if self.editor.dirty && ui.button("Discard").clicked() {
-                                    self.editor.discard();
+                                if self.editor.dirty
+                                    && ui
+                                        .add_enabled(
+                                            self.pending == 0,
+                                            egui::Button::new("Discard"),
+                                        )
+                                        .clicked()
+                                {
+                                    self.discard_profile();
                                 }
                                 if microphone && self.voice_saved_while_live && !self.editor.dirty {
                                     if widgets::action(ui, self.pending == 0, "Restart microphone")

@@ -13,6 +13,17 @@ impl App {
             Err(error) => self.notice = Some((error.to_string(), true)),
         }
     }
+    pub(super) fn discard_macro(&mut self) {
+        if self.pending > 0 {
+            return;
+        }
+        self.macro_draft = self
+            .macro_draft
+            .as_ref()
+            .and_then(|d| self.editor.snapshot.macros.iter().find(|m| m.id == d.id))
+            .cloned();
+        self.macro_dirty = false;
+    }
     pub(super) fn macro_saved(&mut self, submitted: &MacroDefinition) -> bool {
         let Some(revision) = submitted.revision.checked_add(1) else {
             return false;
@@ -26,7 +37,7 @@ impl App {
             && current.id == submitted.id
             && current.revision == submitted.revision
         {
-            if current == submitted {
+            if current == submitted || !self.macro_dirty {
                 *current = expected;
                 self.macro_dirty = false;
             } else {
@@ -222,5 +233,43 @@ mod tests {
         a.editor.dirty = false;
         a.save();
         assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn discard_during_macro_save_cannot_restore_an_old_base_for_later_edits() {
+        for edit_before_ack in [false, true] {
+            let (mut a, requests, events, _t) = app();
+            a.save_macro();
+            let Request::SaveMacro { definition } = requests.try_recv().unwrap() else {
+                panic!("macro save")
+            };
+            a.discard_macro();
+            assert_eq!(a.macro_draft.as_ref(), Some(&definition));
+            if edit_before_ack {
+                a.macro_draft
+                    .as_mut()
+                    .unwrap()
+                    .steps
+                    .push(MacroStep::Delay(100));
+                a.macro_dirty = true;
+            }
+            let mut saved = definition.clone();
+            saved.revision = 2;
+            ack(&mut a, &events, definition, Some(saved));
+            if !edit_before_ack {
+                a.macro_draft
+                    .as_mut()
+                    .unwrap()
+                    .steps
+                    .push(MacroStep::Delay(100));
+                a.macro_dirty = true;
+            }
+            a.save_macro();
+            let Request::SaveMacro { definition } = requests.try_recv().unwrap() else {
+                panic!("next save")
+            };
+            assert_eq!(definition.name, "Edited macro");
+            assert_eq!(definition.steps.len(), 4);
+            assert_eq!(definition.revision, 2);
+        }
     }
 }

@@ -41,7 +41,7 @@ impl EditorState {
             && draft.id == submitted.id
             && draft.revision == submitted.revision
         {
-            if draft == submitted {
+            if draft == submitted || !self.dirty {
                 *draft = saved.clone();
                 self.dirty = false;
             } else {

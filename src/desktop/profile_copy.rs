@@ -280,4 +280,36 @@ mod tests {
         assert!(a.notice.as_ref().unwrap().1);
         assert!(requests.try_recv().is_err());
     }
+    #[test]
+    fn discard_during_profile_save_cannot_restore_an_old_base_for_later_edits() {
+        for edit_before_ack in [false, true] {
+            let (mut a, requests, events, _t) = app();
+            a.save();
+            let Request::SaveProfile { profile, .. } = requests.try_recv().unwrap() else {
+                panic!("profile save")
+            };
+            a.discard_profile();
+            assert_eq!(a.editor.draft.as_ref(), Some(&profile));
+            if edit_before_ack {
+                a.editor.draft.as_mut().unwrap().application = Some("/synthetic/game".into());
+                a.editor.dirty = true;
+            }
+            let mut result = a.editor.snapshot.clone();
+            let mut saved = profile.clone();
+            saved.revision = 2;
+            result.profiles = vec![saved];
+            ack(&mut a, &events, profile, result);
+            if !edit_before_ack {
+                a.editor.draft.as_mut().unwrap().application = Some("/synthetic/game".into());
+                a.editor.dirty = true;
+            }
+            a.save();
+            let Request::SaveProfile { profile, .. } = requests.try_recv().unwrap() else {
+                panic!("next save")
+            };
+            assert_eq!(profile.name, "Edited");
+            assert_eq!(profile.application.as_deref(), Some("/synthetic/game"));
+            assert_eq!(profile.revision, 2);
+        }
+    }
 }

@@ -222,3 +222,27 @@ fn an_old_acknowledgement_cannot_rewind_a_newer_saved_editor() {
     assert_eq!(editor.draft, Some(current));
     assert!(!editor.dirty);
 }
+
+#[test]
+fn a_clean_restored_editor_adopts_the_actual_confirmed_save() {
+    let mut original = Profile::new("Original saved name").unwrap();
+    original.revision = 1;
+    let mut submitted = original.clone();
+    submitted.name = "Confirmed new name".into();
+    let mut saved = submitted.clone();
+    saved.revision = 2;
+    let mut editor = EditorState {
+        draft: Some(original),
+        dirty: false,
+        ..Default::default()
+    };
+    editor.acknowledge_save(
+        &submitted,
+        Snapshot {
+            profiles: vec![saved.clone()],
+            ..Default::default()
+        },
+    );
+    assert_eq!(editor.draft, Some(saved));
+    assert!(!editor.dirty);
+}
