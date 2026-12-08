@@ -82,7 +82,9 @@ users can choose knowingly. Controls change the existing draft; saved changes
 use the existing restart workflow and global Processing bypass.
 
 Character native acceptance covers all choices, persisted payloads, unchanged
-cleanup/bypass, explicit restarts and global Stop. The pitch-delay note stays
+cleanup/bypass, explicit restarts and global Stop. Selecting a factory voice
+preset through Ctrl K leaves Character for Equalizer, where its preset row is
+visible; navigation itself does not change settings or start audio. The pitch-delay note stays
 above the choices at 940x640. [Wide controls](images/v0.8.0/character-voices.png),
 [minimum-size controls](images/v0.8.0/character-voices-940.png), and
 [explicit restart state](images/v0.8.0/character-restart.png) use synthetic fixtures.

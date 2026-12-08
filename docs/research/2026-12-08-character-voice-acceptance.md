@@ -81,7 +81,7 @@ is explicit/default. Preset cards change only the draft; the global Processing
 bypass remains in place. A controller test verifies save/restart state while
 preserving all other cleanup fields and bypass. No automatic apply/capture.
 
-The 46-command isolated native sequence selects every preset, saves Off back to
+The 49-command isolated native sequence selects every preset, saves Off back to
 its omitted representation, verifies stored settings/unchanged cleanup, captures
 both 1280x800/940x640, starts explicitly, saves live changes, and restarts/stops
 explicitly. Exactly5 profile saves,3 starts and 3 stops; no hardware Apply or macro
@@ -125,7 +125,7 @@ input. Values vary slightly with captured phase; the spectral ratio assertions
 use measured audio rather than fixture statuses.
 
 The full native matrix passes221 commands and 80 fresh screenshots across current
-pages, error/disconnect/long-name states and both window sizes. The 46-command
+pages, error/disconnect/long-name states and both window sizes. The 49-command
 character flow passes again with the 0.8.0 binary. Versioned screenshots are
 refreshed. Earlier69/56/40 profile/macro/recovery sequences passed current code
 and IPC 6. All UI inventory is synthetic; no physical input or setters are used.
@@ -136,3 +136,15 @@ SQL rows and schema version stayed unchanged. This tests old-writer protection
 without opening or changing personal state. Packaging contracts, Actionlint,
 Python syntax and 399-crate notice regeneration pass. Final independent review,
 GitHub CI and public release-asset verification remain before publication.
+
+## Final review corrections
+
+Independent review found factory preset destinations stayed on Character, hiding
+the requested row, and duplicate macro IDs could incorrectly clear the dirty
+draft. Both regressions were observed failing before the fix. Navigation now
+opens the Equalizer preset list from Character; macro acknowledgements require
+exactly one matching ID and the exact submitted body/next revision, in either
+record order. The 49-command native character flow now also returns through
+Ctrl K to Broadcaster 1 and verifies its visible equalizer without extra writes.
+The full suite passes 276 tests; strict Clippy/fmt and the release build pass.
+No further review round was needed after the single tested fix pass.

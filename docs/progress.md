@@ -1,16 +1,17 @@
 ## Character 0.8.0 integrated acceptance
 
-274 full-feature/209 headless tests,28 optimized DSP checks,10 optimized headless
+276 full-feature/209 headless tests,28 optimized DSP checks,10 optimized headless
 character checks, strict Clippy/fmt and 3 opt-in synthetic PipeWire lifecycle
 checks pass. The actual published0.7.0 daemon refused a private schema 5 state
 without changing either saved profile or Giant settings. No personal state used.
 
 The complete native matrix passes221 commands/80 fresh screenshots at both
-window sizes, including errors/disconnect/long names. The 46-command character
+window sizes, including errors/disconnect/long names. The 49-command character
 flow passes with 0.8.0; earlier69/56/40 profile/macro/recovery flows pass current
 IPC 6. Readme/home/voice/cleanup/character images are refreshed, authored0.8.0 notes
 and 399 dependency notices retained. Packaging contracts/Actionlint/Python checks
-pass. One independent review, CI and release downloads remain to verify.
+pass. Independent review and its single regression-tested fix pass are complete;
+final CI and release downloads remain to verify.
 
 ## Requested character voices — real virtual output verified
 
@@ -30,7 +31,7 @@ remote feature branches were removed while character work stayed intact.
 
 Added the Character tab within the existing Microphone page, retaining the
 handoff design and explicit Off/Processing/Save/Restart behavior. Compact choices
-and the pitch-delay note fit940x640. The 46-command native sequence verifies all
+and the pitch-delay note fit940x640. The 49-command native sequence verifies all
 presets, saved payloads, unchanged cleanup, three explicit starts/stops, live
 restart and no automatic hardware Apply/macro playback. Current IPC 6 also passes
 profile-switch69, macro56 and recovery40 sequences. A controller test preserves

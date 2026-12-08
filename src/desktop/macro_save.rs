@@ -30,7 +30,13 @@ impl App {
         };
         let mut expected = submitted.clone();
         expected.revision = revision;
-        if !self.editor.snapshot.macros.contains(&expected) {
+        let mut matches = self
+            .editor
+            .snapshot
+            .macros
+            .iter()
+            .filter(|m| m.id == submitted.id);
+        if matches.next() != Some(&expected) || matches.next().is_some() {
             return false;
         }
         if let Some(current) = &mut self.macro_draft
@@ -91,6 +97,35 @@ mod tests {
             })
             .unwrap();
         a.receive();
+    }
+    #[test]
+    fn duplicate_macro_ids_cannot_confirm_or_clear_the_draft() {
+        for expected_first in [true, false] {
+            let (mut a, _, events, _t) = app();
+            let submitted = a.macro_draft.clone().unwrap();
+            let mut expected = submitted.clone();
+            expected.revision += 1;
+            let mut conflicting = expected.clone();
+            conflicting.name = "Conflicting stored body".into();
+            let mut snapshot = a.editor.snapshot.clone();
+            snapshot.macros = if expected_first {
+                vec![expected, conflicting]
+            } else {
+                vec![conflicting, expected]
+            };
+            events
+                .send(worker::Event {
+                    request: Some(Request::SaveMacro {
+                        definition: submitted.clone(),
+                    }),
+                    result: Ok(Response::Snapshot(Box::new(snapshot))),
+                })
+                .unwrap();
+            a.receive();
+            assert_eq!(a.macro_draft, Some(submitted));
+            assert!(a.macro_dirty);
+            assert!(a.notice.as_ref().unwrap().1);
+        }
     }
     #[test]
     fn missing_macro_confirmation_preserves_the_draft() {

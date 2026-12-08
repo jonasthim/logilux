@@ -151,6 +151,9 @@ impl App {
                 device_id,
                 preset_id,
             } => {
+                if self.voice_panel == VoicePanel::Character {
+                    self.voice_panel = VoicePanel::Equalizer;
+                }
                 self.pending_voice_preset = Some(preset_id);
                 self.open_device(device_id, Section::Microphone);
             }
@@ -877,6 +880,20 @@ mod tests {
         app.microphone_selection = "synthetic".into();
         app.editor.snapshot.voice.phase = "Processing".into();
         (app, requests, events, t)
+    }
+    #[test]
+    fn factory_voice_navigation_leaves_character_for_the_preset_list() {
+        let (mut a, requests, _, _t) = app();
+        a.voice_panel = VoicePanel::Character;
+        let preset_id = "factory-preset".to_owned();
+        a.navigate(Destination::VoicePreset {
+            device_id: "headset".into(),
+            preset_id: preset_id.clone(),
+        });
+        assert!(a.voice_panel == VoicePanel::Equalizer);
+        assert_eq!(a.pending_voice_preset, Some(preset_id));
+        assert!(a.tab == DeviceTab::Microphone);
+        assert!(requests.try_recv().is_err());
     }
     #[test]
     fn dock_hides_when_done_and_partial_apply_retains_pending_state() {
