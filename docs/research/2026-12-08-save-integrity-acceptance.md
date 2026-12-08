@@ -35,7 +35,9 @@ and profile-save requests remain zero.
 
 The primary Save button is clicked at visually inspected coordinates at
 1280x800: Tesseract did not recognize its dark text on the accent background.
-Request/data assertions verify the resulting action; no OCR tolerance for
+The disabled Discard-and-switch button also uses inspected coordinates because
+CI OCR omitted its dimmed label. Header/content and request/data assertions verify
+the pending dialog remains open after that click, then the confirmed switch; no OCR tolerance for
 incorrect letters was introduced. The fixture models per-identity macro storage
 and optimistic revisions. Real SQLite persistence remains covered by domain tests.
 
