@@ -308,3 +308,12 @@ it while the old capture continues. Global Stop, failure retry and unexpected
 responses are covered. Native49 character and26 retry/pending-Stop flows pass,
 plus69 profile/40 recovery/56 macro and221-command/80-image full matrix. Final
 whole-branch review and0.8.1 release acceptance remain.
+
+## Integrated0.8.1 candidate
+
+Full277/headless210, optimized28/headlessoptimized10, strictClippy/fmt,5 actual
+synthetic lifecycle checks and2 packaging contracts pass. The0.8.1 native build
+passes49 character/26 retry and221-command/80-image full matrix. README/design
+images are refreshed under v0.8.1; published0.8.0 notes/images stay unchanged.
+Authored0.8.1 notes describe connection continuity, startup rejection and current
+IPC7/schema5. One fresh review, final CI and published package acceptance follow.

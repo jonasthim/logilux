@@ -72,7 +72,7 @@ docs/research/2026-12-08-microphone-continuity-acceptance.md, current screenshot
 **Interfaces:** Existing release workflow builds frozen main; published0.8 notes
 remain immutable. New patch notes explain fixed continuity and IPC7 stop/reopen.
 
-- [ ] Version0.8.1; full/headless/optimized/native/actual synthetic lifecycle and
+- [x] Version0.8.1; full/headless/optimized/native/actual synthetic lifecycle and
   lint/packaging checks pass, docs/links and dependency notices remain accurate.
 - [ ] One fresh final review, re-grade by user effect; one RED→GREEN fix pass and
   green suite for Important/Critical. Record reviewer limits and all rulings.

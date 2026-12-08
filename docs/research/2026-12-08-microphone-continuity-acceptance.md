@@ -79,3 +79,20 @@ binary is copied to a dedicated path after the desktop build: headless integrati
 tests otherwise replace Cargo's shared release executable. This is build ordering,
 not an application failure. Final whole-branch review and0.8.1 package verification
 remain before delivery;0.8.0 published notes retain their historical limitation.
+
+## Integrated0.8.1 candidate
+
+The0.8.1 binary passes277 full-feature/210 headless tests,28 optimized DSP and10
+optimized headless character checks, strict Clippy/fmt and all5 serial optimized
+synthetic route/service lifecycle checks. Two packaging contracts and all399
+resolved dependency notices remain valid. No dependency changes were needed.
+The current0.8.1 native build again passes49 character,26 retry/pending-Stop and
+221 full-matrix commands with80 fresh images and empty fixture errors. Earlier
+69/40/56 profile/recovery/macro flows passed the same IPC7 implementation.
+
+Readme and design images now use fresh0.8.1 fixtures. The
+[confirmed restart](../images/v0.8.1/microphone-restarted.png) and
+[Stop during pending restart](../images/v0.8.1/restart-stopped.png) are synthetic;
+actual consumer continuity is established separately by measured PCM above.
+Authored0.8.1 release notes retain physical/compositor/vendor limits. Independent
+whole-branch review, final CI and downloaded release assets remain next.
