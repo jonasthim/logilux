@@ -77,3 +77,10 @@ switch tests and the held native flow verify no redundant write. The seven added
 review-pass regressions, full suite and both expanded native sequences pass.
 Two defensive IPC/snapshot review minors remain recorded in the readiness ledger
 for a following iteration; neither has a normal-path trigger in the current daemon.
+
+CI also showed that running OCR while a response was deliberately held could
+exceed the real client's read deadline on a slow runner. The held test now
+captures the pending dialog, releases the response promptly, and checks that
+saved image afterward. It verifies the same disabled-click/content/request
+contract without extending production timeouts or keeping the fixture blocked
+on OCR. Service work remains asynchronous and normal failure deadlines unchanged.

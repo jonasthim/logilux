@@ -133,8 +133,9 @@ try:
    raw=clipboard_text();data=json.loads(raw);assert data['application']['name']=='Logilux';assert data['inventory']['profiles']==len(snapshot['profiles'])
    for private in ['qa-headset','qa_input','Push to mute',*command.get('absent',[])]:assert private not in raw,(private,raw)
    continue
-  if action=='assert_text':
-   capture('assertion.png');actual=' '.join(read_text(qa/'assertion.png').split())
+  if action in ['assert_text','assert_capture_text']:
+   if action=='assert_text':capture('assertion.png')
+   actual=' '.join(read_text(qa/command.get('path','assertion.png')).split())
    for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
    for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
    continue
