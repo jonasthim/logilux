@@ -282,8 +282,11 @@ self.page=Page::Catalogue;
                     {
                         self.save();
                     }
-                    if ui.button("Discard draft").clicked() {
-                        self.editor.discard();
+                    if ui
+                        .add_enabled(self.pending == 0, egui::Button::new("Discard draft"))
+                        .clicked()
+                    {
+                        self.discard_profile();
                     }
                 });
             }

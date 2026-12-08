@@ -127,3 +127,122 @@ fn duplicated_profile_opens_only_if_still_editing_the_source() {
     assert_eq!(editor.draft, Some(created));
     assert_eq!(editor.snapshot.profiles.len(), 1);
 }
+
+#[test]
+fn changed_save_result_never_replaces_the_submitted_edits() {
+    let mut submitted = Profile::new("My edits").unwrap();
+    submitted.revision = 1;
+    let mut altered = submitted.clone();
+    altered.revision = 2;
+    altered.name = "Different content".into();
+    let mut editor = EditorState {
+        draft: Some(submitted.clone()),
+        dirty: true,
+        ..Default::default()
+    };
+    editor.acknowledge_save(
+        &submitted,
+        Snapshot {
+            profiles: vec![altered],
+            ..Default::default()
+        },
+    );
+    assert_eq!(editor.draft, Some(submitted));
+    assert!(editor.dirty);
+}
+
+#[test]
+fn a_save_requires_the_exact_next_revision() {
+    for returned_revision in [0, 1, 3, u64::MAX] {
+        let mut submitted = Profile::new("My edits").unwrap();
+        submitted.revision = 1;
+        let mut returned = submitted.clone();
+        returned.revision = returned_revision;
+        let mut editor = EditorState {
+            draft: Some(submitted.clone()),
+            dirty: true,
+            ..Default::default()
+        };
+        editor.acknowledge_save(
+            &submitted,
+            Snapshot {
+                profiles: vec![returned],
+                ..Default::default()
+            },
+        );
+        assert_eq!(editor.draft, Some(submitted));
+        assert!(
+            editor.dirty,
+            "revision {returned_revision} did not confirm the write"
+        );
+    }
+}
+
+#[test]
+fn revision_overflow_cannot_confirm_a_save() {
+    let mut submitted = Profile::new("My edits").unwrap();
+    submitted.revision = u64::MAX;
+    let mut editor = EditorState {
+        draft: Some(submitted.clone()),
+        dirty: true,
+        ..Default::default()
+    };
+    editor.acknowledge_save(
+        &submitted,
+        Snapshot {
+            profiles: vec![submitted.clone()],
+            ..Default::default()
+        },
+    );
+    assert_eq!(editor.draft, Some(submitted));
+    assert!(editor.dirty);
+}
+
+#[test]
+fn an_old_acknowledgement_cannot_rewind_a_newer_saved_editor() {
+    let mut submitted = Profile::new("Old request").unwrap();
+    submitted.revision = 1;
+    let mut saved = submitted.clone();
+    saved.revision = 2;
+    let mut current = submitted.clone();
+    current.revision = 5;
+    current.name = "Newer saved work".into();
+    let mut editor = EditorState {
+        draft: Some(current.clone()),
+        dirty: false,
+        ..Default::default()
+    };
+    editor.acknowledge_save(
+        &submitted,
+        Snapshot {
+            profiles: vec![saved],
+            ..Default::default()
+        },
+    );
+    assert_eq!(editor.draft, Some(current));
+    assert!(!editor.dirty);
+}
+
+#[test]
+fn a_clean_restored_editor_adopts_the_actual_confirmed_save() {
+    let mut original = Profile::new("Original saved name").unwrap();
+    original.revision = 1;
+    let mut submitted = original.clone();
+    submitted.name = "Confirmed new name".into();
+    let mut saved = submitted.clone();
+    saved.revision = 2;
+    let mut editor = EditorState {
+        draft: Some(original),
+        dirty: false,
+        ..Default::default()
+    };
+    editor.acknowledge_save(
+        &submitted,
+        Snapshot {
+            profiles: vec![saved.clone()],
+            ..Default::default()
+        },
+    );
+    assert_eq!(editor.draft, Some(saved));
+    assert!(!editor.dirty);
+}

@@ -30,7 +30,7 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
-listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2);stop=threading.Event();requests=[];errors=[];fail_ops=set()
+listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2);stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 def serve():
  while not stop.is_set():
   try:c,_=listener.accept()
@@ -40,6 +40,7 @@ def serve():
     line=c.makefile('r').readline()
     if not line:continue
     req=json.loads(line);op=req['request']['op'];requests.append(op)
+    if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
      c.sendall(json.dumps({'version':5,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(snapshot['profiles'][0])}
@@ -48,7 +49,10 @@ def serve():
     elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
     elif op=='SelectProfile':snapshot['selected']=req['request']['data']['id'];result={'Snapshot':snapshot}
     elif op=='SaveMacro':
-     m=copy.deepcopy(req['request']['data']['definition']);m['revision']+=1;snapshot['macros']=[m];result={'Snapshot':snapshot}
+     m=copy.deepcopy(req['request']['data']['definition']);old=next((x for x in snapshot['macros'] if x['id']==m['id']),None)
+     if (old is not None and old['revision']!=m['revision']) or (old is None and m['revision']!=0):
+      c.sendall(json.dumps({'version':5,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
+     m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
@@ -129,8 +133,9 @@ try:
    raw=clipboard_text();data=json.loads(raw);assert data['application']['name']=='Logilux';assert data['inventory']['profiles']==len(snapshot['profiles'])
    for private in ['qa-headset','qa_input','Push to mute',*command.get('absent',[])]:assert private not in raw,(private,raw)
    continue
-  if action=='assert_text':
-   capture('assertion.png');actual=' '.join(read_text(qa/'assertion.png').split())
+  if action in ['assert_text','assert_capture_text']:
+   if action=='assert_text':capture('assertion.png')
+   actual=' '.join(read_text(qa/command.get('path','assertion.png')).split())
    for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
    for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
    continue
@@ -156,6 +161,14 @@ try:
   elif action=='route':
    key(['Control_L','k']);time.sleep(.25);type_text(command['query']);time.sleep(.25);key(['Return'])
   elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
+  elif action=='hold':held_ops.clear();held_ops.update(command['ops']);release_reply.clear()
+  elif action=='release':held_ops.clear();release_reply.set()
+  elif action=='assert_macros':
+   assert sorted(m['name'] for m in snapshot['macros'])==sorted(command['names']),snapshot['macros']
+   if 'saved' in command:
+    expected=command['saved'];actual=next(m for m in snapshot['macros'] if m['name']==expected['name'])
+    for key_name,value in expected.items():assert actual[key_name]==value,(key_name,actual)
+
   elif action=='devices':
    snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)
   elif action=='profile_add':
@@ -171,4 +184,4 @@ try:
   time.sleep(.5);print(json.dumps({'action':action,'running':app.poll() is None,'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
  assert not errors,errors
 finally:
- app.terminate();app.wait(timeout=3);stop.set();thread.join(timeout=2);listener.close();xvfb.terminate();xvfb.wait(timeout=3);log.close();(qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state)},indent=2))
+ release_reply.set();app.terminate();app.wait(timeout=3);stop.set();thread.join(timeout=2);listener.close();xvfb.terminate();xvfb.wait(timeout=3);log.close();(qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state)},indent=2))

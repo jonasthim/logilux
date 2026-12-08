@@ -62,6 +62,8 @@ Choose a profile in the title bar or Profiles list to open its editor. If there
 are unsaved changes, choose **Save and switch**, **Discard and switch**, or
 **Keep editing**. Escape keeps the edits. Save and switch waits for confirmation;
 validation errors, revision conflicts and service failures keep the draft open.
+A save is confirmed only when its returned content and next revision match the
+submitted profile. Missing or altered confirmations keep the edits open.
 If newer edits arrive during the save, those edits also remain open.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
@@ -111,6 +113,11 @@ Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, 
 
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
 
+Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
+write. Discard waits while operations are pending, so it cannot restore an old
+base underneath a save. A macro is marked saved only after its content and next revision are
+confirmed; failures and newer edits remain open.
+
 Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.
 
 ## Profiles, upgrades and diagnostics
@@ -144,7 +151,7 @@ To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if yo
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development, device reports and fixture provenance. Start with the [support matrix](docs/parity.md) and [roadmap](docs/superpowers/plans/2026-12-07-full-parity-next.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development, device reports and fixture provenance. The ongoing [1.0 readiness loop](docs/1.0-readiness.md) improves existing behavior and tracks the remaining acceptance gates. Start with the [support matrix](docs/parity.md) and [roadmap](docs/superpowers/plans/2026-12-07-full-parity-next.md).
 
 ```sh
 cargo test --locked --all-features

@@ -56,19 +56,11 @@ ui.label(RichText::new("Playback needs /dev/uinput. Physical recording and while
                                 } else {
                                     "No unsaved edits"
                                 });
-                                if ui.button("Discard").clicked() {
-                                    self.macro_draft = self
-                                        .macro_draft
-                                        .as_ref()
-                                        .and_then(|d| {
-                                            self.editor
-                                                .snapshot
-                                                .macros
-                                                .iter()
-                                                .find(|m| m.id == d.id)
-                                        })
-                                        .cloned();
-                                    self.macro_dirty = false;
+                                if ui
+                                    .add_enabled(self.pending == 0, egui::Button::new("Discard"))
+                                    .clicked()
+                                {
+                                    self.discard_macro();
                                 }
                                 if widgets::action(
                                     ui,
@@ -76,12 +68,8 @@ ui.label(RichText::new("Playback needs /dev/uinput. Physical recording and while
                                     "Save macro",
                                 )
                                 .clicked()
-                                    && let Some(d) = self.macro_draft.clone()
                                 {
-                                    match d.validate() {
-                                        Ok(()) => self.send(Request::SaveMacro { definition: d }),
-                                        Err(e) => self.notice = Some((e.to_string(), true)),
-                                    }
+                                    self.save_macro();
                                 }
                             });
                         });

@@ -1,3 +1,52 @@
+## 1.0 quality loop — review save races corrected
+
+The single independent branch review reproduced two Important races. Discard
+could restore old content during a pending save, then attach the next revision
+to it; all profile/macro discard controls now wait for pending operations, and
+confirmed clean restores adopt the actual saved body. A profile switch requested
+during an ordinary save now uses its confirmation instead of prompting for a
+second write. Seven focused review-pass tests, full suite (256), headless suite
+(195), native macro (56 commands) and profile-switch (69 commands) checks pass.
+The earlier 40-command recovery/clipboard flow also passed this branch. Two
+malformed-response/snapshot defensive minors are tracked for the next quality
+iteration. Physical and full compatibility acceptance remain in the readiness
+ledger; this is not a 1.0 completion claim.
+
+## 1.0 quality loop — native save acceptance
+
+The published 0.7.0 app reproduced two unwanted macro writes from two clean
+Ctrl+S presses. The corrected build issues zero. A 55-command native sequence
+passes for held acknowledgements/newer edits, failed save/retry, modal guards,
+original macro preservation and both supported window sizes. Four SaveMacro
+attempts include one deliberate failure; no input playback/apply/capture occurs.
+Existing 55-command profile-switch and 40-command recovery/clipboard sequences
+also pass. 249 full-feature/194 headless tests, strict Clippy/fmt, optimized build,
+Python syntax, Actionlint and OCR locator tests pass. See the focused
+[acceptance record](research/2026-12-08-save-integrity-acceptance.md).
+
+## 1.0 quality loop — macro save integrity
+
+Macro Save and Ctrl+S now share the dirty/pending/modal guard. Clean shortcuts
+perform no writes. Four acknowledgement regressions reproduced erased drafts,
+incorrect revision advancement and old responses replacing newer saved editors;
+they pass with exact content/next-revision confirmation. Ten focused macro tests
+also cover successful saves, in-flight edits, invalid drafts, transport/conflict
+failures, repeated shortcuts and modal guards. The full Rust suite passes.
+The user additionally requested character voices; that explicit extension will
+use the existing live microphone chain after this save-integrity iteration.
+
+## 1.0 quality loop — profile save integrity
+
+Profile save acknowledgements now require the exact persisted body and next
+revision, with only the store's schema normalization allowed. Four new editor
+regressions reproduced content loss, false dirty clearing and revision rewind;
+a desktop regression also reproduced misleading saved/apply/restart indicators.
+All five pass after the correction, alongside the full Rust suite. An older
+save fixture now models the actual next-revision database response. Copy saves
+share the same confirmation contract; failed profile switching stays open.
+The ongoing [1.0 readiness gates](1.0-readiness.md) keep remaining compatibility
+and physical acceptance work visible. This iteration adds no product features.
+
 ## Recovery loop — cycle 3 of 3 (0.7.0)
 
 Added reviewed, locally copied diagnostic reports with allowlisted metadata,

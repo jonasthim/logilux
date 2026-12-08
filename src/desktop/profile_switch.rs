@@ -58,12 +58,12 @@ impl App {
             self.switch_error("The destination profile was removed. Keep editing this profile.");
             return;
         }
-        if matches!(choice, Choice::Discard) {
-            self.editor.select_profile(target);
-            self.profile_switch = None;
+        if self.pending > 0 {
             return;
         }
-        if self.pending > 0 {
+        if matches!(choice, Choice::Discard) || !self.editor.dirty {
+            self.editor.select_profile(target);
+            self.profile_switch = None;
             return;
         }
         let Some(profile) = self.editor.draft.clone() else {
@@ -100,7 +100,18 @@ impl App {
         let Some(transition) = &self.profile_switch else {
             return;
         };
-        if transition.submitted.as_ref() != Some(profile) {
+        let participates = match &transition.submitted {
+            Some(submitted) => submitted == profile,
+            None => {
+                !self.editor.dirty
+                    && self
+                        .editor
+                        .draft
+                        .as_ref()
+                        .is_some_and(|p| p.id == profile.id)
+            }
+        };
+        if !participates {
             return;
         }
         let target = transition.target;
@@ -192,7 +203,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        !saving,
+                        !saving && self.pending == 0,
                         egui::Button::new(RichText::new("Discard and switch").color(DANGER)),
                     )
                     .clicked()
@@ -453,5 +464,56 @@ mod tests {
         app.resolve_profile_switch(Choice::Discard);
         assert!(app.editor.dirty);
         assert_eq!(app.editor.draft.as_ref().unwrap().name, "Edited desktop");
+    }
+    #[test]
+    fn ordinary_save_confirmation_completes_the_requested_switch_once() {
+        let (mut app, requests, events, _dir, target) = fixture();
+        edit(&mut app);
+        app.save();
+        let profile = submitted(&requests);
+        app.switch_profile(target);
+        assert!(app.profile_switch.is_some());
+        saved(&mut app, &events, profile);
+        assert!(app.profile_switch.is_none());
+        assert_eq!(app.editor.draft.as_ref().unwrap().id, target);
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn ordinary_save_with_newer_edits_keeps_the_switch_choice_open() {
+        let (mut app, requests, events, _dir, target) = fixture();
+        edit(&mut app);
+        app.save();
+        let profile = submitted(&requests);
+        app.editor.draft.as_mut().unwrap().name = "Even newer edits".into();
+        app.switch_profile(target);
+        saved(&mut app, &events, profile);
+        assert!(app.profile_switch.is_some());
+        assert_eq!(app.editor.draft.as_ref().unwrap().name, "Even newer edits");
+        assert_eq!(app.editor.draft.as_ref().unwrap().revision, 2);
+        assert!(app.editor.dirty);
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn ordinary_pending_save_blocks_discarding_the_source_for_a_switch() {
+        let (mut app, requests, _events, _dir, target) = fixture();
+        edit(&mut app);
+        app.save();
+        let profile = submitted(&requests);
+        app.switch_profile(target);
+        app.resolve_profile_switch(Choice::Discard);
+        assert!(app.profile_switch.is_some());
+        assert_eq!(app.editor.draft.as_ref(), Some(&profile));
+        assert!(app.editor.dirty);
+    }
+    #[test]
+    fn already_clean_switch_source_does_not_need_another_save() {
+        let (mut app, requests, _events, _dir, target) = fixture();
+        edit(&mut app);
+        app.switch_profile(target);
+        app.editor.discard();
+        app.resolve_profile_switch(Choice::Save);
+        assert_eq!(app.editor.draft.as_ref().unwrap().id, target);
+        assert!(app.profile_switch.is_none());
+        assert!(requests.try_recv().is_err());
     }
 }

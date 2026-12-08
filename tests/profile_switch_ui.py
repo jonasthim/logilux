@@ -31,6 +31,13 @@ add('click',x=160,y=140);edit('Discarded draft');target();add('click_text',text=
 add('assert_text',contains=['Saved to Gaming'],absent=['Unsaved profile changes','Discarded draft'])
 add('assert_profiles',names=['Recovered desktop','Gaming'])
 add('assert_ops',sequence=['SaveProfile','SaveProfile','SaveProfile'],counts={'SaveProfile':3,'SelectProfile':0,'ApplyDevice':0,'StartMicrophone':0})
+# An ordinary save already in flight satisfies a later switch without a second write.
+add('click',x=160,y=140);edit('Pending desktop');add('hold',ops=['SaveProfile']);key('Control_L','s')
+target();add('click',x=685,y=455);add('capture',path='switch-ordinary-pending.png');add('release')
+add('assert_capture_text',path='switch-ordinary-pending.png',contains=['Unsaved profile changes','Pending desktop'])
+add('assert_text',contains=['Saved to Gaming'],absent=['Unsaved profile changes'])
+add('assert_profiles',names=['Pending desktop','Gaming'])
+add('assert_ops',sequence=[],counts={'SaveProfile':4,'SelectProfile':0,'ApplyDevice':0,'StartMicrophone':0})
 add('quit')
 out=Path('target/profile-switch-ui');out.mkdir(parents=True,exist_ok=True)
 (out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))

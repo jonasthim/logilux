@@ -6,6 +6,7 @@ mod device_controls;
 mod devices;
 mod graphs;
 mod headphones;
+mod macro_save;
 mod macros;
 mod overview;
 mod palette;
@@ -152,8 +153,18 @@ impl App {
             || self.delete_macro.is_some()
             || self.close_requested
     }
+    pub(super) fn discard_profile(&mut self) {
+        if self.pending == 0 {
+            self.editor.discard();
+        }
+    }
     fn save(&mut self) {
-        if self.pending > 0 || self.copy_save.is_some() || self.modal_open() {
+        if !self.editor.dirty
+            || self.pending > 0
+            || self.copy_save.is_some()
+            || self.modal_open()
+            || self.palette_open
+        {
             return;
         }
         if let Some(profile) = self.editor.draft.clone() {
@@ -198,30 +209,6 @@ impl App {
                     if matches!(event.request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
                     }
-                    if let Some(Request::SaveProfile { profile, .. }) = &event.request {
-                        let before = self
-                            .editor
-                            .snapshot
-                            .profiles
-                            .iter()
-                            .find(|p| p.id == profile.id);
-                        for (id, after) in &profile.devices {
-                            let default = DeviceSettings::default();
-                            let old = before.and_then(|p| p.devices.get(id)).unwrap_or(&default);
-                            if old.headset != after.headset
-                                || old.onboard_eq != after.onboard_eq
-                                || old.camera != after.camera
-                                || old.report_rate != after.report_rate
-                                || old.dpi.get(old.active_dpi) != after.dpi.get(after.active_dpi)
-                                || old.lighting != after.lighting
-                            {
-                                self.pending_apply.insert((profile.id, id.clone()));
-                            }
-                            if self.voice_running() && old.voice != after.voice {
-                                self.voice_saved_while_live = true;
-                            }
-                        }
-                    }
                     if matches!(event.request, Some(Request::StartMicrophone { .. })) {
                         self.voice_saved_while_live = false;
                         self.mic_start_pending = false;
@@ -236,10 +223,52 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             let snapshot = *snapshot;
                             if let Some(Request::SaveProfile { profile, .. }) = &event.request {
-                                self.editor.acknowledge_save(profile, snapshot);
+                                let before = self
+                                    .editor
+                                    .snapshot
+                                    .profiles
+                                    .iter()
+                                    .find(|p| p.id == profile.id)
+                                    .cloned();
+                                let confirmed = self.editor.acknowledge_save(profile, snapshot);
+                                if confirmed {
+                                    for (id, after) in &profile.devices {
+                                        let default = DeviceSettings::default();
+                                        let old = before
+                                            .as_ref()
+                                            .and_then(|p| p.devices.get(id))
+                                            .unwrap_or(&default);
+                                        if old.headset != after.headset
+                                            || old.onboard_eq != after.onboard_eq
+                                            || old.camera != after.camera
+                                            || old.report_rate != after.report_rate
+                                            || old.dpi.get(old.active_dpi)
+                                                != after.dpi.get(after.active_dpi)
+                                            || old.lighting != after.lighting
+                                        {
+                                            self.pending_apply.insert((profile.id, id.clone()));
+                                        }
+                                        if self.voice_running() && old.voice != after.voice {
+                                            self.voice_saved_while_live = true;
+                                        }
+                                    }
+                                }
                                 if !self.copy_saved(profile) {
-                                    self.profile_switch_saved(profile);
-                                    self.notice = Some(("Profile saved".into(), false));
+                                    if confirmed {
+                                        self.profile_switch_saved(profile);
+                                        // A switch error (for example newer edits) remains visible.
+                                        if self
+                                            .profile_switch
+                                            .as_ref()
+                                            .is_none_or(|t| t.error.is_none())
+                                        {
+                                            self.notice = Some(("Profile saved".into(), false));
+                                        }
+                                    } else {
+                                        let error = "The profile save could not be confirmed. Your edits remain open.";
+                                        self.profile_switch_failed(profile, error);
+                                        self.notice = Some((error.into(), true));
+                                    }
                                 }
                             } else if let Some(Request::DeleteProfile { id }) = &event.request {
                                 self.editor.acknowledge_delete(*id, snapshot);
@@ -247,25 +276,12 @@ impl App {
                                 self.editor.reconcile(snapshot);
                             }
                             if let Some(Request::SaveMacro { definition }) = &event.request {
-                                if let Some(current) = &mut self.macro_draft
-                                    && current.id == definition.id
-                                {
-                                    if current == definition {
-                                        self.macro_dirty = false;
-                                    }
-                                    if let Some(saved) = self
-                                        .editor
-                                        .snapshot
-                                        .macros
-                                        .iter()
-                                        .find(|m| m.id == definition.id)
-                                    {
-                                        current.revision = saved.revision;
-                                    }
-                                }
-                                self.notice = Some(("Macro saved".into(), false));
-                            }
-                            if !self.macro_dirty
+                                self.notice = Some(if self.macro_saved(definition) {
+                                    ("Macro saved".into(), false)
+                                } else {
+                                    ("The macro save could not be confirmed. Your edits remain open.".into(), true)
+                                });
+                            } else if !self.macro_dirty
                                 && let Some(current) = &self.macro_draft
                             {
                                 self.macro_draft = self
@@ -381,12 +397,7 @@ impl eframe::App for App {
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
         {
             if self.page == Page::Macros {
-                if let Some(definition) = self.macro_draft.clone() {
-                    match definition.validate() {
-                        Ok(()) => self.send(Request::SaveMacro { definition }),
-                        Err(e) => self.notice = Some((e.to_string(), true)),
-                    }
-                }
+                self.save_macro();
             } else {
                 self.save();
             }
