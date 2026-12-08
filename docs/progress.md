@@ -1,3 +1,18 @@
+## Requested character voices — chain and persistence
+
+Character effects now process the actual VoiceStream after either existing
+cleanup path. Full-chain tone tests verify shifted output; global bypass keeps
+exact PCM bytes. The typed choice survives real SQLite reopen/export/import and
+socket save/duplicate/import/reopen. Unknown values reject without overwriting
+saved profiles; Off stays omitted from default JSON. Schema/database5 and IPC6
+use existing version guards, without new migration machinery.
+
+The two save-review defensive minors are fixed with observed failing regressions:
+ambiguous saved IDs cannot confirm a save, and unexpected successful response
+variants preserve drafts and unlock retry.273 full-feature/209 headless tests and
+28 optimized character/HP/limiter fixtures pass. UI and actual virtual-route
+acceptance follow; the1.0 readiness ledger remains open.
+
 ## Requested character voices — DSP checkpoint
 
 Implemented standalone Off, Giant, Chipmunk, Robot and Radio processing in Rust.

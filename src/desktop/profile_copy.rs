@@ -312,4 +312,25 @@ mod tests {
             assert_eq!(profile.revision, 2);
         }
     }
+    #[test]
+    fn wrong_successful_copy_response_releases_retry_without_losing_source() {
+        let (mut a, requests, events, _t) = app();
+        let before = a.editor.draft.clone();
+        a.save_edited_copy();
+        let submitted = request(&requests);
+        events
+            .send(worker::Event {
+                request: Some(Request::SaveProfile {
+                    expected_revision: 0,
+                    profile: submitted,
+                }),
+                result: Ok(Response::Message("Saved".into())),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(a.editor.draft, before);
+        assert!(a.editor.dirty && a.copy_save.is_none() && a.pending == 0);
+        assert!(a.notice.as_ref().unwrap().1);
+        assert!(requests.try_recv().is_err());
+    }
 }

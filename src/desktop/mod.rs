@@ -200,6 +200,19 @@ impl App {
                     self.notice = Some((error, true));
                 }
                 Ok(response) => {
+                    if matches!(
+                        event.request,
+                        Some(Request::SaveProfile { .. } | Request::SaveMacro { .. })
+                    ) && !matches!(response, Response::Snapshot(_))
+                    {
+                        let error = "The service returned an unexpected save response. Your edits remain open.";
+                        if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                            self.profile_switch_failed(profile, error);
+                            self.copy_failed(profile);
+                        }
+                        self.notice = Some((error.into(), true));
+                        continue;
+                    }
                     self.connected = true;
                     self.readings
                         .observe(&response, std::time::SystemTime::now());

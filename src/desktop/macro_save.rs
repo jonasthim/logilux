@@ -272,4 +272,24 @@ mod tests {
             assert_eq!(definition.revision, 2);
         }
     }
+    #[test]
+    fn wrong_successful_macro_response_cannot_open_an_export_or_claim_saved() {
+        let (mut a, requests, events, _t) = app();
+        a.save_macro();
+        let request = requests.try_recv().unwrap();
+        let before = a.macro_draft.clone();
+        events
+            .send(worker::Event {
+                request: Some(request),
+                result: Ok(Response::ProfileExport(
+                    "not a macro acknowledgement".into(),
+                )),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(a.macro_draft, before);
+        assert!(a.macro_dirty && a.pending == 0);
+        assert!(!a.json_open);
+        assert!(a.notice.as_ref().unwrap().1);
+    }
 }

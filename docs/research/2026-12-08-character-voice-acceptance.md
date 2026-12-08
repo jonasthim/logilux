@@ -50,3 +50,27 @@ All eight character tests pass in desktop, headless and optimized headless build
 The full Rust suite and strict Clippy pass. Dependency notices cover399 resolved
 crates, including all four newly resolved packages. The live chain and UI have
 not yet been wired at this checkpoint.
+
+## Live-chain and persistence boundary
+
+The full VoiceStream now applies character processing after either existing
+cleanup path, unless global bypass is enabled. A 220Hz tone shifts to the
+expected Giant range through both paths with arbitrary reads and unchanged PCM
+length. Global bypass retains exact bytes, including signed zero and headroom.
+
+The typed character choice defaults Off and is omitted from default JSON. Real
+SQLite save/reopen/export/import and two real private service lifetimes preserve
+the choice, including duplication and import through IPC. Unknown character
+values reject without changing existing saved profiles. Schema/database5 and
+IPC6 prevent older writers dropping the setting; only existing generic version
+guards changed, with no new compatibility migration machinery. The near-limit
+legacy profile round trips continue to pass.
+
+Two recorded save-boundary minors were also reproduced and corrected: duplicate
+saved IDs no longer confirm/adopt an altered body, and wrong successful response
+variants release switch/copy waiting state as an error without exporting unrelated
+data or claiming save success. Four focused regressions pass after observed RED.
+
+273 full-feature/209 headless Rust tests and28 optimized character/HP/limiter
+checks pass. Native fixtures are updated to the current wire version. Character
+UI and actual virtual microphone signal acceptance remain the next tasks.

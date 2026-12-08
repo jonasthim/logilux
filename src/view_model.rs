@@ -7,7 +7,11 @@ pub(crate) fn confirmed_profile_save(submitted: &Profile, snapshot: &Snapshot) -
     let mut expected = submitted.clone();
     expected.revision = revision;
     expected.schema_version = crate::model::PROFILE_SCHEMA;
-    snapshot.profiles.iter().any(|saved| saved == &expected)
+    let mut records = snapshot
+        .profiles
+        .iter()
+        .filter(|saved| saved.id == submitted.id);
+    records.next() == Some(&expected) && records.next().is_none()
 }
 #[derive(Default)]
 pub struct EditorState {

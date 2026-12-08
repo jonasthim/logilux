@@ -153,3 +153,72 @@ fn a_sparse_transient_after_silence_never_poison_pitch_history() {
         assert!(rms(&following[4800..]) > 0.02);
     }
 }
+
+#[test]
+fn full_voice_stream_applies_characters_after_both_existing_cleanup_paths() {
+    use logilux::dsp::{VoiceConfig, VoiceStream};
+    for blue_voice in [false, true] {
+        let mut config = serde_json::to_value(VoiceConfig::default()).unwrap();
+        config["character"] = "giant".into();
+        config["gate_db"] = (-90.).into();
+        config["threshold_db"] = 0.into();
+        config["ratio"] = 1.into();
+        if blue_voice {
+            let mut effects = logilux::dsp::bluevoice::presets()[0].settings.clone();
+            effects.high_pass_filter.enabled = false;
+            effects.multi_band_eq.enabled = false;
+            effects.noise_reduction.enabled = false;
+            effects.gating_compressor.noise_gate_enabled = false;
+            effects.gating_compressor.compressor_enabled = false;
+            effects.de_popper.enabled = false;
+            effects.de_esser.enabled = false;
+            effects.hard_limiter.enabled = false;
+            config["blue_voice"] = serde_json::to_value(effects).unwrap();
+        }
+        let config: VoiceConfig = serde_json::from_value(config).unwrap();
+        let mut stream = VoiceStream::new(&config).unwrap();
+        let pcm: Vec<u8> = tone(220., 96000)
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        let mut output = Vec::new();
+        for chunk in pcm.chunks(257 * 4) {
+            output.extend(stream.process_pcm(chunk).unwrap());
+        }
+        assert_eq!(output.len(), pcm.len());
+        let samples: Vec<f32> = output
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        assert!(samples.iter().all(|x| x.is_finite() && x.abs() <= 1.));
+        let crossings = samples[48000..]
+            .windows(2)
+            .filter(|w| w[0] <= 0. && w[1] > 0.)
+            .count();
+        assert!(
+            (crossings as f64 - 146.8324).abs() < 3.,
+            "full chain remained at {crossings}Hz (Blue VO!CE={blue_voice})"
+        );
+    }
+}
+#[test]
+fn global_bypass_remains_bit_exact_with_a_character_selected() {
+    use logilux::dsp::{VoiceConfig, VoiceStream};
+    let mut json = serde_json::to_value(VoiceConfig::default()).unwrap();
+    json["character"] = "chipmunk".into();
+    json["bypass"] = true.into();
+    let config = serde_json::from_value(json).unwrap();
+    let pcm: Vec<u8> = [-0.0_f32, 0., 0.125, -4., 1.5]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    assert_eq!(
+        VoiceStream::new(&config)
+            .unwrap()
+            .process_pcm(&pcm)
+            .unwrap(),
+        pcm
+    );
+}

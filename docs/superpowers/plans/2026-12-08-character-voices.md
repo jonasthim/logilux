@@ -49,12 +49,12 @@ tests/editor.rs and desktop save tests; docs/parity.md, README.md, docs/progress
 VoiceStream constructs/processes characters after cleanup unless global bypass.
 Current schema/database/IPC constants advance using existing version guards.
 
-- [ ] Failing tests: full VoiceStream character tone, bypass identity, missing/default
+- [x] Failing tests: full VoiceStream character tone, bypass identity, missing/default
   compact JSON, real Store save/reopen/export/import/socket round trips, rejected
   invalid enum; duplicate saved IDs and wrong successful save-response variants.
-- [ ] Run focused tests and observe failures; implement the typed setting and
+- [x] Run focused tests and observe failures; implement the typed setting and
   integration, plus both recorded save-boundary defensive fixes.
-- [ ] Run full/headless and optimized HP/limiter fixtures; expect unchanged captured
+- [x] Run full/headless and optimized HP/limiter fixtures; expect unchanged captured
   equality with character Off. Update truthful scope/version docs and commit.
 
 ### Task 3: Existing microphone UI
