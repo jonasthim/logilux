@@ -88,3 +88,11 @@ visible; navigation itself does not change settings or start audio. The pitch-de
 above the choices at 940x640. [Wide controls](images/v0.8.1/character-voices.png),
 [minimum-size controls](images/v0.8.1/character-voices-940.png), and
 [explicit restart state](images/v0.8.1/character-restart.png) use synthetic fixtures.
+
+Input-only changes also show the Restart dock without making the profile dirty.
+The picker initializes from the running input, preserves an unavailable selection
+and disables capture/restart until an available input is chosen explicitly.
+[Input switch at minimum size](images/v0.8.1/input-changed-940.png) and
+[unavailable selection](images/v0.8.1/input-unavailable.png) use synthetic sources.
+Confirmed Stop replaces older restart/error feedback with its own status; cleanup
+failures remain errors.

@@ -122,16 +122,35 @@ struct CaptureStream {
     errors: Option<JoinHandle<String>>,
 }
 impl CaptureStream {
+    fn ensure_live(&mut self) -> Result<()> {
+        if self.capture.0.try_wait()?.is_some() {
+            return Err(Error::Unavailable(
+                "Replacement microphone capture has ended".into(),
+            ));
+        }
+        let mut fd = libc::pollfd {
+            fd: self.reader.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: fd is a valid single pollfd for the owned capture pipe.
+        if unsafe { libc::poll(&mut fd, 1, 0) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            return Err(Error::Unavailable(
+                "Replacement microphone capture has disconnected".into(),
+            ));
+        }
+        Ok(())
+    }
     fn wait_for_pcm(&mut self) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(1);
         let cancelled = AtomicBool::new(false);
         loop {
-            if self.capture.0.try_wait()?.is_some() {
-                return Err(Error::Unavailable(
-                    "Replacement microphone capture ended before producing audio".into(),
-                ));
-            }
-            ready(&self.reader, libc::POLLIN, &cancelled, deadline)?;
+            self.ensure_live()?;
+            ready(&self.reader, libc::POLLIN, &cancelled, &cancelled, deadline)?;
+            self.ensure_live()?;
             let mut available: libc::c_int = 0;
             // SAFETY: FIONREAD writes one int for this live capture pipe. Peeking
             // at its byte count preserves every PCM frame for the processor.
@@ -173,7 +192,7 @@ struct Replacement {
     capture: CaptureStream,
     processor: VoiceStream,
     input: String,
-    reply: SyncSender<()>,
+    reply: SyncSender<Result<()>>,
 }
 impl CaptureStream {
     fn start(input: &audio::AudioSource) -> Result<Self> {
@@ -234,8 +253,12 @@ fn replace_capture(
     capture: &mut CaptureStream,
     processor: &mut VoiceStream,
     status: &Mutex<VoiceStatus>,
-    replacement: Replacement,
+    mut replacement: Replacement,
 ) {
+    if let Err(error) = replacement.capture.ensure_live() {
+        let _ = replacement.reply.send(Err(error));
+        return;
+    }
     let old_capture = std::mem::replace(capture, replacement.capture);
     let old_processor = std::mem::replace(processor, replacement.processor);
     let old_status = status.lock().ok().map(|mut status| {
@@ -249,7 +272,7 @@ fn replace_capture(
     });
     // The caller must receive the acknowledgement before the old
     // capture is retired. A timed-out/dropped caller rolls back.
-    if replacement.reply.send(()).is_err() {
+    if replacement.reply.send(Ok(())).is_err() {
         *capture = old_capture;
         *processor = old_processor;
         if let Some(previous) = old_status
@@ -370,6 +393,7 @@ impl VoiceJob {
                     &mut fifo,
                     &mut processor,
                     &wake,
+                    &stop,
                     &shared,
                 );
                 if stop.load(Ordering::Acquire) || result.is_err() {
@@ -432,7 +456,7 @@ impl VoiceJob {
                 mpsc::RecvTimeoutError::Disconnected => {
                     Error::Unavailable("Microphone worker stopped before restarting".into())
                 }
-            })
+            })?
     }
     pub fn status(&self) -> VoiceStatus {
         self.status
@@ -469,8 +493,15 @@ impl Drop for VoiceJob {
     }
 }
 
-fn ready(file: &impl AsRawFd, events: i16, cancel: &AtomicBool, deadline: Instant) -> Result<bool> {
-    while !cancel.load(Ordering::Relaxed) {
+fn ready(
+    file: &impl AsRawFd,
+    events: i16,
+    cancel: &AtomicBool,
+    stop: &AtomicBool,
+    deadline: Instant,
+) -> Result<bool> {
+    // Restart can clear its interrupt; permanent Stop must remain observable.
+    while !cancel.load(Ordering::Acquire) && !stop.load(Ordering::Acquire) {
         if Instant::now() >= deadline {
             return Err(Error::Timeout);
         }
@@ -502,6 +533,7 @@ fn pump(
     fifo: &mut File,
     processor: &mut VoiceStream,
     cancel: &AtomicBool,
+    stop: &AtomicBool,
     status: &Mutex<VoiceStatus>,
 ) -> Result<()> {
     let mut pending = Vec::new();
@@ -510,6 +542,7 @@ fn pump(
         reader,
         libc::POLLIN,
         cancel,
+        stop,
         Instant::now() + Duration::from_secs(5),
     )? {
         let count = match reader.read(&mut block) {
@@ -535,7 +568,7 @@ fn pump(
         let mut written = 0;
         let deadline = Instant::now() + Duration::from_secs(1);
         while written < processed.len() {
-            if !ready(fifo, libc::POLLOUT, cancel, deadline)? {
+            if !ready(fifo, libc::POLLOUT, cancel, stop, deadline)? {
                 return Ok(());
             }
             match fifo.write(&processed[written..]) {
@@ -589,6 +622,118 @@ mod tests {
             errors: None,
         }
     }
+    fn buffered_capture(close_writer: bool) -> CaptureStream {
+        let script = if close_writer {
+            r"printf '\000\000\000\000'; exec 1>&-; exec sleep 30"
+        } else {
+            r"printf '\000\000\000\000'; exec sleep 30"
+        };
+        let mut child = Command::new("sh")
+            .args(["-c", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let stream = CaptureStream {
+            reader: child.stdout.take().unwrap(),
+            capture: Capture(child),
+            errors: None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !std::fs::read_to_string(format!("/proc/{}/comm", stream.capture.0.id()))
+            .is_ok_and(|name| name.trim() == "sleep")
+        {
+            assert!(
+                Instant::now() < deadline,
+                "fixture did not finish closing its writer"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        stream
+    }
+    #[test]
+    fn buffered_frame_cannot_make_a_closed_capture_ready() {
+        let mut capture = buffered_capture(true);
+        assert!(
+            capture.wait_for_pcm().is_err(),
+            "POLLIN plus HUP must reject replacement"
+        );
+    }
+    #[test]
+    fn warmed_replacement_that_ends_before_install_keeps_the_old_capture() {
+        let mut capture = idle_capture();
+        let old_pid = capture.capture.0.id();
+        let mut replacement = buffered_capture(false);
+        replacement.wait_for_pcm().unwrap();
+        replacement.capture.stop();
+        let mut processor = VoiceStream::new(&VoiceConfig::default()).unwrap();
+        let status = Mutex::new(VoiceStatus {
+            input: "old".into(),
+            output: "same-export".into(),
+            ..Default::default()
+        });
+        let (reply, acknowledged) = mpsc::sync_channel(0);
+        let reader =
+            std::thread::spawn(move || acknowledged.recv_timeout(Duration::from_secs(2)).unwrap());
+        replace_capture(
+            &mut capture,
+            &mut processor,
+            &status,
+            Replacement {
+                capture: replacement,
+                processor: VoiceStream::new(&VoiceConfig::default()).unwrap(),
+                input: "dead".into(),
+                reply,
+            },
+        );
+        assert!(reader.join().unwrap().is_err());
+        assert!(
+            Path::new(&format!("/proc/{old_pid}")).exists(),
+            "working capture was retired for a dead replacement"
+        );
+        assert_eq!(status.lock().unwrap().input, "old");
+    }
+    #[test]
+    fn permanent_stop_survives_restart_clearing_its_wake() {
+        let (reader, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let wake = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let before_clear = Arc::new(std::sync::Barrier::new(2));
+        let after_stop = Arc::new(std::sync::Barrier::new(2));
+        let worker = {
+            let (wake, stop, before_clear, after_stop) = (
+                wake.clone(),
+                stop.clone(),
+                before_clear.clone(),
+                after_stop.clone(),
+            );
+            std::thread::spawn(move || {
+                assert!(!stop.load(Ordering::Acquire));
+                before_clear.wait();
+                after_stop.wait();
+                wake.store(false, Ordering::Release);
+                ready(
+                    &reader,
+                    libc::POLLIN,
+                    &wake,
+                    &stop,
+                    Instant::now() + Duration::from_millis(100),
+                )
+            })
+        };
+        before_clear.wait();
+        stop.store(true, Ordering::Release);
+        wake.store(true, Ordering::Release);
+        after_stop.wait();
+        assert!(
+            !worker
+                .join()
+                .unwrap()
+                .expect("permanent Stop must not wait for input")
+        );
+        drop(peer);
+    }
     #[test]
     fn replacement_acknowledgement_controls_capture_retirement_and_rollback() {
         for accept in [false, true] {
@@ -629,7 +774,7 @@ mod tests {
                 },
             );
             if let Some(reader) = reader {
-                reader.join().unwrap();
+                reader.join().unwrap().unwrap();
             }
             let current = status.lock().unwrap();
             assert_eq!(current.output, "same-export");

@@ -120,3 +120,11 @@ LOGILUX_UI_OUT="$PWD/target/restart-ui" python3 tests/native_ui.py < target/rest
 Run the desktop build after optimized headless checks, or copy that executable
 to a dedicated QA path and set `LOGILUX_UI_BINARY`. Cargo integration-test builds
 can replace `target/release/logilux` with the headless variant.
+
+The source-only fixture verifies zero profile saves/Starts/Stops during two input
+switches, unavailable-source intent and the minimum window size:
+
+```sh
+python3 tests/microphone_input_ui.py
+LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-ui/commands.jsonl
+```

@@ -17,7 +17,7 @@ add('assert_text',contains=['Processing','Microphone restarted'],absent=['restar
 choose('Radio');add('hold',ops=['RestartMicrophone']);add('click_text',text='Restart')
 # Release before OCR so a slow CI reader cannot exceed the real client deadline.
 add('click',x=900,y=25);add('release');counts(3,3,1)
-add('assert_text',contains=['Stopped'],absent=['restart to hear changes'])
+add('assert_text',contains=['Stopped','Microphone stopped'],absent=['restart to hear changes','Microphone restarted','permission denied'])
 add('capture',path='restart-stopped.png');add('quit')
 out=Path('target/restart-ui');out.mkdir(parents=True,exist_ok=True)
 (out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))

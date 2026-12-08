@@ -246,6 +246,20 @@ impl App {
                             },
                         );
                     }
+                    if matches!(event.request, Some(Request::StopMicrophone))
+                        && let Response::Snapshot(snapshot) = &response
+                    {
+                        self.notice = Some(if let Some(error) = &snapshot.voice.error {
+                            (error.clone(), true)
+                        } else if matches!(snapshot.voice.phase.as_str(), "" | "Stopped") {
+                            ("Microphone stopped".into(), false)
+                        } else {
+                            (
+                                "Microphone stop did not complete. Check its status.".into(),
+                                true,
+                            )
+                        });
+                    }
                     self.readings
                         .observe(&response, std::time::SystemTime::now());
                     if event.request.is_some() {

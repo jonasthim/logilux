@@ -96,3 +96,43 @@ Readme and design images now use fresh0.8.1 fixtures. The
 actual consumer continuity is established separately by measured PCM above.
 Authored0.8.1 release notes retain physical/compositor/vendor limits. Independent
 whole-branch review, final CI and downloaded release assets remain next.
+
+## Final review corrections
+
+The single independent review found five Important cases, all reproduced before
+correction and covered in the single fix pass:
+
+- A barrier reproduces permanent Stop between the worker's cancellation check
+  and restart wake clear. The old condition timed out on an idle pipe; read and
+  write readiness now observe permanent cancellation independently.
+- A buffered frame with a closed writer could pass readiness, and a warmed child
+  could exit before installation. Deterministic local pipe/process checks now
+  reject terminal flags/exited children at readiness and installation, preserving
+  the old capture and returning a rejected acknowledgement. The fixture waits for
+  the writer to close before asserting this boundary; future disconnects cannot
+  be predicted by a readiness test.
+- Input-only changes hid Restart. A controller regression and actual native flow
+  now expose one explicit Restart without editing/saving a profile.
+- Rendering silently replaced missing/active input identities with a preferred
+  headset. Render regressions cover explicit missing selections and reopening on
+  active or vanished inputs. The picker preserves intent and requires a new
+  explicit selection when unavailable; Start/Restart require that selected input.
+- Stop kept an earlier restart/error toast. Snapshot-result tests now report
+  stopped or the actual cleanup failure; the held-Stop screenshot and fixture
+  require the restarted notice to disappear.
+
+The review's Minor acknowledgement wording was corrected under the standing
+requirement that docs match shipped behavior: rollback applies to the service's
+worker acknowledgement wait. Disconnecting a desktop socket does not cancel the
+service request. No behavior change or separate documentation-mirroring test was
+needed for this clarification.
+
+All 283 full-feature and 213 headless tests pass, plus strict Clippy/fmt and all
+five optimized synthetic route/service checks. Native acceptance passes the new
+27-command source-only flow, strengthened 26-command retry/Stop flow, 49-command
+character flow and 221-command/80-image full matrix. Input switches use two Restarts
+with zero profile saves, zero Starts and zero Stops until the explicit final Stop;
+saved/requested input identities are asserted. Both window sizes and an unavailable
+selection are captured. Fixture errors are empty; no physical writes or capture.
+Current screenshots were refreshed after the fix pass. Final CI and published
+package/download acceptance remain before release. No second review was requested.

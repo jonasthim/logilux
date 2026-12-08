@@ -1,6 +1,32 @@
 use super::*;
 use crate::dsp::VoiceConfig;
 impl App {
+    pub(super) fn microphone_input_available(&self) -> bool {
+        self.editor.snapshot.audio_sources.iter().any(|source| {
+            source.name == self.microphone_selection && !source.monitor && !source.processed
+        })
+    }
+    pub(super) fn microphone_restart_needed(&self) -> bool {
+        self.voice_running()
+            && (self.voice_saved_while_live
+                || (!self.microphone_selection.is_empty()
+                    && self.microphone_selection != self.editor.snapshot.voice.input))
+    }
+    fn seed_microphone_selection(&mut self, sources: &[crate::audio::AudioSource]) {
+        if !self.microphone_selection.is_empty() {
+            return;
+        }
+        if !self.editor.snapshot.voice.input.is_empty() {
+            self.microphone_selection = self.editor.snapshot.voice.input.clone();
+        } else {
+            self.microphone_selection = sources
+                .iter()
+                .find(|source| source.name.contains("PRO_X_2"))
+                .or(sources.first())
+                .map(|source| source.name.clone())
+                .unwrap_or_default();
+        }
+    }
     pub(super) fn voice_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -82,14 +108,7 @@ impl App {
             .filter(|s| !s.monitor && !s.processed)
             .cloned()
             .collect::<Vec<_>>();
-        if !sources.iter().any(|s| s.name == self.microphone_selection) {
-            self.microphone_selection = sources
-                .iter()
-                .find(|s| s.name.contains("PRO_X_2"))
-                .or(sources.first())
-                .map(|s| s.name.clone())
-                .unwrap_or_default();
-        }
+        self.seed_microphone_selection(&sources);
         let status = self.editor.snapshot.voice.clone();
         let running = self.voice_running();
         card().show(ui, |ui| {
@@ -97,7 +116,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 let mut enabled = !config.bypass;
                 if widgets::toggle(ui, &mut enabled, "Processing").changed() { config.bypass = !enabled; *changed = true; }
-                let name = sources.iter().find(|s| s.name == self.microphone_selection).map(|s| s.description.as_str()).unwrap_or("No microphone available");
+                let name = sources.iter().find(|s| s.name == self.microphone_selection).map(|s| s.description.as_str()).unwrap_or(if self.microphone_selection.is_empty() { "No microphone available" } else { "Selected input unavailable" });
                 egui::ComboBox::from_id_salt("microphone_input").width(208.).selected_text(name).show_ui(ui, |ui| {
                     ui.set_max_width(320.);
                     for source in &sources { ui.selectable_value(&mut self.microphone_selection, source.name.clone(), &source.description); }
@@ -106,7 +125,7 @@ impl App {
                 let phase = if status.phase.is_empty() { "Stopped" } else { &status.phase };
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
                 let saved = self.editor.snapshot.profiles.iter().any(|p| p.id == profile_id && p.devices.contains_key(device_id));
-                let can_start = !running && !self.mic_start_pending && !self.editor.dirty && !*changed && self.pending == 0 && saved && !sources.is_empty();
+                let can_start = !running && !self.mic_start_pending && !self.editor.dirty && !*changed && self.pending == 0 && saved && self.microphone_input_available();
                 let start = if can_start { widgets::primary("Start microphone") } else { egui::Button::new("Start microphone") };
                 if ui.add_enabled(can_start, start).on_hover_text("Captures the selected input and creates Logilux Microphone. Save changes first.").clicked() {
                     self.send(Request::StartMicrophone { source: self.microphone_selection.clone(), profile_id, device_id: device_id.into() });

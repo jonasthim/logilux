@@ -1,3 +1,13 @@
+## 0.8.1 final review fixes verified
+
+The single review pass corrected permanent Stop/wake races, disconnected
+replacement acceptance, hidden input-only Restart, implicit source substitution
+and stale Stop feedback. Each Important finding reproduced before correction.
+Full 283/headless 213, strict Clippy/fmt and all five optimized synthetic audio
+route/service checks pass. Native 27 source-only/26 retry/49 character and full
+221-command/80-image flows pass; screenshots are refreshed. Final CI and public
+package verification remain before the 0.8.1 prerelease.
+
 ## Character 0.8.0 integrated acceptance
 
 276 full-feature/209 headless tests,28 optimized DSP checks,10 optimized headless

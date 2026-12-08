@@ -591,7 +591,7 @@ impl App {
             return false;
         }
         if self.tab == DeviceTab::Microphone {
-            return self.editor.dirty || self.voice_saved_while_live;
+            return self.editor.dirty || self.microphone_restart_needed();
         }
         if self.tab == DeviceTab::SoftwareEq || self.tab == DeviceTab::Assignments {
             return self.editor.dirty;
@@ -659,6 +659,8 @@ impl App {
                                     )
                                 } else if microphone && self.voice_saved_while_live {
                                     "Saved · restart to hear changes".into()
+                                } else if microphone && self.microphone_restart_needed() {
+                                    "Input changed · restart microphone".into()
                                 } else {
                                     format!(
                                         "Saved to {}{}",
@@ -680,9 +682,16 @@ impl App {
                                 {
                                     self.discard_profile();
                                 }
-                                if microphone && self.voice_saved_while_live && !self.editor.dirty {
-                                    if widgets::action(ui, self.pending == 0, "Restart microphone")
-                                        .clicked()
+                                if microphone
+                                    && self.microphone_restart_needed()
+                                    && !self.editor.dirty
+                                {
+                                    if widgets::action(
+                                        ui,
+                                        self.pending == 0 && self.microphone_input_available(),
+                                        "Restart microphone",
+                                    )
+                                    .clicked()
                                     {
                                         self.restart_voice();
                                     }
@@ -995,6 +1004,80 @@ mod tests {
         a.receive();
         assert!(a.pending_apply.contains(&(p.id, "headset".into())));
         assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn input_only_change_exposes_restart_without_profile_writes() {
+        let (mut a, requests, _events, _t) = app();
+        a.page = Page::Device;
+        a.tab = DeviceTab::Microphone;
+        a.editor.snapshot.voice.input = "synthetic".into();
+        let mut second = a.editor.snapshot.audio_sources[0].clone();
+        second.name = "second".into();
+        a.editor.snapshot.audio_sources.push(second);
+        a.microphone_selection = "second".into();
+        assert!(!a.editor.dirty && !a.voice_saved_while_live);
+        assert!(a.device_dock_visible(), "input-only change hides Restart");
+        a.restart_voice();
+        assert!(
+            matches!(requests.recv().unwrap(),Request::RestartMicrophone {source,..} if source=="second")
+        );
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn rendering_preserves_explicit_or_live_microphone_identity() {
+        for (selected, live, expected) in [
+            ("missing", "synthetic", "missing"),
+            ("", "synthetic", "synthetic"),
+            ("", "vanished", "vanished"),
+        ] {
+            let (mut a, requests, _events, _t) = app();
+            a.microphone_selection = selected.into();
+            a.editor.snapshot.voice.input = live.into();
+            let mut preferred = a.editor.snapshot.audio_sources[0].clone();
+            preferred.name = "PRO_X_2_preferred".into();
+            a.editor.snapshot.audio_sources.push(preferred);
+            let ctx = egui::Context::default();
+            configure(&ctx);
+            let id = a.editor.draft.as_ref().unwrap().id;
+            let mut config = crate::dsp::VoiceConfig::default();
+            let mut changed = false;
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                a.voice_controls(ui, "headset", id, &mut config, &mut changed)
+            });
+            output.textures_delta.clear();
+            assert_eq!(a.microphone_selection, expected);
+            assert!(requests.try_recv().is_err());
+            if expected != "synthetic" {
+                a.restart_voice();
+                assert!(requests.try_recv().is_err());
+            }
+        }
+    }
+    #[test]
+    fn stop_notice_uses_its_own_snapshot_instead_of_stale_restart_feedback() {
+        for cleanup_error in [None, Some("Export cleanup failed".to_owned())] {
+            for previous_error in [false, true] {
+                let (mut a, _requests, events, _t) = app();
+                a.notice = Some(("Microphone restarted".into(), previous_error));
+                let mut snapshot = a.editor.snapshot.clone();
+                snapshot.voice.phase = if cleanup_error.is_some() {
+                    "Failed"
+                } else {
+                    "Stopped"
+                }
+                .into();
+                snapshot.voice.error = cleanup_error.clone();
+                events
+                    .send(worker::Event {
+                        request: Some(Request::StopMicrophone),
+                        result: Ok(Response::Snapshot(Box::new(snapshot))),
+                    })
+                    .unwrap();
+                a.receive();
+                let expected = cleanup_error.as_deref().unwrap_or("Microphone stopped");
+                assert_eq!(a.notice, Some((expected.into(), cleanup_error.is_some())));
+            }
+        }
     }
     #[test]
     fn restart_uses_one_request_with_the_saved_profile() {

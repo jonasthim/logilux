@@ -122,6 +122,7 @@ try:
   if action=='quit':break
   if action=='capture':capture(command['path']);continue
   if action=='assert_ops':
+   if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
