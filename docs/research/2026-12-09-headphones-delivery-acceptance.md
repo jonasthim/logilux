@@ -3,7 +3,10 @@
 **Date:** 2026-12-09. **Scope:** Local release candidate built from
 32cc2ca439f54f908ba726f5d61c2b72faa2e723. This supplements
 [application audio acceptance](2026-12-09-native-voice-source-integration-acceptance.md).
-Review, final CI and published-asset acceptance remain required.
+Final CI and published-asset acceptance remain required.
+
+The subsequent whole-branch review below is complete. CI and published-asset
+acceptance remain open at this checkpoint.
 
 ## Build and package inputs
 
@@ -91,3 +94,24 @@ frozen assets with authored notes and matching source, and verify downloaded
 bytes/AppImage behavior. Full1.0 remains open: physical/acoustic verification,
 vendor DSP equivalence, the reported onboard EQ mismatch, preview and other
 unfinished device behavior are not closed by package installation.
+
+## Whole-branch review
+
+One fresh read-only review covered 914a2ea..1e702fa across production, native
+FFI/lifecycle/PCM, desktop/state/IPC, packaging and evidence. It found no Critical
+or Important issue. The one Minor finding identified four contradictory current-
+status statements left after transport/delivery acceptance; those now link to
+the completed stages while preserving historical investigation details.
+
+The reviewer independently reran 51 pure audio cases, three installer and four
+staging packaging checks, inspected the full/headless and native receipts, and
+reported a clean checkout/diff. One explicitly opt-in replay remained skipped.
+No additional review seat or implementation changes were requested.
+
+Executor rulings preserve every declined boundary: physical audio/hardware/real-
+seat ACL checks and the onboard mismatch remain open; complete vendor DSP and
+other1.0 work remain in the full goal; non48kHz/layout combinations need runtime
+evidence; KWin/GNOME/GPU and end-to-end UI/service Stop latency are unverified;
+CI/publication/download and AUR registry status require their actual delivery
+results; unchanged hardware protocols and preserved preview work are not closed
+by this branch. None is silently waived or counted as full1.0 completion.

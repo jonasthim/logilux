@@ -35,7 +35,7 @@ capture and the processed virtual input. All seventeen private application audio
 cases pass on current PipeWire and actual Ubuntu22.04's older stack, including
 idle processing, stable-source Restart, bounded Stop and scoped legacy recovery.
 Local package installation and native desktop checks pass on four distributions.
-Final review, CI and published-artifact acceptance remain delivery gates. See
+CI and published-artifact acceptance remain delivery gates. See
 [application evidence](docs/research/2026-12-09-native-voice-source-integration-acceptance.md).
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)

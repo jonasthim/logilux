@@ -96,7 +96,10 @@ audio/camera devices. Run containers with network disabled and no device mounts.
 Loaded Lua guard markers must be observed before the test command runs. Version
 metadata falls back to the installed package when old WirePlumber lacks --version.
 The [stack acceptance](docs/research/2026-12-09-audio-stack-acceptance.md) includes
-reproduction commands and the currently failing transport gate. Run timing-sensitive
+reproduction commands and the historical transport failure. The later
+[native source integration](docs/research/2026-12-09-native-voice-source-integration-acceptance.md)
+and [local delivery checks](docs/research/2026-12-09-headphones-delivery-acceptance.md)
+resolve that gate. Final CI/published-asset acceptance remains separate. Run timing-sensitive
 native audio suites after compiler/stress checks, rather than concurrently with them.
 The server/factory checks verify export ownership and actual child linking.
 The six playback integration cases measure generated stereo output and updates,

@@ -1,3 +1,15 @@
+## Whole-branch review completed; stale status statements corrected
+
+The single planned review covered production, native FFI/lifecycle, UI/state/IPC,
+packages and evidence from914a2ea through1e702fa. No Critical or Important issue
+was found. The one Minor finding was verified: four contributor/spec/research
+statements still described superseded transport or local delivery failures.
+They now link to completed acceptance while retaining historical measurements.
+The reviewer independently passed51 pure audio, installer3 and packaging4 checks.
+Every declined physical/vendor/rate/layout/compositor/latency/publication/preview
+boundary has an explicit executor ruling and remains open where unverified.
+CI, merge, immutable publication and downloaded-byte acceptance are next.
+
 ## 0.9 local delivery checks passed; final review and CI next
 
 Built the actual app/helper release pair on Ubuntu22.04 with all features and

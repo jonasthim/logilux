@@ -109,6 +109,7 @@ application checks use generated signals; they do not prove physical speech,
 acoustics, compositor integration or vendor-equivalent DSP. Actual non-48 kHz
 server operation also remains distinct from scheduler unit coverage.
 
-All-feature installed deb/rpm/AUR/AppImage acceptance, native UI backend flows,
-the planned single whole-branch review and final CI/release artifact checks
-remain required before publishing 0.9. Full 1.0 requirements remain unchanged.
+All-feature local deb/rpm/AUR/AppImage and native UI checks now pass, followed by
+the planned single whole-branch review; see [delivery acceptance](2026-12-09-headphones-delivery-acceptance.md).
+Final CI, publication and downloaded-artifact verification remain required before
+declaring delivery complete. Full 1.0 requirements remain unchanged.
