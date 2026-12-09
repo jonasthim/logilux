@@ -86,7 +86,13 @@ executable. The native factory pins the running app before an upgrade can replac
 its old path. Its service-owned child must execute that same installed/extracted
 app after the desktop client exits. Preview delivery must verify this lifetime
 alongside the audio sibling, using a private Stop-before-Hello exchange that
-opens no camera, plus generated preview UI flows. Physical camera acceptance is
+opens no camera, plus generated preview UI flows. Run
+`python3 tests/webcam_preview_acceptance.py --backend x11` and the corresponding
+`--backend wayland` against the matching build. `LOGILUX_UI_BINARY` selects the
+candidate AppImage; use `APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
+Keep fixture build/IPC defaults matched to the candidate source. The flows verify
+actual moving pixels, Start/Stop, retry, cancellation, minimum size and owned
+cleanup without opening hardware. Physical camera acceptance is
 recorded separately.
 
 The native helper uses the system PipeWire client library and its matching SPA

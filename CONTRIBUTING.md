@@ -33,7 +33,7 @@ an alternate Rust inventory/factory pair; inventory must be fresh on each Start,
 and the factory transfers an exclusively owned child with control/frame channels.
 Generated tests use this interface without adding production fixture flags.
 
-Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
+Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Camera video requires **Start preview** on Image; merely reading controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
 
 ## Test a change
 
@@ -49,7 +49,7 @@ cargo test --release --locked --test highpass --test native_limiter
 Camera packet and generated-image decoder checks run without opening hardware:
 
 ```sh
-cargo test --locked --no-default-features --test camera_frame --test camera_decode --test camera_capture --test camera_helper --test camera_preview
+cargo test --locked --no-default-features --test camera_frame --test camera_decode --test camera_capture --test camera_helper --test camera_preview --test camera_preview_client
 cargo test --locked --no-default-features --lib camera::
 cargo test --locked --no-default-features --lib service::tests::preview_rpc
 ```
@@ -65,6 +65,27 @@ the service test uses a private socket and an owned sleeping child while a
 separate ordinary backend request is demonstrably blocked. See the [capture core evidence](docs/research/2026-12-09-camera-capture-core-acceptance.md),
 [helper acceptance](docs/research/2026-12-09-camera-helper-acceptance.md) and
 [service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
+
+After building the release GUI, exercise preview with generated moving RGB on
+private displays (requires the native QA dependencies listed below, including
+Openbox and Weston). These commands open no physical camera and change no user
+audio routing or profiles:
+
+```sh
+cargo build --release --locked --all-features
+python3 tests/webcam_preview_acceptance.py --backend x11
+python3 tests/webcam_preview_acceptance.py --backend wayland
+```
+
+Each backend runs core, recovery, late-reply, no-profile, unread/empty-controls
+and visibility cases. `--cases core recovery` selects cases during development.
+Results, logs and synthetic images stay under `target/webcam-preview-ui-*`.
+Core compares actual rendered generated-color regions and changing pixels at
+1280×800 and 940×640. Exact session/open/cleanup/Stop counts and zero unrelated
+writes are asserted. Visibility uses a private desktop shell and actual close
+and minimize input. The Python fixture is separate from the Rust service/helper
+lifecycle tests; neither substitutes for physical camera acceptance. See the
+[UI acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md).
 
 Native transport route/PCM components can be checked without an audio server:
 

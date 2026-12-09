@@ -1,5 +1,8 @@
 # Camera preview service acceptance
 
+This records the service checkpoint. The later [desktop preview acceptance](2026-12-10-camera-preview-ui-acceptance.md)
+supersedes its unfinished-desktop status; physical and release acceptance remain separate.
+
 Development source 0.10.0/IPC10 adds StartCameraPreview and a correlated device,
 session and abstract-socket descriptor. Frames stay outside ordinary JSON RPC.
 Profile schema5 and published 0.9.0 artifacts remain unchanged. The desktop

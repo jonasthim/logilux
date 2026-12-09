@@ -1,3 +1,26 @@
+## Explicit native webcam preview implemented
+
+The 0.10.0 development desktop now has Start/Stop/Retry preview on Image,
+independent of profiles and successful control reads. A dedicated cancellable
+client authenticates the RPC and frame peer, validates session identity, keeps
+only the latest complete RGB frame and updates an egui texture. Navigation,
+disconnect, close/minimize intent and reported hidden viewports retire it without
+saving drafts or changing microphone state. Wide controls scroll beside preview;
+the minimum-size layout keeps preview and header read/retry actions reachable.
+
+Seven Unix client tests and four App tests cover cancellation, late replies,
+latest-only delivery, failure/retry, startup/stall/Stop bounds, missing cleanup
+acknowledgment, selection and ordinary editor state. Six generated native flows
+pass on each of X11 and Weston/Pixman, including changing pixels at both sizes,
+unread/empty controls, no profile, Stop before the first frame, disconnect and
+actual close/minimize. Full Rust572/headless444, strict Clippy and formatting
+pass. CI retains explicit preview acceptance and failure artifacts. Current
+synthetic screenshots, workflows and evidence are updated in the same change.
+The existing read/BRIO/save/character/microphone flows and both 221-command page
+matrices pass on X11 and Wayland; staged-source packaging and installer contracts pass.
+Physical capture and final delivery remain open; this is not full vendor parity
+or 1.0 readiness. See [desktop acceptance](research/2026-12-10-camera-preview-ui-acceptance.md).
+
 ## Camera preview leases and service ownership implemented
 
 Development source is now 0.10.0/IPC10 with schema5 unchanged. Start resolves fresh

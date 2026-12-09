@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Generate private native preview flows; all pixels, devices and profiles are synthetic."""
+import argparse,json
+from pathlib import Path
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','recovery','late','no-profile','unread','visibility'],default='core');args=parser.parse_args()
+commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
+if args.case=='core':
+ commands += [
+  {'action':'click_text','text':'Use defaults'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1},'minimum':{'frames':3}},
+  {'action':'assert_text','contains':['Stop preview','Live','unsaved']},
+  {'action':'capture','path':'preview-wide-a.png'},
+  {'action':'wait','seconds':.8},
+  {'action':'capture','path':'preview-wide-b.png'},
+  {'action':'assert_preview_pixels','paths':['preview-wide-a.png','preview-wide-b.png']},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_text','contains':['Start preview','unsaved']},
+  {'action':'resize','width':940,'height':640},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':2},'minimum':{'frames':8}},
+  {'action':'capture','path':'preview-small-a.png'},
+  {'action':'wait','seconds':.8},
+  {'action':'capture','path':'preview-small-b.png'},
+  {'action':'assert_preview_pixels','paths':['preview-small-a.png','preview-small-b.png']},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
+  {'action':'click_text','text':'Refresh controls'},
+  {'action':'assert_ops','sequence':['StartCameraPreview','StartCameraPreview','CameraControls'],'counts':{'StartCameraPreview':2,'CameraControls':1,'SaveProfile':0,'ApplyDevice':0,'StartMicrophone':0,'StopMicrophone':0}},
+ ]
+elif args.case=='recovery':
+ commands += [
+  {'action':'preview_fixture','mode':'error'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_text','contains':['Retry preview','Fixture camera unavailable']},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'active':0}},
+  {'action':'preview_fixture','mode':'normal'},
+  {'action':'click_text','text':'Retry preview'},
+  {'action':'assert_preview','counts':{'opens':2},'minimum':{'frames':3}},
+  {'action':'route','query':'gear'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':1,'active':0}},
+  {'action':'route','query':'streamcam image'},
+  {'action':'preview_fixture','mode':'delay'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_text','contains':['Starting','Stop preview']},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'stopped':2,'active':0,'delayed_frames':0}},
+  {'action':'preview_fixture','mode':'normal'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':4}},
+  {'action':'devices','ids':['qa-headset']},
+  {'action':'assert_preview','counts':{'opens':4,'cleanups':4,'stopped':3,'active':0}},
+  {'action':'assert_text','contains':['Device disconnected']},
+  {'action':'assert_ops','sequence':[],'counts':{'SaveProfile':0,'ApplyDevice':0,'StartMicrophone':0,'StopMicrophone':0}},
+ ]
+elif args.case=='late':
+ commands += [
+  {'action':'hold','ops':['StartCameraPreview']},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_text','contains':['Starting','Stop preview']},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'route','query':'gear'},
+  {'action':'release'},
+  {'action':'wait','seconds':3.5},
+  {'action':'assert_preview','counts':{'leases':1,'opens':0,'expired':1,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='no-profile':
+ commands += [
+  {'action':'resize','width':940,'height':640},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1},'minimum':{'frames':3}},
+  {'action':'capture','path':'preview-no-profile.png'},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='visibility':
+ commands += [
+  {'action':'click_text','text':'Use defaults'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1}},
+  {'action':'chrome','button':'close'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_text','contains':['Unsaved changes','Keep editing']},
+  {'action':'click_text','text':'Keep editing','accent':True},
+  {'action':'assert_text','contains':['Start preview','unsaved'],'absent':['Discard and close']},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':2}},
+  {'action':'chrome','button':'minimize'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
+  {'action':'wait','seconds':.5},
+  {'action':'assert_hidden'},
+  {'action':'assert_ops','sequence':[],'counts':{'StartCameraPreview':2,'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='unread':
+ commands += [
+  {'action':'resize','width':940,'height':640},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1}},
+  {'action':'capture','path':'preview-unread.png'},
+  {'action':'fail','ops':[]},
+  {'action':'click_text','text':'Retry camera read'},
+  {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls'],'counts':{'CameraControls':1,'SaveProfile':0,'ApplyDevice':0}},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'camera_fixture','empty':True},
+  {'action':'click_text','text':'Refresh controls'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':2}},
+  {'action':'capture','path':'preview-empty-controls.png'},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
+ ]
+commands.append({'action':'quit'})
+out=Path(__file__).resolve().parents[1]/'target'/f'webcam-preview-ui-{args.case}';out.mkdir(parents=True,exist_ok=True)
+(out/'commands.jsonl').write_text(''.join(json.dumps(command)+'\n' for command in commands))
+print(args.case,len(commands),'commands')

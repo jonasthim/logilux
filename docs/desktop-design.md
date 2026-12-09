@@ -160,7 +160,39 @@ These images record the 0.9.0 flow with private fake inventory, not user devices
 or profiles. The current fixture follows the source IPC version (10 in 0.10.0)
 and starts as a published0.8.4/IPC8 peer; newer-only activity fields are omitted
 for that older peer. Native X11/Wayland verification is rerun for final preview
-integration. The new camera controller and screenshots remain the next task.
+integration. The current camera controller is described below.
+
+## Camera preview (0.10.0 development)
+
+Image places a preview card beside independently scrollable camera controls on
+wide windows. At 940×640, preview appears above the controls with a 160px
+letterboxed stage; Start/Stop and the header's Retry camera read remain visible.
+Scroll the content pane to reach the camera sliders below preview at this size.
+The card appears even without a profile, successful control read or any returned
+controls. Ordinary settings operations do not queue preview Start/Stop.
+
+Start begins one owned session. Starting and Live expose Stop; Stopping disables
+another Start until the worker has joined. Off/Error exposes Start/Retry. Each
+new attempt uses a new UUID and generation. Only a complete validated latest RGB
+frame reaches an egui texture; errors, Stop and navigation clear it. Device name
+and Off/Starting/Live/Stopping/Unavailable identify what is being shown. HDR and
+stabilization keep a separate Not built badge.
+
+The selected camera must actually remain in the snapshot; the disconnected
+device display fallback cannot retain capture. Leaving Image, disconnect, close
+intent and the custom minimize button stop preview without saving/discarding a
+draft or changing microphone state. Logic also reconciles reported viewport
+visibility while hidden. External compositor visibility reporting varies; this
+does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
+close dialog keeps the draft and leaves preview Off until explicitly started.
+
+![Synthetic moving preview at wide size](images/v0.10.0/camera-preview-wide.png)
+
+![Synthetic preview at minimum size](images/v0.10.0/camera-preview-940.png)
+
+These images contain generated video and synthetic devices/profiles. They are
+not camera captures. [UI acceptance](research/2026-12-10-camera-preview-ui-acceptance.md)
+records native input, changing pixels, recovery and cleanup boundaries.
 
 ## Headphones (0.9 candidate)
 

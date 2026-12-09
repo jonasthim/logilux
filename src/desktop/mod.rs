@@ -2,6 +2,7 @@ mod artwork;
 mod assignments;
 mod automatic;
 mod camera;
+mod camera_preview;
 mod catalogue;
 mod character_voice;
 mod device_access;
@@ -93,6 +94,7 @@ struct App {
     audio_selection: String,
     audio_volume: u8,
     playback_ui: playback::State,
+    preview: camera_preview::State,
     headphone_mode: headphones::Mode,
     microphone_selection: String,
     presets_voice: bool,
@@ -569,8 +571,13 @@ impl App {
     }
 }
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // eframe also runs logic while minimized/occluded, without a UI pass.
+        self.reconcile_camera_preview(ctx);
+    }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive();
+        self.reconcile_camera_preview(ui.ctx());
         self.poll_device_access();
         if let Some(d) = self
             .editor
@@ -674,6 +681,7 @@ impl eframe::App for App {
             self.command_palette(ui.ctx());
         }
         self.automatic_reads(ui.ctx());
+        self.reconcile_camera_preview(ui.ctx());
         if let Some(id) = ui.ctx().memory(|m| m.focused())
             && let Some(r) = ui.ctx().read_response(id)
         {

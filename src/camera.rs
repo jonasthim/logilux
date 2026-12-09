@@ -4,7 +4,8 @@ pub mod frame;
 pub mod helper;
 pub mod native;
 pub mod preview;
-mod transport;
+pub mod preview_client;
+pub(crate) mod transport;
 
 use crate::{
     devices::{ApplyReport, Device},

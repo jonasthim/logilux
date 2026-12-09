@@ -60,6 +60,7 @@ pub(super) fn feature_support(
         Feature::SoftwareEq if super::playback::playback_owner(&d.kind) => Support::Implemented,
         Feature::Assignments => Support::SavedOnly,
         Feature::Image if d.kind == "CAMERA" => Support::Implemented,
+        Feature::Preview if d.kind == "CAMERA" => Support::Implemented,
         Feature::Battery | Feature::Sidetone | Feature::Sleep | Feature::OnboardEq
             if d.usb_id == "046d:0af7" =>
         {

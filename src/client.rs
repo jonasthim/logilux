@@ -5,7 +5,7 @@ use crate::{
 use std::{
     io::BufRead,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -38,7 +38,10 @@ impl Client {
         upgrade::io::write_until(&mut stream, &body, deadline)?;
         upgrade::io::write_until(&mut stream, b"\n", deadline)?;
         let bytes = upgrade::read_reply(&mut stream, deadline)?;
-        let response: WireResponse = serde_json::from_slice(&bytes)?;
+        Self::decode_reply(&bytes, id, version, bootstrap)
+    }
+    fn decode_reply(bytes: &[u8], id: u64, version: u32, bootstrap: bool) -> Result<Response> {
+        let response: WireResponse = serde_json::from_slice(bytes)?;
         if response.version != version
             || (!bootstrap && response.service_version.as_deref() != Some(BUILD_VERSION))
         {
@@ -54,6 +57,65 @@ impl Client {
             kind: e.kind,
             message: e.message,
         })
+    }
+    pub(crate) fn camera_preview(
+        &self,
+        device_id: &str,
+        session_id: uuid::Uuid,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<(crate::camera::preview::SessionDescriptor, i32)> {
+        use crate::camera::transport::{DeadlineIo, nonblocking};
+        use std::io::{BufReader, Write};
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let request = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            version: VERSION,
+            id,
+            request: Request::StartCameraPreview {
+                device_id: device_id.into(),
+                session_id,
+            },
+        };
+        let body = serde_json::to_vec(&request)?;
+        if body.len() > MAX_MESSAGE {
+            return Err(Error::Protocol("Request exceeds service size limit".into()));
+        }
+        let (mut stream, peer) = upgrade::io::connect_cancellable(
+            &self.state_dir.join("service.sock"),
+            deadline,
+            cancel,
+        )?;
+        nonblocking(&stream)?;
+        let mut io = DeadlineIo::new(&mut stream, cancel, Some(deadline));
+        io.write_all(&body)?;
+        io.write_all(b"\n")?;
+        let bytes = read_message(BufReader::new(&mut io))?;
+        let response = Self::decode_reply(&bytes, id, VERSION, false)?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "Camera preview cancelled",
+            )
+            .into());
+        }
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
+        let Response::CameraPreviewSession(descriptor) = response else {
+            return Err(Error::Protocol("Unexpected camera preview response".into()));
+        };
+        if descriptor.device_id != device_id
+            || descriptor.session_id != session_id
+            || !descriptor.socket_name.starts_with("logilux-preview-")
+            || descriptor.socket_name.len() > 107
+            || descriptor.socket_name.as_bytes().contains(&0)
+        {
+            return Err(Error::Protocol(
+                "Camera preview identity does not match the request".into(),
+            ));
+        }
+        Ok((descriptor, peer.pid))
     }
 }
 pub(crate) fn read_message(reader: impl BufRead) -> Result<Vec<u8>> {

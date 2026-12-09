@@ -111,20 +111,20 @@ View reconciliation requires Page::Device + DeviceTab::Image + the camera actual
 present in Snapshot (do not use current_device's last-device fallback), matching
 identity, visible viewport and no close intent. Late replies/frames are ignored.
 
-- [ ] Add failing real App/client tests: double Start, late reply after navigation,
+- [x] Add failing real App/client tests: double Start, late reply after navigation,
   stale frame/generation, close/minimize/disconnect, stop during pending start,
   error/retry, data backpressure and no profile requirement. Preserve mic/save state.
-- [ ] Implement dedicated reader/latest slot/egui texture and explicit controls,
+- [x] Implement dedicated reader/latest slot/egui texture and explicit controls,
   with preview available before unread/empty control returns. Wide side-by-side
   preview and scrollable controls; compact preview above controls at minimum size.
   HDR/stabilization retain their unfinished labels separately from preview support.
-- [ ] Extend synthetic native service with authenticated generated moving RGB
+- [x] Extend synthetic native service with authenticated generated moving RGB
   sessions. First observe missing Start/preview RED, then actual changing pixels,
   Start/Stop/failure/retry, delayed response/navigation, empty/unread controls,
   dirty drafts and disconnect. Click Start/Stop and Read controls at940x640; exact
   op/consumer/cleanup counts, zero physical capture and unrelated writes. Run on
   X11 and private Weston. Close the deferred0.8.2 minimum-size retry gap.
-- [ ] Run relevant old native save/character/microphone flows and full page matrix.
+- [x] Run relevant old native save/character/microphone flows and full page matrix.
   Update docs/current images and explicit CI/failure artifacts. Commit after GREEN.
 
 ### Task 4: Complete preview acceptance and release

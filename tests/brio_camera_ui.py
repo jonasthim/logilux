@@ -16,7 +16,11 @@ commands = [
     {'action': 'capture', 'path': 'brio-video-only-1280.png'},
     {'action': 'resize', 'width': 940, 'height': 640},
     {'action': 'click_text', 'text': 'Refresh controls'},
-    {'action': 'assert_text', 'contains': ['17 controls read', 'Hardware read verified', 'Brightness']},
+    {'action': 'assert_text', 'contains': ['17 controls read', 'Hardware read verified', 'Start preview']},
+    # Compact Image puts preview above controls; scroll the actual content pane.
+    {'action': 'move', 'x': 850, 'y': 490},
+    {'action': 'scroll', 'count': 4},
+    {'action': 'assert_text', 'contains': ['Brightness']},
     {'action': 'capture', 'path': 'brio-video-only-940.png'},
     {'action': 'assert_ops', 'sequence': ['CameraControls'] * 2,
      'counts': {'CameraControls': 2, 'SaveProfile': 0, 'ApplyDevice': 0, 'StartMicrophone': 0, 'RestartMicrophone': 0}},
