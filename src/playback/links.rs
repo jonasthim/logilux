@@ -230,6 +230,10 @@ pub struct ReadyRoute {
     links: [Identity; 2],
 }
 impl ReadyRoute {
+    /// Ordered FL then FR; the native owner must match these to its own proxies.
+    pub fn link_ids(&self) -> [u32; 2] {
+        [self.links[0].id, self.links[1].id]
+    }
     pub fn verify_dump(&self, bytes: &[u8]) -> Result<()> {
         let current = self
             .plan

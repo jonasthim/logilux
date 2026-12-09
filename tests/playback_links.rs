@@ -94,11 +94,9 @@ fn readiness_requires_both_active_links_and_actual_channel_endpoints() {
     rows.push(right);
     assert!(plan.ready_from_dump(&bytes(&rows)).unwrap().is_none());
     rows.last_mut().unwrap()["info"]["state"] = json!("active");
-    plan.ready_from_dump(&bytes(&rows))
-        .unwrap()
-        .unwrap()
-        .verify_dump(&bytes(&rows))
-        .unwrap();
+    let ready = plan.ready_from_dump(&bytes(&rows)).unwrap().unwrap();
+    assert_eq!(ready.link_ids(), [67, 68]);
+    ready.verify_dump(&bytes(&rows)).unwrap();
 }
 #[test]
 fn stale_numeric_ids_cannot_admit_swapped_channels() {

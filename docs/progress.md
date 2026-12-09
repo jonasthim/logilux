@@ -1,3 +1,14 @@
+## Native Rust playback helper verified on two stacks
+
+The development helper now transfers bounded raw stereo through its own verified
+PipeWire links on both modern and Ubuntu22.04 servers. Independent graph checks,
+channel measurements, unrelated-client churn, same-name target replacement,
+complete/truncated EOF and missing-target failure pass. Native bindings compile
+against actual0.3.48 headers; all469/full and345/headless tests pass. A copied-file-
+descriptor regression also fixes playback-directory lock release. Application
+integration and paired packaging remain open; no shipped compatibility or
+physical/vendor equivalence claim. See [helper acceptance](research/2026-12-09-native-playback-helper-acceptance.md).
+
 ## Serial-aware route proof and bounded PCM admission
 
 Two Rust components now pin native node/client/port/link identities and channel

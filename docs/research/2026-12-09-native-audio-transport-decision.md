@@ -1,6 +1,7 @@
 # Native audio transport investigation
 
-**Status:** Proposed; no production transport replacement or compatibility claim.
+**Status:** Standalone native helper implemented and tested; application transport
+and installed-artifact compatibility remain open.
 **Date:** 2026-12-09
 **Scope:** Existing playback/microphone processing, within the authorized Rust build loop.
 
@@ -37,7 +38,8 @@ The high-level pipewire/libspa 0.9.2 prototype did not compile against the actua
 uses the newer modifier type. This is a dependency compatibility failure, not
 an application test pass. A separate prototype using only pipewire-sys and
 libspa-sys 0.9.2 compiled inside Ubuntu 22.04 with its own headers and libraries.
-The application manifest and lockfile are unchanged.
+The development application now pins those low-level bindings; see the
+[helper implementation and acceptance](2026-12-09-native-playback-helper-acceptance.md).
 
 ## Routing probes
 
@@ -80,8 +82,8 @@ No cause for the port reconfiguration is asserted without an event trace.
 ## Proposed direction and required checks
 
 Implementation update: [serial-aware route proof and PCM admission components](2026-12-09-playback-route-proof.md)
-now pass thirteen regressions and retained graph replay. They are not integrated
-into a native helper or the running application; the remaining gates below stay
+now pass thirteen regressions and retained graph replay. They are now used by a standalone helper whose raw-stream tests pass on both
+stacks. The running application still uses pw-cat; integration gates below stay
 open.
 
 Continue the native Rust process approach with explicit links. Pin node and port

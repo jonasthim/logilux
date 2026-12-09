@@ -61,6 +61,21 @@ fn fifo(m: &Metadata) -> Result<Identity> {
 pub(super) struct RouteDirectory {
     root: PathBuf,
     _lock: File,
+    owner_pid: libc::pid_t,
+}
+impl Drop for RouteDirectory {
+    fn drop(&mut self) {
+        // flock follows the open file description, including copies briefly
+        // inherited by concurrent fork/exec. End the owner's lock explicitly;
+        // a forked copy must not release its still-running parent's lock.
+        if unsafe { libc::getpid() } == self.owner_pid {
+            while unsafe { libc::flock(self._lock.as_raw_fd(), libc::LOCK_UN) } != 0 {
+                if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                    break;
+                }
+            }
+        }
+    }
 }
 pub(super) struct ExportRecord {
     pub(super) plan: ExportPlan,
@@ -93,7 +108,11 @@ impl RouteDirectory {
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(invalid("Another playback route owns this state directory"));
         }
-        Ok(Self { root, _lock: lock })
+        Ok(Self {
+            root,
+            _lock: lock,
+            owner_pid: unsafe { libc::getpid() },
+        })
     }
     fn record(&self, id: uuid::Uuid) -> Result<ExportRecord> {
         let plan = ExportPlan::new(&self.root, id)?;
@@ -220,6 +239,21 @@ mod tests {
         let alias = root.path().join("alias");
         symlink(root.path(), &alias).unwrap();
         assert!(RouteDirectory::open(&alias).is_err());
+    }
+    #[test]
+    fn a_copied_descriptor_cannot_keep_or_release_a_new_owners_lock() {
+        let root = root();
+        let first = RouteDirectory::open(root.path()).unwrap();
+        let copied = first._lock.try_clone().unwrap();
+        assert!(RouteDirectory::open(root.path()).is_err());
+        drop(first);
+        // fork shares the open file description until exec closes CLOEXEC FDs.
+        // Keep that description alive deterministically rather than racing fork.
+        let second = RouteDirectory::open(root.path()).unwrap();
+        drop(copied);
+        assert!(RouteDirectory::open(root.path()).is_err());
+        drop(second);
+        assert!(RouteDirectory::open(root.path()).is_ok());
     }
     // A broad glob or an eager Drop cleanup would destroy unrelated/recoverable state.
     #[test]

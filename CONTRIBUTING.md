@@ -8,7 +8,7 @@ Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the sys
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libudev-dev libgl-dev libwayland-dev \
+sudo apt-get install build-essential pkg-config libudev-dev libpipewire-0.3-dev libclang-dev libgl-dev libwayland-dev \
   libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --locked --all-features
@@ -43,13 +43,15 @@ cargo test --locked --no-default-features --test playback_links --test playback_
 
 The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
-These guards are not yet integrated into the running transport.
+These guards are integrated into the standalone native helper, but the application
+still uses pw-cat. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
 
 For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
 `pw-cat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
 monitors disabled, rather than your desktop's audio session:
 
 ```sh
+python3 tests/private_audio.py --out target/private-native-helper -- cargo test --locked --no-default-features --test native_playback_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
