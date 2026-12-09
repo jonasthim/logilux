@@ -1,0 +1,408 @@
+use super::{Mode, abi::*, choose_mode, pixel_format, stepped, unavailable};
+use crate::{
+    camera::{
+        capture::{Dequeued, StreamIo},
+        decode::{MAX_INPUT_BYTES, VideoFormat},
+    },
+    devices::Device,
+    error::Result,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    os::fd::AsRawFd,
+    ptr::NonNull,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+struct Mapping {
+    pointer: NonNull<u8>,
+    length: usize,
+}
+pub struct NativeStreamIo {
+    file: File,
+    mappings: BTreeMap<u32, Mapping>,
+    dequeued: BTreeSet<u32>,
+    requested: bool,
+    queued: bool,
+}
+impl NativeStreamIo {
+    pub fn open(device: &Device) -> Result<Self> {
+        Ok(Self {
+            file: crate::camera::open_capture(device)?,
+            mappings: BTreeMap::new(),
+            dequeued: BTreeSet::new(),
+            requested: false,
+            queued: false,
+        })
+    }
+    fn call<T>(&self, request: libc::c_ulong, data: &mut T) -> std::io::Result<()> {
+        crate::camera::ioctl(&self.file, request, data)
+    }
+    fn modes(&self) -> Result<Vec<Mode>> {
+        let mut modes = vec![];
+        for index in 0..64 {
+            // SAFETY: all ABI fields are plain integers or zero-valid unions.
+            let mut description: FormatDesc = unsafe { std::mem::zeroed() };
+            description.index = index;
+            description.kind = 1;
+            match self.call(ENUM_FMT, &mut description) {
+                Err(e) if e.raw_os_error() == Some(libc::EINVAL) => return Ok(modes),
+                Err(e) => return Err(e.into()),
+                Ok(()) => {}
+            }
+            if !matches!(description.pixel_format, MJPG | YUYV) {
+                continue;
+            }
+            let mut found = false;
+            for i in 0..256 {
+                // SAFETY: integer-only ABI structure.
+                let mut size: FrameSize = unsafe { std::mem::zeroed() };
+                size.index = i;
+                size.pixel_format = description.pixel_format;
+                match self.call(ENUM_SIZES, &mut size) {
+                    Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {
+                        found = true;
+                        break;
+                    }
+                    Err(e) => return Err(e.into()),
+                    Ok(()) => {}
+                }
+                let (width, height) = match size.kind {
+                    1 => (size.data[0], size.data[1]),
+                    2 | 3 => {
+                        let sx = if size.kind == 2 { 1 } else { size.data[2] };
+                        let sy = if size.kind == 2 { 1 } else { size.data[5] };
+                        (
+                            stepped(1280, size.data[0], size.data[1], sx)?,
+                            stepped(720, size.data[3], size.data[4], sy)?,
+                        )
+                    }
+                    _ => return Err(unavailable("Camera returned an unknown frame-size layout")),
+                };
+                modes.push(Mode {
+                    width,
+                    height,
+                    fourcc: description.pixel_format,
+                });
+                if size.kind != 1 {
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                return Err(unavailable("Camera mode enumeration exceeded its limit"));
+            }
+            // Drivers without ENUM_FRAMESIZES still negotiate the bounded preference.
+            if !modes.iter().any(|m| m.fourcc == description.pixel_format) {
+                modes.push(Mode {
+                    width: 1280,
+                    height: 720,
+                    fourcc: description.pixel_format,
+                });
+            }
+        }
+        Err(unavailable("Camera format enumeration exceeded its limit"))
+    }
+    fn rate(&self, mode: Mode) -> Result<()> {
+        let mut desired = (1, 30);
+        let mut best = f64::INFINITY;
+        for index in 0..128 {
+            // SAFETY: integer-only ABI structure.
+            let mut interval: FrameInterval = unsafe { std::mem::zeroed() };
+            interval.index = index;
+            interval.pixel_format = mode.fourcc;
+            interval.width = mode.width;
+            interval.height = mode.height;
+            match self.call(ENUM_INTERVALS, &mut interval) {
+                Err(e) if e.raw_os_error() == Some(libc::EINVAL) => break,
+                Err(e) => return Err(e.into()),
+                Ok(()) => {}
+            }
+            if interval.kind != 1 {
+                break;
+            }
+            let (n, d) = (interval.data[0], interval.data[1]);
+            if n == 0 || d == 0 {
+                return Err(unavailable("Camera frame interval is invalid"));
+            }
+            let score = (f64::from(d) / f64::from(n) - 30.).abs();
+            if score < best {
+                best = score;
+                desired = (n, d);
+            }
+            if index == 127 {
+                return Err(unavailable(
+                    "Camera interval enumeration exceeded its limit",
+                ));
+            }
+        }
+        // SAFETY: integer-only ABI structure.
+        let mut parm: StreamParm = unsafe { std::mem::zeroed() };
+        parm.kind = 1;
+        match self.call(G_PARM, &mut parm) {
+            Err(e) if e.raw_os_error() == Some(libc::EINVAL) => return Ok(()),
+            Err(e) => return Err(e.into()),
+            Ok(()) => {}
+        }
+        if parm.data[0] & 0x1000 == 0 {
+            return Ok(());
+        }
+        parm.data[2] = desired.0;
+        parm.data[3] = desired.1;
+        self.call(S_PARM, &mut parm)?;
+        if parm.data[2] == 0 || parm.data[3] == 0 {
+            return Err(unavailable("Camera negotiated an invalid frame interval"));
+        }
+        Ok(())
+    }
+    fn raw_buffer(index: u32) -> Buffer {
+        // SAFETY: all fields are integers, a timeval or null-valid raw pointers.
+        let mut b: Buffer = unsafe { std::mem::zeroed() };
+        b.index = index;
+        b.kind = 1;
+        b.memory = 1;
+        b
+    }
+}
+impl StreamIo for NativeStreamIo {
+    fn negotiate(&mut self) -> Result<VideoFormat> {
+        let mode = choose_mode(&self.modes()?)?;
+        // SAFETY: union is zero-valid; pixels is the selected single-planar variant.
+        let mut raw: Format = unsafe { std::mem::zeroed() };
+        raw.kind = 1;
+        self.call(G_FMT, &mut raw)?;
+        raw.data.pixels = PixFormat {
+            width: mode.width,
+            height: mode.height,
+            pixel_format: mode.fourcc,
+            field: 1,
+            stride: 0,
+            size_image: 0,
+            colorspace: 0,
+            private: 0,
+            flags: 0,
+            ycbcr_enc: 0,
+            quantization: 0,
+            transfer: 0,
+        };
+        self.call(S_FMT, &mut raw)?;
+        if raw.kind != 1 {
+            return Err(unavailable("Camera changed capture buffer type"));
+        }
+        // SAFETY: single-planar VIDIOC_S_FMT fills this union variant.
+        let actual = unsafe { raw.data.pixels };
+        let format = pixel_format(actual)?;
+        self.rate(Mode {
+            width: actual.width,
+            height: actual.height,
+            fourcc: actual.pixel_format,
+        })?;
+        Ok(format)
+    }
+    fn request_buffers(&mut self, count: u32) -> Result<u32> {
+        if count == 0 && !self.requested {
+            return Ok(0);
+        }
+        // SAFETY: integer-only ABI structure.
+        let mut req: RequestBuffers = unsafe { std::mem::zeroed() };
+        req.count = count;
+        req.kind = 1;
+        req.memory = 1;
+        self.call(REQBUFS, &mut req)?;
+        self.requested = req.count > 0;
+        Ok(req.count)
+    }
+    fn map_buffer(&mut self, index: u32) -> Result<usize> {
+        if !self.requested {
+            return Err(unavailable("Camera buffers are not allocated"));
+        }
+        if self.mappings.contains_key(&index) {
+            return Err(unavailable("Camera buffer is already mapped"));
+        }
+        let mut b = Self::raw_buffer(index);
+        self.call(QUERYBUF, &mut b)?;
+        if b.index != index
+            || b.kind != 1
+            || b.memory != 1
+            || b.length == 0
+            || b.length as usize > MAX_INPUT_BYTES
+        {
+            return Err(unavailable("Camera returned an invalid buffer mapping"));
+        }
+        // SAFETY: the validated single-planar MMAP buffer uses the offset variant.
+        let offset = unsafe { b.m.offset };
+        // SAFETY: length/offset come from QUERYBUF on this owned device FD.
+        let pointer = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                b.length as usize,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                self.file.as_raw_fd(),
+                offset.into(),
+            )
+        };
+        if pointer == libc::MAP_FAILED {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let Some(pointer) = NonNull::new(pointer.cast::<u8>()) else {
+            // SAFETY: even a null-valued successful mmap owns this range.
+            unsafe { libc::munmap(pointer, b.length as usize) };
+            return Err(unavailable("Camera mapping has a null address"));
+        };
+        self.mappings.insert(
+            index,
+            Mapping {
+                pointer,
+                length: b.length as usize,
+            },
+        );
+        Ok(b.length as usize)
+    }
+    fn queue(&mut self, index: u32) -> Result<()> {
+        if !self.mappings.contains_key(&index) {
+            return Err(unavailable("Camera queue index is not mapped"));
+        }
+        self.dequeued.remove(&index);
+        self.queued = true;
+        let mut b = Self::raw_buffer(index);
+        self.call(QBUF, &mut b)?;
+        Ok(())
+    }
+    fn stream_on(&mut self) -> Result<()> {
+        if !self.requested || !self.queued {
+            return Err(unavailable("Camera buffers are not queued"));
+        }
+        let mut kind = 1u32;
+        self.call(STREAMON, &mut kind)?;
+        Ok(())
+    }
+    fn next_buffer(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<Option<Dequeued>> {
+        loop {
+            if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
+                return Ok(None);
+            }
+            let delay = deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(25));
+            let mut p = libc::pollfd {
+                fd: self.file.as_raw_fd(),
+                events: libc::POLLIN | libc::POLLPRI,
+                revents: 0,
+            };
+            // SAFETY: poll receives one live pollfd for the owned camera.
+            let rc = unsafe { libc::poll(&mut p, 1, delay.as_millis().max(1) as i32) };
+            if rc < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e.into());
+            }
+            if rc == 0 {
+                continue;
+            }
+            if p.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                return Err(unavailable("Camera capture disconnected or failed"));
+            }
+            let mut b = Self::raw_buffer(0);
+            match self.call(DQBUF, &mut b) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+                Ok(()) => {}
+            }
+            if b.kind != 1
+                || b.memory != 1
+                || self
+                    .mappings
+                    .get(&b.index)
+                    .is_none_or(|m| m.length != b.length as usize)
+            {
+                return Err(unavailable("Camera dequeued an invalid buffer"));
+            }
+            self.dequeued.insert(b.index);
+            return Ok(Some(Dequeued {
+                index: b.index,
+                bytes_used: b.bytes_used as usize,
+                error: b.flags & 0x40 != 0,
+            }));
+        }
+    }
+    fn buffer(&self, index: u32) -> Result<&[u8]> {
+        if !self.dequeued.contains(&index) {
+            return Err(unavailable("Camera buffer is not owned by the reader"));
+        }
+        let m = self
+            .mappings
+            .get(&index)
+            .ok_or_else(|| unavailable("Camera buffer is not mapped"))?;
+        // SAFETY: DQBUF transferred this mapping to us; mutable queue() cannot
+        // run while this slice is borrowed, and the FD is never shared.
+        Ok(unsafe { std::slice::from_raw_parts(m.pointer.as_ptr(), m.length) })
+    }
+    fn stream_off(&mut self) -> Result<()> {
+        if !self.queued {
+            return Ok(());
+        }
+        let mut kind = 1u32;
+        self.call(STREAMOFF, &mut kind)?;
+        self.queued = false;
+        self.dequeued.clear();
+        Ok(())
+    }
+    fn unmap_buffer(&mut self, index: u32) -> Result<()> {
+        let m = self
+            .mappings
+            .get(&index)
+            .ok_or_else(|| unavailable("Camera unmap index is not owned"))?;
+        // SAFETY: exact address/length from the successful mmap, not yet unmapped.
+        if unsafe { libc::munmap(m.pointer.as_ptr().cast(), m.length) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        self.mappings.remove(&index);
+        self.dequeued.remove(&index);
+        Ok(())
+    }
+    fn release_buffers(&mut self) -> Result<()> {
+        if !self.mappings.is_empty() {
+            return Err(unavailable("Camera buffers are still mapped"));
+        }
+        if self.request_buffers(0)? != 0 {
+            return Err(unavailable("Camera buffers were not released"));
+        }
+        Ok(())
+    }
+}
+impl Drop for NativeStreamIo {
+    fn drop(&mut self) {
+        let _ = self.stream_off();
+        let indices: Vec<_> = self.mappings.keys().copied().collect();
+        for i in indices {
+            let _ = self.unmap_buffer(i);
+        }
+        let _ = self.release_buffers();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn no_buffer_ownership_means_no_stream_or_release_ioctl() {
+        let file = tempfile::tempfile().unwrap();
+        let mut io = NativeStreamIo {
+            file,
+            mappings: BTreeMap::new(),
+            dequeued: BTreeSet::new(),
+            requested: false,
+            queued: false,
+        };
+        // A regular file rejects V4L2 ioctls, so success requires avoiding them.
+        let off = io.stream_off();
+        let release = io.release_buffers();
+        assert!(off.is_ok() && release.is_ok(), "{off:?}/{release:?}");
+    }
+}

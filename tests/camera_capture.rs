@@ -1,0 +1,293 @@
+use logilux::{
+    camera::{
+        capture::{CaptureEngine, Dequeued, StreamIo},
+        decode::{ColorEncoding, ColorRange, MAX_INPUT_BYTES, PixelFormat, VideoFormat},
+    },
+    error::{Error, Result},
+};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+struct State {
+    events: Vec<String>,
+    fail: Option<String>,
+    format: VideoFormat,
+    count: u32,
+    length: usize,
+    dequeued: Option<Dequeued>,
+    cancel_on_read: Option<Arc<AtomicBool>>,
+}
+#[derive(Clone)]
+struct Script(Arc<Mutex<State>>);
+impl Script {
+    fn new() -> Self {
+        Self(Arc::new(Mutex::new(State {
+            events: vec![],
+            fail: None,
+            format: VideoFormat {
+                width: 2,
+                height: 1,
+                stride: 4,
+                pixel_format: PixelFormat::Yuyv,
+                encoding: ColorEncoding::Bt601,
+                range: ColorRange::Limited,
+            },
+            count: 2,
+            length: 4,
+            cancel_on_read: None,
+            dequeued: Some(Dequeued {
+                index: 0,
+                bytes_used: 4,
+                error: false,
+            }),
+        })))
+    }
+    fn event(&self, event: String) -> Result<()> {
+        let mut s = self.0.lock().unwrap();
+        s.events.push(event.clone());
+        if s.fail.as_deref() == Some(&event) {
+            return Err(Error::Unavailable(format!("scripted {event}")));
+        }
+        Ok(())
+    }
+    fn events(&self) -> Vec<String> {
+        self.0.lock().unwrap().events.clone()
+    }
+}
+impl StreamIo for Script {
+    fn negotiate(&mut self) -> Result<VideoFormat> {
+        self.event("negotiate".into())?;
+        Ok(self.0.lock().unwrap().format)
+    }
+    fn request_buffers(&mut self, count: u32) -> Result<u32> {
+        self.event(format!("request:{count}"))?;
+        Ok(self.0.lock().unwrap().count)
+    }
+    fn map_buffer(&mut self, index: u32) -> Result<usize> {
+        self.event(format!("map:{index}"))?;
+        Ok(self.0.lock().unwrap().length)
+    }
+    fn queue(&mut self, index: u32) -> Result<()> {
+        self.event(format!("queue:{index}"))
+    }
+    fn stream_on(&mut self) -> Result<()> {
+        self.event("on".into())
+    }
+    fn next_buffer(
+        &mut self,
+        _deadline: Instant,
+        _cancel: &AtomicBool,
+    ) -> Result<Option<Dequeued>> {
+        self.event("next".into())?;
+        Ok(self.0.lock().unwrap().dequeued)
+    }
+    fn buffer(&self, index: u32) -> Result<&[u8]> {
+        self.event(format!("read:{index}"))?;
+        if let Some(flag) = &self.0.lock().unwrap().cancel_on_read {
+            flag.store(true, Ordering::Release);
+        }
+        Ok(&[16, 128, 235, 128])
+    }
+    fn stream_off(&mut self) -> Result<()> {
+        self.event("off".into())
+    }
+    fn unmap_buffer(&mut self, index: u32) -> Result<()> {
+        self.event(format!("unmap:{index}"))
+    }
+    fn release_buffers(&mut self) -> Result<()> {
+        self.event("release".into())
+    }
+}
+fn start(io: Script) -> Result<CaptureEngine<Script>> {
+    CaptureEngine::start(io, Uuid::from_u128(42), Arc::new(AtomicBool::new(false)))
+}
+fn deadline() -> Instant {
+    Instant::now() + Duration::from_secs(1)
+}
+#[test]
+fn cancellation_during_decode_requeues_but_does_not_confirm_a_frame() {
+    let io = Script::new();
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut engine = CaptureEngine::start(io.clone(), Uuid::from_u128(42), flag.clone()).unwrap();
+    io.0.lock().unwrap().cancel_on_read = Some(flag.clone());
+    assert!(engine.next_frame(deadline()).unwrap().is_none());
+    assert_eq!(io.events().last().unwrap(), "queue:0");
+    io.0.lock().unwrap().cancel_on_read = None;
+    flag.store(false, Ordering::Release);
+    assert_eq!(engine.next_frame(deadline()).unwrap().unwrap().sequence, 1);
+}
+
+#[test]
+fn negotiated_frames_are_requeued_before_return_and_finish_is_idempotent() {
+    let io = Script::new();
+    let mut engine = start(io.clone()).unwrap();
+    assert_eq!(
+        io.events(),
+        [
+            "negotiate",
+            "request:3",
+            "map:0",
+            "map:1",
+            "queue:0",
+            "queue:1",
+            "on"
+        ]
+    );
+    for sequence in [1, 2] {
+        let frame = engine.next_frame(deadline()).unwrap().unwrap();
+        assert_eq!(
+            (frame.width, frame.height, frame.sequence),
+            (2, 1, sequence)
+        );
+        assert_eq!(frame.rgb, [0, 0, 0, 255, 255, 255]);
+        assert_eq!(io.events().last().unwrap(), "queue:0");
+    }
+    engine.finish().unwrap();
+    let events = io.events();
+    engine.finish().unwrap();
+    drop(engine);
+    assert_eq!(io.events(), events);
+    assert!(events.ends_with(&[
+        "off".into(),
+        "unmap:1".into(),
+        "unmap:0".into(),
+        "release".into()
+    ]));
+}
+#[test]
+fn every_partial_initialization_releases_only_acquired_resources() {
+    for (failure, tail) in [
+        ("negotiate", vec!["negotiate"]),
+        ("request:3", vec!["request:3", "release"]),
+        ("map:0", vec!["map:0", "release"]),
+        ("map:1", vec!["map:1", "unmap:0", "release"]),
+        (
+            "queue:0",
+            vec!["queue:0", "off", "unmap:1", "unmap:0", "release"],
+        ),
+        (
+            "queue:1",
+            vec!["queue:1", "off", "unmap:1", "unmap:0", "release"],
+        ),
+        ("on", vec!["on", "off", "unmap:1", "unmap:0", "release"]),
+    ] {
+        let io = Script::new();
+        io.0.lock().unwrap().fail = Some(failure.into());
+        assert!(start(io.clone()).is_err(), "{failure}");
+        assert!(
+            io.events()
+                .ends_with(&tail.into_iter().map(str::to_owned).collect::<Vec<_>>()),
+            "{failure}: {:?}",
+            io.events()
+        );
+    }
+}
+#[test]
+fn invalid_negotiated_layout_buffer_count_and_mapping_are_bounded() {
+    let io = Script::new();
+    io.0.lock().unwrap().format.width = 3;
+    assert!(start(io.clone()).is_err());
+    assert_eq!(io.events(), ["negotiate"]);
+    for count in [0, 5, u32::MAX] {
+        let io = Script::new();
+        io.0.lock().unwrap().count = count;
+        assert!(start(io.clone()).is_err());
+        assert_eq!(io.events(), ["negotiate", "request:3", "release"]);
+    }
+    for length in [0, 2, MAX_INPUT_BYTES + 1] {
+        let io = Script::new();
+        io.0.lock().unwrap().length = length;
+        assert!(start(io.clone()).is_err());
+        assert!(io.events().ends_with(&["unmap:0".into(), "release".into()]));
+    }
+}
+#[test]
+fn bad_driver_frames_and_decode_errors_requeue_without_confirming_sequence() {
+    for bad in [
+        Dequeued {
+            index: 0,
+            bytes_used: 3,
+            error: false,
+        },
+        Dequeued {
+            index: 0,
+            bytes_used: 5,
+            error: false,
+        },
+        Dequeued {
+            index: 0,
+            bytes_used: 4,
+            error: true,
+        },
+    ] {
+        let io = Script::new();
+        let mut engine = start(io.clone()).unwrap();
+        io.0.lock().unwrap().dequeued = Some(bad);
+        assert!(engine.next_frame(deadline()).is_err());
+        assert_eq!(io.events().last().unwrap(), "queue:0");
+        io.0.lock().unwrap().dequeued = Some(Dequeued {
+            index: 0,
+            bytes_used: 4,
+            error: false,
+        });
+        assert_eq!(engine.next_frame(deadline()).unwrap().unwrap().sequence, 1);
+    }
+    let io = Script::new();
+    io.0.lock().unwrap().format.pixel_format = PixelFormat::Mjpeg;
+    let mut engine = start(io.clone()).unwrap();
+    assert!(engine.next_frame(deadline()).is_err());
+    assert_eq!(io.events().last().unwrap(), "queue:0");
+}
+#[test]
+fn unknown_indices_never_access_or_requeue_an_unowned_mapping() {
+    let io = Script::new();
+    let mut engine = start(io.clone()).unwrap();
+    io.0.lock().unwrap().dequeued = Some(Dequeued {
+        index: 2,
+        bytes_used: 4,
+        error: false,
+    });
+    assert!(engine.next_frame(deadline()).is_err());
+    assert_eq!(io.events().last().unwrap(), "next");
+}
+#[test]
+fn cancellation_and_stalls_do_not_publish_frames() {
+    let io = Script::new();
+    let flag = Arc::new(AtomicBool::new(true));
+    assert!(CaptureEngine::start(io.clone(), Uuid::from_u128(42), flag.clone()).is_err());
+    assert!(io.events().is_empty());
+    flag.store(false, Ordering::Release);
+    let mut engine = CaptureEngine::start(io.clone(), Uuid::from_u128(42), flag.clone()).unwrap();
+    flag.store(true, Ordering::Release);
+    let before = io.events();
+    assert!(engine.next_frame(deadline()).unwrap().is_none());
+    assert_eq!(io.events(), before);
+    flag.store(false, Ordering::Release);
+    io.0.lock().unwrap().dequeued = None;
+    assert!(engine.next_frame(deadline()).is_err());
+}
+#[test]
+fn failed_cleanup_retains_mapping_ownership_and_can_be_retried() {
+    for failure in ["off", "unmap:1", "release"] {
+        let io = Script::new();
+        let mut engine = start(io.clone()).unwrap();
+        io.0.lock().unwrap().fail = Some(failure.into());
+        assert!(engine.finish().is_err());
+        let before = io.events();
+        if failure == "off" {
+            assert!(!before.iter().any(|e| e.starts_with("unmap:")));
+        }
+        io.0.lock().unwrap().fail = None;
+        engine.finish().unwrap();
+        let events = io.events();
+        drop(engine);
+        assert_eq!(events, io.events());
+        assert_eq!(events.last().unwrap(), "release");
+    }
+}

@@ -44,11 +44,13 @@ cargo test --release --locked --test highpass --test native_limiter
 Camera packet and generated-image decoder checks run without opening hardware:
 
 ```sh
-cargo test --locked --no-default-features --test camera_frame --test camera_decode
+cargo test --locked --no-default-features --test camera_frame --test camera_decode --test camera_capture
+cargo test --locked --no-default-features --lib camera::
 ```
 
-These are component checks; native capture, process limits and service/GUI
-preview acceptance remain separate. See the [decoder evidence](docs/research/2026-12-09-camera-decode-acceptance.md).
+These are component/lifecycle checks and a C ABI comparison against installed
+userspace Linux headers. Physical capture, helper process limits and service/GUI
+preview acceptance remain separate. See the [capture core evidence](docs/research/2026-12-09-camera-capture-core-acceptance.md).
 
 Native transport route/PCM components can be checked without an audio server:
 

@@ -1,3 +1,20 @@
+## Native V4L2 capture core and cleanup verified at scripted boundaries
+
+The capture engine and MMAP adapter are implemented with a pinned opened FD,
+validated negotiated formats, bounded mappings and dequeued-only reads. Eight
+scripted lifecycle cases pass; cancellation during decode and cleanup without
+buffer ownership first reproduced errors and are corrected. Cleanup retains
+failed resources for retry and stops queues even after failed startup. C header
+checks match Rust layouts and fourteen ioctl values. No camera was opened.
+
+Full 529/headless 405 and strict Clippy/fmt pass. The first full run exposed a
+parallel-process socket-closure assumption in a playback fixture. Controlled
+fork/exec evidence confirms the peer can survive until exec; the fixture now
+waits for kernel-observed closure before the same transfer assertion. No product
+audio change or test retry/serialization was added.
+[Capture core acceptance](research/2026-12-09-camera-capture-core-acceptance.md).
+The isolated helper/resource limits, service leases and GUI preview remain open.
+
 ## Webcam decoder verified with generated JPEG and YUYV frames
 
 Seven decoder cases pass after RED: BT.601/709 full/limited color goldens,

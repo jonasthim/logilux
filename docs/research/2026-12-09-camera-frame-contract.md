@@ -2,7 +2,7 @@
 
 This checkpoint restores the preserved Rust packet codec on the preview branch
 after the published 0.9.0 release. It does not open a camera or provide live
-preview. Capture, authenticated service leases and the desktop reader
+preview. The isolated capture helper, authenticated service leases and the desktop reader
 remain unfinished in the [preview plan](../superpowers/plans/2026-12-08-webcam-preview.md).
 The subsequent [decoder checkpoint](2026-12-09-camera-decode-acceptance.md)
 adds generated-image conversion without opening a device.

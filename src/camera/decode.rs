@@ -93,7 +93,7 @@ impl VideoFormat {
         }
         Ok(())
     }
-    fn required_bytes(self) -> Result<usize> {
+    pub(crate) fn required_bytes(self) -> Result<usize> {
         (self.height as usize)
             .checked_sub(1)
             .and_then(|rows| rows.checked_mul(self.stride as usize))

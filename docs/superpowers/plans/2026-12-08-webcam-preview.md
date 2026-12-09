@@ -62,6 +62,8 @@ for cancellation and stdout for packets; internal CLI camera-preview-helper.
 - [ ] Run focused/backend/full/headless/fmt/Clippy checks; document backend-only
   state and remaining integration. Commit after GREEN and task-done evidence.
 
+Native capture core checkpoint: [scripted/ABI acceptance](../../research/2026-12-09-camera-capture-core-acceptance.md) passes. The isolated helper, process limits and helper lifecycle cases remain required before Task1 completes.
+
 ### Task 2: Service-owned authenticated preview leases
 
 **Files:** new camera/preview.rs, service.rs, protocol.rs, client version tests,
