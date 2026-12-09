@@ -149,3 +149,9 @@ and host-compositor acceptance remains separate; published artifacts and distro
 installation/removal remain mandatory. EQ, preview and complete vendor behavior
 are still unfinished in the standing1.0 goal. None of these synthetic checks
 establishes vendor equivalence.
+
+First hosted-manager attempt stopped during temporary user creation, before the
+old daemon launched: useradd exceeded25s. The fixture now reports only its owned
+process tree/wait channels on timeout and recovers a partially created account
+for cleanup. This is diagnostic work, not successful manager-upgrade evidence;
+the actual handoff remains a publication gate.

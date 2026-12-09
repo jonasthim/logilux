@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import signal
 import shutil
 import subprocess
 import sys
@@ -21,7 +22,32 @@ created=False;uid=None
 with tempfile.TemporaryDirectory(prefix='logilux-unit-qa-') as name:
     root=Path(name);root.chmod(0o755);home=root/'home'
     def run(*args,check=True,**kwargs):
-        return subprocess.run(list(map(str,args)),check=check,capture_output=True,text=True,timeout=25,**kwargs)
+        command=list(map(str,args))
+        child=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True,**kwargs)
+        try:
+            output,errors=child.communicate(timeout=25)
+        except subprocess.TimeoutExpired as error:
+            # Report only this fixture's process tree, never arbitrary runner
+            # commands. Distinguish a blocked command from inherited open pipes.
+            pending=[child.pid];seen=set();details=[]
+            while pending and len(seen)<32:
+                pid=pending.pop()
+                if pid in seen:continue
+                seen.add(pid);directory=Path('/proc')/str(pid)
+                try:
+                    details.append({'pid':pid,'comm':(directory/'comm').read_text().strip(),'wchan':(directory/'wchan').read_text().strip()})
+                    pending.extend(map(int,(directory/'task'/str(pid)/'children').read_text().split()))
+                except FileNotFoundError:pass
+            print('Fixture command timeout:',command,'parent_status:',child.returncode,'tree:',details,flush=True)
+            try:os.killpg(child.pid,signal.SIGKILL)
+            except ProcessLookupError:pass
+            output,errors=child.communicate(timeout=5)
+            print('Fixture output:',output,'stderr:',errors,flush=True)
+            if check:raise error
+            return subprocess.CompletedProcess(command,124,output,errors)
+        result=subprocess.CompletedProcess(command,child.returncode,output,errors)
+        if check:result.check_returncode()
+        return result
     try:
         run('useradd','--create-home','--home-dir',home,'--shell','/bin/sh',user);created=True
         info=pwd.getpwnam(user);uid=info.pw_uid
@@ -60,6 +86,11 @@ with tempfile.TemporaryDirectory(prefix='logilux-unit-qa-') as name:
         assert pid()==0 and not (state/'service.sock').exists(),'systemctl stop no longer controls the daemon'
         print('Actual enabled user unit: deleted old executable -> current build handshake, owned new PID, enabled state preserved, systemctl stop removed socket')
     finally:
+        # useradd may have written the account before an interrupted post-hook.
+        # Recover this exact test-owned identity even if creation did not return.
+        if not created:
+            try:uid=pwd.getpwnam(user).pw_uid;created=True
+            except KeyError:pass
         if created and uid is not None:
             run('systemctl','stop',f'user@{uid}.service',f'user-runtime-dir@{uid}.service',check=False)
         if created:run('userdel',user,check=False)
