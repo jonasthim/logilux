@@ -32,6 +32,12 @@ and Rust toolchain. APPIMAGE_TOOLS.json records official tool asset IDs and
 SHA256 digests, verified before use. AppImage tooling follows official
 continuous releases; action dependencies are pinned to commit SHAs.
 
+Checksum assembly first enumerates and sorts the asset names, excluding any
+existing SHA256SUMS, then hashes that fixed Bash array and checks the result.
+Exactly eight payload files must exist before adding the ninth checksum asset.
+It does not discover inputs while opening the output manifest. Run Actionlint
+with ShellCheck when changing this workflow; do not suppress a failing check.
+
 ## Optional AUR publication
 
 Create an AUR account and register a dedicated SSH public key there. Add:
@@ -49,7 +55,7 @@ recipe artifact for review and local `makepkg -si` installation.
 
 ## Local verification
 
-Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils, `rsvg-convert`, a C
+Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils, `rsvg-convert`, `file`, a C
 compiler and the Rust build prerequisites are needed. Package installation checks
 require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 

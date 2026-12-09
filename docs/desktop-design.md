@@ -15,6 +15,12 @@ controls or layout. [Application acceptance](research/2026-12-09-native-voice-so
 covers current and older private audio stacks; worker Stop bounds do not establish
 service/GUI end-to-end latency or physical audio acceptance.
 
+The all-feature release candidate also passes the graph/mode flows on both
+private backends and sizes, plus installed-package UI smoke checks on four
+distributions. [Local delivery acceptance](research/2026-12-09-headphones-delivery-acceptance.md)
+records those boundaries; the layout and synthetic documentation images remain
+unchanged.
+
 Profile selection in the title bar and Profiles list opens an editor. Selecting
 the same profile keeps its draft. Changing profiles with unsaved edits opens a
 Save and switch / Discard and switch / Keep editing dialog. Keep editing has

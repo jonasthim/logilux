@@ -6,6 +6,10 @@ audio. This supersedes the older export failures in the
 Installed release artifacts, physical audio and complete vendor DSP equivalence
 remain separate gates.
 
+Later [local delivery acceptance](2026-12-09-headphones-delivery-acceptance.md)
+verifies installed candidate packages and native desktop flows. Final CI and
+published bytes remain unverified at that checkpoint.
+
 ## Resulting application behavior
 
 Microphone Start now launches two instances of the paired Rust helper: one for

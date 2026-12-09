@@ -1,3 +1,22 @@
+## 0.9 local delivery checks passed; final review and CI next
+
+Built the actual app/helper release pair on Ubuntu22.04 with all features and
+its PipeWire0.3.48 libraries. All28 optimized DSP cases pass; ELF inspection
+confirms the glibc2.35 baseline. Actual deb/rpm/AUR install/UI/removal checks
+pass on Ubuntu22.04/24.04, Fedora45 and Arch, with portable daemon/helper
+lifetime, policy cancellation/repair and isolated administrator setup accepted.
+The release binary passes graph85/modes10 on private X11 and Wayland at both
+sizes, with no fixture errors, physical writes or retained private state.
+
+Actionlint caught checksum assembly's read/write pipeline; fixed input discovery
+now precedes manifest creation and requires eight payloads before the ninth
+checksum asset. Exact shell checks reject incomplete/extra sets and verify stale
+manifest exclusion and spaced names without suppression. The workflow explicitly
+installs AppImage's file dependency. Authored0.9 notes and delivery docs are
+current. [Local evidence](research/2026-12-09-headphones-delivery-acceptance.md)
+records immutable source/build inputs and limits. Final whole-branch review,
+CI, merge/publication and downloaded-byte acceptance remain; no1.0 claim.
+
 ## Native virtual microphone integrated; older idle and recovery failures fixed
 
 VoiceJob now connects native capture through Rust processing to an owned native
