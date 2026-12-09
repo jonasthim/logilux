@@ -147,7 +147,7 @@ described below.
 
 Before showing gear or profile creation, an unavailable or mismatched service
 shows a connecting/upgrade state. Older idle services upgrade automatically.
-Microphone processing, playback EQ, macros or unknown work require an explicit
+Microphone processing, playback EQ, macros, reserved camera previews or unknown work require an explicit
 Restart action explaining that it stops processing; the action targets the peer inspected by this window. Newer services
 are preserved. Device-read failures from a reachable service do not mark it
 unavailable, and version recovery never replays a failed settings write.
@@ -156,9 +156,11 @@ unavailable, and version recovery never replays a failed settings write.
 
 ![Synthetic matching service after Restart](images/v0.9.0/service-upgrade-complete.png)
 
-These images use private fake inventory, not user devices or profiles. The current
-IPC9 fixture starts as a published0.8.4/IPC8 peer and verifies the explicit
-restart on private X11 and Weston Wayland.
+These images record the 0.9.0 flow with private fake inventory, not user devices
+or profiles. The current fixture follows the source IPC version (10 in 0.10.0)
+and starts as a published0.8.4/IPC8 peer; newer-only activity fields are omitted
+for that older peer. Native X11/Wayland verification is rerun for final preview
+integration. The new camera controller and screenshots remain the next task.
 
 ## Headphones (0.9 candidate)
 

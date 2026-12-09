@@ -26,7 +26,12 @@ The build produces `logilux` and the matching `logilux-audio` in the same output
 directory. Keep them together when installing or moving the build. Library
 embedders can pass an explicit helper path to `PlaybackJob::start_with_helper`, `VoiceJob::start_with_helper`
 and `Service::bind_with_audio_helper`; the desktop resolves its actual executable's
-sibling, without searching PATH.
+sibling, without searching PATH. Camera capture uses the internal helper in the
+app binary. Embedders use `Service::bind_with_helpers` to supply both the audio
+helper and matching Logilux app paths. `Service::bind_with_camera_backend` accepts
+an alternate Rust inventory/factory pair; inventory must be fresh on each Start,
+and the factory transfers an exclusively owned child with control/frame channels.
+Generated tests use this interface without adding production fixture flags.
 
 Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
 
@@ -44,8 +49,9 @@ cargo test --release --locked --test highpass --test native_limiter
 Camera packet and generated-image decoder checks run without opening hardware:
 
 ```sh
-cargo test --locked --no-default-features --test camera_frame --test camera_decode --test camera_capture --test camera_helper
+cargo test --locked --no-default-features --test camera_frame --test camera_decode --test camera_capture --test camera_helper --test camera_preview
 cargo test --locked --no-default-features --lib camera::
+cargo test --locked --no-default-features --lib service::tests::preview_rpc
 ```
 
 These are component/lifecycle checks, owned generated-child tests and a C ABI
@@ -53,8 +59,12 @@ comparison against installed userspace Linux headers. The helper suite runs
 normally; its ignored `helper_child` entry is invoked only by its parent tests
 with private descriptors. Do not run that entry directly. Resource limits apply
 only inside those children, never the test runner. Physical capture and
-service/GUI preview acceptance remain separate. See the [capture core evidence](docs/research/2026-12-09-camera-capture-core-acceptance.md)
-and [helper acceptance](docs/research/2026-12-09-camera-helper-acceptance.md).
+desktop preview acceptance remain separate. The session suite also owns its
+ignored producer entry and exercises actual abstract sockets/child reaping;
+the service test uses a private socket and an owned sleeping child while a
+separate ordinary backend request is demonstrably blocked. See the [capture core evidence](docs/research/2026-12-09-camera-capture-core-acceptance.md),
+[helper acceptance](docs/research/2026-12-09-camera-helper-acceptance.md) and
+[service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
 
 Native transport route/PCM components can be checked without an audio server:
 

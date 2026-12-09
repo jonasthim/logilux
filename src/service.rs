@@ -44,6 +44,8 @@ pub struct Service {
     playback_job: Option<crate::playback::PlaybackJob>,
     last_playback_status: crate::playback::PlaybackStatus,
     audio_helper: PathBuf,
+    previews: crate::camera::preview::PreviewSessions,
+    camera_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     shutdown_requested: bool,
 }
 impl Service {
@@ -52,6 +54,27 @@ impl Service {
     }
     /// Embedded service callers supply their installed, matching audio helper.
     pub fn bind_with_audio_helper(state: &Path, helper: impl Into<PathBuf>) -> Result<Self> {
+        Self::bind_with_helpers(state, helper, Path::new("/proc/self/exe"))
+    }
+    /// Alternate Rust camera backends supply fresh inventory per Start and
+    /// exclusively owned producer children. The desktop uses the native backend.
+    pub fn bind_with_camera_backend(
+        state: &Path,
+        audio_helper: impl Into<PathBuf>,
+        inventory: impl Fn() -> Vec<crate::devices::Device> + Send + 'static,
+        factory: Arc<dyn crate::camera::preview::PreviewSourceFactory>,
+    ) -> Result<Self> {
+        let mut service = Self::bind_with_audio_helper(state, audio_helper)?;
+        service.camera_inventory = Box::new(inventory);
+        service.previews = crate::camera::preview::PreviewSessions::with_factory(factory);
+        Ok(service)
+    }
+    /// Embedders provide the matching app binary for its internal camera helper.
+    pub fn bind_with_helpers(
+        state: &Path,
+        audio_helper: impl Into<PathBuf>,
+        camera_helper: impl AsRef<Path>,
+    ) -> Result<Self> {
         if state.exists() {
             let metadata = fs::symlink_metadata(state)?;
             if !metadata.is_dir()
@@ -109,7 +132,9 @@ impl Service {
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
-            audio_helper: helper.into(),
+            audio_helper: audio_helper.into(),
+            previews: crate::camera::preview::PreviewSessions::new(camera_helper)?,
+            camera_inventory: Box::new(|| crate::devices::discover(Path::new("/sys"))),
             shutdown_requested: false,
             store,
             state_dir: state.into(),
@@ -340,6 +365,7 @@ impl Service {
         ServiceInfo {
             build_version: BUILD_VERSION.into(),
             protocol_version: VERSION,
+            preview_active: self.previews.active_count() != 0,
             voice_active: self
                 .voice_job
                 .as_ref()
@@ -359,16 +385,32 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service is processing microphone audio, playback EQ or a macro. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro or a camera preview reserved. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.previews.stop_all(Duration::from_secs(1))?;
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Device service stopped".into()));
             }
             Request::Snapshot => {}
+            Request::StartCameraPreview {
+                device_id,
+                session_id,
+            } => {
+                let physical = (self.camera_inventory)();
+                let device = physical
+                    .into_iter()
+                    .find(|d| d.id == device_id && d.kind == "CAMERA")
+                    .ok_or_else(|| {
+                        Error::Unavailable("Selected camera is no longer connected".into())
+                    })?;
+                return Ok(Response::CameraPreviewSession(
+                    self.previews.start(device, session_id)?,
+                ));
+            }
             Request::SaveProfile {
                 profile,
                 expected_revision,
@@ -822,6 +864,8 @@ impl Service {
 }
 impl Drop for Service {
     fn drop(&mut self) {
+        // Keep the service lock until every preview owner is actually reaped.
+        self.previews.shutdown();
         self.stop_playback();
         self.stop_voice();
         if let Some((cancel, job)) = self.macro_job.take() {
@@ -835,6 +879,191 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_rpc_is_fresh_and_active_work_survives_idle_shutdown() {
+        use crate::camera::{
+            frame::{self, Direction, PreviewPacket},
+            preview::PreviewSessions,
+        };
+        use std::{
+            os::linux::net::SocketAddrExt,
+            process::{Command, Stdio},
+            time::Instant,
+        };
+        let t = tempfile::Builder::new()
+            .prefix("logilux-preview-service-")
+            .tempdir()
+            .unwrap();
+        fs::set_permissions(t.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        let device = crate::devices::Device {
+            id: "generated-camera-a".into(),
+            model_id: "generated".into(),
+            name: "Generated".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:086b".into(),
+            hid_path: None,
+            capabilities: vec![],
+            status: "Synthetic".into(),
+            battery: None,
+            hidpp: None,
+        };
+        let available = Arc::new(AtomicBool::new(true));
+        let present = available.clone();
+        let hold = Arc::new(AtomicBool::new(false));
+        let blocked = Arc::new(AtomicBool::new(false));
+        let pause = hold.clone();
+        let entered = blocked.clone();
+        service.camera_inventory = Box::new(move || {
+            if pause.load(Ordering::Acquire) {
+                entered.store(true, Ordering::Release);
+                while pause.load(Ordering::Acquire) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+            if present.load(Ordering::Acquire) {
+                vec![device.clone()]
+            } else {
+                vec![]
+            }
+        });
+        let started = Arc::new(AtomicBool::new(false));
+        let launched = started.clone();
+        service.previews =
+            PreviewSessions::with_factory(Arc::new(move |_: &crate::devices::Device, _| {
+                let child = Command::new("sleep")
+                    .arg("30")
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()?;
+                launched.store(true, Ordering::Release);
+                Ok(child)
+            }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let server = std::thread::spawn(move || service.run_until(flag).unwrap());
+        struct OwnedServer {
+            stop: Arc<AtomicBool>,
+            hold: Arc<AtomicBool>,
+            join: Option<std::thread::JoinHandle<()>>,
+        }
+        impl Drop for OwnedServer {
+            fn drop(&mut self) {
+                self.hold.store(false, Ordering::Release);
+                self.stop.store(true, Ordering::Release);
+                if let Some(join) = self.join.take() {
+                    let _ = join.join();
+                }
+            }
+        }
+        let mut server_owner = OwnedServer {
+            stop,
+            hold: hold.clone(),
+            join: Some(server),
+        };
+        let client = crate::client::Client::new(t.path());
+        let Response::CameraPreviewSession(descriptor) = client
+            .request(Request::StartCameraPreview {
+                device_id: "generated-camera-a".into(),
+                session_id: uuid::Uuid::new_v4(),
+            })
+            .unwrap()
+        else {
+            panic!("Expected lease")
+        };
+        let Response::ServiceInfo(info) = client.request(Request::ServiceInfo).unwrap() else {
+            panic!("Expected service info")
+        };
+        assert!(info.preview_active && !info.idle());
+        assert!(client.request(Request::ShutdownIfIdle).is_err());
+        // Every Start resolves again; a disappeared unit cannot reuse old inventory.
+        available.store(false, Ordering::Release);
+        assert!(
+            client
+                .request(Request::StartCameraPreview {
+                    device_id: "generated-camera-a".into(),
+                    session_id: uuid::Uuid::new_v4()
+                })
+                .is_err()
+        );
+        let addr =
+            std::os::unix::net::SocketAddr::from_abstract_name(descriptor.socket_name.as_bytes())
+                .unwrap();
+        let mut stream = UnixStream::connect_addr(&addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        frame::write_packet(&mut stream, &PreviewPacket::Hello(descriptor.session_id)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !started.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // Establish that a real ordinary request is inside its blocked backend.
+        hold.store(true, Ordering::Release);
+        let state = t.path().to_owned();
+        let blocker = std::thread::spawn(move || {
+            crate::client::Client::new(&state).request(Request::StartCameraPreview {
+                device_id: "generated-camera-a".into(),
+                session_id: uuid::Uuid::new_v4(),
+            })
+        });
+        while !blocked.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let now = Instant::now();
+        frame::write_packet(&mut stream, &PreviewPacket::Stop(descriptor.session_id)).unwrap();
+        assert_eq!(
+            frame::read_packet(
+                &mut stream,
+                descriptor.session_id,
+                Direction::ToConsumer,
+                &mut 0
+            )
+            .unwrap(),
+            PreviewPacket::Stopped(descriptor.session_id)
+        );
+        assert!(now.elapsed() < Duration::from_secs(1));
+        hold.store(false, Ordering::Release);
+        assert!(blocker.join().unwrap().is_err());
+        client.request(Request::Shutdown).unwrap();
+        server_owner.join.take().unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn explicit_shutdown_cleans_reserved_preview_before_success() {
+        use crate::devices::Device;
+        let t = tempfile::Builder::new()
+            .prefix("logilux-preview-shutdown-")
+            .tempdir()
+            .unwrap();
+        fs::set_permissions(t.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        service
+            .previews
+            .start(
+                Device {
+                    id: "generated".into(),
+                    model_id: "generated".into(),
+                    name: "Generated".into(),
+                    kind: "CAMERA".into(),
+                    usb_id: "046d:086b".into(),
+                    hid_path: None,
+                    capabilities: vec![],
+                    status: "Synthetic".into(),
+                    battery: None,
+                    hidpp: None,
+                },
+                uuid::Uuid::new_v4(),
+            )
+            .unwrap();
+        assert!(service.info().preview_active);
+        assert!(service.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(service.dispatch(Request::Shutdown).is_ok());
+        assert_eq!(service.previews.active_count(), 0);
+    }
     #[test]
     fn atomic_idle_shutdown_preserves_work_started_after_service_inspection() {
         let t = tempfile::Builder::new()

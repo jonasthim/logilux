@@ -60,7 +60,10 @@ def serve():
      message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':message}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
-    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':(8 if service_build=='0.8.4' else protocol_version),'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False,'playback_active':snapshot.get('playback',{}).get('phase','') in ('Running','Stopping')}}
+    elif op=='ServiceInfo':
+     info={'build_version':service_build,'protocol_version':(8 if service_build=='0.8.4' else protocol_version),'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False}
+     if service_build!='0.8.4':info.update(playback_active=snapshot.get('playback',{}).get('phase','') in ('Running','Stopping'),preview_active=False)
+     result={'ServiceInfo':info}
     elif op=='Shutdown' and os.environ.get('QA_MODE')=='service_upgrade':
      # Simulate another matching session winning the post-shutdown launch race.
      # Keep the entire fixture synthetic; the spawned candidate sees this valid

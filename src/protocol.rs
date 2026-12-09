@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -91,6 +91,10 @@ pub enum Request {
     CameraControls {
         device_id: String,
     },
+    StartCameraPreview {
+        device_id: String,
+        session_id: Uuid,
+    },
     CancelMacro,
     StartMicrophone {
         source: String,
@@ -134,10 +138,14 @@ pub struct ServiceInfo {
     // those known older services remains available before normal IPC matching.
     #[serde(default)]
     pub playback_active: bool,
+    // IPC<=9 services never had camera capture. This default permits their
+    // bootstrap inspection; ordinary requests still require matching versions.
+    #[serde(default)]
+    pub preview_active: bool,
 }
 impl ServiceInfo {
     pub fn idle(&self) -> bool {
-        !self.voice_active && !self.macro_active && !self.playback_active
+        !self.voice_active && !self.macro_active && !self.playback_active && !self.preview_active
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -153,6 +161,7 @@ pub enum Response {
         device_id: String,
         controls: Vec<crate::camera::CameraControl>,
     },
+    CameraPreviewSession(crate::camera::preview::SessionDescriptor),
     Message(String),
     HeadsetState {
         device_id: String,

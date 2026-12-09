@@ -81,6 +81,14 @@ requires its package-version/protocol acknowledgement before reporting Running.
 User installation also copies/removes both and rejects a missing helper before
 replacing an existing app.
 
+Camera preview uses an internal mode of `logilux`, rather than a third packaged
+executable. The native factory pins the running app before an upgrade can replace
+its old path. Its service-owned child must execute that same installed/extracted
+app after the desktop client exits. Preview delivery must verify this lifetime
+alongside the audio sibling, using a private Stop-before-Hello exchange that
+opens no camera, plus generated preview UI flows. Physical camera acceptance is
+recorded separately.
+
 The native helper uses the system PipeWire client library and its matching SPA
 plugins. Native runtime dependencies include the distribution's PipeWire library;
 AppImages/tar installs require it on the target system. Do not bundle a modern

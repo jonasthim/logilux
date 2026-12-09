@@ -197,10 +197,12 @@ node can be used. This does not establish physical acceptance of every catalogue
 
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
 
-The preview development branch has a native V4L2 capture helper with bounded
-MJPEG/YUYV decoding, cancellation and process limits. Generated-child tests cover
-its lifecycle; the service connection and desktop preview are still being built.
-See the [helper acceptance](docs/research/2026-12-09-camera-helper-acceptance.md).
+The preview development branch has a native V4L2 capture helper and authenticated
+service sessions with bounded MJPEG/YUYV decoding, cancellation and process
+limits. Generated-child tests cover their lifecycle; desktop preview is still
+being built. No capture starts merely from reading camera controls or creating a
+lease: the matching subscriber must connect first. Reserved previews protect the
+service from automatic idle replacement. See the [service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
 This does not establish physical camera acceptance.
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
@@ -254,7 +256,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-The development source is 0.9.0 with database/profile schema 5 and IPC 9. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The development source is 0.10.0 with database/profile schema 5 and IPC 10. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

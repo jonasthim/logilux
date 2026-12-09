@@ -78,19 +78,25 @@ PreviewSessions::start(device,session_id)->session descriptor; cancel/reap/drop
 retain owned helper until confirmed exit. Source factory defaults to internal
 native helper; tests inject scripted producers through Rust interfaces only.
 
-- [ ] Write failing actual Unix/helper tests: Hello+same-UID/session validation,
+- [x] Write failing actual Unix/helper tests: Hello+same-UID/session validation,
   no-consumer expiry with zero capture opens, wrong-camera/source, duplicate/session
   caps, two-camera ownership, slow reader, stop at startup/live/stall, abrupt peer
   loss, helper crash and daemon crash. Expect RED before manager exists.
-- [ ] Implement random abstract sockets, credential/handshake checks, helper spawn
+- [x] Implement random abstract sockets, credential/handshake checks, helper spawn
   after subscription, bounded complete-frame forwarding and duplex Stop. Ack Stop
   only after cleanup/reap; retain pending ownership on timeout. Stop/data-channel
   loss works independently of blocked ordinary RPCs. Exercise malformed producer
   packets and forced kill/reap through real child processes.
-- [ ] Wire service fresh-device resolution and cleanup/reap; bump IPC to10 and package version to0.10.0 together; update
+- [x] Wire service fresh-device resolution and cleanup/reap; bump IPC to10 and package version to0.10.0 together; update
   current clients/fixtures. Verify old shutdown1 compatibility and old IPC rejection.
   Published 0.9.0 artifact acceptance is complete; preserve that release and its
   frozen IPC9 evidence. Run full/headless/lint/package contracts; docs and commit.
+
+Task2 complete: [service acceptance](../../research/2026-12-09-camera-preview-service-acceptance.md)
+records actual Unix/owned-process/RPC verification, full 561/headless 437,
+strict Clippy/fmt and packaging/installer contracts. The native factory pins its
+executable across pathname replacement. Physical driver/cross-user acceptance
+and desktop preview are not established by these checks.
 
 ### Task 3: Native preview controls, latest texture and recovery
 

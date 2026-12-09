@@ -4,8 +4,9 @@ The preview branch contains an internal Rust capture child, dispatched before
 HOME, profile storage or service initialization. It uses owned stdin/stdout
 descriptors for the bounded preview packet contract. Its production factory
 freshly resolves the exact selected camera and opens the identity-validated V4L2
-adapter. No physical camera was opened for this acceptance. Service leases and
-desktop integration are the next tasks; there is no user-facing preview yet.
+adapter. No physical camera was opened for this acceptance. The subsequent
+[service checkpoint](2026-12-09-camera-preview-service-acceptance.md) implements
+leases and process ownership; desktop preview remains unfinished.
 
 ## Process and transport boundaries
 
@@ -39,8 +40,8 @@ buffer complete packets, confirm child reaping, then send its own Stopped reply.
 Error messages are bounded UTF-8. Preview pixels are not written to files.
 
 Blocking native driver ioctls or closes can still defeat cooperative deadlines.
-The next service task must own forced termination/reaping, retain pending
-ownership, and count previews as active work during upgrades and shutdown.
+The service checkpoint owns forced termination/reaping, retains pending
+ownership, and counts previews as active work during upgrades and shutdown.
 These generated checks do not prove physical Start/Stop latency, camera access,
 frame quality, device compatibility or vendor behavior equivalence.
 
@@ -60,4 +61,5 @@ Full 545/headless 421 tests, strict all-target/all-feature Clippy and formatting
 pass. The 32 ignored entries include the child dispatch and separate private
 audio integration cases; their ignored status is not hardware acceptance.
 Logs: target/webcam-preview-helper-{red,first,init-cancel-red,green,components,full,headless,clippy}.log.
-The app remains 0.9.0/IPC9 until Task2 changes the service contract to 0.10.0/IPC10.
+The subsequent [service checkpoint](2026-12-09-camera-preview-service-acceptance.md)
+changes the app/IPC together to 0.10.0/10 and owns forced termination/reaping.

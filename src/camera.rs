@@ -3,6 +3,8 @@ pub mod decode;
 pub mod frame;
 pub mod helper;
 pub mod native;
+pub mod preview;
+mod transport;
 
 use crate::{
     devices::{ApplyReport, Device},

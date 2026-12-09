@@ -1,3 +1,27 @@
+## Camera preview leases and service ownership implemented
+
+Development source is now 0.10.0/IPC10 with schema5 unchanged. Start resolves fresh
+camera inventory and returns a bounded authenticated Unix lease; a matching
+subscriber is required before helper creation. Reserved previews prevent idle
+replacement. Dedicated workers own cancellation, complete-frame forwarding,
+graceful cleanup, forced termination and confirmed reaping independently of the
+ordinary service queue. Pending owners retain their camera and service lock.
+
+Twelve owned child/socket tests pass, including the actual Service process
+crash with generated pixels and subreaper-confirmed helper death. Real service
+RPC tests confirm Stop while a separate ordinary backend is demonstrably blocked,
+fresh inventory and reserved-work shutdown protection. The startup-cancellation
+handoff first reproduced Error instead of Stopped and is corrected. These are
+synthetic/Linux process boundaries; no camera was opened. Desktop preview and
+physical driver acceptance remain unfinished. The native factory pins its app
+executable; a path-replacement regression first executed the replacement, then
+passed after FD-based execution preserved the selected build across upgrades.
+Final full 561/headless 437, strict Clippy/fmt, four packaging contracts and
+three installer checks pass. The crash proof now isolates the signal path with
+an owned paused producer; its earlier unreproduced status failure and diagnostic
+boundaries are recorded in the acceptance note.
+[Service acceptance](research/2026-12-09-camera-preview-service-acceptance.md).
+
 ## Camera capture helper verified in owned generated processes
 
 The internal Rust child now enforces Hello before opening, bounded packet IO,

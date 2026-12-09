@@ -3,8 +3,9 @@
 The preview branch now contains a Rust V4L2 MMAP adapter and a shared capture
 engine. No physical camera was opened. The subsequent
 [isolated helper checkpoint](2026-12-09-camera-helper-acceptance.md) adds process
-limits and generated-child lifecycle checks. Authenticated service leases and
-live desktop preview remain unfinished; this is not a runnable preview.
+limits and generated-child lifecycle checks. A later
+[service checkpoint](2026-12-09-camera-preview-service-acceptance.md) implements
+authenticated leases. Desktop preview remains unfinished.
 
 ## Ownership and cleanup
 

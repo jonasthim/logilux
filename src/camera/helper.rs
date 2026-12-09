@@ -5,6 +5,7 @@ use super::{
     capture::{CaptureEngine, StreamIo},
     frame::{self, Direction, PreviewPacket},
     native::NativeStreamIo,
+    transport::{DeadlineIo, clean_eof, nonblocking},
 };
 use crate::error::{Error, Result};
 use std::{
@@ -24,7 +25,6 @@ use uuid::Uuid;
 const STARTUP: Duration = Duration::from_secs(5);
 const LIVE_FRAME: Duration = Duration::from_secs(3);
 const WRITE: Duration = Duration::from_millis(200);
-const POLL: Duration = Duration::from_millis(25);
 
 pub fn run(device_id: &str, session: Uuid) -> Result<()> {
     let control = duplicate(0)?;
@@ -85,136 +85,16 @@ fn harden() -> Result<()> {
     Ok(())
 }
 
-fn nonblocking(file: &File) -> Result<()> {
-    // SAFETY: fcntl reads/updates flags of our owned, valid descriptor.
-    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0
-        || unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-    {
-        return Err(io::Error::last_os_error().into());
-    }
-    Ok(())
-}
-
-struct DeadlineIo<'a> {
-    file: &'a mut File,
-    cancel: &'a AtomicBool,
-    deadline: Option<Instant>,
-    transferred: usize,
-}
-impl<'a> DeadlineIo<'a> {
-    fn new(file: &'a mut File, cancel: &'a AtomicBool, deadline: Option<Instant>) -> Self {
-        Self {
-            file,
-            cancel,
-            deadline,
-            transferred: 0,
-        }
-    }
-    fn ready(&self, events: i16) -> io::Result<()> {
-        loop {
-            if self.cancel.load(Ordering::Acquire) {
-                // read_exact/write_all retry Interrupted, so use a terminal error.
-                return Err(io::Error::new(
-                    io::ErrorKind::ConnectionAborted,
-                    "Camera preview cancelled",
-                ));
-            }
-            let timeout = match self.deadline {
-                Some(deadline) => deadline
-                    .checked_duration_since(Instant::now())
-                    .filter(|left| !left.is_zero())
-                    .ok_or_else(|| {
-                        io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            "Camera preview IO deadline expired",
-                        )
-                    })?
-                    .min(POLL),
-                None => POLL,
-            };
-            let mut fd = libc::pollfd {
-                fd: self.file.as_raw_fd(),
-                events,
-                revents: 0,
-            };
-            // SAFETY: poll receives one initialized descriptor and a bounded timeout.
-            let rc = unsafe { libc::poll(&mut fd, 1, timeout.as_millis().clamp(1, 25) as i32) };
-            if rc < 0 {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(error);
-            }
-            if rc > 0 {
-                if fd.revents & libc::POLLNVAL != 0 {
-                    return Err(io::Error::from_raw_os_error(libc::EBADF));
-                }
-                // Read buffered bytes/EOF on HUP; write itself reports a broken peer.
-                return Ok(());
-            }
-        }
-    }
-}
-impl Read for DeadlineIo<'_> {
-    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
-        if data.is_empty() {
-            return Ok(0);
-        }
-        loop {
-            self.ready(libc::POLLIN)?;
-            match self.file.read(data) {
-                Ok(n) => {
-                    self.transferred += n;
-                    return Ok(n);
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
-                    ) => {}
-                Err(e) => return Err(e),
-            }
-        }
-    }
-}
-impl Write for DeadlineIo<'_> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if data.is_empty() {
-            return Ok(0);
-        }
-        loop {
-            self.ready(libc::POLLOUT)?;
-            match self.file.write(data) {
-                Ok(n) => {
-                    self.transferred += n;
-                    return Ok(n);
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
-                    ) => {}
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn clean_eof(error: &Error, count: usize) -> bool {
-    count == 0 && matches!(error, Error::Io(e) if e.kind() == io::ErrorKind::UnexpectedEof)
-}
-
-struct Control {
+pub(crate) struct Control {
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<()>>>,
 }
 impl Control {
-    fn start(mut input: File, session: Uuid, cancel: Arc<AtomicBool>) -> Result<Self> {
+    pub(crate) fn start<T: Read + AsRawFd + Send + 'static>(
+        mut input: T,
+        session: Uuid,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Self> {
         let flag = cancel.clone();
         let thread = thread::Builder::new()
             .name("camera-preview-control".into())
@@ -240,7 +120,7 @@ impl Control {
             thread: Some(thread),
         })
     }
-    fn finish(&mut self) -> Result<()> {
+    pub(crate) fn finish(&mut self) -> Result<()> {
         self.cancel.store(true, Ordering::Release);
         self.thread.take().map_or(Ok(()), |thread| {
             thread
@@ -255,14 +135,14 @@ impl Drop for Control {
     }
 }
 
-fn terminal(output: &mut File, packet: PreviewPacket) -> Result<()> {
+pub(crate) fn terminal<T: Write + AsRawFd>(output: &mut T, packet: PreviewPacket) -> Result<()> {
     let cancel = AtomicBool::new(false);
     frame::write_packet(
         &mut DeadlineIo::new(output, &cancel, Some(Instant::now() + WRITE)),
         &packet,
     )
 }
-fn report(output: &mut File, session: Uuid, error: &Error) {
+pub(crate) fn report<T: Write + AsRawFd>(output: &mut T, session: Uuid, error: &Error) {
     let mut message = error.to_string();
     let mut end = message.len().min(frame::MAX_ERROR_BYTES);
     while !message.is_char_boundary(end) {
@@ -344,8 +224,11 @@ where
                 if Instant::now() >= deadline {
                     break Err(Error::Unavailable("Camera frame deadline expired".into()));
                 }
-                let mut writer =
-                    DeadlineIo::new(&mut output, &cancel, Some(Instant::now() + WRITE));
+                let mut writer = DeadlineIo::new(
+                    &mut output,
+                    &cancel,
+                    Some((Instant::now() + WRITE).min(deadline)),
+                );
                 if let Err(error) = frame::write_packet(&mut writer, &PreviewPacket::Frame(frame)) {
                     partial = writer.transferred > 0;
                     break if cancel.load(Ordering::Acquire) {
