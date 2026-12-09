@@ -31,6 +31,11 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
+[0.8.4](https://github.com/jonasthim/logilux/releases/tag/v0.8.4) adds automatic
+service recovery/device reads, native resizing and installer-owned device access.
+Its [published-artifact acceptance](docs/research/2026-12-09-0.8.4-release-acceptance.md)
+records the tested boundaries and remaining limits.
+
 GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
 Debian, RPM, AppImage, portable archives and an AUR recipe with release notes
 and SHA256 checksums. Packages require glibc 2.35 or newer and desktop graphics
