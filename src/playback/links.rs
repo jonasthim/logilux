@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 fn invalid(message: &str) -> Error {
     Error::Unavailable(message.into())
 }
-fn number(value: &Value) -> Option<u64> {
+pub(crate) fn number(value: &Value) -> Option<u64> {
     value.as_u64().or_else(|| {
         let s = value.as_str()?;
         (!s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
@@ -19,20 +19,20 @@ fn number(value: &Value) -> Option<u64> {
             .flatten()
     })
 }
-fn id(value: &Value) -> Option<u32> {
+pub(crate) fn id(value: &Value) -> Option<u32> {
     number(value)
         .and_then(|n| u32::try_from(n).ok())
         .filter(|&n| n != u32::MAX)
 }
-fn props(row: &Value) -> &Value {
+pub(crate) fn props(row: &Value) -> &Value {
     &row["info"]["props"]
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Identity {
-    id: u32,
-    serial: u64,
+pub(crate) struct Identity {
+    pub(crate) id: u32,
+    pub(crate) serial: u64,
 }
-fn identity(row: &Value) -> Result<Identity> {
+pub(crate) fn identity(row: &Value) -> Result<Identity> {
     let object = Identity {
         id: id(&row["id"]).ok_or_else(|| invalid("Native audio object ID is invalid"))?,
         serial: number(&props(row)["object.serial"])
@@ -44,16 +44,16 @@ fn identity(row: &Value) -> Result<Identity> {
     }
     Ok(object)
 }
-fn kind(row: &Value, suffix: &str) -> bool {
+pub(crate) fn kind(row: &Value, suffix: &str) -> bool {
     row["type"]
         .as_str()
         .is_some_and(|s| s.strip_prefix("PipeWire:Interface:") == Some(suffix))
 }
-struct Graph {
-    rows: HashMap<u32, Value>,
+pub(crate) struct Graph {
+    pub(crate) rows: HashMap<u32, Value>,
 }
 impl Graph {
-    fn parse(bytes: &[u8]) -> Result<Self> {
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
         if bytes.len() > 1024 * 1024 {
             return Err(invalid("Native audio graph exceeds its size limit"));
         }
@@ -79,7 +79,7 @@ impl Graph {
         }
         Ok(Self { rows: objects })
     }
-    fn named_node(&self, name: &str, class: &str) -> Result<&Value> {
+    pub(crate) fn named_node(&self, name: &str, class: &str) -> Result<&Value> {
         let mut matches = self
             .rows
             .values()

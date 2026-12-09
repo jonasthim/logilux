@@ -1,3 +1,20 @@
+## Native capture helper verified before application integration
+
+The paired Rust helper now supports pinned native capture with incoming-link
+proofs, shared-source access, finite raw mono output, normalized stereo mixing
+and64KiB bounded nonblocking backpressure. Eight route/PCM and three chunk
+regressions pass. Actual mono/stereo/monitor, same-name replacement and blocked
+parent-pipe cases pass on modern and Ubuntu22.04 stacks. A combined modern run
+passes all12 capture/playback helper and application playback cases. Full483 /
+headless359 and strict Clippy/fmt pass. No physical capture or host changes.
+
+Source inspection resolved the old header's missing EMPTY constant and the
+synthetic writer's unpaced pipe-tunnel overruns; original PCM checks stay intact.
+VoiceJob still uses pw-cat and its older-stack failure remains open. Next wire
+Start/Restart to the verified helper with managed creator-thread lifetime,
+versioned readiness and stable-export rollback, then verify actual application
+and installed artifacts. See [capture acceptance](research/2026-12-09-native-capture-helper-acceptance.md).
+
 ## Native playback connected to the application and package payloads
 
 PlaybackJob and the service now launch the paired Rust helper, wait for a bounded

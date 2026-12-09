@@ -206,10 +206,13 @@ pub unsafe fn dictionary(dict: *const spa::spa_dict) -> Result<Map<String, Value
                 | b"node.name"
                 | b"media.class"
                 | b"port.direction"
+                | b"port.monitor"
                 | b"audio.channel"
                 | b"pipewire.sec.pid"
                 | b"link.output.node"
                 | b"link.output.port"
+                | b"link.input.node"
+                | b"link.input.port"
         ) {
             continue;
         }

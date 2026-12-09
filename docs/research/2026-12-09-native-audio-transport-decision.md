@@ -5,6 +5,10 @@ installed-artifact compatibility remain open. See [integration acceptance](2026-
 **Date:** 2026-12-09
 **Scope:** Existing playback/microphone processing, within the authorized Rust build loop.
 
+The subsequent [capture helper acceptance](2026-12-09-native-capture-helper-acceptance.md)
+records mono/stereo/monitor and bounded output tests on both stacks. VoiceJob
+integration and the older combined application acceptance remain open.
+
 ## Context
 
 The current playback path requires pw-cat raw input and stream-property options

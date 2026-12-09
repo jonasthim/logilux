@@ -44,8 +44,13 @@ cargo test --release --locked --test highpass --test native_limiter
 Native transport route/PCM components can be checked without an audio server:
 
 ```sh
-cargo test --locked --no-default-features --test playback_links --test playback_pcm_gate
+cargo test --locked --no-default-features --test playback_links --test playback_pcm_gate --test capture_route_proof
 ```
+
+The [capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
+has independent incoming-link and bounded PCM checks. Its mono/stereo sources
+and monitor tests use private generated tones only. VoiceJob integration remains
+open; helper success is not an application microphone compatibility pass.
 
 The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
@@ -56,6 +61,7 @@ For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl
 monitors disabled, rather than your desktop's audio session:
 
 ```sh
+python3 tests/private_audio.py --out target/private-native-capture -- cargo test --locked --no-default-features --test native_capture_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-native-helper -- cargo test --locked --no-default-features --test native_playback_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1

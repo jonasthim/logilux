@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod camera;
+pub mod capture;
 pub mod client;
 #[cfg(feature = "desktop")]
 pub mod desktop;

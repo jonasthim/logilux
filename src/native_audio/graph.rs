@@ -66,6 +66,9 @@ pub struct State {
     pub scheduler: super::timing::FrameScheduler,
     pub timing_ready: bool,
     pub gate: Option<PcmGate>,
+    pub capture_gate: Option<logilux::capture::CaptureGate>,
+    pub capture_layout: Option<logilux::capture::SourceLayout>,
+    pub output: Option<File>,
     pub announced: bool,
     pub connected: bool,
     pub end: bool,
@@ -92,6 +95,9 @@ impl State {
             scheduler: super::timing::FrameScheduler::default(),
             timing_ready: false,
             gate: None,
+            capture_gate: None,
+            capture_layout: None,
+            output: None,
             announced: false,
             connected: false,
             end: false,
@@ -152,7 +158,16 @@ impl State {
                     .is_some_and(|node| nodes.contains(&node))
                 || g.kind == Kind::Link
                     && own.is_some()
-                    && value(id, "link.output.node").and_then(number) == own
+                    && value(
+                        id,
+                        if self.capture_layout.is_some() {
+                            "link.input.node"
+                        } else {
+                            "link.output.node"
+                        },
+                    )
+                    .and_then(number)
+                        == own
             {
                 result.insert(id);
             }

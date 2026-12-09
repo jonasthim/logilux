@@ -2,7 +2,7 @@
 //! entered loop thread: RT_PROCESS is deliberately absent. State uses UnsafeCell
 //! so C may update it during iterate without aliasing a Rust state reference.
 use super::{
-    Spec, ffi,
+    CaptureSpec, Spec, ffi,
     graph::{self, Binding, State},
 };
 use libspa_sys as spa;
@@ -97,12 +97,36 @@ impl Native {
         unsafe { &mut *self.state.get() }
     }
     pub fn new(spec: &Spec) -> Result<Self> {
+        Self::new_stream(
+            &spec.name,
+            &spec.target.name,
+            spec.target.serial,
+            None,
+            false,
+        )
+    }
+    pub fn capture(spec: &CaptureSpec) -> Result<Self> {
+        Self::new_stream(
+            &spec.name,
+            &spec.target.node,
+            spec.target.serial,
+            Some(spec.target.layout),
+            spec.target.monitor,
+        )
+    }
+    fn new_stream(
+        name: &str,
+        target: &str,
+        serial: u64,
+        layout: Option<logilux::capture::SourceLayout>,
+        monitor: bool,
+    ) -> Result<Self> {
         let parent = unsafe { libc::getppid() };
         if parent <= 1
             || unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } < 0
             || unsafe { libc::getppid() } != parent
         {
-            return Err(Error::Unavailable("Native playback owner is absent".into()));
+            return Err(Error::Unavailable("Native audio owner is absent".into()));
         }
         nonblocking(0)?;
         nonblocking(1)?;
@@ -128,8 +152,16 @@ impl Native {
             barrier: None,
             draining: None,
             entered: false,
-            names: (spec.name.clone(), spec.target.name.clone()),
+            names: (name.into(), target.into()),
         };
+        if let Some(layout) = layout {
+            let fd = unsafe { libc::fcntl(1, libc::F_DUPFD_CLOEXEC, 3) };
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            native.state_mut().capture_layout = Some(layout);
+            native.state_mut().output = Some(unsafe { File::from_raw_fd(fd) });
+        }
         unsafe {
             pw::pw_init(ptr::null_mut(), ptr::null_mut());
         }
@@ -143,10 +175,19 @@ impl Native {
         }
         let pairs = [
             ("media.type", "Audio".into()),
-            ("media.category", "Playback".into()),
+            (
+                "media.category",
+                if layout.is_some() {
+                    "Capture"
+                } else {
+                    "Playback"
+                }
+                .into(),
+            ),
             ("media.role", "Music".into()),
-            ("node.name", spec.name.clone()),
-            ("target.object", spec.target.serial.to_string()),
+            ("node.name", name.into()),
+            ("target.object", serial.to_string()),
+            ("stream.capture.sink", monitor.to_string()),
             ("node.autoconnect", "false".into()),
             ("node.dont-fallback", "true".into()),
             ("node.dont-reconnect", "true".into()),
@@ -156,14 +197,23 @@ impl Native {
             ("node.latency", "256/48000".into()),
         ];
         let mut props = Properties::new(&pairs)?;
-        native._stream_events.process = Some(process);
+        native._stream_events.process = Some(if layout.is_some() {
+            capture_process
+        } else {
+            process
+        });
         native._stream_events.io_changed = Some(io_changed);
         native._stream_events.state_changed = Some(changed);
         native._stream_events.drained = Some(drained);
         native.stream = unsafe {
             pw::pw_stream_new_simple(
                 native.loop_,
-                c"Logilux playback".as_ptr(),
+                if layout.is_some() {
+                    c"Logilux microphone"
+                } else {
+                    c"Logilux playback"
+                }
+                .as_ptr(),
                 props.take(),
                 &*native._stream_events,
                 native.state.get().cast(),
@@ -180,9 +230,14 @@ impl Native {
         let mut info: spa::spa_audio_info_raw = unsafe { std::mem::zeroed() };
         info.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         info.rate = 48000;
-        info.channels = 2;
-        info.position[0] = spa::SPA_AUDIO_CHANNEL_FL;
-        info.position[1] = spa::SPA_AUDIO_CHANNEL_FR;
+        if layout == Some(logilux::capture::SourceLayout::Mono) {
+            info.channels = 1;
+            info.position[0] = spa::SPA_AUDIO_CHANNEL_MONO;
+        } else {
+            info.channels = 2;
+            info.position[0] = spa::SPA_AUDIO_CHANNEL_FL;
+            info.position[1] = spa::SPA_AUDIO_CHANNEL_FR;
+        }
         let mut storage = [0u64; 128];
         let mut builder: spa::spa_pod_builder = unsafe { std::mem::zeroed() };
         unsafe {
@@ -209,7 +264,11 @@ impl Native {
         ffi::checked(unsafe {
             pw::pw_stream_connect(
                 native.stream,
-                spa::SPA_DIRECTION_OUTPUT,
+                if layout.is_some() {
+                    spa::SPA_DIRECTION_INPUT
+                } else {
+                    spa::SPA_DIRECTION_OUTPUT
+                },
                 u32::MAX,
                 pw::pw_stream_flags_PW_STREAM_FLAG_MAP_BUFFERS
                     | pw::pw_stream_flags_PW_STREAM_FLAG_DONT_RECONNECT,
@@ -306,7 +365,7 @@ impl Native {
             .filter(|&id| id != u32::MAX)
             .collect()
     }
-    pub fn create_links(&mut self, pairs: [(u32, u32); 2]) -> Result<()> {
+    pub fn create_links(&mut self, pairs: impl IntoIterator<Item = (u32, u32)>) -> Result<()> {
         for (output, input) in pairs {
             // With no node property, link-factory resolves these as GLOBAL port
             // IDs. Node-local port.id and global IDs must not be interchanged.
@@ -363,6 +422,7 @@ impl Drop for Native {
     fn drop(&mut self) {
         self.state_mut().announced = false;
         self.state_mut().gate = None;
+        self.state_mut().capture_gate = None;
         // Callback state/tables outlive every proxy and the stream. No state
         // reference is held while a library destructor can dispatch callbacks.
         for proxy in self.links.drain(..) {
@@ -401,7 +461,7 @@ unsafe extern "C" fn changed(
     }
     let state = unsafe { &mut *data.cast::<State>() };
     if new < 0 || (new == 0 && state.connected) {
-        state.fail("Native playback stream disconnected");
+        state.fail("Native audio stream disconnected");
     }
     if new >= 2 {
         state.connected = true;
@@ -523,6 +583,75 @@ unsafe extern "C" fn process(data: *mut c_void) {
                     (*buffer).size = (size / 8) as u64;
                 }
             }
+        }
+    }
+    unsafe {
+        pw::pw_stream_queue_buffer(stream, buffer);
+    }
+}
+
+unsafe extern "C" fn capture_process(data: *mut c_void) {
+    if data.is_null() {
+        return;
+    }
+    let state_ptr = data.cast::<State>();
+    let stream = unsafe { (*state_ptr).stream };
+    if stream.is_null() {
+        return;
+    }
+    let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
+    if buffer.is_null() {
+        return;
+    }
+    {
+        let state = unsafe { &mut *state_ptr };
+        let raw = unsafe { (*buffer).buffer };
+        let result = (|| -> Result<()> {
+            if raw.is_null() || unsafe { (*raw).n_datas } != 1 || unsafe { (*raw).datas.is_null() }
+            {
+                return Err(Error::Protocol("Capture buffer layout is invalid".into()));
+            }
+            let audio = unsafe { &*(*raw).datas };
+            if audio.chunk.is_null() || audio.data.is_null() {
+                return Err(Error::Protocol("Capture buffer is not mapped".into()));
+            }
+            let chunk = unsafe { &*audio.chunk };
+            let layout = state
+                .capture_layout
+                .ok_or_else(|| Error::Protocol("Capture channel layout is absent".into()))?;
+            let span = super::capture_chunk::span(
+                audio.maxsize,
+                chunk.offset,
+                chunk.size,
+                chunk.stride,
+                chunk.flags,
+                layout.frame_bytes(),
+            )?;
+            let (offset, size) = (span.offset, span.size);
+            if size > 0 {
+                state.timing_ready = true;
+            }
+            if state.error.is_none() && state.announced && state.revision == state.checked {
+                static SILENCE: [u8; 65536] = [0; 65536];
+                let bytes = if span.silence {
+                    &SILENCE[..size]
+                } else {
+                    unsafe { std::slice::from_raw_parts(audio.data.cast::<u8>().add(offset), size) }
+                };
+                let gate = state
+                    .capture_gate
+                    .as_mut()
+                    .ok_or_else(|| Error::Protocol("Capture PCM gate is absent".into()))?;
+                let output = state
+                    .output
+                    .as_mut()
+                    .ok_or_else(|| Error::Protocol("Capture output is absent".into()))?;
+                gate.forward(bytes, output)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            state.fail(error);
         }
     }
     unsafe {

@@ -39,6 +39,10 @@ uses unsupported `pw-cat` options. Native microphone capture and installed
 artifact acceptance remain delivery gates. Package/GUI installation does not
 establish full live-audio compatibility.
 
+The [native capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
+now passes generated mono/stereo, source replacement and backpressure tests on
+both stacks. App microphone Start/Restart still needs to be connected to it.
+
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
