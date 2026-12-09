@@ -30,6 +30,11 @@ and [saved-revision service](docs/research/2026-12-09-playback-service-acceptanc
 checks pass. Physical output acceptance and complete vendor DSP equivalence
 remain open.
 
+Older audio stacks are still a delivery gate for the0.9 candidate: the stock
+Ubuntu22.04 `pw-cat` lacks the raw-stream/property options currently used by
+playback. Its GUI/package compatibility does not prove live-audio compatibility.
+See the [audio-stack checks](docs/research/2026-12-09-audio-stack-acceptance.md).
+
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).

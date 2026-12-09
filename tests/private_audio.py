@@ -4,11 +4,92 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import select
+import shutil
 import signal
 import subprocess
 import tempfile
 import time
+
+
+def wireplumber_configuration(destination, share=Path('/usr/share/wireplumber'), *, allow_legacy=False):
+    """Prepare only inspected layouts; never edit the system/session configuration."""
+    config = (share / 'wireplumber.conf').read_text()
+    hardware = ('hardware.audio', 'hardware.bluetooth', 'hardware.video-capture')
+    if all(f'{key} = required' in config for key in hardware):
+        enabled = set(re.findall(r'(hardware\.[\w.-]+)\s*=\s*(?:required|optional)', config))
+        if enabled - set(hardware):
+            raise RuntimeError(f'Unknown WirePlumber hardware features: {enabled - set(hardware)}')
+        for key in hardware:
+            config = config.replace(f'{key} = required', f'{key} = disabled')
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / 'wireplumber.conf').write_text(config)
+        return 'profiles', []
+
+    components = set(re.findall(r'name\s*=\s*([^\s,}]+)\s*,\s*type\s*=\s*config/lua', config))
+    if not allow_legacy or components != {'main.lua', 'policy.lua', 'bluetooth.lua'}:
+        raise RuntimeError('Unknown WirePlumber configuration, or legacy QA lacks container isolation')
+    monitors = {'alsa_monitor', 'v4l2_monitor', 'libcamera_monitor', 'bluez_monitor'}
+    policy = {'default_access', 'device_defaults', 'stream_defaults', 'default_policy'}
+    prepared = {}
+    removed = set()
+    for component in ('main', 'policy', 'bluetooth'):
+        directory = share / f'{component}.lua.d'
+        if not directory.is_dir():
+            raise RuntimeError(f'Missing legacy WirePlumber component: {component}')
+        for source in sorted(directory.glob('*.lua')):
+            lines = []
+            for line in source.read_text().splitlines(keepends=True):
+                active = line.split('--', 1)[0].strip()
+                if not re.search(r'\bfunction\s+', active):
+                    calls = re.findall(r'\b(\w+)\.enable\s*\(\s*\)', active)
+                    if set(calls) - monitors - policy:
+                        raise RuntimeError(f'Unknown legacy hardware/policy enable call in {source.name}')
+                    if set(calls) & monitors:
+                        if not re.fullmatch(r'\w+\.enable\s*\(\s*\)\s*;?', active):
+                            raise RuntimeError(f'Unknown legacy monitor startup syntax in {source.name}')
+                        removed.update(calls)
+                        continue
+                lines.append(line)
+            prepared[source.relative_to(share)] = ''.join(lines)
+    if not {'alsa_monitor', 'v4l2_monitor', 'bluez_monitor'}.issubset(removed):
+        raise RuntimeError('Legacy monitor startup layout is not recognized')
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / 'wireplumber.conf').write_text(config)
+    for path, content in prepared.items():
+        target = destination / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+    proofs = []
+    for component in ('main', 'bluetooth'):
+        marker = f'LOGILUX_QA_{component.upper()}_NO_MONITORS'
+        proofs.append(marker)
+        (destination / f'{component}.lua.d/zz-logilux-qa-proof.lua').write_text(
+            'for name, _ in pairs(components) do\n'
+            '  assert(not string.match(name, "^monitors/"), "QA forbids hardware monitors")\n'
+            'end\n'
+            f'print("{marker}")\n')
+    return 'legacy-lua', proofs
+
+
+def tool_version(tool, env):
+    result = subprocess.run([tool, '--version'], env=env, capture_output=True, text=True, timeout=4)
+    if result.returncode == 0 and result.stdout.strip():
+        return result.stdout.strip().splitlines()[-1]
+    # WP0.4.8 predates --version. Query the installed package, never invent a
+    # version from its configuration layout or an operator-provided label.
+    if tool == 'wireplumber':
+        for manager, arguments in (
+            ('dpkg-query', ['-W', '-f=${Version}', 'wireplumber']),
+            ('rpm', ['-q', '--qf', '%{VERSION}-%{RELEASE}', 'wireplumber']),
+            ('pacman', ['-Q', 'wireplumber']),
+        ):
+            if shutil.which(manager):
+                version = subprocess.check_output([manager, *arguments], env=env, text=True, timeout=4).strip()
+                if version:
+                    return f'{version} ({manager})'
+    raise RuntimeError(f'Cannot establish the installed version of {tool}')
 
 
 def main():
@@ -26,29 +107,27 @@ def main():
         root.chmod(0o700)
         for part in ("runtime", "config", "state", "cache", "wp"):
             (root / part).mkdir(mode=0o700)
-        config = Path("/usr/share/wireplumber/wireplumber.conf").read_text()
-        for hardware in ("hardware.audio", "hardware.bluetooth", "hardware.video-capture"):
-            expected = f"{hardware} = required"
-            if expected not in config:
-                raise RuntimeError(f"Unknown WirePlumber configuration: {expected}")
-            config = config.replace(expected, f"{hardware} = disabled")
-        (root / "wp/wireplumber.conf").write_text(config)
+        # Legacy Lua setup is accepted only in an explicitly isolated container
+        # without audio/camera device mounts; its loaded guards must also log proof.
+        container = Path('/run/.containerenv').exists() or Path('/.dockerenv').exists()
+        mounted_hardware = any(any(Path('/dev').glob(pattern)) for pattern in ('snd', 'video*', 'media*', 'v4l-subdev*'))
+        allow_legacy = os.environ.get('LOGILUX_QA_ISOLATED_CONTAINER') == '1' and container and not mounted_hardware
+        config_mode, config_proofs = wireplumber_configuration(root / 'wp', allow_legacy=allow_legacy)
         env = dict(os.environ, XDG_RUNTIME_DIR=str(root / "runtime"),
                    PIPEWIRE_RUNTIME_DIR=str(root / "runtime"), PIPEWIRE_REMOTE="pipewire-0",
                    PULSE_SERVER="unix:" + str(root / "runtime/pulse/native"),
-                   PULSE_RUNTIME_PATH=str(root / "runtime/pulse"),
                    XDG_CONFIG_HOME=str(root / "config"), XDG_STATE_HOME=str(root / "state"),
                    XDG_CACHE_HOME=str(root / "cache"), WIREPLUMBER_CONFIG_DIR=str(root / "wp"),
                    LOGILUX_PRIVATE_AUDIO="1")
         # Do not let inherited host client/session configuration select a server.
         for key in ("PIPEWIRE_CONFIG_DIR", "PIPEWIRE_CONFIG_NAME", "PIPEWIRE_NODE",
                     "PIPEWIRE_PROPS", "PULSE_CLIENTCONFIG", "PULSE_COOKIE",
-                    "WIREPLUMBER_PROFILE", "DBUS_SESSION_BUS_ADDRESS"):
+                    "WIREPLUMBER_PROFILE", "DBUS_SESSION_BUS_ADDRESS", "PULSE_RUNTIME_PATH"):
             env.pop(key, None)
         children, logs = [], []
 
-        def spawn(argv, address=False):
-            log = (args.out / (Path(argv[0]).name + ".log")).open("w")
+        def spawn(argv, address=False, name=None):
+            log = (args.out / ((name or Path(argv[0]).name) + ".log")).open("w")
             logs.append(log)
             child = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE if address else log,
                                      stderr=log, start_new_session=True)
@@ -74,7 +153,9 @@ def main():
                 raise RuntimeError("Private session bus returned an invalid address")
             spawn(["pipewire"])
             wait_socket(root / "runtime/pipewire-0")
-            spawn(["wireplumber"])
+            # Config/lua exposes print, not runtime-script Log. Line buffering
+            # makes its guard proof observable before launching the test child.
+            spawn(["stdbuf", "-oL", "wireplumber"] if config_proofs else ["wireplumber"], name="wireplumber")
             pulse = spawn(["pipewire-pulse"])
             env["LOGILUX_PRIVATE_PULSE_PID"] = str(pulse.pid)
             wait_socket(root / "runtime/pulse/native")
@@ -94,13 +175,14 @@ def main():
                         if not name.startswith(("logilux_qa_baseline", "auto_null")):
                             raise RuntimeError("Unexpected initial audio node")
                         names.append(name)
-                if "logilux_qa_baseline" in names:
+                loaded = (args.out / 'wireplumber.log').read_text(errors='replace')
+                if "logilux_qa_baseline" in names and all(marker in loaded for marker in config_proofs):
                     break
                 if time.monotonic() >= end:
                     raise RuntimeError("Synthetic baseline did not register")
                 time.sleep(.02)
             before = [call("pactl", "get-default-sink"), call("pactl", "get-default-source")]
-            versions = {tool: call(tool, "--version").splitlines()[-1]
+            versions = {tool: tool_version(tool, env)
                         for tool in ("pipewire", "wireplumber", "pactl")}
             log = (args.out / "tests.log").open("w")
             logs.append(log)
@@ -113,7 +195,8 @@ def main():
                 raise RuntimeError("Private audio test exceeded its deadline") from None
             after = [call("pactl", "get-default-sink"), call("pactl", "get-default-source")]
             receipt = dict(exit_code=result, versions=versions, defaults_unchanged=before == after,
-                           hardware_devices=0, command=command)
+                           hardware_devices=0, wireplumber_config=config_mode,
+                           configuration_proofs=config_proofs, command=command)
             (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
             if result or before != after:
                 raise RuntimeError(f"Private audio test failed; inspect {args.out / 'tests.log'}")

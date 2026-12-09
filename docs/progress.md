@@ -1,3 +1,21 @@
+## Older audio-stack checks exposed a transport gate
+
+Integration verifies443 full/319 headless tests, strict Clippy, package contracts
+and Actionlint. Host private playback/service/microphone and native microphone
+restart flows pass. An Ubuntu22.04 image and baseline-linked test binaries now
+exercise PipeWire0.3.48/WirePlumber0.4.8, without hardware mounts or host audio.
+The helper supports its inspected Lua configuration only in an explicitly
+isolated container, requires loaded guard proofs and rejects unknown layouts.
+
+That run found a real startup mismatch: older exports omit device.string. The
+backend now retains exact module-argument, owner-link and pinned index/serial
+proofs while accepting the observed metadata; two regressions pass after RED.
+The next actual failure is its pw-cat lacking --raw/--properties. Transport
+compatibility remains a delivery gate before fresh review and release. A
+concurrent host stress run also hit the cleanup deadline; the worker reported
+pending recovery within its bound. Serial native acceptance passes without
+relaxing that bound. See [stack evidence](research/2026-12-09-audio-stack-acceptance.md).
+
 ## Headphones processing controls connected
 
 Headphones now defaults to Playback EQ beside Onboard EQ. Inline and global

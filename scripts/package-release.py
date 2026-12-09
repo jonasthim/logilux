@@ -86,8 +86,8 @@ def aur_recipe(out, version, archive):
     aur = out / 'aur'
     aur.mkdir(exist_ok=True)
     dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon libxkbcommon-x11 wayland libglvnd systemd-libs systemd kmod'.split()
-    optional = ['libpulse: audio inventory and volume', 'pipewire: live microphone processing',
-                'pipewire-pulse: virtual microphone routing', 'polkit: administrator authentication for device setup repair']
+    optional = ['libpulse: audio inventory and volume', 'pipewire: live microphone and playback EQ processing',
+                'pipewire-pulse: virtual microphone and headphone routing', 'polkit: administrator authentication for device setup repair']
     copy(ROOT / 'packaging/logilux.install', aur / 'logilux.install')
     source = f'{URL}/releases/download/v{version}/{archive.name}'
     checksum = sha256(archive)

@@ -211,8 +211,20 @@ fn read_export(bytes: &[u8], sink: &str, module: u32, fifo: &Path) -> Result<Exp
         .iter()
         .find(|row| row["name"] == sink)
         .ok_or_else(|| Error::Unavailable("Playback export disappeared".into()))?;
+    let properties = &row["properties"];
+    let expected_module = module.to_string();
+    let module_link = properties.get("pulse.module.id");
+    let linked = module_link.is_some_and(|value| value.as_str() == Some(expected_module.as_str()));
+    // Older PipeWire exports omit device.string. The exact module arguments
+    // (including the private FIFO) were verified by server::load; its explicit
+    // owner link remains required here and index/serial stay pinned afterwards.
+    let path_matches = match properties.get("device.string") {
+        Some(value) => value.as_str() == fifo.to_str(),
+        None => linked,
+    };
     if row["owner_module"].as_u64() != Some(u64::from(module))
-        || row["properties"]["device.string"].as_str() != fifo.to_str()
+        || module_link.is_some() && !linked
+        || !path_matches
     {
         return Err(Error::Unavailable(
             "Playback export ownership changed".into(),
@@ -268,6 +280,56 @@ mod tests {
     use super::*;
     use crate::playback::process;
     use std::{fs, os::unix::fs::PermissionsExt};
+    #[test]
+    fn legacy_export_metadata_retains_ownership_without_optional_device_string() {
+        // Observed PW0.3.48/pactl15.99 export: module arguments retain the FIFO,
+        // while sink metadata has owner_module + pulse.module.id but no device.string.
+        let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
+        let identity = read_export(
+            &serde_json::to_vec(&row).unwrap(),
+            "logilux_headphones_fixture",
+            536870914,
+            Path::new("/tmp/owned/playback-fixture.fifo"),
+        )
+        .unwrap();
+        assert_eq!(
+            identity,
+            ExportIdentity {
+                index: 54,
+                serial: 54
+            }
+        );
+    }
+    #[test]
+    fn legacy_export_still_rejects_wrong_module_missing_link_and_conflicting_fifo() {
+        for properties in [
+            serde_json::json!({"object.serial":"54"}),
+            serde_json::json!({"pulse.module.id":"536870915","object.serial":"54"}),
+            serde_json::json!({"pulse.module.id":"536870914","object.serial":"54","device.string":"/tmp/foreign.fifo"}),
+            serde_json::json!({"pulse.module.id":"536870915","object.serial":"54","device.string":"/tmp/owned/playback-fixture.fifo"}),
+        ] {
+            let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"properties":properties}]);
+            assert!(
+                read_export(
+                    &serde_json::to_vec(&row).unwrap(),
+                    "logilux_headphones_fixture",
+                    536870914,
+                    Path::new("/tmp/owned/playback-fixture.fifo")
+                )
+                .is_err()
+            );
+        }
+        let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870915,"properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
+        assert!(
+            read_export(
+                &serde_json::to_vec(&row).unwrap(),
+                "logilux_headphones_fixture",
+                536870914,
+                Path::new("/tmp/owned/playback-fixture.fifo")
+            )
+            .is_err()
+        );
+    }
     #[test]
     fn invalid_cancelled_or_expired_factory_never_allocates_resources() {
         let root = tempfile::Builder::new()

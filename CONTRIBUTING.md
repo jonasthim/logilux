@@ -52,6 +52,20 @@ processes, checks the initial graph for hardware, and passes its environment onl
 to the test child. It fails on unknown WirePlumber hardware-profile configuration
 or changed private audio defaults. Logs and a versioned receipt stay under the
 chosen output directory; owned servers and temporary state are removed on exit.
+Three pure configuration-guard tests run in CI with
+`python3 -m unittest discover -s tests -p test_private_audio.py`. Unknown hardware
+profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
+unset so older pulse servers do not append a second runtime subdirectory.
+
+For Ubuntu22.04, use the
+[isolated audio image](tests/containers/audio-ubuntu22.Containerfile). Legacy Lua
+setup requires `LOGILUX_QA_ISOLATED_CONTAINER=1`, a container marker and no mounted
+audio/camera devices. Run containers with network disabled and no device mounts.
+Loaded Lua guard markers must be observed before the test command runs. Version
+metadata falls back to the installed package when old WirePlumber lacks --version.
+The [stack acceptance](docs/research/2026-12-09-audio-stack-acceptance.md) includes
+reproduction commands and the currently failing transport gate. Run timing-sensitive
+native audio suites after compiler/stress checks, rather than concurrently with them.
 The server/factory checks verify export ownership and actual child linking.
 The six playback integration cases measure generated stereo output and updates,
 check microphone continuity/no fallback, and exercise blocked-server, startup and
@@ -59,8 +73,9 @@ process-crash cleanup. Fault signals target only the verified private server or
 owned helper; tool overrides apply only to the helper's environment. They never
 capture or play physical audio. The service cases exercise the real socket,
 database, saved revisions, microphone isolation and daemon restart recovery.
-The Headphones UI is still under development. See the [backend acceptance](docs/research/2026-12-08-headphone-eq-acceptance.md)
-and [service acceptance](docs/research/2026-12-09-playback-service-acceptance.md).
+Headphones controls have separate [native UI acceptance](docs/research/2026-12-09-headphones-ui-acceptance.md).
+See the [backend acceptance](docs/research/2026-12-08-headphone-eq-acceptance.md)
+and [service acceptance](docs/research/2026-12-09-playback-service-acceptance.md) for actual audio boundaries.
 
 ## Keep documentation current
 
