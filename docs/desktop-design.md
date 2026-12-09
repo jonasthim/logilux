@@ -11,6 +11,9 @@ readiness before processing PCM. A failed replacement leaves the current capture
 and exported input intact. These backend changes do not alter the documented
 controls or layout. The [voice integration acceptance](research/2026-12-09-native-voice-integration-acceptance.md)
 records current-stack checks and the remaining older virtual-export failure.
+The replacement [native source helper](research/2026-12-09-native-source-helper-acceptance.md)
+has standalone idle/attach/detach acceptance on both stacks. It is not yet wired
+to the desktop's microphone job; these helper changes add no controls or layout.
 
 Profile selection in the title bar and Profiles list opens an editor. Selecting
 the same profile keeps its draft. Changing profiles with unsaved edits opens a

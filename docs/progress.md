@@ -1,3 +1,21 @@
+## Native virtual source helper verified on both audio stacks
+
+The paired Rust helper now publishes an owned mono Logilux Microphone source.
+Native client PID and node/client/port serials precede readiness and PCM. Input
+admission runs independently of recorder callbacks, retaining only the latest
+20ms of finite PCM and at most three partial bytes. Actual older tests showed
+that a detached source can remain STREAMING without callbacks; checking that
+state alone was insufficient and the failed assertion is retained.
+
+Two source cases pass on current PipeWire and actual0.3.48: repeated idle /
+record / detach / record, measured750Hz amplitude0.12000, bounded complete and
+malformed EOF, and source removal on helper death. Six pure source cases plus a
+mono scheduler regression pass; three deliberate ownership/finite/queue faults
+are caught, restored, and rerun. Full494/headless370 and Clippy/fmt pass.
+VoiceJob still uses the legacy export: application integration and exact orphan
+recovery are next, and no release/physical/vendor-equivalence claim is made.
+See [source helper acceptance](research/2026-12-09-native-source-helper-acceptance.md).
+
 ## Native microphone Start/Restart integrated; older export failure exposed
 
 The app now consumes native capture after the exact version/protocol prefix,

@@ -104,6 +104,11 @@ idle export or cleanup behavior.
 
 ## Next required work
 
+The [standalone native source helper](2026-12-09-native-source-helper-acceptance.md)
+now passes generated mono delivery, absent/reattached consumers and terminal
+cleanup on both stacks. VoiceJob has not switched exports yet, so the application
+failures above remain open; helper success does not supersede them.
+
 Replace the version-dependent Pulse virtual-source export with an owned native
 source. Preserve its friendly name, stable identity through Restart, explicit
 Start/Stop, no default changes and bounded processing when no app is recording.

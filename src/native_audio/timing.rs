@@ -16,6 +16,7 @@ impl FrameScheduler {
     pub fn frames(
         &mut self,
         capacity: u32,
+        frame_bytes: u32,
         requested: Option<u32>,
         clock: Option<Clock>,
     ) -> Result<usize> {
@@ -33,9 +34,9 @@ impl FrameScheduler {
         } else {
             (0, None, 0)
         };
-        if frames > u128::from(capacity / 8) || frames > 8192 {
+        if !matches!(frame_bytes, 4 | 8) || frames > u128::from(capacity.min(65536) / frame_bytes) {
             return Err(Error::Unavailable(
-                "Native playback frame demand exceeds buffer/64 KiB limits".into(),
+                "Native audio frame demand exceeds buffer/64 KiB limits".into(),
             ));
         }
         self.rate = rate;
@@ -47,12 +48,24 @@ impl FrameScheduler {
 mod tests {
     use super::*;
     #[test]
+    fn mono_quantum_uses_four_bytes_per_frame_and_keeps_the_byte_bound() {
+        let mut scheduler = FrameScheduler::default();
+        assert_eq!(
+            scheduler.frames(65536, 4, Some(16384), None).unwrap(),
+            16384
+        );
+        assert!(scheduler.frames(65536, 4, Some(16385), None).is_err());
+        assert!(scheduler.frames(1024, 4, Some(257), None).is_err());
+        assert!(scheduler.frames(65536, 0, Some(1), None).is_err());
+    }
+    #[test]
     fn observed_old_capacity_is_not_the_requested_quantum() {
         let mut scheduler = FrameScheduler::default();
         assert_eq!(
             scheduler
                 .frames(
                     131072,
+                    8,
                     Some(0),
                     Some(Clock {
                         duration: 256,
@@ -72,8 +85,8 @@ mod tests {
             num: 1,
             denom: 48000,
         });
-        assert_eq!(scheduler.frames(131072, Some(512), clock).unwrap(), 512);
-        assert_eq!(scheduler.frames(131072, Some(0), clock).unwrap(), 256);
+        assert_eq!(scheduler.frames(131072, 8, Some(512), clock).unwrap(), 512);
+        assert_eq!(scheduler.frames(131072, 8, Some(0), clock).unwrap(), 256);
     }
     #[test]
     fn fractional_fallback_has_no_long_term_frame_drift() {
@@ -83,6 +96,7 @@ mod tests {
                 scheduler
                     .frames(
                         131072,
+                        8,
                         None,
                         Some(Clock {
                             duration: 100,
@@ -98,6 +112,7 @@ mod tests {
             scheduler
                 .frames(
                     131072,
+                    8,
                     None,
                     Some(Clock {
                         duration: 960,
@@ -112,7 +127,7 @@ mod tests {
     #[test]
     fn missing_initial_clock_does_not_invent_a_read_demand() {
         let mut scheduler = FrameScheduler::default();
-        assert_eq!(scheduler.frames(131072, Some(0), None).unwrap(), 0);
+        assert_eq!(scheduler.frames(131072, 8, Some(0), None).unwrap(), 0);
         for clock in [
             Clock {
                 duration: 0,
@@ -130,18 +145,19 @@ mod tests {
                 denom: 0,
             },
         ] {
-            assert_eq!(scheduler.frames(131072, None, Some(clock)).unwrap(), 0);
+            assert_eq!(scheduler.frames(131072, 8, None, Some(clock)).unwrap(), 0);
         }
     }
     #[test]
     fn demands_must_fit_both_mapped_capacity_and_the_processing_bound() {
         let mut scheduler = FrameScheduler::default();
-        assert!(scheduler.frames(2048, Some(512), None).is_err());
-        assert!(scheduler.frames(131072, Some(8193), None).is_err());
+        assert!(scheduler.frames(2048, 8, Some(512), None).is_err());
+        assert!(scheduler.frames(131072, 8, Some(8193), None).is_err());
         assert!(
             scheduler
                 .frames(
                     u32::MAX,
+                    8,
                     None,
                     Some(Clock {
                         duration: u64::MAX,
@@ -151,6 +167,6 @@ mod tests {
                 )
                 .is_err()
         );
-        assert_eq!(scheduler.frames(65536, Some(8192), None).unwrap(), 8192);
+        assert_eq!(scheduler.frames(65536, 8, Some(8192), None).unwrap(), 8192);
     }
 }

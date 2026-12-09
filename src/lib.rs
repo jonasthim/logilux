@@ -15,6 +15,7 @@ pub mod playback;
 pub mod protocol;
 pub mod recovery;
 pub mod service;
+pub mod source;
 pub mod store;
 pub mod support;
 pub mod view_model;

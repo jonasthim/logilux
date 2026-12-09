@@ -54,6 +54,11 @@ and monitor tests use private generated tones only. VoiceJob now uses that helpe
 retains the older virtual-export failure. Helper success alone is not complete
 audio-stack acceptance.
 
+The [native source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
+adds independent producer admission and a bounded current-audio queue. Its
+standalone acceptance does not yet replace VoiceJob's legacy export. Pure source
+checks run with `cargo test --locked --no-default-features --lib source::tests`.
+
 The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
 These guards are integrated into the native helper used by application playback. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
@@ -64,6 +69,7 @@ monitors disabled, rather than your desktop's audio session:
 
 ```sh
 python3 tests/private_audio.py --out target/private-native-capture -- cargo test --locked --no-default-features --test native_capture_helper -- --ignored --test-threads=1 --nocapture
+python3 tests/private_audio.py --out target/private-native-source -- cargo test --locked --no-default-features --test native_source_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-native-helper -- cargo test --locked --no-default-features --test native_playback_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1

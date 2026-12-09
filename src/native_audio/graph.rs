@@ -68,6 +68,8 @@ pub struct State {
     pub gate: Option<PcmGate>,
     pub capture_gate: Option<logilux::capture::CaptureGate>,
     pub capture_layout: Option<logilux::capture::SourceLayout>,
+    pub source_gate: Option<logilux::source::SourceGate>,
+    pub publishing: bool,
     pub output: Option<File>,
     pub announced: bool,
     pub connected: bool,
@@ -97,6 +99,8 @@ impl State {
             gate: None,
             capture_gate: None,
             capture_layout: None,
+            source_gate: None,
+            publishing: false,
             output: None,
             announced: false,
             connected: false,
@@ -157,6 +161,7 @@ impl State {
                     .and_then(number)
                     .is_some_and(|node| nodes.contains(&node))
                 || g.kind == Kind::Link
+                    && !self.publishing
                     && own.is_some()
                     && value(
                         id,

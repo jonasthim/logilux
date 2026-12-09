@@ -37,6 +37,11 @@ PCM processing, but its older virtual-microphone export still fails idle operati
 and cleanup checks. Native export replacement and installed-artifact acceptance
 remain delivery gates. See [integration evidence](docs/research/2026-12-09-native-voice-integration-acceptance.md).
 
+The replacement [native virtual-source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
+now passes idle operation, recorder attach/detach, generated mono audio and
+terminal cleanup on both audio stacks. Connecting it to application microphone
+processing and recovering legacy exports remain required before release.
+
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).

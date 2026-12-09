@@ -1,4 +1,4 @@
-//! Native playback is isolated so the owner can bound every startup/stop.
+//! Native playback, capture and virtual-source transports share an owned loop.
 #[path = "native_audio/capture_chunk.rs"]
 mod capture_chunk;
 #[path = "native_audio/ffi.rs"]
@@ -31,6 +31,11 @@ struct CaptureSpec {
     target: logilux::capture::SourceTarget,
     name: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceSpec {
+    name: String,
+}
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args == ["--version"] {
@@ -39,17 +44,21 @@ pub fn run() -> Result<()> {
     }
     let usage = || {
         Error::Protocol(
-            "Usage: logilux-audio playback|capture SPEC_JSON (internal raw F32LE helper)".into(),
+            "Usage: logilux-audio playback|capture|source SPEC_JSON (internal raw F32LE helper)"
+                .into(),
         )
     };
     if args.len() != 2
-        || !matches!(args[0].as_str(), "playback" | "capture")
+        || !matches!(args[0].as_str(), "playback" | "capture" | "source")
         || args[1].len() > 8192
     {
         return Err(usage());
     }
     if args[0] == "capture" {
         return capture(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "source" {
+        return source(serde_json::from_str(&args[1])?);
     }
     let spec: Spec = serde_json::from_str(&args[1])?;
     if spec.target.name.is_empty()
@@ -151,6 +160,86 @@ pub fn run() -> Result<()> {
             }
         }
         native.state_mut().checked = revision;
+    }
+}
+
+fn source(spec: SourceSpec) -> Result<()> {
+    use logilux::source::{SourceGate, SourceProof, valid_name};
+    if !valid_name(&spec.name) {
+        return Err(Error::Protocol("Native source name is invalid".into()));
+    }
+    let mut native = stream::Native::source(&spec.name)?;
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut input_ended: Option<Instant> = None;
+    let mut readiness = String::from("Native source has not been observed");
+    loop {
+        native.iterate()?;
+        native.bind_objects()?;
+        if let Some(error) = native.state_mut().error.take() {
+            return Err(Error::Unavailable(error));
+        }
+        if native.state().drained {
+            return Ok(());
+        }
+        if native.state().end {
+            // With no consumer there is no queued device buffer to drain.
+            if !native.source_has_consumers() {
+                return Ok(());
+            }
+            native.drain()?;
+            if native.drain_timed_out() {
+                return Err(Error::Timeout);
+            }
+            continue;
+        }
+        if !native.state().announced && Instant::now() >= deadline {
+            return Err(Error::Unavailable(format!(
+                "Native microphone setup timed out (clock ready: {}): {readiness}",
+                native.state().timing_ready
+            )));
+        }
+        let revision = native.state().revision;
+        if !native.state().announced || native.state().checked != revision {
+            let dump = native.state().dump()?;
+            if native.state().announced {
+                native
+                    .state_mut()
+                    .source_gate
+                    .as_mut()
+                    .ok_or_else(|| Error::Protocol("Native source gate is absent".into()))?
+                    .observe(&dump)?;
+            } else {
+                match SourceProof::from_dump(&dump, &spec.name, std::process::id()) {
+                    Ok(proof) => {
+                        native.state_mut().source_gate = Some(SourceGate::new(proof));
+                        std::io::stdout().write_all(logilux::playback::HELPER_READY.as_bytes())?;
+                        native.state_mut().announced = true;
+                    }
+                    Err(error) => readiness = error.to_string(),
+                }
+            }
+            native.state_mut().checked = revision;
+        }
+        // Drain producer input independently of consumer callbacks. In
+        // particular, old servers may leave a detached source in STREAMING
+        // state without scheduling it. Keep only the latest 20 ms of PCM.
+        if native.state().announced {
+            let state = native.state_mut();
+            let ended = state
+                .source_gate
+                .as_mut()
+                .ok_or_else(|| Error::Protocol("Native source gate is absent".into()))?
+                .ingest(&mut state.input)?;
+            if ended {
+                let since = input_ended.get_or_insert_with(Instant::now);
+                if !native.source_has_consumers() {
+                    return Ok(());
+                }
+                if since.elapsed() > Duration::from_secs(1) {
+                    return Err(Error::Timeout);
+                }
+            }
+        }
     }
 }
 

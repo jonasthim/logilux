@@ -19,6 +19,12 @@ use std::{
 };
 
 struct Properties(*mut pw::pw_properties);
+#[derive(Clone, Copy)]
+enum Role {
+    Playback,
+    Capture(logilux::capture::SourceLayout),
+    Source,
+}
 impl Properties {
     fn new(pairs: &[(&str, String)]) -> Result<Self> {
         let keys = pairs
@@ -96,31 +102,48 @@ impl Native {
     pub fn state_mut(&mut self) -> &mut State {
         unsafe { &mut *self.state.get() }
     }
+    pub fn source_has_consumers(&self) -> bool {
+        let own = unsafe { pw::pw_stream_get_node_id(self.stream) };
+        self.state().globals.values().any(|g| {
+            g.kind == graph::Kind::Link
+                && g.properties
+                    .get("link.output.node")
+                    .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
+                    == Some(u64::from(own))
+        })
+    }
     pub fn new(spec: &Spec) -> Result<Self> {
         Self::new_stream(
             &spec.name,
-            &spec.target.name,
-            spec.target.serial,
-            None,
+            Some((&spec.target.name, spec.target.serial)),
+            Role::Playback,
             false,
         )
     }
     pub fn capture(spec: &CaptureSpec) -> Result<Self> {
         Self::new_stream(
             &spec.name,
-            &spec.target.node,
-            spec.target.serial,
-            Some(spec.target.layout),
+            Some((&spec.target.node, spec.target.serial)),
+            Role::Capture(spec.target.layout),
             spec.target.monitor,
         )
     }
+    pub fn source(name: &str) -> Result<Self> {
+        Self::new_stream(name, None, Role::Source, false)
+    }
     fn new_stream(
         name: &str,
-        target: &str,
-        serial: u64,
-        layout: Option<logilux::capture::SourceLayout>,
+        target: Option<(&str, u64)>,
+        role: Role,
         monitor: bool,
     ) -> Result<Self> {
+        let capture = matches!(role, Role::Capture(_));
+        let source = matches!(role, Role::Source);
+        let layout = match role {
+            Role::Capture(layout) => layout,
+            Role::Source => logilux::capture::SourceLayout::Mono,
+            Role::Playback => logilux::capture::SourceLayout::Stereo,
+        };
         let parent = unsafe { libc::getppid() };
         if parent <= 1
             || unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } < 0
@@ -152,9 +175,10 @@ impl Native {
             barrier: None,
             draining: None,
             entered: false,
-            names: (name.into(), target.into()),
+            names: (name.into(), target.map_or("", |t| t.0).into()),
         };
-        if let Some(layout) = layout {
+        native.state_mut().publishing = source;
+        if capture {
             let fd = unsafe { libc::fcntl(1, libc::F_DUPFD_CLOEXEC, 3) };
             if fd < 0 {
                 return Err(std::io::Error::last_os_error().into());
@@ -173,20 +197,14 @@ impl Native {
         if native.loop_.is_null() {
             return Err(Error::Unavailable("Native loop is absent".into()));
         }
-        let pairs = [
+        let mut pairs = vec![
             ("media.type", "Audio".into()),
             (
                 "media.category",
-                if layout.is_some() {
-                    "Capture"
-                } else {
-                    "Playback"
-                }
-                .into(),
+                if capture { "Capture" } else { "Playback" }.into(),
             ),
             ("media.role", "Music".into()),
             ("node.name", name.into()),
-            ("target.object", serial.to_string()),
             ("stream.capture.sink", monitor.to_string()),
             ("node.autoconnect", "false".into()),
             ("node.dont-fallback", "true".into()),
@@ -196,19 +214,31 @@ impl Native {
             ("object.linger", "false".into()),
             ("node.latency", "256/48000".into()),
         ];
+        if let Some((_, serial)) = target {
+            pairs.push(("target.object", serial.to_string()));
+        }
+        if source {
+            pairs.extend([
+                ("media.class", "Audio/Source".into()),
+                ("node.description", "Logilux Microphone".into()),
+                ("device.description", "Logilux Microphone".into()),
+                ("node.virtual", "true".into()),
+                ("priority.session", "0".into()),
+                ("node.always-process", "true".into()),
+                ("node.pause-on-idle", "false".into()),
+                ("node.want-driver", "true".into()),
+                ("node.group", "pipewire.dummy".into()),
+            ]);
+        }
         let mut props = Properties::new(&pairs)?;
-        native._stream_events.process = Some(if layout.is_some() {
-            capture_process
-        } else {
-            process
-        });
+        native._stream_events.process = Some(if capture { capture_process } else { process });
         native._stream_events.io_changed = Some(io_changed);
         native._stream_events.state_changed = Some(changed);
         native._stream_events.drained = Some(drained);
         native.stream = unsafe {
             pw::pw_stream_new_simple(
                 native.loop_,
-                if layout.is_some() {
+                if capture || source {
                     c"Logilux microphone"
                 } else {
                     c"Logilux playback"
@@ -230,7 +260,7 @@ impl Native {
         let mut info: spa::spa_audio_info_raw = unsafe { std::mem::zeroed() };
         info.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         info.rate = 48000;
-        if layout == Some(logilux::capture::SourceLayout::Mono) {
+        if layout == logilux::capture::SourceLayout::Mono {
             info.channels = 1;
             info.position[0] = spa::SPA_AUDIO_CHANNEL_MONO;
         } else {
@@ -264,7 +294,7 @@ impl Native {
         ffi::checked(unsafe {
             pw::pw_stream_connect(
                 native.stream,
-                if layout.is_some() {
+                if capture {
                     spa::SPA_DIRECTION_INPUT
                 } else {
                     spa::SPA_DIRECTION_OUTPUT
@@ -423,6 +453,7 @@ impl Drop for Native {
         self.state_mut().announced = false;
         self.state_mut().gate = None;
         self.state_mut().capture_gate = None;
+        self.state_mut().source_gate = None;
         // Callback state/tables outlive every proxy and the stream. No state
         // reference is held while a library destructor can dispatch callbacks.
         for proxy in self.links.drain(..) {
@@ -540,7 +571,11 @@ unsafe extern "C" fn process(data: *mut c_void) {
                         },
                     })
                 };
-                let frames = match state.scheduler.frames(audio.maxsize, requested, clock) {
+                let stride = if state.publishing { 4 } else { 8 };
+                let frames = match state
+                    .scheduler
+                    .frames(audio.maxsize, stride, requested, clock)
+                {
                     Ok(frames) => frames,
                     Err(error) => {
                         state.fail(error);
@@ -548,17 +583,34 @@ unsafe extern "C" fn process(data: *mut c_void) {
                     }
                 };
                 state.timing_ready = frames > 0;
-                if state.announced && !state.timing_ready {
+                if state.announced && !state.timing_ready && !state.publishing {
                     state.fail("Native playback timing is unavailable");
                 }
-                let mut size = frames * 8;
+                let mut size = frames * stride as usize;
                 let bytes =
                     unsafe { std::slice::from_raw_parts_mut(audio.data.cast::<u8>(), size) };
                 bytes.fill(0);
                 if state.error.is_some() || state.end {
                     size = 0;
                 } else if state.announced && state.checked == state.revision {
-                    if let Some(gate) = &mut state.gate {
+                    if state.publishing {
+                        if let Some(gate) = &mut state.source_gate {
+                            match gate.render(bytes) {
+                                Ok(true) => {
+                                    state.end = true;
+                                    size = 0;
+                                }
+                                Ok(false) => {}
+                                Err(error) => {
+                                    state.fail(error);
+                                    size = 0;
+                                }
+                            }
+                        } else {
+                            state.fail("Native source gate is absent");
+                            size = 0;
+                        }
+                    } else if let Some(gate) = &mut state.gate {
                         match gate.render(&mut state.input, bytes) {
                             Ok(report) => {
                                 if report.end {
@@ -578,9 +630,9 @@ unsafe extern "C" fn process(data: *mut c_void) {
                 }
                 unsafe {
                     (*audio.chunk).offset = 0;
-                    (*audio.chunk).stride = 8;
+                    (*audio.chunk).stride = stride as i32;
                     (*audio.chunk).size = size as u32;
-                    (*buffer).size = (size / 8) as u64;
+                    (*buffer).size = (size / stride as usize) as u64;
                 }
             }
         }
