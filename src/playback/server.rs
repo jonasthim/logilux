@@ -1,5 +1,4 @@
 //! Bounded server operations for owned playback exports.
-#![allow(dead_code)] // Used by the route factory in the next Task2 unit.
 use super::{
     process,
     resources::{ExportRecord, RouteDirectory},

@@ -75,7 +75,8 @@ def main():
             spawn(["pipewire"])
             wait_socket(root / "runtime/pipewire-0")
             spawn(["wireplumber"])
-            spawn(["pipewire-pulse"])
+            pulse = spawn(["pipewire-pulse"])
+            env["LOGILUX_PRIVATE_PULSE_PID"] = str(pulse.pid)
             wait_socket(root / "runtime/pulse/native")
             call("pactl", "load-module", "module-null-sink", "sink_name=logilux_qa_baseline",
                  "rate=48000", "channels=2", "channel_map=front-left,front-right",

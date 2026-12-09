@@ -1,5 +1,4 @@
 //! Owned playback route factory and teardown, run on the persistent worker thread.
-#![allow(dead_code)] // Connected to the public job/controller in the next unit.
 use super::{
     process::PlaybackChild,
     resources::{ExportRecord, RouteDirectory},
@@ -10,7 +9,7 @@ use super::{
 use crate::error::{Error, Result};
 use std::{
     fs::File,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -132,50 +131,41 @@ impl OwnedRoute {
         }
     }
     fn read_export(&self, bytes: &[u8]) -> Result<ExportIdentity> {
-        // target.require_current has already bounded and validated the complete
-        // sink inventory, including distinct indices/names/serials.
-        let sinks: Vec<serde_json::Value> = serde_json::from_slice(bytes)?;
-        let row = sinks
-            .iter()
-            .find(|row| row["name"] == self.export.plan.sink)
-            .ok_or_else(|| Error::Unavailable("Playback export disappeared".into()))?;
-        if row["owner_module"].as_u64() != self.module.map(u64::from)
-            || row["properties"]["device.string"].as_str() != self.export.plan.fifo.to_str()
-        {
-            return Err(Error::Unavailable(
-                "Playback export ownership changed".into(),
-            ));
-        }
-        let index = row["index"]
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|&n| n != u32::MAX)
-            .ok_or_else(|| Error::Protocol("Playback export index is invalid".into()))?;
-        let serial = row["properties"]["object.serial"]
-            .as_str()
-            .and_then(|n| n.parse::<u64>().ok())
-            .filter(|&n| n > 0)
-            .ok_or_else(|| Error::Protocol("Playback export serial is invalid".into()))?;
-        Ok(ExportIdentity { index, serial })
+        read_export(
+            bytes,
+            &self.export.plan.sink,
+            self.module
+                .ok_or_else(|| Error::Unavailable("Playback module is absent".into()))?,
+            &self.export.plan.fifo,
+        )
+    }
+    pub(super) fn observer(&self) -> Result<RouteObserver> {
+        Ok(RouteObserver {
+            target: self.target.clone(),
+            sink: self.export.plan.sink.clone(),
+            fifo: self.export.plan.fifo.clone(),
+            module: self
+                .module
+                .ok_or_else(|| Error::Unavailable("Playback module is absent".into()))?,
+            identity: self
+                .export_identity
+                .ok_or_else(|| Error::Unavailable("Playback export identity is absent".into()))?,
+            node_name: self.node_name.clone(),
+            pid: self
+                .child
+                .as_ref()
+                .map(PlaybackChild::pid)
+                .filter(|&n| n > 0)
+                .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?,
+        })
     }
     pub(super) fn check(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<bool> {
         budget(deadline, cancel)?;
-        let child = self
-            .child
+        self.child
             .as_mut()
-            .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?;
-        child.ensure_live()?;
-        let pid = child.pid();
-        let mut server = Pactl;
-        let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
-        self.target.require_current(&sinks)?;
-        if Some(self.read_export(&sinks)?) != self.export_identity {
-            return Err(Error::Unavailable("Playback export was replaced".into()));
-        }
-        let streams = server.call(&["--format=json", "list", "sink-inputs"], deadline, cancel)?;
-        let clients = server.call(&["--format=json", "list", "clients"], deadline, cancel)?;
-        self.target
-            .playback_connected(&streams, &clients, &self.node_name, pid)
+            .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?
+            .ensure_live()?;
+        self.observer()?.check(deadline, cancel)
     }
     pub(super) fn sink(&self) -> &str {
         &self.export.plan.sink
@@ -213,6 +203,58 @@ impl OwnedRoute {
         result
     }
 }
+fn read_export(bytes: &[u8], sink: &str, module: u32, fifo: &Path) -> Result<ExportIdentity> {
+    // target.require_current has already bounded and validated the complete
+    // sink inventory, including distinct indices/names/serials.
+    let sinks: Vec<serde_json::Value> = serde_json::from_slice(bytes)?;
+    let row = sinks
+        .iter()
+        .find(|row| row["name"] == sink)
+        .ok_or_else(|| Error::Unavailable("Playback export disappeared".into()))?;
+    if row["owner_module"].as_u64() != Some(u64::from(module))
+        || row["properties"]["device.string"].as_str() != fifo.to_str()
+    {
+        return Err(Error::Unavailable(
+            "Playback export ownership changed".into(),
+        ));
+    }
+    let index = row["index"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| n != u32::MAX)
+        .ok_or_else(|| Error::Protocol("Playback export index is invalid".into()))?;
+    let serial = row["properties"]["object.serial"]
+        .as_str()
+        .and_then(|n| n.parse::<u64>().ok())
+        .filter(|&n| n > 0)
+        .ok_or_else(|| Error::Protocol("Playback export serial is invalid".into()))?;
+    Ok(ExportIdentity { index, serial })
+}
+pub(super) struct RouteObserver {
+    target: OutputTarget,
+    sink: String,
+    fifo: PathBuf,
+    module: u32,
+    identity: ExportIdentity,
+    node_name: String,
+    pid: u32,
+}
+impl RouteObserver {
+    pub(super) fn check(&self, deadline: Instant, cancel: &AtomicBool) -> Result<bool> {
+        budget(deadline, cancel)?;
+        let mut server = Pactl;
+        let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
+        self.target.require_current(&sinks)?;
+        if read_export(&sinks, &self.sink, self.module, &self.fifo)? != self.identity {
+            return Err(Error::Unavailable("Playback export was replaced".into()));
+        }
+        let streams = server.call(&["--format=json", "list", "sink-inputs"], deadline, cancel)?;
+        let clients = server.call(&["--format=json", "list", "clients"], deadline, cancel)?;
+        self.target
+            .playback_connected(&streams, &clients, &self.node_name, self.pid)
+    }
+}
+
 impl Drop for OwnedRoute {
     fn drop(&mut self) {
         if !self.closed {
@@ -282,6 +324,8 @@ mod tests {
         let mut route =
             OwnedRoute::start(root.path(), "logilux_qa_baseline", [0.; 10], end(), &cancel)
                 .unwrap();
+        let observer = route.observer().unwrap();
+        assert!(observer.check(end(), &cancel).unwrap());
         let sink = route.sink().to_owned();
         let identity = route.export_identity;
         assert!(route.check(end(), &cancel).unwrap());

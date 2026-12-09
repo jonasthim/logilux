@@ -1,5 +1,4 @@
 //! Bounded nonblocking transfer from the virtual sink to its playback child.
-#![allow(dead_code)] // Owned by the upcoming playback worker.
 use super::processor::StereoEqStream;
 use crate::error::{Error, Result};
 use std::{

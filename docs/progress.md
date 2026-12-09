@@ -1,3 +1,21 @@
+## Continuous headphone EQ backend verified
+
+The persistent Rust backend now delivers measured stereo PCM, applies acknowledged
+revision updates without changing the virtual output, and keeps the synthetic
+microphone running. Private consumer amplitudes change from 0.080/0.080 to
+0.152/0.042 with the selected EQ, then return to 0.080/0.080 with Flat.
+
+Six private-server cases cover processed output, real blocked playback, target
+loss without fallback, blocked server cleanup, startup faults and process-crash
+recovery that preserves another live job. Strict deadline tests caught and fixed
+small Start/Stop overruns; uncertain cleanup remains visible and retryable. Full
+426 / headless 314 tests, strict Clippy/fmt, native lifecycle and caller-thread
+lifetime checks pass. No physical capture/output or host audio changes occurred.
+
+The backend is not yet exposed by the app. Saved-revision service IPC and the
+Headphones UI are next; complete vendor equivalence and physical acceptance stay
+open. See the [focused evidence](research/2026-12-08-headphone-eq-acceptance.md).
+
 ## Headphone EQ native route factory
 
 The owned factory now confirms exact export/target/client link readiness and

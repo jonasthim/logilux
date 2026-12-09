@@ -73,7 +73,7 @@ fn playback_properties_disable_retargeting_and_keep_the_exact_serial() {
         assert_eq!(props[flag], true);
     }
     assert_eq!(props["node.follow-default-target"], false);
-    assert_eq!(props["node.linger"], false);
+    assert_eq!(props["object.linger"], false);
 }
 #[test]
 fn startup_requires_the_owning_playback_stream_to_link_to_the_pinned_sink() {

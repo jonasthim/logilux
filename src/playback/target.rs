@@ -3,7 +3,7 @@ use crate::error::{Error, Result};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OutputTarget {
     pub name: String,
     pub index: u32,
@@ -86,7 +86,7 @@ impl OutputTarget {
             "node.dont-reconnect": true,
             "node.dont-move": true,
             "node.follow-default-target": false,
-            "node.linger": false,
+            "object.linger": false,
         })
     }
     pub fn require_current(&self, bytes: &[u8]) -> Result<()> {

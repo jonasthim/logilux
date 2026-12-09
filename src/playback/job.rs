@@ -1,0 +1,496 @@
+//! Explicit continuous playback job with a persistent owner thread.
+use super::{
+    processor::StereoEqStream,
+    resources::RouteDirectory,
+    route::{OwnedRoute, RouteObserver},
+    server::{self, Pactl},
+    target::OutputTarget,
+    updates,
+};
+use crate::error::{Error, Result};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, SyncSender},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaybackOwner {
+    pub profile_id: uuid::Uuid,
+    pub device_id: String,
+    pub revision: u64,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PlaybackStatus {
+    pub phase: String,
+    pub owner: Option<PlaybackOwner>,
+    pub output: String,
+    pub target: Option<OutputTarget>,
+    pub gains: [f32; 10],
+    pub frames: u64,
+    pub peak: f32,
+    pub error: Option<String>,
+}
+struct Shared {
+    cancel: AtomicBool,
+    stop_time: Mutex<Option<Instant>>,
+    status: Mutex<PlaybackStatus>,
+}
+impl Shared {
+    fn request_stop(&self) {
+        if let Ok(mut time) = self.stop_time.lock() {
+            time.get_or_insert_with(Instant::now);
+        }
+        self.cancel.store(true, Ordering::Release);
+        if let Ok(mut status) = self.status.lock()
+            && status.phase == "Running"
+        {
+            status.phase = "Stopping".into();
+        }
+    }
+    fn cleanup_deadline(&self) -> Instant {
+        self.stop_time
+            .lock()
+            .ok()
+            .and_then(|time| *time)
+            .unwrap_or_else(Instant::now)
+            // Reserve100ms of the1s worker Stop bound for joining/reaping and
+            // status publication after a stalled control request times out.
+            + Duration::from_millis(900)
+    }
+    fn status(&self) -> PlaybackStatus {
+        self.status
+            .lock()
+            .map(|status| status.clone())
+            .unwrap_or_else(|_| PlaybackStatus {
+                phase: "Failed".into(),
+                error: Some("Playback status is unavailable".into()),
+                ..Default::default()
+            })
+    }
+}
+pub struct PlaybackJob {
+    shared: Arc<Shared>,
+    updates: SyncSender<updates::Update>,
+    worker: Option<JoinHandle<()>>,
+}
+pub fn recover_orphans(root: &Path) -> Result<()> {
+    server::recover(
+        &RouteDirectory::open(root)?,
+        &mut Pactl,
+        Instant::now() + Duration::from_secs(5),
+    )
+}
+fn monitor(
+    observer: RouteObserver,
+    shared: Arc<Shared>,
+) -> Result<(Receiver<String>, JoinHandle<()>)> {
+    let (errors, receive) = mpsc::sync_channel(1);
+    let worker = std::thread::Builder::new()
+        .name("logilux-output-watch".into())
+        .spawn(move || {
+            while !shared.cancel.load(Ordering::Acquire) {
+                let start = Instant::now();
+                let result = observer.check(start + Duration::from_millis(500), &shared.cancel);
+                let error = match result {
+                    Ok(true) => None,
+                    Ok(false) => Some("Playback output disconnected".into()),
+                    Err(error) => Some(error.to_string()),
+                };
+                if let Some(error) = error {
+                    if !shared.cancel.load(Ordering::Acquire) {
+                        let _ = errors.try_send(error);
+                    }
+                    return;
+                }
+                while !shared.cancel.load(Ordering::Acquire)
+                    && start.elapsed() < Duration::from_millis(500)
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        })?;
+    Ok((receive, worker))
+}
+fn apply_update(route: &mut OwnedRoute, shared: &Shared, command: updates::Update) {
+    if !command.active() {
+        return;
+    }
+    let ready = route.check(Instant::now() + Duration::from_millis(500), &shared.cancel);
+    command.commit(|gains, revision| {
+        if !ready? {
+            return Err(Error::Unavailable("Playback output disconnected".into()));
+        }
+        if shared.cancel.load(Ordering::Acquire) {
+            return Err(Error::Unavailable("Playback is stopping".into()));
+        }
+        let mut status = shared
+            .status
+            .lock()
+            .map_err(|_| Error::Unavailable("Playback status is unavailable".into()))?;
+        let current = status
+            .owner
+            .as_ref()
+            .map(|owner| owner.revision)
+            .unwrap_or(0);
+        if status.phase != "Running" || revision <= current {
+            return Err(Error::Unavailable(
+                "Playback saved revision is stale".into(),
+            ));
+        }
+        route.update(gains)?;
+        status.gains = gains;
+        status.owner.as_mut().unwrap().revision = revision;
+        Ok(())
+    });
+}
+fn run_loop(
+    route: &mut OwnedRoute,
+    shared: &Shared,
+    commands: Receiver<updates::Update>,
+    errors: Receiver<String>,
+) -> Result<()> {
+    while !shared.cancel.load(Ordering::Acquire) {
+        match errors.try_recv() {
+            Ok(error) => return Err(Error::Unavailable(error)),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Err(Error::Unavailable("Playback output monitor ended".into()));
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if let Ok(command) = commands.try_recv() {
+            apply_update(route, shared, command);
+        }
+        if shared.cancel.load(Ordering::Acquire) {
+            break;
+        }
+        let progress = route.tick(&shared.cancel)?;
+        if progress.frames > 0
+            && let Ok(mut status) = shared.status.lock()
+        {
+            status.frames = status.frames.saturating_add(progress.frames);
+            status.peak = progress.peak;
+        }
+    }
+    Ok(())
+}
+// Keep teardown on the worker, including when a start caller disappears.
+struct Start {
+    root: std::path::PathBuf,
+    selected: String,
+    gains: [f32; 10],
+    owner: PlaybackOwner,
+    deadline: Instant,
+}
+fn worker(
+    start: Start,
+    shared: &Arc<Shared>,
+    commands: Receiver<updates::Update>,
+    ready: SyncSender<Result<()>>,
+) {
+    let Start {
+        root,
+        selected,
+        gains,
+        owner,
+        deadline,
+    } = start;
+    let route = OwnedRoute::start(
+        &root,
+        &selected,
+        gains,
+        // Keep100ms of the public5s Start bound for readiness/error delivery
+        // and joining after the factory's bounded rollback finishes.
+        deadline - Duration::from_millis(100),
+        &shared.cancel,
+    );
+    let mut route = match route {
+        Ok(route) => route,
+        Err(error) => {
+            if let Ok(mut status) = shared.status.lock() {
+                status.phase = "Failed".into();
+                status.error = Some(error.to_string());
+            }
+            let _ = ready.send(Err(error));
+            return;
+        }
+    };
+    let watch = route
+        .observer()
+        .and_then(|observer| monitor(observer, shared.clone()));
+    let (errors, watch) = match watch {
+        Ok(watch) => watch,
+        Err(error) => {
+            let cleanup = route.close(deadline);
+            let detail = cleanup
+                .err()
+                .map(|e| format!("{error}; cleanup pending: {e}"))
+                .unwrap_or_else(|| error.to_string());
+            let _ = ready.send(Err(Error::Unavailable(detail)));
+            return;
+        }
+    };
+    if let Ok(mut status) = shared.status.lock() {
+        status.phase = "Running".into();
+        status.owner = Some(owner);
+        status.output = route.sink().into();
+        status.target = Some(route.target.clone());
+        status.gains = gains;
+    }
+    if ready.send(Ok(())).is_err() {
+        shared.request_stop();
+        let _ = route.close(deadline);
+        let _ = watch.join();
+        return;
+    }
+    // run borrows the route so explicit teardown can combine transfer and server
+    // errors and retain an unconfirmed cleanup record.
+    let result = run_loop(&mut route, shared, commands, errors);
+    shared.cancel.store(true, Ordering::Release);
+    if let Ok(mut status) = shared.status.lock() {
+        status.phase = "Stopping".into();
+    }
+    let cleanup = route.close(shared.cleanup_deadline());
+    let watch_result = watch.join();
+    let error = match (result, cleanup, watch_result) {
+        (Ok(()), Ok(()), Ok(())) => None,
+        (Err(error), Err(cleanup), _) => {
+            Some(format!("{error}; playback cleanup pending: {cleanup}"))
+        }
+        (Err(error), _, _) | (_, Err(error), _) => Some(error.to_string()),
+        _ => Some("Playback output monitor ended unexpectedly".into()),
+    };
+    if let Ok(mut status) = shared.status.lock() {
+        status.phase = if error.is_some() { "Failed" } else { "Stopped" }.into();
+        status.error = error;
+        status.peak = 0.;
+    }
+}
+fn await_start(
+    mut job: PlaybackJob,
+    receive: Receiver<Result<()>>,
+    deadline: Instant,
+) -> Result<PlaybackJob> {
+    match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(Ok(())) => Ok(job),
+        Ok(Err(error)) => {
+            job.stop();
+            Err(error)
+        }
+        Err(_) => {
+            // Release the rendezvous before joining a worker that may be just
+            // about to report readiness after this caller's deadline.
+            drop(receive);
+            job.stop();
+            Err(Error::Unavailable(
+                "Playback startup timed out; inspect status or retry to recover pending cleanup"
+                    .into(),
+            ))
+        }
+    }
+}
+impl PlaybackJob {
+    pub fn start(
+        root: &Path,
+        selected: &str,
+        gains: [f32; 10],
+        owner: PlaybackOwner,
+    ) -> Result<Self> {
+        if owner.revision == 0
+            || owner.device_id.is_empty()
+            || owner.device_id.len() > 1024
+            || owner.device_id.chars().any(char::is_control)
+        {
+            return Err(Error::Protocol(
+                "Playback requires a valid saved owner revision".into(),
+            ));
+        }
+        StereoEqStream::new(gains)?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let shared = Arc::new(Shared {
+            cancel: AtomicBool::new(false),
+            stop_time: Mutex::new(None),
+            status: Mutex::new(PlaybackStatus {
+                phase: "Starting".into(),
+                ..Default::default()
+            }),
+        });
+        let (updates, commands) = mpsc::sync_channel(1);
+        let (ready, receive) = mpsc::sync_channel(0);
+        let state = root.to_owned();
+        let selected = selected.to_owned();
+        let status = shared.clone();
+        let worker = std::thread::Builder::new()
+            .name("logilux-playback".into())
+            .spawn(move || {
+                worker(
+                    Start {
+                        root: state,
+                        selected,
+                        gains,
+                        owner,
+                        deadline,
+                    },
+                    &status,
+                    commands,
+                    ready,
+                )
+            })?;
+        let job = Self {
+            shared,
+            updates,
+            worker: Some(worker),
+        };
+        await_start(job, receive, deadline)
+    }
+    pub fn status(&self) -> PlaybackStatus {
+        self.shared.status()
+    }
+    pub fn update(&mut self, gains: [f32; 10], revision: u64) -> Result<()> {
+        StereoEqStream::new(gains)?;
+        let status = self.status();
+        if status.phase != "Running"
+            || status
+                .owner
+                .as_ref()
+                .is_none_or(|owner| revision <= owner.revision)
+        {
+            return Err(Error::Unavailable(
+                "Playback requires a newer saved revision of its running owner".into(),
+            ));
+        }
+        let (command, waiter) = updates::pair(gains, revision);
+        self.updates.try_send(command).map_err(|_| {
+            Error::Unavailable("Playback update is already pending or its worker ended".into())
+        })?;
+        waiter.wait(Duration::from_secs(1))
+    }
+    pub fn stop(&mut self) -> PlaybackStatus {
+        self.shared.request_stop();
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+            && let Ok(mut status) = self.shared.status.lock()
+        {
+            status.phase = "Failed".into();
+            status.error =
+                Some("Playback worker ended unexpectedly; retry startup for scoped cleanup".into());
+        }
+        self.status()
+    }
+}
+impl Drop for PlaybackJob {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    fn owner() -> PlaybackOwner {
+        PlaybackOwner {
+            profile_id: uuid::Uuid::nil(),
+            device_id: "synthetic-headset".into(),
+            revision: 1,
+        }
+    }
+    #[test]
+    fn timed_out_start_releases_its_rendezvous_before_joining_worker() {
+        let stalled = Arc::new(AtomicBool::new(false));
+        let observed = stalled.clone();
+        let (ready, receive) = mpsc::sync_channel(0);
+        let (updates, _commands) = mpsc::sync_channel(1);
+        let worker = std::thread::spawn(move || {
+            let (sent, result) = mpsc::channel();
+            let blocked = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(20));
+                let closed = ready.send(Ok(())).is_err();
+                let _ = sent.send(closed);
+            });
+            if result.recv_timeout(Duration::from_millis(150)) != Ok(true) {
+                observed.store(true, Ordering::Release);
+            } else {
+                blocked.join().unwrap();
+            }
+        });
+        let shared = Arc::new(Shared {
+            cancel: AtomicBool::new(false),
+            stop_time: Mutex::new(None),
+            status: Mutex::new(PlaybackStatus::default()),
+        });
+        let job = PlaybackJob {
+            shared,
+            updates,
+            worker: Some(worker),
+        };
+        assert!(await_start(job, receive, Instant::now() + Duration::from_millis(1)).is_err());
+        assert!(
+            !stalled.load(Ordering::Acquire),
+            "timed-out caller left a live rendezvous receiver while joining"
+        );
+    }
+    #[test]
+    fn invalid_owner_or_eq_rejects_before_any_state_or_audio_mutation() {
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut bad = owner();
+        bad.revision = 0;
+        assert!(PlaybackJob::start(root.path(), "unused", [0.; 10], bad).is_err());
+        let mut bad = owner();
+        bad.device_id.clear();
+        assert!(PlaybackJob::start(root.path(), "unused", [0.; 10], bad).is_err());
+        assert!(PlaybackJob::start(root.path(), "unused", [f32::NAN; 10], owner()).is_err());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+    #[test]
+    #[ignore = "requires tests/private_audio.py; private virtual outputs only"]
+    fn private_continuous_job_survives_start_caller_and_acknowledges_saved_updates() {
+        assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
+        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+        assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(runtime)
+            .unwrap();
+        let state = root.path().to_owned();
+        let mut job = std::thread::spawn(move || {
+            PlaybackJob::start(&state, "logilux_qa_baseline", [0.; 10], owner()).unwrap()
+        })
+        .join()
+        .unwrap();
+        let before = job.status();
+        assert_eq!(before.phase, "Running");
+        std::thread::sleep(Duration::from_millis(350));
+        assert_eq!(job.status().phase, "Running");
+        job.update([3.; 10], 2).unwrap();
+        let active = job.status();
+        assert_eq!(active.owner.unwrap().revision, 2);
+        assert_eq!(active.gains, [3.; 10]);
+        assert_eq!(active.output, before.output);
+        assert!(job.update([6.; 10], 1).is_err());
+        assert!(job.update([f32::NAN; 10], 3).is_err());
+        assert_eq!(job.status().gains, [3.; 10]);
+        let now = Instant::now();
+        let stopped = job.stop();
+        assert!(now.elapsed() < Duration::from_secs(1));
+        assert_eq!(stopped.phase, "Stopped");
+        assert!(stopped.error.is_none(), "{stopped:?}");
+        assert_eq!(job.stop().phase, "Stopped");
+        assert!(
+            RouteDirectory::open(root.path())
+                .unwrap()
+                .records()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

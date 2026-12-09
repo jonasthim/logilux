@@ -1,5 +1,4 @@
 //! Private state ownership for playback exports.
-#![allow(dead_code)] // Wired into the owned route factory in the next unit.
 use super::export::ExportPlan;
 use crate::error::{Error, Result};
 use std::{

@@ -1,6 +1,4 @@
-//! Planned pipe-sink arguments and exact module ownership fingerprints.
-//! Filesystem ownership and the live route factory are wired separately.
-#![allow(dead_code)] // Consumed by the next Task2 route-factory unit.
+//! Pipe-sink arguments and exact module ownership fingerprints.
 use crate::error::{Error, Result};
 use std::{
     collections::HashSet,

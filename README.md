@@ -21,6 +21,10 @@ Native Logilux 0.8 interface shown with synthetic device fixture data.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
+Playback EQ is being connected to Headphones. Its Rust backend passes
+[private-output audio and lifecycle checks](docs/research/2026-12-08-headphone-eq-acceptance.md);
+the service and desktop controls are not yet available.
+
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).

@@ -2,10 +2,16 @@
 
 ## Current boundary
 
-The new playback processor is implemented and synthetically tested. Playback
-routing, service IPC and the new Headphones interaction are still pending.
-The shipped UI remains saved-only for software EQ. This record does not establish
-physical output acceptance, repaired onboard EQ or complete vendor equivalence.
+The Rust playback backend now has continuous PCM transfer, explicit lifecycle,
+revision tracking and cancellation-safe updates. Six native private-server cases
+measure actual processed output and exercise failure/crash recovery. The saved
+profile revision must still be checked by the service, and service IPC plus the
+Headphones UI remain pending. The shipped UI is still saved-only for software EQ.
+This record does not establish physical output acceptance, repaired onboard EQ or
+complete vendor equivalence.
+
+The sections below retain evidence at earlier milestones. The continuous-worker
+section records the current backend boundary.
 
 ## Stereo processor
 
@@ -176,6 +182,61 @@ The persistent job worker, update acknowledgement/cancellation, continuous targe
 monitoring and actual processed consumer output remain Task2 work. Service IPC
 and the new Headphones UI are still pending. Calling the factory alone does not
 establish continuous playback, full startup-fault acceptance or a UI Stop bound.
+
+## Continuous worker and measured consumer output
+
+The persistent worker creates its own playback child, so it survives the Start
+caller's thread exiting. A separate observer checks target/export/client identity
+without making routine control queries on the PCM transfer thread. Updates carry
+a revision through a bounded queue. Dropped/timed-out waiters retire queued work;
+a timeout racing with a completed commit returns the committed result. The
+service's SQLite owner/revision check is still required before public use.
+
+A startup timeout regression reproduced a live rendezvous receiver blocking the
+join; closing it before teardown fixes that race. Raw PipeWire headers and its
+[property reference](https://docs.pipewire.org/page_man_pipewire-props_7.html) identify `object.linger`, correcting the earlier unrecognized
+`node.linger` property. Its wire regression failed before correction.
+
+Six opt-in private-server integration cases pass:
+
+- Actual consumer amplitudes for generated stereo 500 Hz / 2 kHz are 0.08000/0.08000
+  with Flat, 0.15210/0.04208 with the selected +6/-6 dB bands, then 0.08000/0.08000
+  after Flat is restored. Cross-channel tones remain below 0.003. The same export
+  index stays live, rejected edits retain the acknowledged revision, Stop yields
+  silence, and the synthetic microphone remains present and processing.
+- Removing an output and creating a same-name replacement ends the job with an
+  error. The owned stream never links to the replacement or alternate sink.
+- Pausing the authenticated playback child until frames stop advancing creates
+  real blocked output. Stop reaps that child and removes its export/FIFO/marker
+  within the one-second assertion, with no pending cleanup error.
+- Pausing only the launcher's verified private Pulse process reproduces blocked
+  teardown. Stop kills/reaps playback within 1s, reports failure and retains the
+  owner marker/FIFO. Resuming the server allows exact scoped recovery.
+- Killing only the owned helper process stops its playback child. The silent
+  export/FIFO remains until next-start recovery; recovery removes that state
+  alone and preserves another live job. This is the documented SIGKILL boundary.
+- Lost acknowledgements, stalled load/child and stalled unload share one 5s Start
+  budget. Representative times are 0.033/3.917/3.916/4.900s. The stalled-unload case
+  retains its marker and explicitly reports pending cleanup; other cases confirm
+  removal. Subsequent recovery clears the pending record.
+
+The strict deadline fixtures first caught 1.0004s Stop and 5.0003s Start overruns
+when control teardown used the entire public budget. Internal control budgets now
+reserve 100ms for joining, reaping and acknowledgement/status delivery. These are
+worker/API bounds under the scripted conditions; serialized service/UI latency
+and physical output/compositor acceptance remain separate work.
+
+The launcher owns its session bus and PipeWire/Pulse/WirePlumber servers, disables
+hardware monitors, validates private server identity before fault signals and
+passes modified tool paths only to owned test children. Initial fixture fixes
+handled Pulse's string client index and the installed pipewire-pulse executable
+symlink; they were not product fixes. Test receipts confirm unchanged private
+defaults and no hardware devices. `parec` captures only the private null sink.
+
+The current source passes 426 full / 314 headless tests, strict Clippy and fmt.
+The five-case native suite and caller-thread lifetime check passed in a fresh
+private graph; the added blocked-child case also passed on its own. The service
+and desktop work continue in the same feature branch; no release or user-facing control is claimed yet.
 
 ## Existing onboard mismatch
 

@@ -95,14 +95,12 @@ fn configure(command: &mut Command) {
     }
 }
 
-#[allow(dead_code)] // Owned by the upcoming playback worker.
 pub(super) struct PlaybackChild {
     process: Owned,
     pub(super) writer: std::process::ChildStdin,
     errors: std::process::ChildStderr,
     diagnostics: Vec<u8>,
 }
-#[allow(dead_code)]
 impl PlaybackChild {
     /// Spawn on the long-lived worker thread: Linux PDEATHSIG follows the
     /// creator thread's lifetime, even while other process threads survive.
@@ -151,8 +149,6 @@ impl PlaybackChild {
     }
 }
 
-// Used by the route factory in the next Task2 implementation unit.
-#[allow(dead_code)]
 pub(super) fn output(
     mut command: Command,
     deadline: Instant,
