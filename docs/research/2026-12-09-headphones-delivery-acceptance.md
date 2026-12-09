@@ -1,9 +1,13 @@
 # Headphones and native-audio local delivery acceptance
 
+This is the historical local-candidate checkpoint. Corrected CI, immutable
+publication and downloaded-byte acceptance are now recorded in the
+[published 0.9.0 receipt](2026-12-09-0.9.0-release-acceptance.md).
+
 **Date:** 2026-12-09. **Scope:** Local release candidate built from
 32cc2ca439f54f908ba726f5d61c2b72faa2e723. This supplements
 [application audio acceptance](2026-12-09-native-voice-source-integration-acceptance.md).
-Final CI and published-asset acceptance remain required.
+At this local checkpoint, final CI and published-asset acceptance remained required.
 
 The subsequent whole-branch review below is complete. CI and published-asset
 acceptance remain open at this checkpoint.

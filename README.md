@@ -6,8 +6,7 @@ Logilux is an independent project. G HUB is its compatibility target; this is no
 
 ![Logilux Headphones](docs/images/v0.9.0/headphones-wide.png)
 
-Development0.9 Headphones interface with synthetic fixture data. The latest
-published release is0.8.4; see Downloads below.
+Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 
 ## Available now
 
@@ -17,7 +16,7 @@ published release is0.8.4; see Downloads below.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
-- Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls in the0.9 candidate.
+- Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls.
 - StreamCam image controls using the actual V4L2 ranges and modes.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
@@ -30,13 +29,14 @@ and [saved-revision service](docs/research/2026-12-09-playback-service-acceptanc
 checks pass. Physical output acceptance and complete vendor DSP equivalence
 remain open.
 
-The 0.9 candidate uses the paired native Rust helper for playback, raw microphone
+Logilux 0.9.0 uses the paired native Rust helper for playback, raw microphone
 capture and the processed virtual input. All seventeen private application audio
 cases pass on current PipeWire and actual Ubuntu22.04's older stack, including
 idle processing, stable-source Restart, bounded Stop and scoped legacy recovery.
-Local package installation and native desktop checks pass on four distributions.
-CI and published-artifact acceptance remain delivery gates. See
-[application evidence](docs/research/2026-12-09-native-voice-source-integration-acceptance.md).
+Package CI installs and removes the app/helper pair and device policy on four
+distributions. Published files match their digests, frozen source and authored
+notes; the packaged pair passes generated-audio checks. See
+[release acceptance](docs/research/2026-12-09-0.9.0-release-acceptance.md).
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
@@ -48,9 +48,10 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[0.8.4](https://github.com/jonasthim/logilux/releases/tag/v0.8.4) adds automatic
-service recovery/device reads, native resizing and installer-owned device access.
-Its [published-artifact acceptance](docs/research/2026-12-09-0.8.4-release-acceptance.md)
+[0.9.0](https://github.com/jonasthim/logilux/releases/tag/v0.9.0) brings playback
+EQ into Headphones and uses paired native audio helpers for playback, capture
+and the processed microphone. Its
+[published-artifact acceptance](docs/research/2026-12-09-0.9.0-release-acceptance.md)
 records the tested boundaries and remaining limits.
 
 GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
@@ -70,7 +71,7 @@ cargo build --release --locked --all-features
 
 The native egui window supports X11 and Wayland. Drag its edges or corners to
 resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
-The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
+Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 Distribution packages, including the AUR recipe, install an optional
 `logilux.service` user unit. The GUI starts its own daemon when none is running,

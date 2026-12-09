@@ -1,3 +1,24 @@
+## Published 0.9.0 verified; full 1.0 work continues
+
+PR #14 merged at c66f200 after corrected Rust/package CI. The stable release
+workflow and main Rust CI pass. All nine public files match GitHub sizes/digests,
+eight manifest entries, the frozen source/tag, all 426 source-archive files and
+authored notes. The AUR recipe pins the public portable archive; its optional
+registry job was skipped. Published notes and assets remain unchanged.
+
+The published AppImage, Debian and portable app/helper bytes equal the packaged
+pair that passed 27 private audio cases. Its source preserves 0.12000 amplitude
+through 1024/2048/4096-frame quanta. Actual public-AppImage 85-command graph and
+10-command mode flows pass on private X11 and Weston Wayland, with no fixture
+errors, physical writes or retained state. The final source validation passes
+503 full and 379 headless tests, strict Clippy/fmt and 28 optimized DSP cases.
+The feature branch is deleted; preview work is preserved.
+[Release receipt](research/2026-12-09-0.9.0-release-acceptance.md).
+
+Earlier candidate checkpoints below retain their then-current state. Physical
+acceptance, vendor DSP equivalence, the reported onboard mismatch, preview and
+other full 1.0 requirements remain open.
+
 ## Forced server buffers exposed and corrected live microphone sample loss
 
 A post-review private1024-frame probe failed at amplitude0.11232 versus0.12000:
