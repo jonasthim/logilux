@@ -205,6 +205,15 @@ try:
    assert actual['bypass'] is False and actual['eq']==[0.]*10
    assert actual['gate_db']==-48. and actual['threshold_db']==-18. and actual['ratio']==3.
    continue
+  if action=='assert_playback_eq':
+   actual=snapshot['profiles'][0]['devices']['qa-headset']
+   expected=copy.deepcopy(settings)
+   # VoiceConfig intentionally omits its legacy default high-pass on save.
+   del expected['voice']['high_pass']
+   assert snapshot['profiles'][0]['devices']['qa-camera']==expected
+   expected['eq']=command['gains']
+   assert actual==expected,actual
+   continue
   if action=='assert_clipboard_profile':
    data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False
    assert data['id'] not in [p['id'] for p in snapshot['profiles']];continue
@@ -223,6 +232,15 @@ try:
    continue
   if action=='click':
    xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+  elif action=='move':
+   xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);x11.XFlush(display)
+  elif action=='drag':
+   x,y=map(int,command['from']);end_x,end_y=map(int,command['to'])
+   steps=int(command.get('steps',12));assert 1<=steps<=100
+   xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display);time.sleep(.1)
+   for step in range(1,steps+1):
+    xtst.XTestFakeMotionEvent(display,0,round(x+(end_x-x)*step/steps),round(y+(end_y-y)*step/steps),0);x11.XFlush(display);time.sleep(.025)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='click_text':
    capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
    crop=[];offset_x=offset_y=0

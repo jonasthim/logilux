@@ -3,6 +3,92 @@ use super::*;
 pub(super) fn eq(ui: &mut egui::Ui, bands: &[(f32, f32)], height: f32) {
     let width = ui.available_width();
     let (outer, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    draw_eq(ui, bands, outer);
+}
+/// Fixed frequencies; dragging edits only the draft gain, in0.1dB steps.
+pub(super) fn playback_eq(ui: &mut egui::Ui, gains: &mut [f32; 10], height: f32) -> egui::Response {
+    let (outer, mut response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let r = outer.shrink2(egui::vec2(34., 20.));
+    let plot_id = ui.make_persistent_id("playback-eq-handles");
+    let mut focused = None;
+    for (index, (frequency, gain)) in crate::dsp::FREQUENCIES
+        .iter()
+        .zip(gains.iter_mut())
+        .enumerate()
+    {
+        let x = r.left() + ((*frequency as f32 / 20.).log10() / 3.) * r.width();
+        let point = egui::pos2(x, r.center().y - *gain / 24. * r.height());
+        let handle = ui.interact(
+            egui::Rect::from_center_size(point, egui::vec2(22., 28.)),
+            plot_id.with(index),
+            egui::Sense::drag(),
+        );
+        let start_id = handle.id.with("drag-start-gain");
+        if handle.drag_started_by(egui::PointerButton::Primary)
+            && let Some(origin) = ui.input(|input| input.pointer.press_origin())
+        {
+            let origin = ui
+                .ctx()
+                .layer_transform_from_global(handle.layer_id)
+                .map_or(origin, |transform| transform * origin);
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(start_id, (*gain, origin)));
+            handle.request_focus();
+        }
+        let previous = *gain;
+        if handle.enabled()
+            && (handle.dragged_by(egui::PointerButton::Primary)
+                || handle.drag_stopped_by(egui::PointerButton::Primary))
+            && let Some(position) = handle.interact_pointer_pos()
+            && let Some((start, origin)) = ui
+                .ctx()
+                .data(|data| data.get_temp::<(f32, egui::Pos2)>(start_id))
+        {
+            let delta = position.y - origin.y;
+            *gain = if delta == 0. {
+                start
+            } else {
+                ((start - delta * 24. / r.height()).clamp(-12., 12.) * 10.).round() / 10.
+            };
+        }
+        if handle.has_focus() && handle.enabled() {
+            let step = ui.input_mut(|input| {
+                f32::from(input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp))
+                    - f32::from(input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+            });
+            if step != 0. {
+                *gain = ((*gain * 10.).round() + step).clamp(-120., 120.) / 10.;
+            }
+            focused = Some(egui::pos2(x, r.center().y - *gain / 24. * r.height()));
+        }
+        if *gain != previous {
+            response.mark_changed();
+        }
+        handle.widget_info(|| {
+            egui::WidgetInfo::slider(
+                handle.enabled(),
+                f64::from(*gain),
+                format!("{frequency} Hz gain in dB"),
+            )
+        });
+        handle.on_hover_cursor(egui::CursorIcon::ResizeVertical).on_hover_text(format!("{frequency} Hz · {gain:+.1} dB\nDrag vertically or use Up/Down. Frequencies stay fixed."));
+    }
+    let bands = crate::dsp::FREQUENCIES
+        .iter()
+        .zip(gains.iter())
+        .map(|(f, g)| (*f as f32, *g))
+        .collect::<Vec<_>>();
+    draw_eq(ui, &bands, outer);
+    if let Some(point) = focused {
+        ui.painter()
+            .circle_stroke(point, 9., egui::Stroke::new(1., TEXT));
+    }
+    response
+}
+fn draw_eq(ui: &egui::Ui, bands: &[(f32, f32)], outer: egui::Rect) {
     let p = ui.painter();
     p.rect_filled(outer, 10, CHROME);
     p.rect_stroke(
@@ -108,6 +194,238 @@ pub(super) fn voice_response(s: &crate::dsp::bluevoice::BlueVoiceSettings) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn playback_frame(
+        ctx: &egui::Context,
+        width: f32,
+        gains: &mut [f32; 10],
+        events: Vec<egui::Event>,
+        enabled: bool,
+    ) -> (egui::Rect, bool) {
+        let mut result = None;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 640.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.add_enabled_ui(enabled, |ui| {
+                    let response = playback_eq(ui, gains, 240.);
+                    result = Some((response.rect, response.changed()));
+                });
+            },
+        );
+        output.textures_delta.clear();
+        result.unwrap()
+    }
+    fn button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Default::default(),
+            },
+        ]
+    }
+    #[test]
+    fn playback_handles_drag_one_fixed_band_and_clamp_at_both_window_sizes() {
+        for width in [1280., 940.] {
+            let ctx = egui::Context::default();
+            configure(&ctx);
+            let mut gains = [0.; 10];
+            let (outer, _) = playback_frame(&ctx, width, &mut gains, vec![], true);
+            let r = outer.shrink2(egui::vec2(34., 20.));
+            // The 500Hz fixed band is between 100Hz and1kHz on a log axis.
+            let start = egui::pos2(
+                r.left() + (500f32 / 20.).log10() / 3. * r.width(),
+                r.center().y,
+            );
+            assert!(
+                !playback_frame(
+                    &ctx,
+                    width,
+                    &mut gains,
+                    button(start, egui::PointerButton::Primary, true),
+                    true
+                )
+                .1
+            );
+            let raised = start + egui::vec2(90., -50.);
+            assert!(
+                playback_frame(
+                    &ctx,
+                    width,
+                    &mut gains,
+                    vec![egui::Event::PointerMoved(raised)],
+                    true
+                )
+                .1
+            );
+            assert_eq!(gains, [0., 0., 0., 0., 6., 0., 0., 0., 0., 0.]);
+            playback_frame(
+                &ctx,
+                width,
+                &mut gains,
+                vec![egui::Event::PointerMoved(start + egui::vec2(0., -400.))],
+                true,
+            );
+            assert_eq!(gains[4], 12.);
+            playback_frame(
+                &ctx,
+                width,
+                &mut gains,
+                vec![egui::Event::PointerMoved(start + egui::vec2(0., 400.))],
+                true,
+            );
+            assert_eq!(gains[4], -12.);
+            playback_frame(
+                &ctx,
+                width,
+                &mut gains,
+                button(
+                    start + egui::vec2(0., 400.),
+                    egui::PointerButton::Primary,
+                    false,
+                ),
+                true,
+            );
+            assert_eq!(gains.iter().filter(|gain| **gain != 0.).count(), 1);
+        }
+    }
+    #[test]
+    fn playback_plot_ignores_secondary_drag_and_disabled_input() {
+        for (enabled, pointer) in [
+            (true, egui::PointerButton::Secondary),
+            (false, egui::PointerButton::Primary),
+        ] {
+            let ctx = egui::Context::default();
+            let mut gains = [0.; 10];
+            let (outer, _) = playback_frame(&ctx, 940., &mut gains, vec![], enabled);
+            let r = outer.shrink2(egui::vec2(34., 20.));
+            let start = egui::pos2(
+                r.left() + (500f32 / 20.).log10() / 3. * r.width(),
+                r.center().y,
+            );
+            playback_frame(
+                &ctx,
+                940.,
+                &mut gains,
+                button(start, pointer, true),
+                enabled,
+            );
+            assert!(
+                !playback_frame(
+                    &ctx,
+                    940.,
+                    &mut gains,
+                    vec![egui::Event::PointerMoved(start + egui::vec2(0., -50.))],
+                    enabled
+                )
+                .1
+            );
+            assert_eq!(gains, [0.; 10]);
+        }
+    }
+    #[test]
+    fn playback_drag_applies_final_position_when_motion_and_release_share_a_frame() {
+        let ctx = egui::Context::default();
+        let mut gains = [0.; 10];
+        let (outer, _) = playback_frame(&ctx, 940., &mut gains, vec![], true);
+        let r = outer.shrink2(egui::vec2(34., 20.));
+        let start = egui::pos2(
+            r.left() + (500f32 / 20.).log10() / 3. * r.width(),
+            r.center().y,
+        );
+        playback_frame(
+            &ctx,
+            940.,
+            &mut gains,
+            button(start, egui::PointerButton::Primary, true),
+            true,
+        );
+        playback_frame(
+            &ctx,
+            940.,
+            &mut gains,
+            vec![egui::Event::PointerMoved(start - egui::vec2(0., 25.))],
+            true,
+        );
+        assert_eq!(gains[4], 3.);
+        let end = start - egui::vec2(0., 50.);
+        assert!(
+            playback_frame(
+                &ctx,
+                940.,
+                &mut gains,
+                button(end, egui::PointerButton::Primary, false),
+                true
+            )
+            .1
+        );
+        assert_eq!(gains, [0., 0., 0., 0., 6., 0., 0., 0., 0., 0.]);
+    }
+    #[test]
+    fn focused_handle_preserves_precise_gain_until_vertical_or_keyboard_edit() {
+        let ctx = egui::Context::default();
+        let mut gains = [0.; 10];
+        gains[4] = 0.25;
+        let (outer, _) = playback_frame(&ctx, 940., &mut gains, vec![], true);
+        let r = outer.shrink2(egui::vec2(34., 20.));
+        let start = egui::pos2(
+            r.left() + (500f32 / 20.).log10() / 3. * r.width(),
+            r.center().y - 0.25 / 24. * r.height(),
+        );
+        assert!(
+            !playback_frame(
+                &ctx,
+                940.,
+                &mut gains,
+                button(start, egui::PointerButton::Primary, true),
+                true
+            )
+            .1
+        );
+        assert_eq!(gains[4], 0.25);
+        let end = start + egui::vec2(100., 0.);
+        assert!(
+            !playback_frame(
+                &ctx,
+                940.,
+                &mut gains,
+                vec![egui::Event::PointerMoved(end)],
+                true
+            )
+            .1
+        );
+        playback_frame(
+            &ctx,
+            940.,
+            &mut gains,
+            button(end, egui::PointerButton::Primary, false),
+            true,
+        );
+        assert_eq!(gains[4], 0.25);
+        let key = |key| {
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }]
+        };
+        assert!(playback_frame(&ctx, 940., &mut gains, key(egui::Key::ArrowUp), true).1);
+        assert_eq!(gains[4], 0.4);
+        assert!(playback_frame(&ctx, 940., &mut gains, key(egui::Key::ArrowDown), true).1);
+        assert_eq!(gains[4], 0.3);
+        assert!(!playback_frame(&ctx, 940., &mut gains, key(egui::Key::ArrowUp), false).1);
+        assert_eq!(gains[4], 0.3);
+    }
     #[test]
     fn microphone_curve_uses_filter_parameters_and_high_pass() {
         let mut s = crate::dsp::bluevoice::presets()[0].settings.clone();

@@ -144,7 +144,23 @@ unavailable, and version recovery never replays a failed settings write.
 These images use private fake inventory, not user devices or profiles. The current
 IPC9 fixture starts as a published0.8.4/IPC8 peer and verifies the explicit
 restart on private X11 and Weston Wayland. Typed playback acknowledgements update
-only the status cache; Headphones controls remain the next development step.
+only the status cache; Headphones integration remains the next development step.
+
+The development Software equalizer page now allows vertical dragging of its ten
+fixed-frequency handles in0.1dB steps, focused Up/Down edits and numeric entry.
+These are draft edits until Save; they do not start or update audio. The graph
+shows band gain guides, not a measured frequency response. Numeric fields wrap
+into a second row at940px, keeping all ten available. Stable IDs preserve a drag
+or text edit when the dirty-draft footer appears. Integrated Headphones modes,
+inline presets and Start/Update/Stop are still pending.
+
+![Synthetic playback draft at1280px](images/v0.9.0/playback-draft-wide.png)
+
+![Synthetic playback draft at940px](images/v0.9.0/playback-draft-small.png)
+
+Both screenshots use synthetic profiles and private native sessions. The
+[editor acceptance](research/2026-12-09-playback-editor-acceptance.md) records exact
+saved-value and mutation checks.
 
 ## Automatic controls (0.8.4)
 

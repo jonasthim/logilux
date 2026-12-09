@@ -74,6 +74,20 @@ Release packaging and publishing are described in [the release guide](docs/relea
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
 
+For the playback draft graph, build the desktop binary and run the checked-in
+scenario after installing those QA tools:
+
+```sh
+cargo build --locked --all-features
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/playback-graph-x11" python3 tests/native_ui.py < tests/playback_graph_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-graph-wayland" python3 tests/native_ui.py < tests/playback_graph_ui.jsonl
+```
+
+Wayland additionally requires Weston and wl-clipboard. Set
+`LOGILUX_WESTON_BINARY` when Weston is installed outside PATH. The scenario checks
+native drags, paced numeric typing, exact saved gains and absence of audio or
+hardware mutation. It does not exercise the unfinished processing controls.
+
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh

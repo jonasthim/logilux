@@ -1,3 +1,15 @@
+## Playback EQ graph edits verified
+
+The development Software equalizer page now has draggable fixed-frequency bands,
+Up/Down gain edits and ten numeric fields that fit the minimum window. Native
+testing caught IDs changing when the Save footer appeared, dropping either a drag
+or numeric focus; both now stay stable. A separate input regression caught the
+last movement being lost when release arrived in the same frame. Private X11 and
+Wayland flows persist exact gains with three explicit saves and no audio or
+hardware mutation;433 full tests and strict Clippy pass. Headphones integration,
+inline presets and saved-revision Start/Update/Stop controls remain in progress.
+See [editor evidence](research/2026-12-09-playback-editor-acceptance.md).
+
 ## Failed playback startup remains recoverable
 
 A failed Start previously left the service's cached playback status at Stopped,

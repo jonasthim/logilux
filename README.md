@@ -24,7 +24,9 @@ The high-pass and default limiter match captured native synthetic output at thei
 Playback EQ is being connected to Headphones. Its backend and saved-revision
 service pass [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
 and [service checks](docs/research/2026-12-09-playback-service-acceptance.md).
-Desktop controls are not yet available.
+Start/Update controls are not yet available. The development Software equalizer
+page now supports dragging fixed-frequency band handles, Up/Down keyboard edits
+and numeric gain entry; these edit the profile draft until Save.
 Failed starts remain visible in service status; explicit Stop retries any
 unconfirmed export cleanup while preserving microphone processing.
 

@@ -250,24 +250,30 @@ impl App {
             .color(MUTED),
         );
         ui.add_space(20.);
-        let points = crate::dsp::FREQUENCIES
-            .iter()
-            .zip(s.eq)
-            .map(|(f, g)| (*f as f32, g))
-            .collect::<Vec<_>>();
-        graphs::eq(ui, &points, 260.);
-        ui.horizontal_wrapped(|ui| {
-            for (i, gain) in s.eq.iter_mut().enumerate() {
-                ui.push_id(i, |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(label(format!("{} HZ", crate::dsp::FREQUENCIES[i])));
-                        *changed |= ui
-                            .add(egui::DragValue::new(gain).range(-12.0..=12.0).suffix(" dB"))
-                            .changed();
+        *changed |= graphs::playback_eq(ui, &mut s.eq, 260.).changed();
+        let columns = ((ui.available_width() + 8.) / 68.).floor().clamp(1., 10.) as usize;
+        egui::Grid::new("playback-gains")
+            .min_col_width(60.)
+            .spacing([8., 6.])
+            .show(ui, |ui| {
+                for (i, gain) in s.eq.iter_mut().enumerate() {
+                    // The save footer changes ancestor auto IDs when the draft
+                    // first becomes dirty; keep text editing focused through it.
+                    let id = ui.make_persistent_id(("playback-gain", i));
+                    ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(60.);
+                            ui.label(label(format!("{} HZ", crate::dsp::FREQUENCIES[i])));
+                            *changed |= ui
+                                .add(egui::DragValue::new(gain).range(-12.0..=12.0).suffix(" dB"))
+                                .changed();
+                        });
                     });
-                });
-            }
-        });
+                    if (i + 1) % columns == 0 {
+                        ui.end_row();
+                    }
+                }
+            });
         if ui.button("Reset curve").clicked() {
             s.eq = [0.; 10];
             *changed = true;

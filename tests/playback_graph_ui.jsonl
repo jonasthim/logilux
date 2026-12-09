@@ -1,0 +1,23 @@
+{"action":"route","query":"pro x 2 software equalizer"}
+{"action":"drag","from":[761,316],"to":[801,261]}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0,"StartPlaybackEq":0,"UpdatePlaybackEq":0,"StopPlaybackEq":0,"StartMicrophone":0,"RestartMicrophone":0}}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","gains":[0,0,0,0,6,0,0,0,0,0]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"playback-graph-wide.png"}
+{"action":"resize","width":940,"height":640}
+{"action":"drag","from":[395,316],"to":[395,371]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","gains":[-6,0,0,0,6,0,0,0,0,0]}
+{"action":"click","x":420,"y":558}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"2"}
+{"action":"text","text":".5"}
+{"action":"key","keys":["Return"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","gains":[-6,0,0,0,6,0,0,0,0,2.5]}
+{"action":"assert_ops","sequence":["SaveProfile","SaveProfile","SaveProfile"],"counts":{"SaveProfile":3,"ApplyDevice":0,"StartPlaybackEq":0,"UpdatePlaybackEq":0,"StopPlaybackEq":0}}
+{"action":"move","x":2,"y":2}
+{"action":"assert_text","contains":["Software equalizer"]}
+{"action":"capture","path":"playback-graph-small.png"}
+{"action":"quit"}

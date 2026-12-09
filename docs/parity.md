@@ -4,6 +4,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
+| Playback EQ draft editor | Interaction verified; Headphones integration pending | Fixed-frequency draggable handles, keyboard edits and all ten numeric fields at minimum width. Four new input tests plus private X11/Wayland persistence flows pass; edits send no audio/hardware mutation. [Editor acceptance](research/2026-12-09-playback-editor-acceptance.md) |
 | Native Linux desktop | Implemented; system clipboard verified on X11 and private Weston Wayland | Rust egui/eframe; actual native Wayland protocol/frame/render, UTF-8 copy/paste and external profile import verified through an isolated compositor. KWin/GNOME/GPU acceptance remains separate; see the [reference baseline](research/2026-12-08-wayland-acceptance.md) |
 | Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
 | Device discovery | Implemented | Independent sysfs HID/USB-video discovery and physical composite deduplication; synthetic video-only BRIO046d:086b, location-plus-serial IDs and duplicate-serial hot-plug stability; pre-0.8.3 camera IDs change; actual PRO X2/StreamCam detected, BRIO Gear discovery confirmed on CachyOS after restarting a replaced daemon; camera controls/capture acceptance pending |
