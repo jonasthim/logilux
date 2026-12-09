@@ -30,18 +30,12 @@ and [saved-revision service](docs/research/2026-12-09-playback-service-acceptanc
 checks pass. Physical output acceptance and complete vendor DSP equivalence
 remain open.
 
-The0.9 candidate uses a native Rust helper for playback, with verified
-node/port/link identities and a matching-version readiness acknowledgement.
-[Integrated checks](docs/research/2026-12-09-native-playback-integration-acceptance.md)
-pass on the current audio stack. On Ubuntu22.04, playback now measures correctly,
-but the combined test still fails because the unchanged microphone capture path
-uses unsupported `pw-cat` options. Native microphone capture and installed
-artifact acceptance remain delivery gates. Package/GUI installation does not
-establish full live-audio compatibility.
-
-The [native capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
-now passes generated mono/stereo, source replacement and backpressure tests on
-both stacks. App microphone Start/Restart still needs to be connected to it.
+The0.9 candidate uses the paired native Rust helper for playback and microphone
+capture, with pinned identities and matching-version readiness. On the current
+stack, all fifteen application audio cases pass. Ubuntu22.04 now passes combined
+PCM processing, but its older virtual-microphone export still fails idle operation
+and cleanup checks. Native export replacement and installed-artifact acceptance
+remain delivery gates. See [integration evidence](docs/research/2026-12-09-native-voice-integration-acceptance.md).
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
@@ -75,7 +69,7 @@ cargo build --release --locked --all-features
 
 The native egui window supports X11 and Wayland. Drag its edges or corners to
 resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
-The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback EQ uses the paired `logilux-audio` helper and system PipeWire client library; microphone capture currently also requires a sufficiently recent `pw-cat`. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
+The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 Distribution packages, including the AUR recipe, install an optional
 `logilux.service` user unit. The GUI starts its own daemon when none is running,

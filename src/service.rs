@@ -642,7 +642,12 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                let job = crate::voice::VoiceJob::start(&self.state_dir, &source, config)?;
+                let job = crate::voice::VoiceJob::start_with_helper(
+                    &self.state_dir,
+                    &source,
+                    config,
+                    &self.audio_helper,
+                )?;
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
                 self.voice_profile_id = Some(profile_id);

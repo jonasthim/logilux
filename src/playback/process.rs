@@ -56,7 +56,7 @@ fn read(pipe: &mut impl Read, buffer: &mut Vec<u8>, limit: usize) -> Result<bool
         }
     }
 }
-fn exited(pid: u32) -> io::Result<bool> {
+pub(crate) fn exited(pid: u32) -> io::Result<bool> {
     let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
     let result = unsafe {
         libc::waitid(
@@ -172,7 +172,7 @@ impl PlaybackChild {
     }
 }
 
-pub(super) fn output(
+pub(crate) fn output(
     mut command: Command,
     deadline: Instant,
     cancel: &AtomicBool,

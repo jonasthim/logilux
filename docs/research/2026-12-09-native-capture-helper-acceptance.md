@@ -1,8 +1,9 @@
 # Native capture helper acceptance
 
-**Date:** 2026-12-09. **Scope:** Development helper. VoiceJob and microphone
-Start/Restart still use pw-cat; the observed older-stack application failure
-remains open until that integration and its regressions pass.
+**Date:** 2026-12-09. **Scope:** Initial development-helper checkpoint. Subsequent
+[VoiceJob integration](2026-12-09-native-voice-integration-acceptance.md) replaces
+pw-cat capture; the older virtual-source export remains a separate delivery gate.
+Statements below describe this initial checkpoint.
 
 ## Implemented behavior
 

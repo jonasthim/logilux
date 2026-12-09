@@ -58,6 +58,21 @@ fn snapshot(client: &Client) -> Box<Snapshot> {
     };
     snapshot
 }
+fn progressing_microphone(client: &Client, after: u64) -> logilux::voice::VoiceStatus {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let status = snapshot(client).voice;
+        assert!(status.error.is_none(), "{status:?}");
+        if status.frames > after {
+            return status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "microphone did not process more PCM: {status:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
 fn save(client: &Client, profile: Profile) -> Profile {
     let id = profile.id;
     let expected_revision = profile.revision;
@@ -182,7 +197,8 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
             device_id: "headset".into(),
         })
         .unwrap();
-    let mic = snapshot(&client).voice.output;
+    let initial_mic = progressing_microphone(&client, 0);
+    let mic = initial_mic.output;
     assert!(!mic.is_empty());
     let previous = a.clone();
     a.devices.get_mut("headset").unwrap().eq[4] = 6.;
@@ -243,6 +259,10 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
     assert_ne!(restarted.output, retry);
     assert_eq!(snapshot(&client).voice.output, mic);
     playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(
+        progressing_microphone(&client, initial_mic.frames).output,
+        mic
+    );
     client.request(Request::StopMicrophone).unwrap();
 }
 
@@ -379,7 +399,8 @@ exec "$LOGILUX_REAL_PACTL" "$@"
             device_id: "headset".into(),
         })
         .unwrap();
-    let mic = snapshot(&client).voice.output;
+    let initial_mic = progressing_microphone(&client, 0);
+    let mic = initial_mic.output;
     assert!(start(&client, &profile, "headset", "logilux_qa_baseline").is_err());
     let leftovers = || {
         fs::read_dir(state.path())
@@ -416,7 +437,10 @@ exec "$LOGILUX_REAL_PACTL" "$@"
             .iter()
             .any(|sink| sink.name.starts_with("logilux_headphones_"))
     );
-    assert_eq!(snapshot(&client).voice.output, mic);
+    assert_eq!(
+        progressing_microphone(&client, initial_mic.frames).output,
+        mic
+    );
     client.request(Request::StopMicrophone).unwrap();
 }
 #[test]

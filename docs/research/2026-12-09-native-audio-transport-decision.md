@@ -1,13 +1,17 @@
 # Native audio transport investigation
 
-**Status:** Native playback helper integrated. Older-stack microphone capture and
-installed-artifact compatibility remain open. See [integration acceptance](2026-12-09-native-playback-integration-acceptance.md).
+**Status:** Native playback and microphone capture integrated. Older-stack
+virtual-source export and installed-artifact compatibility remain open. See [integration acceptance](2026-12-09-native-playback-integration-acceptance.md).
 **Date:** 2026-12-09
 **Scope:** Existing playback/microphone processing, within the authorized Rust build loop.
 
 The subsequent [capture helper acceptance](2026-12-09-native-capture-helper-acceptance.md)
 records mono/stereo/monitor and bounded output tests on both stacks. VoiceJob
 integration and the older combined application acceptance remain open.
+
+The [application voice integration](2026-12-09-native-voice-integration-acceptance.md)
+now replaces capture too. The older failure has moved to virtual-source idle
+processing and cleanup; native source export is the next required replacement.
 
 ## Context
 

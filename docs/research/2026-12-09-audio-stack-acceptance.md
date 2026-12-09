@@ -6,7 +6,17 @@ clients, server and session manager support the live processing path. The curren
 older-stack transport failure remains open; no release or1.0 claim follows from
 these checks.
 
-## Subsequent native integration
+## Native capture integrated; export gate remains
+
+The [current voice integration](2026-12-09-native-voice-integration-acceptance.md)
+passes all15 modern application cases. All6 older playback cases now pass,
+including combined microphone PCM. A stronger older service test fails on idle
+virtual-export processing, and separate cleanup acceptance also fails. The old
+module ignores source_properties and lacks device.string; native source export
+and exact legacy module recovery remain required. Earlier sections retain the
+investigation chronology, not the current gate's cause.
+
+## Earlier native playback checkpoint
 
 The [native playback integration](2026-12-09-native-playback-integration-acceptance.md)
 now passes modern playback6/service3/helper3/microphone5 cases. On the older stack,

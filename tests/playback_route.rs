@@ -136,10 +136,11 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
     let root = private_root();
     let playback = state(root.path(), "playback");
     let microphone = state(root.path(), "microphone");
-    let mic = VoiceJob::start(
+    let mic = VoiceJob::start_with_helper(
         &microphone,
         "logilux_qa_baseline.monitor",
         &VoiceConfig::default(),
+        std::path::Path::new(env!("CARGO_BIN_EXE_logilux-audio")),
     )
     .unwrap();
     let mic_output = mic.status().output;

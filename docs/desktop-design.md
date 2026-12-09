@@ -6,6 +6,12 @@ The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar
 
 Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart uses one acknowledged worker replacement and retains the exported input; a rejected replacement keeps the current stream available. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture.
 
+Microphone Start and Restart wait for the paired native helper's versioned
+readiness before processing PCM. A failed replacement leaves the current capture
+and exported input intact. These backend changes do not alter the documented
+controls or layout. The [voice integration acceptance](research/2026-12-09-native-voice-integration-acceptance.md)
+records current-stack checks and the remaining older virtual-export failure.
+
 Profile selection in the title bar and Profiles list opens an editor. Selecting
 the same profile keeps its draft. Changing profiles with unsaved edits opens a
 Save and switch / Discard and switch / Keep editing dialog. Keep editing has

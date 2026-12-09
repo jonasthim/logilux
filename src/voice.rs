@@ -51,12 +51,16 @@ fn quote(value: &str) -> Result<String> {
         value.replace('\\', "\\\\").replace('"', "\\\"")
     ))
 }
-fn inventory() -> Result<Vec<serde_json::Value>> {
-    Ok(serde_json::from_slice(&audio::pactl(&[
-        "--format=json",
-        "list",
-        "sources",
-    ])?)?)
+fn control(args: &[&str], deadline: Instant) -> Result<Vec<u8>> {
+    let mut command = Command::new("pactl");
+    command.args(args);
+    crate::playback::process::output(command, deadline, &AtomicBool::new(false))
+}
+fn inventory_until(deadline: Instant) -> Result<Vec<serde_json::Value>> {
+    Ok(serde_json::from_slice(&control(
+        &["--format=json", "list", "sources"],
+        deadline,
+    )?)?)
 }
 fn cleanup_path(
     path: &Path,
@@ -87,9 +91,12 @@ fn cleanup_path(
 impl Export {
     fn close(&mut self) -> Result<()> {
         self.attempted = true;
-        cleanup_path(&self.path, inventory, |id| {
-            audio::pactl(&["unload-module", &id.to_string()]).map(|_| ())
-        })
+        let deadline = Instant::now() + Duration::from_millis(900);
+        cleanup_path(
+            &self.path,
+            || inventory_until(deadline),
+            |id| control(&["unload-module", &id.to_string()], deadline).map(|_| ()),
+        )
     }
 }
 impl Drop for Export {
@@ -99,16 +106,91 @@ impl Drop for Export {
         }
     }
 }
-struct Capture(Child);
+struct CaptureCreator {
+    retire: mpsc::Sender<()>,
+    worker: JoinHandle<()>,
+}
+struct Capture {
+    child: Child,
+    creator: Option<CaptureCreator>,
+    stopped: bool,
+}
 impl Capture {
-    fn stop(&mut self) {
-        if self.0.try_wait().ok().flatten().is_none() {
-            // SAFETY: this live child was created in its own process group.
-            unsafe {
-                libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+    fn spawn(mut command: Command, deadline: Instant) -> Result<Self> {
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
+        command.process_group(0);
+        let parent = unsafe { libc::getpid() };
+        // Linux follows the creating thread's lifetime. Keep that thread alive
+        // while the caller warms a replacement and the PCM worker drains its
+        // previous capture. Only async-signal-safe syscalls run after fork.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+        let (send, receive) = mpsc::sync_channel(0);
+        let (retire, retired) = mpsc::channel();
+        let worker = std::thread::Builder::new()
+            .name("logilux-capture-owner".into())
+            .spawn(move || match command.spawn() {
+                Ok(child) => {
+                    if let Err(mpsc::SendError(Ok(mut child))) = send.send(Ok(child)) {
+                        unsafe {
+                            libc::kill(-(child.id() as i32), libc::SIGKILL);
+                        }
+                        let _ = child.wait();
+                        return;
+                    }
+                    let _ = retired.recv();
+                }
+                Err(error) => {
+                    let _ = send.send(Err(error));
+                }
+            })?;
+        match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Ok(child)) => Ok(Self {
+                child,
+                creator: Some(CaptureCreator { retire, worker }),
+                stopped: false,
+            }),
+            Ok(Err(error)) => {
+                let _ = worker.join();
+                Err(Error::Unavailable(format!(
+                    "Native capture helper could not start: {error}"
+                )))
+            }
+            Err(_) => {
+                // Dropping the rendezvous and retirement sender makes the owner
+                // reap any child whose exec completes after this deadline.
+                drop(receive);
+                drop(retire);
+                Err(Error::Timeout)
             }
         }
-        let _ = self.0.wait();
+    }
+    fn stop(&mut self) {
+        if self.stopped {
+            return;
+        }
+        self.stopped = true;
+        // Keep the leader unreaped until its group has been killed. This also
+        // retires inherited pipe writers when the direct helper exited first.
+        unsafe {
+            libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+        }
+        let _ = self.child.wait();
+        if let Some(owner) = self.creator.take() {
+            drop(owner.retire);
+            let _ = owner.worker.join();
+        }
     }
 }
 impl Drop for Capture {
@@ -123,7 +205,7 @@ struct CaptureStream {
 }
 impl CaptureStream {
     fn ensure_live(&mut self) -> Result<()> {
-        if self.capture.0.try_wait()?.is_some() {
+        if self.capture.stopped || crate::playback::process::exited(self.capture.child.id())? {
             return Err(Error::Unavailable(
                 "Replacement microphone capture has ended".into(),
             ));
@@ -144,8 +226,11 @@ impl CaptureStream {
         }
         Ok(())
     }
+    #[cfg(test)]
     fn wait_for_pcm(&mut self) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(1);
+        self.wait_for_pcm_until(Instant::now() + Duration::from_secs(1))
+    }
+    fn wait_for_pcm_until(&mut self, deadline: Instant) -> Result<()> {
         let cancelled = AtomicBool::new(false);
         loop {
             self.ensure_live()?;
@@ -180,14 +265,13 @@ impl Drop for CaptureStream {
         let _ = self.finish();
     }
 }
-fn selected_input(source: &str) -> Result<audio::AudioSource> {
-    audio::sources()?
-        .into_iter()
-        .find(|s| s.name == source && !s.processed)
-        .ok_or_else(|| {
-            Error::Unavailable("Selected microphone is missing or is our processed output".into())
-        })
+fn selected_input(source: &str, deadline: Instant) -> Result<crate::capture::SourceTarget> {
+    crate::capture::SourceTarget::from_pactl(
+        &control(&["--format=json", "list", "sources"], deadline)?,
+        source,
+    )
 }
+
 struct Replacement {
     capture: CaptureStream,
     processor: VoiceStream,
@@ -195,45 +279,27 @@ struct Replacement {
     reply: SyncSender<Result<()>>,
 }
 impl CaptureStream {
-    fn start(input: &audio::AudioSource) -> Result<Self> {
-        let mut command = Command::new("pw-cat");
-        command.args([
-            "--record", "--raw", "--rate", "48000", "--channels", "1", "--format", "f32",
-            "--latency", "256", "--target", &input.target, "--properties",
-            &serde_json::json!({"node.dont-fallback":true,"node.dont-reconnect":true,"stream.capture.sink":input.monitor,"media.name":"Logilux microphone processing"}).to_string(), "-",
-        ]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-        let parent = unsafe { libc::getpid() };
-        // SAFETY: this pre-exec closure only calls Linux syscalls, without allocation or locks.
-        // Killing the daemon must also stop microphone capture even when Rust Drop cannot run.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if libc::getppid() != parent {
-                    libc::_exit(1);
-                }
-                Ok(())
-            });
-        }
-        let mut capture = Capture(
-            command
-                .spawn()
-                .map_err(|e| Error::Unavailable(format!("PipeWire capture: {e}")))?,
-        );
-        let reader = capture.0.stdout.take().expect("piped capture");
-        let errors = capture.0.stderr.take().expect("piped errors");
+    fn start(
+        input: &crate::capture::SourceTarget,
+        helper: &Path,
+        deadline: Instant,
+    ) -> Result<Self> {
+        let mut command = Command::new(helper);
+        command.args(["capture", &serde_json::json!({"target":input,"name":format!("logilux_capture_{}",uuid::Uuid::new_v4().simple())}).to_string()])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut capture = Capture::spawn(command, deadline)?;
+        let reader = capture.child.stdout.take().expect("piped capture");
+        let errors = capture.child.stderr.take().expect("piped errors");
         let error_reader = std::thread::spawn(move || {
             let mut bytes = Vec::new();
             let _ = errors.take(4096).read_to_end(&mut bytes);
             String::from_utf8_lossy(&bytes).trim().to_owned()
         });
-        let stream = Self {
+        let mut stream = Self {
             capture,
             reader,
             errors: Some(error_reader),
         };
-        // SAFETY: fcntl operates on the live pipe descriptor and preserves its other flags.
         let flags = unsafe { libc::fcntl(stream.reader.as_raw_fd(), libc::F_GETFL) };
         if flags < 0
             || unsafe {
@@ -246,9 +312,50 @@ impl CaptureStream {
         {
             return Err(std::io::Error::last_os_error().into());
         }
+        if let Err(error) = stream.wait_acknowledgement(deadline) {
+            let details = stream.finish();
+            return Err(if details.is_empty() {
+                error
+            } else {
+                Error::Unavailable(format!("{error}: {details}"))
+            });
+        }
         Ok(stream)
     }
+    fn wait_acknowledgement(&mut self, deadline: Instant) -> Result<()> {
+        let expected = crate::playback::HELPER_READY.as_bytes();
+        let mut bytes = vec![0; expected.len()];
+        let mut used = 0;
+        let cancelled = AtomicBool::new(false);
+        while used < bytes.len() {
+            self.ensure_live()?;
+            ready(&self.reader, libc::POLLIN, &cancelled, &cancelled, deadline)?;
+            self.ensure_live()?;
+            match self.reader.read(&mut bytes[used..]) {
+                Ok(0) => {
+                    return Err(Error::Unavailable(
+                        "Native capture helper ended before readiness".into(),
+                    ));
+                }
+                Ok(n) => used += n,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            }
+            if !expected.starts_with(&bytes[..used]) {
+                return Err(Error::Protocol("Native capture helper version/protocol does not match; reinstall the app and helper together".into()));
+            }
+        }
+        self.ensure_live()
+    }
 }
+
 fn replace_capture(
     capture: &mut CaptureStream,
     processor: &mut VoiceStream,
@@ -283,6 +390,9 @@ fn replace_capture(
     }
 }
 pub fn recover_orphans(state: &Path) -> Result<()> {
+    recover_orphans_until(state, Instant::now() + Duration::from_secs(2))
+}
+fn recover_orphans_until(state: &Path, deadline: Instant) -> Result<()> {
     let state = fs::canonicalize(state)?;
     let mut paths = std::collections::BTreeSet::new();
     for entry in fs::read_dir(&state)? {
@@ -302,9 +412,11 @@ pub fn recover_orphans(state: &Path) -> Result<()> {
         return Ok(());
     }
     for path in paths {
-        cleanup_path(&path, inventory, |id| {
-            audio::pactl(&["unload-module", &id.to_string()]).map(|_| ())
-        })?;
+        cleanup_path(
+            &path,
+            || inventory_until(deadline),
+            |id| control(&["unload-module", &id.to_string()], deadline).map(|_| ()),
+        )?;
     }
 
     Ok(())
@@ -316,11 +428,28 @@ pub struct VoiceJob {
     updates: SyncSender<Replacement>,
     status: Arc<Mutex<VoiceStatus>>,
     worker: Option<JoinHandle<()>>,
+    helper: PathBuf,
 }
 impl VoiceJob {
     pub fn start(state: &Path, source: &str, config: &VoiceConfig) -> Result<Self> {
+        Self::start_with_helper(
+            state,
+            source,
+            config,
+            &crate::playback::audio_helper_path()?,
+        )
+    }
+    /// Embedded callers supply the installed helper; desktop builds keep it
+    /// beside the main executable. All setup reserves its final second for rollback.
+    pub fn start_with_helper(
+        state: &Path,
+        source: &str,
+        config: &VoiceConfig,
+        helper: &Path,
+    ) -> Result<Self> {
+        let setup_end = Instant::now() + Duration::from_secs(4);
         let processor = VoiceStream::new(config)?;
-        let input = selected_input(source)?;
+        let input = selected_input(source, setup_end)?;
         let state = fs::canonicalize(state)?;
         let metadata = fs::symlink_metadata(&state)?;
         if !metadata.is_dir()
@@ -336,7 +465,7 @@ impl VoiceJob {
                 .to_str()
                 .ok_or_else(|| Error::Protocol("Audio state path must be UTF-8".into()))?,
         )?;
-        recover_orphans(&state)?;
+        recover_orphans_until(&state, setup_end)?;
         let unique = uuid::Uuid::new_v4().simple().to_string();
         let output = format!("logilux_microphone_{unique}");
         let path = state.join(format!("microphone-{unique}.fifo"));
@@ -358,22 +487,25 @@ impl VoiceJob {
         if !fifo.metadata()?.file_type().is_fifo() {
             return Err(Error::Protocol("Audio path is not a FIFO".into()));
         }
-        let loaded = audio::pactl(&[
-            "load-module",
-            "module-pipe-source",
-            &format!("file={}", quote(&export.path.to_string_lossy())?),
-            &format!("source_name={output}"),
-            "format=float32le",
-            "rate=48000",
-            "channels=1",
-            "channel_map=mono",
-            "source_properties=\"device.description='Logilux Microphone' priority.session=0 node.virtual=true node.always-process=true\"",
-        ])?;
+        let loaded = control(
+            &[
+                "load-module",
+                "module-pipe-source",
+                &format!("file={}", quote(&export.path.to_string_lossy())?),
+                &format!("source_name={output}"),
+                "format=float32le",
+                "rate=48000",
+                "channels=1",
+                "channel_map=mono",
+                "source_properties=\"device.description='Logilux Microphone' priority.session=0 node.virtual=true node.always-process=true\"",
+            ],
+            setup_end,
+        )?;
         let _: u32 = std::str::from_utf8(&loaded)
             .ok()
             .and_then(|s| s.trim().parse().ok())
             .ok_or_else(|| Error::Protocol("Audio server returned an invalid module ID".into()))?;
-        let mut capture = CaptureStream::start(&input)?;
+        let mut capture = CaptureStream::start(&input, helper, setup_end)?;
         let status = Arc::new(Mutex::new(VoiceStatus {
             phase: "Waiting for audio".into(),
             input: source.into(),
@@ -427,6 +559,7 @@ impl VoiceJob {
             updates,
             status,
             worker: Some(worker),
+            helper: helper.to_owned(),
         })
     }
     pub fn restart(&mut self, source: &str, config: &VoiceConfig) -> Result<()> {
@@ -435,10 +568,12 @@ impl VoiceJob {
                 "Microphone processing is no longer running".into(),
             ));
         }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let setup_end = deadline - Duration::from_secs(1);
         let processor = VoiceStream::new(config)?;
-        let input = selected_input(source)?;
-        let mut capture = CaptureStream::start(&input)?;
-        capture.wait_for_pcm()?;
+        let input = selected_input(source, setup_end)?;
+        let mut capture = CaptureStream::start(&input, &self.helper, setup_end)?;
+        capture.wait_for_pcm_until(setup_end.min(Instant::now() + Duration::from_secs(1)))?;
         let (reply, acknowledged) = mpsc::sync_channel(0);
         self.updates
             .try_send(Replacement {
@@ -450,7 +585,11 @@ impl VoiceJob {
             .map_err(|_| Error::Unavailable("Microphone worker cannot accept a restart".into()))?;
         self.interrupt.store(true, Ordering::Release);
         acknowledged
-            .recv_timeout(Duration::from_secs(2))
+            .recv_timeout(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_secs(2)),
+            )
             .map_err(|error| match error {
                 mpsc::RecvTimeoutError::Timeout => Error::Timeout,
                 mpsc::RecvTimeoutError::Disconnected => {
@@ -608,6 +747,166 @@ impl<T: Read + AsRawFd> ReadFd for T {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    fn synthetic_target() -> crate::capture::SourceTarget {
+        crate::capture::SourceTarget {
+            source: "synthetic".into(),
+            node: "synthetic".into(),
+            serial: 1,
+            monitor: false,
+            layout: crate::capture::SourceLayout::Mono,
+        }
+    }
+    fn fake_capture(body: &str) -> (tempfile::TempDir, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("logilux-audio");
+        fs::write(
+            &path,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$$\" > \"$(dirname \"$0\")/child.pid\"\n{body}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        (root, path)
+    }
+    #[test]
+    fn exited_capture_leader_does_not_leave_its_inherited_pipe_writer_alive() {
+        struct Descendant {
+            pid: i32,
+            group: i32,
+        }
+        impl Drop for Descendant {
+            fn drop(&mut self) {
+                if unsafe { libc::getpgid(self.pid) } == self.group {
+                    unsafe {
+                        libc::kill(self.pid, libc::SIGKILL);
+                    }
+                }
+            }
+        }
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "sleep 60 & printf '%s\\n' \"$!\"; exit 0"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut owner = Capture::spawn(command, Instant::now() + Duration::from_secs(1)).unwrap();
+        let group = owner.child.id() as i32;
+        let stdout = owner.child.stdout.take().unwrap();
+        let mut reader = std::io::BufReader::new(stdout);
+        let mut id = String::new();
+        std::io::BufRead::read_line(&mut reader, &mut id).unwrap();
+        let descendant = Descendant {
+            pid: id.trim().parse().unwrap(),
+            group,
+        };
+        assert_eq!(unsafe { libc::getpgid(descendant.pid) }, group);
+        let mut stream = CaptureStream {
+            capture: owner,
+            reader: reader.into_inner(),
+            errors: None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while stream.ensure_live().is_ok() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(stream);
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            let status =
+                fs::read_to_string(format!("/proc/{}/stat", descendant.pid)).unwrap_or_default();
+            if status.is_empty()
+                || status
+                    .rsplit_once(") ")
+                    .is_some_and(|(_, tail)| tail.starts_with('Z'))
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "capture descendant survived leader exit: {status}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    #[test]
+    fn native_capture_acknowledgement_preserves_the_first_pcm_word() {
+        let (_root, path) = fake_capture(&format!(
+            "printf '{}'; printf '\\000\\000\\200\\077'; exec sleep 60",
+            crate::playback::HELPER_READY
+        ));
+        let mut capture = CaptureStream::start(
+            &synthetic_target(),
+            &path,
+            Instant::now() + Duration::from_secs(1),
+        )
+        .unwrap();
+        capture.wait_for_pcm().unwrap();
+        let mut sample = [0; 4];
+        capture.reader.read_exact(&mut sample).unwrap();
+        assert_eq!(sample, 1f32.to_le_bytes());
+        let pid = capture.capture.child.id();
+        drop(capture);
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    }
+    #[test]
+    fn native_capture_wrong_or_missing_acknowledgement_is_bounded_and_reaped() {
+        for body in ["printf 'READY 0.0.0 1\n'; exec sleep 60", "exec sleep 60"] {
+            let (root, path) = fake_capture(body);
+            let started = Instant::now();
+            assert!(
+                CaptureStream::start(
+                    &synthetic_target(),
+                    &path,
+                    started + Duration::from_millis(100)
+                )
+                .is_err()
+            );
+            assert!(started.elapsed() < Duration::from_millis(500));
+            let pid = fs::read_to_string(root.path().join("child.pid")).unwrap();
+            assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists());
+        }
+    }
+    #[test]
+    fn capture_keeps_its_creator_alive_after_the_request_thread_exits() {
+        let mut capture = std::thread::spawn(|| {
+            let mut command = Command::new("/bin/cat");
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            Capture::spawn(command, Instant::now() + Duration::from_secs(1))
+        })
+        .join()
+        .unwrap()
+        .unwrap();
+        let pid = capture.child.id();
+        capture
+            .child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"alive\n")
+            .unwrap();
+        let output = capture.child.stdout.as_mut().unwrap();
+        let cancelled = AtomicBool::new(false);
+        assert!(
+            ready(
+                output,
+                libc::POLLIN,
+                &cancelled,
+                &cancelled,
+                Instant::now() + Duration::from_secs(1)
+            )
+            .unwrap()
+        );
+        let mut response = [0; 6];
+        output.read_exact(&mut response).unwrap();
+        assert_eq!(&response, b"alive\n");
+        assert!(capture.child.try_wait().unwrap().is_none());
+        capture.stop();
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    }
     fn idle_capture() -> CaptureStream {
         let mut child = Command::new("sleep")
             .arg("30")
@@ -618,7 +917,11 @@ mod tests {
             .unwrap();
         CaptureStream {
             reader: child.stdout.take().unwrap(),
-            capture: Capture(child),
+            capture: Capture {
+                child,
+                creator: None,
+                stopped: false,
+            },
             errors: None,
         }
     }
@@ -637,11 +940,15 @@ mod tests {
             .unwrap();
         let stream = CaptureStream {
             reader: child.stdout.take().unwrap(),
-            capture: Capture(child),
+            capture: Capture {
+                child,
+                creator: None,
+                stopped: false,
+            },
             errors: None,
         };
         let deadline = Instant::now() + Duration::from_secs(2);
-        while !std::fs::read_to_string(format!("/proc/{}/comm", stream.capture.0.id()))
+        while !std::fs::read_to_string(format!("/proc/{}/comm", stream.capture.child.id()))
             .is_ok_and(|name| name.trim() == "sleep")
         {
             assert!(
@@ -685,7 +992,7 @@ mod tests {
     #[test]
     fn warmed_replacement_that_ends_before_install_keeps_the_old_capture() {
         let mut capture = idle_capture();
-        let old_pid = capture.capture.0.id();
+        let old_pid = capture.capture.child.id();
         let mut replacement = buffered_capture(false);
         replacement.wait_for_pcm().unwrap();
         replacement.capture.stop();
@@ -760,9 +1067,9 @@ mod tests {
     fn replacement_acknowledgement_controls_capture_retirement_and_rollback() {
         for accept in [false, true] {
             let mut capture = idle_capture();
-            let old_pid = capture.capture.0.id();
+            let old_pid = capture.capture.child.id();
             let next_capture = idle_capture();
-            let new_pid = next_capture.capture.0.id();
+            let new_pid = next_capture.capture.child.id();
             let mut processor = VoiceStream::new(&VoiceConfig {
                 bypass: true,
                 ..Default::default()

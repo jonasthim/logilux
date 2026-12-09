@@ -3,7 +3,7 @@ mod export;
 mod job;
 pub mod links;
 pub mod pcm;
-mod process;
+pub(crate) mod process;
 pub mod processor;
 mod resources;
 mod route;

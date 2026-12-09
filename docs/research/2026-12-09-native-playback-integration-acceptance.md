@@ -8,6 +8,11 @@ The application now launches the native Rust playback helper described in
 path is beside the actual executable, without a PATH search. Embedded library
 and service callers can supply the matching helper explicitly.
 
+This is the initial playback checkpoint. Subsequent
+[voice integration](2026-12-09-native-voice-integration-acceptance.md) replaces
+microphone capture and records the remaining older virtual-export failure.
+The observations below retain their original scope.
+
 ## Startup and lifecycle
 
 The child sends a bounded acknowledgement containing its compiled package

@@ -1,3 +1,20 @@
+## Native microphone Start/Restart integrated; older export failure exposed
+
+The app now consumes native capture after the exact version/protocol prefix,
+with managed creator-thread lifetime, source pinning and stable-export Restart.
+Four parent/ownership regressions pass, including request-thread exit and an
+exited leader whose inherited writer previously survived. Shared deadlines keep
+modern blocked-control worker Stop near905ms; pending cleanup remains recoverable.
+Full487/headless363, Clippy/fmt, packaging4/installer3 pass. Modern playback6 /
+service3 / microphone6 pass with actual frame-progress checks.
+
+Ubuntu22.04 now passes all six playback cases and combined microphone PCM.
+Stronger service checks expose a separate legacy virtual-export failure: old
+module-pipe-source ignores source properties, does not drain while unconsumed,
+and lacks the cleanup metadata. Its runtime failures and exact source evidence
+are retained. Native source export and strict legacy recovery are next; complete
+compatibility and release acceptance remain open. See [voice integration](research/2026-12-09-native-voice-integration-acceptance.md).
+
 ## Native capture helper verified before application integration
 
 The paired Rust helper now supports pinned native capture with incoming-link

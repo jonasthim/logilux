@@ -24,7 +24,7 @@ dev_state=$(mktemp -d)
 
 The build produces `logilux` and the matching `logilux-audio` in the same output
 directory. Keep them together when installing or moving the build. Library
-embedders can pass an explicit helper path to `PlaybackJob::start_with_helper`
+embedders can pass an explicit helper path to `PlaybackJob::start_with_helper`, `VoiceJob::start_with_helper`
 and `Service::bind_with_audio_helper`; the desktop resolves its actual executable's
 sibling, without searching PATH.
 
@@ -49,15 +49,17 @@ cargo test --locked --no-default-features --test playback_links --test playback_
 
 The [capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
 has independent incoming-link and bounded PCM checks. Its mono/stereo sources
-and monitor tests use private generated tones only. VoiceJob integration remains
-open; helper success is not an application microphone compatibility pass.
+and monitor tests use private generated tones only. VoiceJob now uses that helper;
+[application acceptance](docs/research/2026-12-09-native-voice-integration-acceptance.md)
+retains the older virtual-export failure. Helper success alone is not complete
+audio-stack acceptance.
 
 The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
 These guards are integrated into the native helper used by application playback. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
 
 For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
-`pw-cat`, `pacat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
+`pacat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
 monitors disabled, rather than your desktop's audio session:
 
 ```sh
