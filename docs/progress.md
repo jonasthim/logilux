@@ -1,3 +1,12 @@
+## Headphone EQ real target metadata correction
+
+A private silent-stream probe confirms serial pinning and no fallback to a
+same-name replacement. Actual client metadata exposed an incorrect synthetic
+PID location; the ownership guard now joins stream/client identities and checks
+the server PID. Its regression failed before correction;8 target/full330/
+headless245/strict Clippy/fmt pass. This remains route groundwork, with no
+physical playback or claim of completed EQ integration.
+
 ## Headphone EQ bounded command milestone
 
 The new output route's control-command runner passes four scripted deadline,

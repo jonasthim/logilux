@@ -3,6 +3,11 @@ use serde_json::{Value, json};
 fn sink(name: &str, index: u32, serial: &str) -> Value {
     json!({"name":name,"index":index,"description":"Test output","properties":{"object.serial":serial,"node.name":name,"media.class":"Audio/Sink"}})
 }
+fn clients() -> Vec<u8> {
+    inventory(
+        json!([{"index":72,"driver":"PipeWire","owner_module":"2","properties":{"object.id":"59","object.serial":"72","pipewire.sec.pid":"123","application.process.id":"123"}}]),
+    )
+}
 fn inventory(rows: Value) -> Vec<u8> {
     serde_json::to_vec(&rows).unwrap()
 }
@@ -74,39 +79,44 @@ fn playback_properties_disable_retargeting_and_keep_the_exact_serial() {
 fn startup_requires_the_owning_playback_stream_to_link_to_the_pinned_sink() {
     let target =
         OutputTarget::from_pactl(&inventory(json!([sink("headset", 4, "84")])), "headset").unwrap();
-    let own = json!({"index":10,"sink":4,"properties":{"node.name":"eq-node","application.process.id":"123"}});
+    let own = json!({"index":10,"client":"72","sink":4,"properties":{"node.name":"eq-node","client.id":"59"}});
     assert!(
         target
-            .playback_connected(&inventory(json!([own.clone()])), "eq-node", 123)
+            .playback_connected(&inventory(json!([own.clone()])), &clients(), "eq-node", 123)
             .unwrap()
     );
     assert!(
         !target
-            .playback_connected(&inventory(json!([])), "eq-node", 123)
+            .playback_connected(&inventory(json!([])), &clients(), "eq-node", 123)
             .unwrap()
     );
     let mut unlinked = own.clone();
     unlinked["sink"] = json!(u32::MAX);
     assert!(
         !target
-            .playback_connected(&inventory(json!([unlinked])), "eq-node", 123)
+            .playback_connected(&inventory(json!([unlinked])), &clients(), "eq-node", 123)
             .unwrap()
     );
     let mut wrong = own.clone();
     wrong["sink"] = json!(3);
     assert!(
         target
-            .playback_connected(&inventory(json!([wrong])), "eq-node", 123)
+            .playback_connected(&inventory(json!([wrong])), &clients(), "eq-node", 123)
             .is_err()
     );
     assert!(
         target
-            .playback_connected(&inventory(json!([own.clone()])), "eq-node", 456)
+            .playback_connected(&inventory(json!([own.clone()])), &clients(), "eq-node", 456)
             .is_err()
     );
     assert!(
         target
-            .playback_connected(&inventory(json!([own.clone(), own])), "eq-node", 123)
+            .playback_connected(
+                &inventory(json!([own.clone(), own])),
+                &clients(),
+                "eq-node",
+                123
+            )
             .is_err()
     );
 }
@@ -142,4 +152,15 @@ fn same_name_replacement_or_removed_output_cannot_renew_the_original_target() {
     ] {
         assert!(target.require_current(&inventory(changed)).is_err());
     }
+}
+#[test]
+fn native_pipewire_stream_identity_lives_on_its_client_not_on_the_stream() {
+    let target =
+        OutputTarget::from_pactl(&inventory(json!([sink("headset", 4, "84")])), "headset").unwrap();
+    let stream = json!({"index":73,"client":"72","sink":4,"properties":{"node.name":"eq-node","client.id":"59","object.serial":"73"}});
+    assert!(
+        target
+            .playback_connected(&inventory(json!([stream])), &clients(), "eq-node", 123)
+            .unwrap()
+    );
 }

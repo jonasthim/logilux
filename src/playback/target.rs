@@ -98,19 +98,45 @@ impl OutputTarget {
         Ok(())
     }
     /// False means not linked yet. A different target or owner is an error.
-    pub fn playback_connected(&self, bytes: &[u8], node_name: &str, pid: u32) -> Result<bool> {
+    pub fn playback_connected(
+        &self,
+        bytes: &[u8],
+        client_bytes: &[u8],
+        node_name: &str,
+        pid: u32,
+    ) -> Result<bool> {
+        let clients = rows(client_bytes)?;
         let mut own = None;
         for row in rows(bytes)? {
             if row.pointer("/properties/node.name").and_then(Value::as_str) != Some(node_name) {
                 continue;
             }
-            if own.is_some()
-                || row
-                    .pointer("/properties/application.process.id")
-                    .and_then(decimal)
-                    != Some(u64::from(pid))
-            {
+            let client_index = row["client"].as_u64().or_else(|| decimal(&row["client"]));
+            let matching: Vec<_> = clients
+                .iter()
+                .filter(|client| client["index"].as_u64() == client_index)
+                .collect();
+            if own.is_some() || pid == 0 || client_index.is_none() || matching.len() != 1 {
                 return Err(invalid("Playback stream ownership is ambiguous or changed"));
+            }
+            let client = matching[0];
+            // pactl's stream client is a Pulse index/object.serial. Its
+            // properties/client.id is the distinct native object.id. The PID
+            // belongs to the client; pipewire.sec.pid is server-authenticated.
+            if client
+                .pointer("/properties/pipewire.sec.pid")
+                .and_then(decimal)
+                != Some(u64::from(pid))
+                || row
+                    .pointer("/properties/client.id")
+                    .and_then(decimal)
+                    .is_none()
+                || row.pointer("/properties/client.id").and_then(decimal)
+                    != client.pointer("/properties/object.id").and_then(decimal)
+            {
+                return Err(invalid(
+                    "Playback stream client does not belong to its child",
+                ));
             }
             own = Some(match row["sink"].as_u64() {
                 Some(n) if n == u64::from(u32::MAX) => false,

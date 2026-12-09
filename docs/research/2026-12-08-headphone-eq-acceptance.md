@@ -65,6 +65,22 @@ the direct control child. Full329/headless244 tests and strict Clippy/fmt pass.
 The runner is not wired to a playback route yet. Crash/export cleanup and actual
 synthetic audio still require the remaining Task2 integration.
 
+A private PipeWire1.6.12/WirePlumber0.5.19 graph then linked a silent pw-cat
+stream by exact serial, removed that sink and created a same-name replacement.
+The original stream never moved to the replacement or alternate sink; private
+defaults stayed unchanged. Hardware monitors were disabled, no Device objects
+existed, and the owned servers/modules/child/runtime were removed. This is a
+property/link feasibility probe, not Rust EQ output acceptance.
+
+Actual inventory exposed a mistaken synthetic field placement: native stream
+rows lack application.process.id. It belongs to the client row. A regression
+using that real structural boundary failed, then passed after matching the
+stream's Pulse client index and native client.id to the client inventory and
+checking its server-authenticated pipewire.sec.pid. Raw usernames/hostnames are
+not part of committed fixtures. Eight target tests, full330/headless245 and
+strict Clippy/fmt pass. The first copied probe wrapper accidentally ran the five
+private microphone tests; that run passed but was not counted as target proof.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,
