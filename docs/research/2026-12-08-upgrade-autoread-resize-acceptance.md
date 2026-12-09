@@ -155,3 +155,14 @@ old daemon launched: useradd exceeded25s. The fixture now reports only its owned
 process tree/wait channels on timeout and recovers a partially created account
 for cleanup. This is diagnostic work, not successful manager-upgrade evidence;
 the actual handoff remains a publication gate.
+
+The diagnostic run located useradd blocked in kernel filesystem IO
+(folio_wait_bit_common), with no child process. The fixture now skips login-log
+initialization and skeleton-home copying and creates its exact empty0700 owned
+home itself; neither skipped operation is part of the service-upgrade contract.
+The existing command deadline and all real manager/socket/Stop assertions remain.
+
+The5141f99 package run passed installation/removal on Ubuntu22/24, Fedora and
+Arch, effective administrator override checks, actual ordinary-user native/
+AppImage GUI flows, AppImage lifetime and successful private-cache root setup.
+The final head and actual managed upgrade still need green CI.

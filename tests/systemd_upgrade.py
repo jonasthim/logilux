@@ -49,8 +49,12 @@ with tempfile.TemporaryDirectory(prefix='logilux-unit-qa-') as name:
         if check:result.check_returncode()
         return result
     try:
-        run('useradd','--create-home','--home-dir',home,'--shell','/bin/sh',user);created=True
+        # A hosted runner blocked in filesystem IO while useradd initialized its
+        # home/accounting files. This fixture needs neither skeleton files nor
+        # login history; create only the account and our exact empty owned home.
+        run('useradd','--no-log-init','--no-create-home','--user-group','--home-dir',home,'--shell','/bin/sh',user);created=True
         info=pwd.getpwnam(user);uid=info.pw_uid
+        home.mkdir(mode=0o700);os.chown(home,uid,info.pw_gid)
         run('systemctl','start',f'user@{uid}.service')
         environment=['env',f'HOME={home}',f'XDG_CONFIG_HOME={home}/.config',f'XDG_STATE_HOME={home}/.local/state',f'XDG_RUNTIME_DIR=/run/user/{uid}',f'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus',f'PULSE_SERVER=unix:/run/user/{uid}/logilux-no-audio']
         def as_user(*args,**kwargs):return run('runuser','-u',user,'--',*environment,*args,**kwargs)
