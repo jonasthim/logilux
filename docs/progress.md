@@ -1,3 +1,11 @@
+## Headphone EQ bounded command milestone
+
+The new output route's control-command runner passes four scripted deadline,
+cancellation, size-bound and inherited-pipe cases. It never waits on blocking
+reader threads and preserves owned PID identity through group cleanup. Full329/
+headless244, strict Clippy and formatting pass. Route/export/worker integration
+remains unfinished; no audio graph or installed microphone was changed.
+
 ## Headphone EQ target identity milestone
 
 Seven pure output-inventory and stream-link checks now pass, including duplicate

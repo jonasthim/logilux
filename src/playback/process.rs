@@ -1,0 +1,236 @@
+//! Deadline/cancellation-bound audio control commands, including inherited pipes.
+use crate::error::{Error, Result};
+use std::{
+    io::{self, Read},
+    os::{fd::AsRawFd, unix::process::CommandExt},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+struct Owned(Option<Child>);
+impl Owned {
+    fn finish(&mut self) -> io::Result<ExitStatus> {
+        let Some(mut child) = self.0.take() else {
+            return Err(io::Error::other("Audio command was already reaped"));
+        };
+        // The child has not been reaped, even if exited. Its reserved PID/group
+        // cannot be reused while any pipe-holding descendant is terminated.
+        unsafe {
+            libc::kill(-(child.id() as i32), libc::SIGKILL);
+        }
+        child.wait()
+    }
+}
+impl Drop for Owned {
+    fn drop(&mut self) {
+        if self.0.is_some() {
+            let _ = self.finish();
+        }
+    }
+}
+fn nonblocking(pipe: &impl AsRawFd) -> io::Result<()> {
+    let fd = pipe.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+fn read(pipe: &mut impl Read, buffer: &mut Vec<u8>, limit: usize) -> Result<bool> {
+    let mut block = [0u8; 8192];
+    loop {
+        match pipe.read(&mut block) {
+            Ok(0) => return Ok(true),
+            Ok(count) => {
+                if buffer.len() + count > limit {
+                    return Err(Error::Protocol(
+                        "Audio command output exceeded size limits".into(),
+                    ));
+                }
+                buffer.extend_from_slice(&block[..count]);
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+fn exited(pid: u32) -> io::Result<bool> {
+    let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { info.si_pid() } != 0)
+}
+fn check(deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Error::Unavailable("Playback setup cancelled".into()));
+    }
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    Ok(())
+}
+// Used by the route factory in the next Task2 implementation unit.
+#[allow(dead_code)]
+pub(super) fn output(
+    mut command: Command,
+    deadline: Instant,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>> {
+    check(deadline, cancel)?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let parent = unsafe { libc::getpid() };
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(io::Error::other("Playback owner exited"));
+            }
+            Ok(())
+        });
+    }
+    let mut child = Owned(Some(command.spawn()?));
+    let process = child.0.as_mut().unwrap();
+    let pid = process.id();
+    let mut stdout = process.stdout.take().unwrap();
+    let mut stderr = process.stderr.take().unwrap();
+    nonblocking(&stdout)?;
+    nonblocking(&stderr)?;
+    let (mut bytes, mut errors) = (Vec::new(), Vec::new());
+    loop {
+        check(deadline, cancel)?;
+        let complete =
+            read(&mut stdout, &mut bytes, 1024 * 1024)? & read(&mut stderr, &mut errors, 8192)?;
+        if complete && exited(pid)? {
+            if !child.finish()?.success() {
+                return Err(Error::Unavailable(format!(
+                    "Audio command failed: {}",
+                    String::from_utf8_lossy(&errors).trim()
+                )));
+            }
+            return Ok(bytes);
+        }
+        std::thread::sleep(
+            Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        process::Command,
+        sync::atomic::AtomicBool,
+        time::{Duration, Instant},
+    };
+    fn script(body: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", body]);
+        command
+    }
+    #[test]
+    fn bounded_command_returns_actual_output_and_rejects_failure_or_flood() {
+        let cancel = AtomicBool::new(false);
+        assert_eq!(
+            output(
+                script("printf result"),
+                Instant::now() + Duration::from_secs(1),
+                &cancel
+            )
+            .unwrap(),
+            b"result"
+        );
+        for body in [
+            "printf failure >&2; exit 7",
+            "head -c 1048577 /dev/zero",
+            "head -c 8193 /dev/zero >&2",
+        ] {
+            assert!(
+                output(
+                    script(body),
+                    Instant::now() + Duration::from_secs(1),
+                    &cancel
+                )
+                .is_err()
+            );
+        }
+    }
+    #[test]
+    fn expired_or_cancelled_start_never_runs_the_command() {
+        let temporary = tempfile::tempdir().unwrap();
+        let marker = temporary.path().join("executed");
+        for cancel in [false, true] {
+            let mut command = Command::new("touch");
+            command.arg(&marker);
+            let deadline = if cancel {
+                Instant::now() + Duration::from_secs(1)
+            } else {
+                Instant::now() - Duration::from_secs(1)
+            };
+            assert!(output(command, deadline, &AtomicBool::new(cancel)).is_err());
+            assert!(!marker.exists());
+        }
+    }
+    #[test]
+    fn deadline_covers_child_that_exits_with_an_open_inherited_pipe() {
+        let start = Instant::now();
+        assert!(
+            output(
+                script("sleep 60 & printf parent-exited"),
+                start + Duration::from_millis(80),
+                &AtomicBool::new(false)
+            )
+            .is_err()
+        );
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+    #[test]
+    fn cancellation_interrupts_a_running_command_and_reaps_its_owned_group() {
+        let temporary = tempfile::tempdir().unwrap();
+        let ids = temporary.path().join("children");
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let signal = cancel.clone();
+        let observed = ids.clone();
+        let worker = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while !observed.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            signal.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let mut command = script("sleep 60 & echo \"$$ $!\" > \"$1\"; wait");
+        command.arg("owned-test").arg(&ids);
+        let start = Instant::now();
+        let result = output(command, start + Duration::from_secs(2), &cancel);
+        worker.join().unwrap();
+        assert!(result.is_err());
+        assert!(start.elapsed() < Duration::from_millis(500));
+        let pids = std::fs::read_to_string(ids).unwrap();
+        for pid in pids.split_whitespace() {
+            let status = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            assert!(
+                status.is_empty()
+                    || status
+                        .rsplit_once(") ")
+                        .is_some_and(|(_, s)| s.starts_with('Z')),
+                "owned child survived: {status}"
+            );
+        }
+    }
+}

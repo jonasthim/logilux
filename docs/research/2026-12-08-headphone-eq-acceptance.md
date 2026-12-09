@@ -54,6 +54,17 @@ The feature branch passes240 headless tests, strict Clippy and formatting at
 this milestone. These are parser/ownership checks only: no playback child or
 route exists yet, and no physical output or automatic fallback was exercised.
 
+## Bounded control-command runner
+
+Four scripted process cases fail without the runner and pass with it: actual
+stdout, nonzero exit/output floods, expired/cancelled launch without execution,
+an exited parent whose child holds a pipe, and cancellation that kills/reaps the
+owned group. Nonblocking bounded stdout/stderr share the caller's deadline.
+waitid with WNOWAIT retains the PID until descendant cleanup; parent death kills
+the direct control child. Full329/headless244 tests and strict Clippy/fmt pass.
+The runner is not wired to a playback route yet. Crash/export cleanup and actual
+synthetic audio still require the remaining Task2 integration.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,
