@@ -166,3 +166,15 @@ The5141f99 package run passed installation/removal on Ubuntu22/24, Fedora and
 Arch, effective administrator override checks, actual ordinary-user native/
 AppImage GUI flows, AppImage lifetime and successful private-cache root setup.
 The final head and actual managed upgrade still need green CI.
+
+The hosted enabled-manager upgrade now passes at e2ba3d6: old0.8.3 runs from a
+deleted inode, the replacement is owned by the same enabled user unit, socket
+credentials identify its new MainPID, and systemctl stop removes its socket.
+The remaining Rust CI failure was exact OCR targeting of the visible Copy report
+button in the separate43-command Wayland clipboard flow. The same verified
+button crop is now used there. Local continuation then exposed inversion merging
+Import with its border; original-image OCR reads the exact word. The harness now
+tries that original rendering when normalized exact matching fails, retaining
+exact token/line matching and real pointer/clipboard assertions. All43 commands
+pass locally with clean state, no physical writes and actual UTF-8/JSON clipboard
+checks. Product rendering is unchanged; final-head CI is still required.

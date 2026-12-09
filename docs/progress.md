@@ -1,3 +1,18 @@
+## Reference analysis and final CI follow-up
+
+REA6.7.0 initially had no configured native decompiler. Official checksum-verified
+Ghidra12.1.4 now passes readiness and actually decompiles the pinned Blue VO!CE
+processing/gating entry points. The [evidence audit](research/2026-12-09-rea-evidence-audit.md)
+records observations and remaining reconstruction/measurement work; no DSP
+equivalence claim or product algorithm change follows from decompilation alone.
+
+The real enabled user-manager upgrade passes on hosted CI after removing
+unrelated fixture home/accounting initialization. The distro package matrix
+passes Ubuntu22/24, Fedora and Arch. A separate43-command Wayland clipboard
+flow needed the verified Copy report OCR crop and exact original-rendering
+fallback for Import; local actual clipboard assertions now pass. Final-head CI
+and public artifacts are still required.
+
 ## 0.8.4 final review fixes in progress
 
 The review held the draft for installer trust/override behavior and upgrade/

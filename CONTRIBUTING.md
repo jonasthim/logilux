@@ -104,6 +104,14 @@ LOGILUX_UI_OUT="$PWD/target/save-integrity-ui" python3 tests/native_ui.py < targ
 
 ## Submit evidence with your change
 
+For vendor behavior, inspect the pinned reference artifact before implementing
+an inferred algorithm or protocol. Verify REA's provider readiness; an installed
+CLI alone does not establish native decompilation. Follow the
+[reference evidence audit](docs/research/2026-12-09-rea-evidence-audit.md).
+For Linux integration, inspect the real interface or documented ABI before
+constructing sanitized fixtures. Keep recovered facts, synthetic measurements
+and physical acceptance distinct.
+
 Device read recovery has its own synthetic sequence. It reads no real device,
 captures no video and never saves or applies hardware settings:
 

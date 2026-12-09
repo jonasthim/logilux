@@ -39,6 +39,10 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Firmware update / pairing | Unfinished | No flashing or pairing commands; validation/recovery workflows needed |
 | Lua / SDK / integrations | Unfinished | Public desktop boundary and UI surface identified; Rust runtime/SDK integration needed |
 | Community / login / downloads | Unfinished | Local JSON sharing works; cloud auth/protocols/content integration unfinished |
-| Linux packaging | Implemented | GitHub Actions builds x86_64 Debian/RPM/AppImage/portable archives and an AUR recipe on Ubuntu 22.04 (glibc 2.35). Clean install/GUI/removal checks on Ubuntu 22.04/24.04, Fedora and Arch. Authored notes/checksums/provenance; AUR registry upload requires account/key configuration. No automatic permissions or startup changes |
+| Linux packaging | Implemented | GitHub Actions builds x86_64 Debian/RPM/AppImage/portable archives and an AUR recipe on Ubuntu 22.04 (glibc 2.35). Clean install/GUI/removal checks on Ubuntu 22.04/24.04, Fedora and Arch. Authored notes/checksums/provenance; AUR registry upload requires account/key configuration. Native hooks install/activate device policy; startup remains opt-in |
 
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
+
+The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
+native decompiler readiness and the new static processing/gating observations.
+Those observations do not promote complete DSP equivalence or physical support.
