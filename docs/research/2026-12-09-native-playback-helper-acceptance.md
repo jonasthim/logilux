@@ -1,12 +1,17 @@
 # Native playback helper acceptance
 
-**Date:** 2026-12-09. **Scope:** Development helper; application integration and
+**Date:** 2026-12-09. **Scope:** Initial development-helper checkpoint; application integration and
 installed-artifact acceptance remain open. No physical audio was used.
 
 `logilux-audio playback SPEC_JSON` is a separate, unprivileged Rust process.
 It accepts bounded F32LE 48 kHz stereo input and creates its own native PipeWire
-links. The existing application still launches pw-cat; passing these helper
-checks does not close the application compatibility gate.
+links. At this checkpoint the application still launched pw-cat; passing these helper
+checks did not close the application compatibility gate.
+
+Subsequent application integration is recorded in
+[integration acceptance](2026-12-09-native-playback-integration-acceptance.md).
+Statements below describe this initial checkpoint. The current protocol includes
+package version and protocol revision in READY.
 
 ## Implemented boundaries
 
@@ -102,8 +107,8 @@ retained at target/native-helper-modern-all-final and
 target/headphones-audio-matrix/ubuntu22/native-helper-all-final. Failed probes
 remain retained separately; their failures are not counted as passes.
 
-The helper is not yet installed by package/portable installers or launched by
-PlaybackJob. Parent READY handling, paired-version installation, actual complete
+At this checkpoint the helper was not installed by package/portable installers
+or launched by PlaybackJob. Parent READY handling, paired-version installation, actual complete
 application playback/service checks on both stacks and affected microphone
 compatibility are still required. Fractional 44.1/96 kHz arithmetic is unit-tested;
 actual non-48 kHz and mono destinations are not accepted here. Target-loss timing

@@ -1,7 +1,7 @@
 # Native audio transport investigation
 
-**Status:** Standalone native helper implemented and tested; application transport
-and installed-artifact compatibility remain open.
+**Status:** Native playback helper integrated. Older-stack microphone capture and
+installed-artifact compatibility remain open. See [integration acceptance](2026-12-09-native-playback-integration-acceptance.md).
 **Date:** 2026-12-09
 **Scope:** Existing playback/microphone processing, within the authorized Rust build loop.
 
@@ -19,7 +19,7 @@ output's identity, server-authenticated child ownership, bounded buffering and
 Stop, and scoped cleanup. Application PCM must remain withheld until the exact
 route is verified. No system defaults or unrelated streams may be changed.
 
-## Options and evidence
+## Initial options and evidence
 
 | Candidate | Observed result | Remaining cost or objection |
 |---|---|---|
@@ -83,8 +83,8 @@ No cause for the port reconfiguration is asserted without an event trace.
 
 Implementation update: [serial-aware route proof and PCM admission components](2026-12-09-playback-route-proof.md)
 now pass thirteen regressions and retained graph replay. They are now used by a standalone helper whose raw-stream tests pass on both
-stacks. The running application still uses pw-cat; integration gates below stay
-open.
+stacks. The application now uses the native helper for playback. Combined older-stack
+acceptance still fails on its unchanged microphone capture; final gates stay open.
 
 Continue the native Rust process approach with explicit links. Pin node and port
 object serials, direction and channel, and validate both ends of each actual link
@@ -96,8 +96,10 @@ assertions or accepting client-controlled PID metadata.
 The helper should own its native links, be unprivileged, retain the existing
 parent-death/process-group discipline, and use bounded nonblocking raw I/O.
 The exploratory pw-link commands are not the proposed production ownership model.
-Binding safety, frame demand on older and newer APIs, EOF/partial frames,
-backpressure and cancellation all remain implementation work.
+The subsequent helper implements bounded raw input, frame demand, owned links
+and EOF/partial-frame handling. Application playback integration now passes the
+modern lifecycle suite. Older microphone capture and installed-artifact checks
+remain open; consult the integration acceptance for current evidence.
 
 Before changing the shipped transport:
 

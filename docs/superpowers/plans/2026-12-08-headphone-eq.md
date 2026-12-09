@@ -6,7 +6,7 @@
 
 **Architecture:** An owned PipeWire-Pulse pipe sink feeds a bounded stereo Rust processor, then a playback child pinned to the selected output object. Service requests use saved profile revisions; UI controls and native fixtures keep hardware Apply distinct from software processing.
 
-**Tech Stack:** Rust/std/libc, existing dsp::Equalizer, egui, PipeWire-Pulse module-pipe-sink, pw-cat, existing Python native QA.
+**Tech Stack:** Rust/std/libc, existing dsp::Equalizer, egui, PipeWire-Pulse module-pipe-sink, native Rust logilux-audio playback helper, existing Python native QA.
 
 **Spec:** docs/superpowers/specs/2026-12-08-headphone-eq-design.md. The full design's builder check produced one crash-cleanup question; next-start orphan recovery is the documented choice. Standing autonomous-work authorization covers routine implementation choices.
 
@@ -74,6 +74,7 @@ Files: src/desktop/headphones.rs, graphs.rs, shell.rs, presentation.rs, settings
 
 - [x] Add serial/channel/end-point route proofs and bounded no-read-before-ready PCM admission components. Thirteen regressions plus correct/cross-wired native graph replay pass; this is not native-helper integration. See [component acceptance](../../research/2026-12-09-playback-route-proof.md).
 - [x] Implement the standalone native playback helper and pass raw PCM/route/EOF cases on older and current private servers. [Acceptance](../../research/2026-12-09-native-playback-helper-acceptance.md); application integration remains open.
+- [x] Connect native playback to the app with versioned readiness and explicit library helper configuration; include both binaries in package/installer payloads. [Integration evidence](../../research/2026-12-09-native-playback-integration-acceptance.md); actual installed-artifact checks and older-stack microphone capture remain open.
 - [ ] Resolve the measured older transport incompatibility before release. Follow the [native transport investigation](../../research/2026-12-09-native-audio-transport-decision.md): raw stdin, authenticated child, node/port serial and channel/end-point verification, bounded lifecycle, actual older/current application tests and packaging. Passing prototype diagnostics do not close this gate.
 - [ ] Run full/headless, fmt/strict Clippy, processor + opt-in private playback integration and affected microphone regressions, native flows, packaging/Actionlint checks; update parity/progress and authored0.9.0 notes.
 - [ ] One fresh whole-branch review; regress each Important fix once, ledger explicit rulings and minor deferrals; no repeated requested review.

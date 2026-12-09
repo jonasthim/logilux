@@ -67,6 +67,23 @@ cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-ad
 scripts/validate-packages.sh dist/local-check
 ```
 
+Build both `logilux` and its sibling `logilux-audio`; the default Cargo build
+above produces both. A custom `--binary` path must also have the matching helper
+beside it. Native packages, AppDir, portable tar and AUR payloads include both
+executables. The app resolves the installed sibling directly, and playback
+requires its package-version/protocol acknowledgement before reporting Running.
+User installation also copies/removes both and rejects a missing helper before
+replacing an existing app.
+
+The native helper uses the system PipeWire client library and its matching SPA
+plugins. Native runtime dependencies include the distribution's PipeWire library;
+AppImages/tar installs require it on the target system. Do not bundle a modern
+client library against an older host's plugins. Package acceptance must execute
+`logilux-audio --version`, confirm helper removal, and check its continued
+availability in the daemon's private AppImage extraction after the client exits.
+Those checks supplement actual audio-route tests; a version response does not
+establish routing compatibility.
+
 The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop
 and graphics libraries; they are not glibc-independent bundles.

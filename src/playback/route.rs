@@ -47,6 +47,7 @@ impl OwnedRoute {
     /// for rollback. Invoke on the thread that will retain the live child.
     pub(super) fn start(
         root: &Path,
+        helper: &Path,
         selected: &str,
         gains: [f32; 10],
         deadline: Instant,
@@ -81,7 +82,7 @@ impl OwnedRoute {
             closed: false,
             cleanup_error: None,
         };
-        let result = route.initialize(setup_end, cancel);
+        let result = route.initialize(helper, setup_end, cancel);
         if let Err(error) = result {
             return match route.close(deadline) {
                 Ok(()) => Err(error),
@@ -92,32 +93,17 @@ impl OwnedRoute {
         }
         Ok(route)
     }
-    fn initialize(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+    fn initialize(&mut self, helper: &Path, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
         let mut server = Pactl;
         self.module = Some(server::load(&self.export, &mut server, deadline, cancel)?);
         let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
         self.target.require_current(&sinks)?;
         self.export_identity = Some(self.read_export(&sinks)?);
         budget(deadline, cancel)?;
-        let mut command = Command::new("pw-cat");
+        let mut command = Command::new(helper);
         command.args([
-            "--playback",
-            "--raw",
-            "--format",
-            "f32",
-            "--rate",
-            "48000",
-            "--channels",
-            "2",
-            "--channel-map",
-            "FL,FR",
-            "--latency",
-            "256",
-            "--target",
-            &self.target.serial.to_string(),
-            "--properties",
-            &self.target.stream_properties(&self.node_name).to_string(),
-            "-",
+            "playback",
+            &serde_json::json!({"target":self.target,"name":self.node_name}).to_string(),
         ]);
         self.child = Some(PlaybackChild::spawn(command, deadline, cancel)?);
         loop {
@@ -161,11 +147,12 @@ impl OwnedRoute {
     }
     pub(super) fn check(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<bool> {
         budget(deadline, cancel)?;
-        self.child
+        let ready = self
+            .child
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?
-            .ensure_live()?;
-        self.observer()?.check(deadline, cancel)
+            .is_ready()?;
+        Ok(ready && self.observer()?.check(deadline, cancel)?)
     }
     pub(super) fn sink(&self) -> &str {
         &self.export.plan.sink
@@ -280,6 +267,24 @@ mod tests {
     use super::*;
     use crate::playback::process;
     use std::{fs, os::unix::fs::PermissionsExt};
+    fn start_route(
+        root: &Path,
+        selected: &str,
+        gains: [f32; 10],
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<OwnedRoute> {
+        // Cargo unit executables live under target/{profile}/deps. Only this
+        // test adapter resolves the separately built sibling binary there.
+        let exe = std::env::current_exe().unwrap();
+        let helper = exe
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("logilux-audio");
+        OwnedRoute::start(root, &helper, selected, gains, deadline, cancel)
+    }
     #[test]
     fn legacy_export_metadata_retains_ownership_without_optional_device_string() {
         // Observed PW0.3.48/pactl15.99 export: module arguments retain the FIFO,
@@ -346,7 +351,7 @@ mod tests {
             ([0.; 10], false, Instant::now()),
         ] {
             assert!(
-                OwnedRoute::start(
+                start_route(
                     root.path(),
                     "unused",
                     gains,
@@ -382,10 +387,9 @@ mod tests {
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(runtime)
             .unwrap();
-        assert!(OwnedRoute::start(root.path(), "absent-output", [0.; 10], end(), &cancel).is_err());
+        assert!(start_route(root.path(), "absent-output", [0.; 10], end(), &cancel).is_err());
         let mut route =
-            OwnedRoute::start(root.path(), "logilux_qa_baseline", [0.; 10], end(), &cancel)
-                .unwrap();
+            start_route(root.path(), "logilux_qa_baseline", [0.; 10], end(), &cancel).unwrap();
         let observer = route.observer().unwrap();
         assert!(observer.check(end(), &cancel).unwrap());
         let sink = route.sink().to_owned();
@@ -425,7 +429,7 @@ mod tests {
             .unwrap();
         let id = std::str::from_utf8(&id).unwrap().trim();
         let mut route =
-            OwnedRoute::start(root.path(), "logilux_qa_loss", [0.; 10], end(), &cancel).unwrap();
+            start_route(root.path(), "logilux_qa_loss", [0.; 10], end(), &cancel).unwrap();
         server.call(&["unload-module", id], end(), &cancel).unwrap();
         let replacement = server
             .call(

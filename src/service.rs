@@ -43,10 +43,15 @@ pub struct Service {
     last_voice_status: crate::voice::VoiceStatus,
     playback_job: Option<crate::playback::PlaybackJob>,
     last_playback_status: crate::playback::PlaybackStatus,
+    audio_helper: PathBuf,
     shutdown_requested: bool,
 }
 impl Service {
     pub fn bind(state: &Path) -> Result<Self> {
+        Self::bind_with_audio_helper(state, crate::playback::audio_helper_path()?)
+    }
+    /// Embedded service callers supply their installed, matching audio helper.
+    pub fn bind_with_audio_helper(state: &Path, helper: impl Into<PathBuf>) -> Result<Self> {
         if state.exists() {
             let metadata = fs::symlink_metadata(state)?;
             if !metadata.is_dir()
@@ -104,6 +109,7 @@ impl Service {
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
+            audio_helper: helper.into(),
             shutdown_requested: false,
             store,
             state_dir: state.into(),
@@ -679,11 +685,12 @@ impl Service {
                         "Stop the running playback EQ first".into(),
                     ));
                 }
-                let job = match crate::playback::PlaybackJob::start(
+                let job = match crate::playback::PlaybackJob::start_with_helper(
                     &self.state_dir,
                     &sink,
                     gains,
                     owner.clone(),
+                    &self.audio_helper,
                 ) {
                     Ok(job) => job,
                     Err(error) => {

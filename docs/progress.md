@@ -1,3 +1,16 @@
+## Native playback connected to the application and package payloads
+
+PlaybackJob and the service now launch the paired Rust helper, wait for a bounded
+matching-version acknowledgement and independently verify the route before
+Running. Missing/wrong helpers roll back. Native/tar/AppDir/AUR and user installer
+payloads include both executables and use the system PipeWire library/plugins.
+Full472/headless348, Clippy/fmt, packaging4/installer3 pass. Modern playback6,
+service3, helper3 and microphone5 pass. Ubuntu22.04 now measures correct processed
+stereo and passes5/6 playback cases; its combined case still fails because the
+unchanged microphone capture rejects pw-cat --raw. This failure stays open.
+Installed artifacts, capture replacement and final review remain delivery gates.
+See [integration acceptance](research/2026-12-09-native-playback-integration-acceptance.md).
+
 ## Native Rust playback helper verified on two stacks
 
 The development helper now transfers bounded raw stereo through its own verified

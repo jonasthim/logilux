@@ -41,7 +41,11 @@ def copy(source, target, mode=0o644):
 
 
 def stage_native(root, binary, stage):
+    helper = binary.with_name('logilux-audio')
+    if not helper.is_file() or not os.access(helper, os.X_OK):
+        raise ValueError('matching executable logilux-audio must be beside the app')
     copy(binary, stage / 'usr/bin/logilux', 0o755)
+    copy(helper, stage / 'usr/bin/logilux-audio', 0o755)
     copy(root / 'packaging/60-logilux.rules', stage / 'usr/lib/udev/rules.d/60-logilux.rules')
     copy(root / 'packaging/logilux.conf', stage / 'usr/lib/modules-load.d/logilux.conf')
     docs = stage / 'usr/share/doc/logilux'
@@ -72,6 +76,7 @@ def portable_archive(root, binary, out, version):
             for member in source_tar:
                 archive.addfile(member, source_tar.extractfile(member) if member.isfile() else None)
             archive.add(binary, arcname=f'{prefix}/bin/logilux')
+            archive.add(binary.with_name('logilux-audio'), arcname=f'{prefix}/bin/logilux-audio')
             data = (f'Logilux {version}\nSource: {URL}\nCommit: ' + subprocess.check_output(
                 ['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip() +
                 '\nBuild baseline: Ubuntu 22.04 / glibc 2.35 (CI builds)\n').encode()
@@ -85,7 +90,7 @@ def portable_archive(root, binary, out, version):
 def aur_recipe(out, version, archive):
     aur = out / 'aur'
     aur.mkdir(exist_ok=True)
-    dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon libxkbcommon-x11 wayland libglvnd systemd-libs systemd kmod'.split()
+    dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon libxkbcommon-x11 wayland libglvnd systemd-libs systemd kmod libpipewire'.split()
     optional = ['libpulse: audio inventory and volume', 'pipewire: live microphone and playback EQ processing',
                 'pipewire-pulse: virtual microphone and headphone routing', 'polkit: administrator authentication for device setup repair']
     copy(ROOT / 'packaging/logilux.install', aur / 'logilux.install')
@@ -111,6 +116,7 @@ sha256sums=('{checksum}')
 package() {{
     cd "logilux-$pkgver-linux-x86_64"
     install -Dm755 bin/logilux "$pkgdir/usr/bin/logilux"
+    install -Dm755 bin/logilux-audio "$pkgdir/usr/bin/logilux-audio"
     install -Dm644 packaging/60-logilux.rules "$pkgdir/usr/lib/udev/rules.d/60-logilux.rules"
     install -Dm644 packaging/logilux.conf "$pkgdir/usr/lib/modules-load.d/logilux.conf"
     install -Dm644 packaging/logilux.desktop "$pkgdir/usr/share/applications/logilux.desktop"
@@ -147,7 +153,7 @@ Architecture: amd64
 Maintainer: Logilux contributors <logilux@users.noreply.github.com>
 Homepage: {URL}
 Installed-Size: {sum(p.stat().st_size for p in stage.rglob('*') if p.is_file()) // 1024}
-Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libxcursor1, libxi6, libxrandr2, libxcb1, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libgl1, libudev1, udev, kmod
+Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libxcursor1, libxi6, libxrandr2, libxcb1, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libgl1, libudev1, udev, kmod, libpipewire-0.3-0
 Recommends: pulseaudio-utils, pipewire-bin
 Description: Native Rust Logitech device configuration for Linux
  Independent device manager with profiles, lighting and microphone processing.
@@ -173,7 +179,7 @@ URL: {URL}
 Source0: native.tar.gz
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libX11-xcb, libxkbcommon, libxkbcommon-x11, libwayland-client.so.0()(64bit), mesa-libEGL, mesa-libGL, systemd-libs, systemd-udev, kmod
+Requires: glibc >= 2.35, libgcc, libX11, libXcursor, libXi, libXrandr, libxcb, libX11-xcb, libxkbcommon, libxkbcommon-x11, libwayland-client.so.0()(64bit), mesa-libEGL, mesa-libGL, systemd-libs, systemd-udev, kmod, pipewire-libs
 Recommends: pulseaudio-utils, pipewire-utils
 %description
 Independent Logitech device manager. Full device and DSP parity is in development.
@@ -188,6 +194,7 @@ if command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || :;
 /usr/lib/udev/rules.d/60-logilux.rules
 /usr/lib/modules-load.d/logilux.conf
 /usr/bin/logilux
+/usr/bin/logilux-audio
 /usr/share/applications/logilux.desktop
 /usr/share/icons/hicolor/scalable/apps/logilux.svg
 %license /usr/share/doc/logilux/LICENSE
@@ -211,6 +218,9 @@ def main():
     version = validate_version(ROOT, args.version)
     if not args.binary.is_file() or not os.access(args.binary, os.X_OK):
         parser.error('binary must be an executable file')
+    helper = args.binary.with_name('logilux-audio')
+    if not helper.is_file() or not os.access(helper, os.X_OK):
+        parser.error('matching executable logilux-audio must be beside the app')
     out = args.out.resolve()
     if out.exists() and any(out.iterdir()):
         parser.error('output directory must be empty; previous assets are never overwritten')

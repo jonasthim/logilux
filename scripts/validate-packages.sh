@@ -12,6 +12,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     apt-get update -qq
     apt-get install -y --no-install-recommends /packages/*.deb
     logilux --help
+    logilux-audio --version
     logilux device-access status
     test -f /usr/lib/udev/rules.d/60-logilux.rules
     test -f /usr/lib/modules-load.d/logilux.conf
@@ -31,6 +32,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test -f /usr/lib/systemd/user/logilux.service
     dpkg --remove logilux
     test ! -f /usr/bin/logilux
+    test ! -f /usr/bin/logilux-audio
     test ! -f /usr/lib/udev/rules.d/60-logilux.rules
     test ! -f /usr/lib/modules-load.d/logilux.conf
     # Inert auth cancellation only inside this disposable container, as user qa.
@@ -44,6 +46,7 @@ done
 "$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" fedora:latest bash -exc '
   dnf install -y /packages/*.rpm
   logilux --help
+  logilux-audio --version
   logilux device-access status
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
@@ -54,6 +57,7 @@ done
   rpm -V logilux
   dnf remove -y logilux
   test ! -f /usr/bin/logilux
+  test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
 '
@@ -69,6 +73,7 @@ done
   su builder -c "makepkg --nodeps --noconfirm"
   pacman -U --noconfirm ./*.pkg.tar.zst
   logilux --help
+  logilux-audio --version
   logilux device-access status
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
@@ -78,6 +83,7 @@ done
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   pacman -R --noconfirm logilux-bin
   test ! -f /usr/bin/logilux
+  test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
 '

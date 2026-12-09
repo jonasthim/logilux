@@ -36,14 +36,14 @@ fn wait_ready(child: &mut Child, errors: &std::path::Path) {
     nonblocking(&ready);
     let mut token = Vec::new();
     let end = Instant::now() + Duration::from_millis(4500);
-    while token != b"READY\n" {
+    while token != logilux::playback::HELPER_READY.as_bytes() {
         let mut bytes = [0; 32];
         match ready.read(&mut bytes) {
             Ok(n) => token.extend_from_slice(&bytes[..n]),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
             Err(e) => panic!("{e}"),
         };
-        assert!(token.len() <= 6);
+        assert!(token.len() <= logilux::playback::HELPER_READY.len());
         assert!(
             child.try_wait().unwrap().is_none(),
             "{}",
@@ -75,6 +75,24 @@ fn private_root() -> tempfile::TempDir {
     let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
     assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
     tempfile::tempdir_in(runtime).unwrap()
+}
+#[test]
+fn helper_version_does_not_connect_audio_or_create_state() {
+    let root = tempfile::tempdir().unwrap();
+    let r = Command::new(env!("CARGO_BIN_EXE_logilux-audio"))
+        .arg("--version")
+        .env("HOME", root.path())
+        .env("XDG_STATE_HOME", root.path().join("state"))
+        .env("PIPEWIRE_REMOTE", "nonexistent-logilux-qa")
+        .output()
+        .unwrap();
+    assert!(r.status.success());
+    assert_eq!(
+        String::from_utf8(r.stdout).unwrap(),
+        format!("logilux-audio {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(r.stderr.is_empty());
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
 }
 #[test]
 fn invalid_helper_arguments_fail_before_opening_audio_or_creating_state() {

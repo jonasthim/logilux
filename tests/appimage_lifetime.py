@@ -31,6 +31,10 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
         assert uid==os.geteuid() and pid!=os.getpid()
         executable=Path(os.readlink(f'/proc/{pid}/exe'))
         assert executable.is_file(), 'daemon executable extraction disappeared with parent'
+        audio_helper=executable.with_name('logilux-audio')
+        assert audio_helper.is_file() and os.access(audio_helper, os.X_OK), 'paired helper disappeared with parent extraction'
+        helper_version=subprocess.run([str(audio_helper),'--version'],capture_output=True,text=True,timeout=5,env=environment)
+        assert helper_version.returncode==0 and helper_version.stdout.startswith('logilux-audio '), helper_version.stderr
         assert not executable.is_relative_to(client_cache), 'daemon shares its parent extraction cache'
         daemon_cache=executable.parents[3]
         assert daemon_cache.parent==state and daemon_cache.name.startswith('.appimage-')

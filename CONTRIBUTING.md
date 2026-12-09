@@ -22,6 +22,12 @@ dev_state=$(mktemp -d)
 ./target/debug/logilux stop --state-dir "$dev_state"
 ```
 
+The build produces `logilux` and the matching `logilux-audio` in the same output
+directory. Keep them together when installing or moving the build. Library
+embedders can pass an explicit helper path to `PlaybackJob::start_with_helper`
+and `Service::bind_with_audio_helper`; the desktop resolves its actual executable's
+sibling, without searching PATH.
+
 Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
 
 ## Test a change
@@ -43,11 +49,10 @@ cargo test --locked --no-default-features --test playback_links --test playback_
 
 The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
-These guards are integrated into the standalone native helper, but the application
-still uses pw-cat. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
+These guards are integrated into the native helper used by application playback. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
 
 For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
-`pw-cat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
+`pw-cat`, `pacat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
 monitors disabled, rather than your desktop's audio session:
 
 ```sh

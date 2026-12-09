@@ -6,6 +6,16 @@ clients, server and session manager support the live processing path. The curren
 older-stack transport failure remains open; no release or1.0 claim follows from
 these checks.
 
+## Subsequent native integration
+
+The [native playback integration](2026-12-09-native-playback-integration-acceptance.md)
+now passes modern playback6/service3/helper3/microphone5 cases. On the older stack,
+playback measures correct stereo and5/6 playback cases pass, alongside service3
+and helper3. The combined PCM case still fails: unchanged microphone capture
+rejects pw-cat --raw and processes zero microphone frames. Earlier sections below
+retain the investigation chronology. Complete older-stack audio acceptance and
+installed-artifact checks remain open.
+
 ## Current host
 
 PipeWire1.6.12, WirePlumber0.5.19 and linked libpulse17.0.0 pass the six private
@@ -99,13 +109,14 @@ failure, and a baseline-built low-level Rust prototype. The latter passes older
 explicit-link/generated-stereo feasibility, target loss and same-name replacement.
 Current-stack testing also exposed a stale numeric-port/channel mapping race;
 one passing diagnostic run without a transport correction does not resolve it.
-No production transport has been replaced, and the application gate below
-remains intentionally failing on the older stack.
+At this exploratory stage no application transport had been replaced. The
+subsequent integration above replaces playback; microphone capture remains the
+observed failure in the combined older-stack gate.
 
 The subsequent [route-proof/PCM components](2026-12-09-playback-route-proof.md)
 reject stale channel identities and withhold reads before readiness. Their
-thirteen regressions and recorded-graph replay pass; native-helper/application
-integration is still required. They do not close the gate below.
+thirteen regressions and recorded-graph replay passed before helper/application
+integration. They alone did not close the combined gate below.
 
 ## Reproduce the older-stack gate
 
@@ -131,6 +142,7 @@ podman --storage-driver=vfs run --rm --network=none \
   -- --ignored --test-threads=1 --nocapture
 ```
 
-The final command is intentionally the known failing compatibility gate. Do not
+The final command remains the known failing combined compatibility gate; it now
+passes playback measurements and fails microphone frames. Do not
 add device mounts, use the host runtime, weaken ownership assertions or mark
 audio compatibility complete based only on package installation.

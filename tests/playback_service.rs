@@ -28,7 +28,9 @@ impl RunningService {
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .unwrap();
-        let server = Service::bind(state.path()).unwrap();
+        let server =
+            Service::bind_with_audio_helper(state.path(), env!("CARGO_BIN_EXE_logilux-audio"))
+                .unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let worker = std::thread::spawn(move || server.run_until(flag).unwrap());

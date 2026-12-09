@@ -101,6 +101,8 @@ pub(super) struct PlaybackChild {
     pub(super) writer: std::process::ChildStdin,
     errors: std::process::ChildStderr,
     diagnostics: Vec<u8>,
+    readiness: std::process::ChildStdout,
+    acknowledgement: Vec<u8>,
 }
 impl PlaybackChild {
     /// Spawn on the long-lived worker thread: Linux PDEATHSIG follows the
@@ -113,20 +115,24 @@ impl PlaybackChild {
         check(deadline, cancel)?;
         command
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         configure(&mut command);
         let mut process = Owned(Some(command.spawn()?));
         let child = process.0.as_mut().unwrap();
         let writer = child.stdin.take().unwrap();
         let errors = child.stderr.take().unwrap();
+        let readiness = child.stdout.take().unwrap();
         nonblocking(&writer)?;
         nonblocking(&errors)?;
+        nonblocking(&readiness)?;
         Ok(Self {
             process,
             writer,
             errors,
             diagnostics: Vec::new(),
+            readiness,
+            acknowledgement: Vec::new(),
         })
     }
     pub(super) fn pid(&self) -> u32 {
@@ -140,7 +146,23 @@ impl PlaybackChild {
                 String::from_utf8_lossy(&self.diagnostics).trim()
             )));
         }
+        let expected = super::HELPER_READY.as_bytes();
+        let eof = read(
+            &mut self.readiness,
+            &mut self.acknowledgement,
+            expected.len(),
+        )?;
+        if !expected.starts_with(&self.acknowledgement) || eof && self.acknowledgement != expected {
+            return Err(Error::Protocol(
+                "Playback helper acknowledgement is invalid; reinstall the matching app and helper"
+                    .into(),
+            ));
+        }
         Ok(())
+    }
+    pub(super) fn is_ready(&mut self) -> Result<bool> {
+        self.ensure_live()?;
+        Ok(self.acknowledgement == super::HELPER_READY.as_bytes())
     }
     pub(super) fn stop(&mut self) -> Result<()> {
         if self.process.0.is_some() {
@@ -201,6 +223,55 @@ mod tests {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", body]);
         command
+    }
+    #[test]
+    fn helper_readiness_waits_for_a_complete_matching_live_acknowledgement() {
+        let mut child = PlaybackChild::spawn(
+            script(&format!(
+                "printf REA; sleep 0.1; printf '{}'; exec sleep 60",
+                &super::super::HELPER_READY[3..]
+            )),
+            Instant::now() + Duration::from_secs(1),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!child.is_ready().unwrap());
+        let end = Instant::now() + Duration::from_secs(1);
+        while !child.is_ready().unwrap() {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        child.stop().unwrap();
+        assert!(child.is_ready().is_err());
+    }
+    #[test]
+    fn helper_readiness_rejects_mismatch_truncation_flood_and_exited_child() {
+        for body in [
+            "printf 'READY 0.0.0 1\n'; exec sleep 60".to_string(),
+            format!(
+                "printf 'READY {} 2\n'; exec sleep 60",
+                env!("CARGO_PKG_VERSION")
+            ),
+            "printf REA; exec 1>&-; exec sleep 60".to_string(),
+            "head -c 8192 /dev/zero; exec sleep 60".to_string(),
+            format!("printf '{}'; exit 0", super::super::HELPER_READY),
+        ] {
+            let mut child = PlaybackChild::spawn(
+                script(&body),
+                Instant::now() + Duration::from_secs(1),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            let end = Instant::now() + Duration::from_secs(1);
+            loop {
+                if child.is_ready().is_err() {
+                    break;
+                }
+                assert!(Instant::now() < end, "accepted {body}");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            child.stop().unwrap();
+        }
     }
     #[test]
     fn bounded_command_returns_actual_output_and_rejects_failure_or_flood() {
@@ -336,7 +407,10 @@ mod tests {
         use std::io::Write;
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("received");
-        let mut command = script("exec cat > \"$1\"");
+        let mut command = script(&format!(
+            "printf '{}'; exec cat > \"$1\"",
+            super::super::HELPER_READY
+        ));
         command.arg("owned-test").arg(&path);
         let mut child = PlaybackChild::spawn(
             command,

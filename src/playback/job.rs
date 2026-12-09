@@ -183,6 +183,7 @@ fn run_loop(
 // Keep teardown on the worker, including when a start caller disappears.
 struct Start {
     root: std::path::PathBuf,
+    helper: std::path::PathBuf,
     selected: String,
     gains: [f32; 10],
     owner: PlaybackOwner,
@@ -196,6 +197,7 @@ fn worker(
 ) {
     let Start {
         root,
+        helper,
         selected,
         gains,
         owner,
@@ -203,6 +205,7 @@ fn worker(
     } = start;
     let route = OwnedRoute::start(
         &root,
+        &helper,
         &selected,
         gains,
         // Keep100ms of the public5s Start bound for readiness/error delivery
@@ -302,6 +305,17 @@ impl PlaybackJob {
         gains: [f32; 10],
         owner: PlaybackOwner,
     ) -> Result<Self> {
+        Self::start_with_helper(root, selected, gains, owner, &super::audio_helper_path()?)
+    }
+    /// Library embedders provide the matching helper explicitly. Desktop builds
+    /// use `start`, resolving the sibling installed executable without PATH.
+    pub fn start_with_helper(
+        root: &Path,
+        selected: &str,
+        gains: [f32; 10],
+        owner: PlaybackOwner,
+        helper: &Path,
+    ) -> Result<Self> {
         if owner.revision == 0
             || owner.device_id.is_empty()
             || owner.device_id.len() > 1024
@@ -324,6 +338,7 @@ impl PlaybackJob {
         let (updates, commands) = mpsc::sync_channel(1);
         let (ready, receive) = mpsc::sync_channel(0);
         let state = root.to_owned();
+        let helper = helper.to_owned();
         let selected = selected.to_owned();
         let status = shared.clone();
         let worker = std::thread::Builder::new()
@@ -332,6 +347,7 @@ impl PlaybackJob {
                 worker(
                     Start {
                         root: state,
+                        helper,
                         selected,
                         gains,
                         owner,

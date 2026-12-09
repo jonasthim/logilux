@@ -25,6 +25,10 @@ struct Spec {
 }
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["--version"] {
+        println!("logilux-audio {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let usage = || {
         Error::Protocol(
             "Usage: logilux-audio playback SPEC_JSON (internal raw F32LE stereo helper)".into(),
@@ -109,7 +113,8 @@ pub fn run() -> Result<()> {
                                 .as_mut()
                                 .ok_or_else(|| Error::Protocol("Native PCM gate is absent".into()))?
                                 .observe(&dump)?;
-                            std::io::stdout().write_all(b"READY\n")?;
+                            std::io::stdout()
+                                .write_all(logilux::playback::HELPER_READY.as_bytes())?;
                             native.state_mut().announced = true;
                         }
                     }

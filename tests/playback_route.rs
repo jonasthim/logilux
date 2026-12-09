@@ -60,6 +60,19 @@ fn owner() -> PlaybackOwner {
         revision: 1,
     }
 }
+fn helper_path() -> std::path::PathBuf {
+    std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_logilux-audio").into())
+}
+fn start_job(
+    root: &Path,
+    selected: &str,
+    gains: [f32; 10],
+    owner: PlaybackOwner,
+) -> logilux::error::Result<PlaybackJob> {
+    PlaybackJob::start_with_helper(root, selected, gains, owner, &helper_path())
+}
 fn state(root: &Path, name: &str) -> std::path::PathBuf {
     let path = root.join(name);
     fs::create_dir(&path).unwrap();
@@ -130,15 +143,11 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
     )
     .unwrap();
     let mic_output = mic.status().output;
-    let mut job = PlaybackJob::start(&playback, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
+    let mut job = start_job(&playback, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
     let output = job.status().output;
     let sinks: Vec<serde_json::Value> =
         serde_json::from_slice(&pactl(&["--format=json", "list", "sinks"])).unwrap();
     let exported = sinks.iter().find(|row| row["name"] == output).unwrap();
-    let serial = exported["properties"]["object.serial"]
-        .as_str()
-        .unwrap()
-        .to_owned();
     let export_index = exported["index"].clone();
     let captured = root.path().join("consumer.f32");
     let file = fs::File::create(&captured).unwrap();
@@ -168,8 +177,30 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
         })
         .collect();
     fs::write(&tone, bytes).unwrap();
-    let producer=Command::new("pw-cat").args(["--playback","--raw","--format","f32","--rate","48000","--channels","2","--latency","256","--target",&serial,"--properties","{\"node.dont-fallback\":true,\"node.dont-reconnect\":true,\"node.dont-move\":true,\"node.follow-default-target\":false}"])
-        .arg(&tone).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    // Pulse raw input works on the oldest accepted client version. This is
+    // only the synthetic producer; the app's transport remains native/PID-proven.
+    let producer = Command::new("pacat")
+        .args([
+            "--playback",
+            "--raw",
+            "--format=float32le",
+            "--rate=48000",
+            "--channels=2",
+            "--channel-map=front-left,front-right",
+            "--latency-msec=10",
+            "--property=node.dont-fallback=true",
+            "--property=node.dont-reconnect=true",
+            "--property=node.dont-move=true",
+            "--property=node.follow-default-target=false",
+            "--device",
+            &output,
+        ])
+        .arg(&tone)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     children.0.push(producer);
     wait_audio(&captured, 0, 0.08, 0.08, &job);
     let start = length(&captured);
@@ -198,10 +229,21 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
             .any(|source| source.name == mic_output)
     );
     assert!(mic.status().frames > 0, "{:?}", mic.status());
+    let owned_child = child_pid(&output);
     let before = Instant::now();
     let stopped = job.stop();
     assert!(before.elapsed() < Duration::from_secs(1));
     assert!(stopped.error.is_none(), "{stopped:?}");
+    assert!(
+        !Path::new(&format!("/proc/{owned_child}")).exists(),
+        "playback helper survived Stop"
+    );
+    let remaining: Vec<serde_json::Value> =
+        serde_json::from_slice(&pactl(&["--format=json", "list", "sink-inputs"])).unwrap();
+    assert!(
+        remaining.is_empty(),
+        "synthetic producer fell back after export removal: {remaining:?}"
+    );
     let start = length(&captured);
     let end = Instant::now() + Duration::from_secs(2);
     while length(&captured) < start + 48000 * 8 / 2 {
@@ -261,7 +303,7 @@ fn target_replacement_stops_job_without_falling_back_to_an_alternate() {
         "channels=2",
         "sink_properties=priority.session=0",
     ]);
-    let mut job = PlaybackJob::start(root.path(), "logilux_qa_target", [0.; 10], owner()).unwrap();
+    let mut job = start_job(root.path(), "logilux_qa_target", [0.; 10], owner()).unwrap();
     let output = job.status().output;
     pactl(&[
         "unload-module",
@@ -366,8 +408,7 @@ fn child_pid(output: &str) -> u32 {
 #[ignore = "requires tests/private_audio.py; pauses only its owned Pulse process"]
 fn blocked_audio_server_keeps_recovery_records_without_delaying_worker_stop() {
     let root = private_root();
-    let mut job =
-        PlaybackJob::start(root.path(), "logilux_qa_baseline", [0.; 10], owner()).unwrap();
+    let mut job = start_job(root.path(), "logilux_qa_baseline", [0.; 10], owner()).unwrap();
     let output = job.status().output;
     let child = child_pid(&output);
     let pause = PausedPulse::new();
@@ -412,7 +453,7 @@ fn startup_faults_share_one_deadline_and_preserve_unconfirmed_cleanup() {
         let root = std::path::PathBuf::from(std::env::var("LOGILUX_FAULT_STATE").unwrap());
         assert!(root.starts_with(std::env::var("XDG_RUNTIME_DIR").unwrap()));
         let start = Instant::now();
-        let result = PlaybackJob::start(&root, "logilux_qa_baseline", [0.; 10], owner());
+        let result = start_job(&root, "logilux_qa_baseline", [0.; 10], owner());
         let receipt = serde_json::json!({"mode":mode,"elapsed":start.elapsed().as_secs_f64(),"success":result.is_ok(),"error":result.err().map(|error|error.to_string()),"records":fs::read_dir(&root).unwrap().filter(|entry|entry.as_ref().unwrap().path().extension().is_some_and(|ext|ext=="owner")).count()});
         fs::write(
             std::env::var("LOGILUX_FAULT_RECEIPT").unwrap(),
@@ -431,6 +472,8 @@ fn startup_faults_share_one_deadline_and_preserve_unconfirmed_cleanup() {
         "lost-ack",
         "stalled-load",
         "stalled-child",
+        "missing-helper",
+        "mismatched-helper",
         "stalled-cleanup",
     ] {
         if std::env::var("LOGILUX_QA_START_ONLY").is_ok_and(|only| only != mode) {
@@ -459,12 +502,17 @@ exec "$LOGILUX_REAL_PACTL" "$@"
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-        if mode == "stalled-child" {
-            let script = bin.join("pw-cat");
-            fs::write(&script, "#!/bin/sh\nexec /bin/sleep 60\n").unwrap();
+        if mode == "stalled-child" || mode == "mismatched-helper" {
+            let script = bin.join("logilux-audio");
+            let body = if mode == "mismatched-helper" {
+                "#!/bin/sh\nprintf 'READY 0.0.0 1\n'\nexec /bin/sleep 60\n"
+            } else {
+                "#!/bin/sh\nexec /bin/sleep 60\n"
+            };
+            fs::write(&script, body).unwrap();
             fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let mut path = vec![bin];
+        let mut path = vec![bin.clone()];
         path.extend(std::env::split_paths(&original));
         let receipt = directory.join("receipt.json");
         let log = fs::File::create(directory.join("child.log")).unwrap();
@@ -478,6 +526,17 @@ exec "$LOGILUX_REAL_PACTL" "$@"
             .env("PATH", std::env::join_paths(path).unwrap())
             .env("LOGILUX_REAL_PACTL", &real)
             .env("LOGILUX_PLAYBACK_START_FAULT", mode)
+            .env(
+                "LOGILUX_QA_PLAYBACK_HELPER",
+                if matches!(
+                    mode,
+                    "stalled-child" | "mismatched-helper" | "missing-helper"
+                ) {
+                    bin.join("logilux-audio")
+                } else {
+                    helper_path()
+                },
+            )
             .env("LOGILUX_FAULT_STATE", &owned)
             .env("LOGILUX_FAULT_RECEIPT", &receipt)
             .stdin(Stdio::null())
@@ -531,7 +590,7 @@ fn process_crash_stops_playback_and_next_start_recovers_only_its_state() {
         let _private = private_root();
         let root = std::path::PathBuf::from(root);
         assert!(root.starts_with(std::env::var("XDG_RUNTIME_DIR").unwrap()));
-        let job = PlaybackJob::start(&root, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
+        let job = start_job(&root, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
         let output = job.status().output;
         let receipt = serde_json::json!({"pid":child_pid(&output),"output":output});
         let ready = std::path::PathBuf::from(std::env::var("LOGILUX_CRASH_READY").unwrap());
@@ -545,7 +604,7 @@ fn process_crash_stops_playback_and_next_start_recovers_only_its_state() {
     let root = private_root();
     let crashed = state(root.path(), "crashed");
     let other = state(root.path(), "other");
-    let mut other = PlaybackJob::start(&other, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
+    let mut other = start_job(&other, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
     let other_output = other.status().output;
     let ready = root.path().join("ready.json");
     let log = root.path().join("helper.log");
@@ -639,8 +698,7 @@ fn process_crash_stops_playback_and_next_start_recovers_only_its_state() {
 #[ignore = "requires tests/private_audio.py; pauses only this job's playback child"]
 fn blocked_playback_child_is_reaped_without_stranding_export() {
     let root = private_root();
-    let mut job =
-        PlaybackJob::start(root.path(), "logilux_qa_baseline", [0.; 10], owner()).unwrap();
+    let mut job = start_job(root.path(), "logilux_qa_baseline", [0.; 10], owner()).unwrap();
     let output = job.status().output;
     let child = child_pid(&output);
     let status = fs::read_to_string(format!("/proc/{child}/stat")).unwrap();
@@ -656,7 +714,7 @@ fn blocked_playback_child_is_reaped_without_stranding_export() {
     assert_eq!(parent, std::process::id());
     assert_eq!(
         fs::read_link(format!("/proc/{child}/exe")).unwrap(),
-        fs::canonicalize("/usr/bin/pw-cat").unwrap()
+        fs::canonicalize(helper_path()).unwrap()
     );
     let argv = fs::read(format!("/proc/{child}/cmdline")).unwrap();
     assert!(
@@ -664,26 +722,19 @@ fn blocked_playback_child_is_reaped_without_stranding_export() {
             .any(|bytes| bytes == output.as_bytes())
     );
     assert_eq!(unsafe { libc::kill(child as i32, libc::SIGSTOP) }, 0);
-    let sinks: Vec<serde_json::Value> =
-        serde_json::from_slice(&pactl(&["--format=json", "list", "sinks"])).unwrap();
-    let serial =
-        sinks.iter().find(|row| row["name"] == output).unwrap()["properties"]["object.serial"]
-            .as_str()
-            .unwrap();
-    let producer = Command::new("pw-cat")
+    let producer = Command::new("pacat")
         .args([
             "--playback",
             "--raw",
-            "--format",
-            "f32",
-            "--rate",
-            "48000",
-            "--channels",
-            "2",
-            "--target",
-            serial,
-            "--properties",
-            "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true}",
+            "--format=float32le",
+            "--rate=48000",
+            "--channels=2",
+            "--property=node.dont-fallback=true",
+            "--property=node.dont-reconnect=true",
+            "--property=node.dont-move=true",
+            "--property=node.follow-default-target=false",
+            "--device",
+            &output,
             "/dev/zero",
         ])
         .stdin(Stdio::null())
