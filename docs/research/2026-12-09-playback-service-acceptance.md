@@ -89,3 +89,25 @@ Synthetic upgrade screenshots are refreshed under docs/images/v0.9.0.
 These checks complete the saved-revision service increment. The desktop currently
 only accepts the new status type into its snapshot cache; Headphones controls
 are the next planned step, and integrated review/release gates remain pending.
+
+## Failed-start status and explicit recovery
+
+During desktop integration, an actual service regression showed an absent-output
+Start returned an error while Snapshot still reported Stopped. A second private
+daemon test used child-only tool wrappers to create an actual module-pipe-sink,
+corrupt its acknowledgement and block unload. The real owner marker and FIFO
+remained, but status again reported Stopped. This also prevented the no-job Stop
+branch from retrying orphan recovery. The initial resource assertion was corrected
+to count playback files only, since the simultaneously running microphone owns
+its own FIFO; both final RED runs failed on the intended status assertion.
+
+The Start handler now retains Failed, attempted saved owner/gains and error after
+the backend returns an error. Busy/revision guards still return before changing
+an existing route. After the fault is removed, explicit Stop recovers the export
+and its files; the microphone output stays present. All three private native
+service cases pass together in6.59s. Evidence is under
+target/private-playback-start-status-green/tests.log; RED runs are under
+target/private-playback-start-status-red and
+target/private-playback-cleanup-status-red-2. No host audio device or installed
+service was changed. This does not establish physical acceptance or all server
+failure modes.

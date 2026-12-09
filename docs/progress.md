@@ -1,3 +1,14 @@
+## Failed playback startup remains recoverable
+
+A failed Start previously left the service's cached playback status at Stopped,
+including when an owned export still awaited confirmed cleanup. Two regressions
+reproduced that misleading status before the handler changed. The service now
+retains the failed owner, saved gains and error, allowing explicit Stop to retry
+recovery. A private daemon test creates a real export, loses its load reply,
+blocks unload, then restores control access and verifies Stop removes only the
+playback resources while the microphone remains running. All three native
+playback service cases pass. Headphones desktop implementation remains in progress.
+
 ## Playback saved-revision service connected
 
 The 0.9.0 / IPC9 candidate now starts and updates EQ from the exact saved profile

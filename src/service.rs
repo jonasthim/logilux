@@ -679,8 +679,27 @@ impl Service {
                         "Stop the running playback EQ first".into(),
                     ));
                 }
-                let job =
-                    crate::playback::PlaybackJob::start(&self.state_dir, &sink, gains, owner)?;
+                let job = match crate::playback::PlaybackJob::start(
+                    &self.state_dir,
+                    &sink,
+                    gains,
+                    owner.clone(),
+                ) {
+                    Ok(job) => job,
+                    Err(error) => {
+                        // A failed start can leave an export awaiting confirmed
+                        // cleanup. Keep the error visible and allow explicit
+                        // Stop to retry recovery even though no job was returned.
+                        self.last_playback_status = crate::playback::PlaybackStatus {
+                            phase: "Failed".into(),
+                            owner: Some(owner),
+                            gains,
+                            error: Some(error.to_string()),
+                            ..Default::default()
+                        };
+                        return Err(error);
+                    }
+                };
                 self.last_playback_status = job.status();
                 self.playback_job = Some(job);
                 return Ok(Response::Playback(self.last_playback_status.clone()));

@@ -25,6 +25,8 @@ Playback EQ is being connected to Headphones. Its backend and saved-revision
 service pass [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
 and [service checks](docs/research/2026-12-09-playback-service-acceptance.md).
 Desktop controls are not yet available.
+Failed starts remain visible in service status; explicit Stop retries any
+unconfirmed export cleanup while preserving microphone processing.
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 

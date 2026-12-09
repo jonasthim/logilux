@@ -227,6 +227,15 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
     assert_eq!(snapshot(&client).playback.output, retry);
     playback(client.request(Request::StopPlaybackEq).unwrap());
     assert!(start(&client, &b, "default-flat", "absent-sink").is_err());
+    let failed = snapshot(&client);
+    assert_eq!(failed.playback.phase, "Failed");
+    assert!(failed.playback.error.is_some());
+    assert_eq!(failed.playback.owner.as_ref().unwrap().profile_id, b.id);
+    assert_eq!(failed.playback.owner.as_ref().unwrap().revision, b.revision);
+    assert_eq!(failed.voice.output, mic);
+    let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(stopped.phase, "Stopped");
+    assert!(stopped.error.is_none());
     let restarted = playback(start(&client, &b, "default-flat", "logilux_qa_baseline").unwrap());
     assert_eq!(restarted.phase, "Running");
     assert_ne!(restarted.output, retry);
@@ -300,6 +309,113 @@ impl Drop for Daemon {
         let _ = self.child.wait();
         let _ = logilux::playback::recover_orphans(&self.state);
     }
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; fault tools affect only the owned daemon"]
+fn failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microphone() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let state = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let bin = state.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let fault = state.path().join("fault-active");
+    fs::write(&fault, []).unwrap();
+    let original = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&original)
+        .map(|path| path.join("pactl"))
+        .find(|path| path.is_file())
+        .unwrap();
+    let wrapper = bin.join("pactl");
+    fs::write(
+        &wrapper,
+        r#"#!/bin/sh
+if [ -e "$LOGILUX_FAULT_ACTIVE" ]; then
+  if [ "$1" = load-module ] && [ "$2" = module-pipe-sink ]; then
+    "$LOGILUX_REAL_PACTL" "$@" || exit
+    printf 'invalid-ack\n'; exit 0
+  fi
+  if [ "$1" = unload-module ]; then
+    sleep 60; exit 0
+  fi
+fi
+exec "$LOGILUX_REAL_PACTL" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut path = vec![bin];
+    path.extend(std::env::split_paths(&original));
+    let child = std::process::Command::new(env!("CARGO_BIN_EXE_logilux"))
+        .args(["daemon", "--state-dir"])
+        .arg(state.path())
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .env("LOGILUX_REAL_PACTL", real)
+        .env("LOGILUX_FAULT_ACTIVE", &fault)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut daemon = Daemon {
+        child,
+        state: state.path().into(),
+    };
+    let client = Client::new(state.path());
+    daemon.ready(&client);
+    let mut profile = Profile::new("Retry cleanup").unwrap();
+    profile
+        .devices
+        .insert("headset".into(), DeviceSettings::default());
+    let profile = save(&client, profile);
+    client
+        .request(Request::StartMicrophone {
+            source: "logilux_qa_baseline.monitor".into(),
+            profile_id: profile.id,
+            device_id: "headset".into(),
+        })
+        .unwrap();
+    let mic = snapshot(&client).voice.output;
+    assert!(start(&client, &profile, "headset", "logilux_qa_baseline").is_err());
+    let leftovers = || {
+        fs::read_dir(state.path())
+            .unwrap()
+            .filter(|entry| {
+                let path = entry.as_ref().unwrap().path();
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("playback-")
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext == "owner" || ext == "fifo")
+            })
+            .count()
+    };
+    assert_eq!(
+        leftovers(),
+        2,
+        "unconfirmed cleanup must retain its owner and FIFO"
+    );
+    let failed = snapshot(&client);
+    assert_eq!(failed.playback.phase, "Failed");
+    assert!(failed.playback.error.is_some());
+    assert_eq!(failed.voice.output, mic);
+    fs::remove_file(fault).unwrap();
+    let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(stopped.phase, "Stopped");
+    assert!(stopped.error.is_none());
+    assert_eq!(leftovers(), 0, "Stop must retry failed-start cleanup");
+    assert!(
+        !logilux::audio::sinks()
+            .unwrap()
+            .iter()
+            .any(|sink| sink.name.starts_with("logilux_headphones_"))
+    );
+    assert_eq!(snapshot(&client).voice.output, mic);
+    client.request(Request::StopMicrophone).unwrap();
 }
 #[test]
 #[ignore = "requires tests/private_audio.py; kills only an owned daemon"]
