@@ -28,7 +28,7 @@
 - Real graph dragging at both window sizes must alter exactly the intended saved gains and preserve numeric/keyboard editing.
 - A virtual playback export must not become its own target, remove another state instance's module, alter a microphone job or touch real audio defaults during QA.
 
-## Task1: Bounded stereo processor
+## Task 1: Bounded stereo processor
 
 Files: src/lib.rs, new src/playback.rs, src/playback/processor.rs, tests/playback_processor.rs.
 
@@ -38,7 +38,7 @@ Interfaces: StereoEqStream::new(gains:[f32;10])->Result<Self>; process_pcm(&mut 
 - [x] Implement the byte adapter and smooth/coalesced gain updates; do not change existing microphone DSP behavior.
 - [x] Run targeted tests GREEN, fmt/headless checks; document the processor evidence and commit.
 
-## Task2: Owned output route and synthetic graph
+## Task 2: Owned output route and synthetic graph
 
 Files: new src/playback/route.rs, src/playback/target.rs, tests/playback_route.rs and tests/support/pipewire.rs; src/audio.rs only for bounded/cancellable pactl helpers if needed.
 
@@ -50,17 +50,17 @@ Interfaces: PlaybackOwner{profile_id:Uuid,device_id:String,revision:u64}; Playba
 - [ ] Observe actual generated stereo tone at owned output monitors, Flat and gain changes, stable export through Update, target removal with an alternate owned sink (no fallback), Stop/crash/orphan cleanup and unchanged real defaults. Record exact server versions; no physical acceptance claim.
 - [ ] Run targeted/headless checks GREEN, update evidence/docs and commit.
 
-## Task3: Saved-revision service contract
+## Task 3: Saved-revision service contract
 
 Files: src/protocol.rs, src/service.rs, src/client.rs as needed, service tests and all private IPC fixtures. Bump Cargo.toml/lock0.9.0 and IPC9 together; schema5 unchanged.
 
 Interfaces: Snapshot.playback; StartPlaybackEq{sink,profile_id,device_id,expected_revision}; UpdatePlaybackEq{profile_id,device_id,expected_revision}; StopPlaybackEq. Controller fetches saved eq, default Flat when the saved device entry is absent; revision mismatch fails before route mutation. Update requires the running owner; another owner/target requires Stop first.
 
 - [ ] Reproduce stale revision, deleted owner, different-owner update, independent mic job and failed Start/Update recovery in service tests before implementation.
-- [ ] Add explicit handlers, startup orphan recovery and profile-deletion cleanup; no automatic start or replacement on profile selection. Snapshot reports the acknowledged running revision, never merely the submitted one.
+- [ ] Add explicit handlers, startup orphan recovery and profile-deletion cleanup; no automatic start or replacement on profile selection. Snapshot reports the acknowledged running revision, never merely the submitted one. Use a typed Playback response for Start/Update/Stop acknowledgements so unrelated inventory work does not consume their reply budget. Include playback activity in bootstrap service inspection and atomic idle shutdown.
 - [ ] Update fixtures/version contracts together after completed0.8.4 acceptance. Run full/headless/voice regression checks, document and commit.
 
-## Task4: Headphones interaction and setup
+## Task 4: Headphones interaction and setup
 
 Files: src/desktop/headphones.rs, graphs.rs, shell.rs, presentation.rs, settings.rs, mod.rs and focused new playback UI helper/tests. Centralize the existing three software EQ presets for both entry points.
 
@@ -70,7 +70,7 @@ Files: src/desktop/headphones.rs, graphs.rs, shell.rs, presentation.rs, settings
 - [ ] Document KDE virtual-device visibility and app backend enumeration. Remove unused duplicate live_camera/live_headset caches if still unreferenced; no implementation-mirroring tests for that cleanup.
 - [ ] Pass X11/Wayland native flows, meaningful profile/RPC assertions, refresh synthetic screenshots and docs, commit.
 
-## Task5: Integrated delivery
+## Task 5: Integrated delivery
 
 - [ ] Run full/headless, fmt/strict Clippy, processor + opt-in private playback integration and affected microphone regressions, native flows, packaging/Actionlint checks; update parity/progress and authored0.9.0 notes.
 - [ ] One fresh whole-branch review; regress each Important fix once, ledger explicit rulings and minor deferrals; no repeated requested review.

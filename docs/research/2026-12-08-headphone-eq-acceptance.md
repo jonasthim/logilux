@@ -234,9 +234,10 @@ symlink; they were not product fixes. Test receipts confirm unchanged private
 defaults and no hardware devices. `parec` captures only the private null sink.
 
 The current source passes 426 full / 314 headless tests, strict Clippy and fmt.
-The five-case native suite and caller-thread lifetime check passed in a fresh
-private graph; the added blocked-child case also passed on its own. The service
-and desktop work continue in the same feature branch; no release or user-facing control is claimed yet.
+All six native lifecycle cases also pass together in one fresh private graph,
+and the separate caller-thread lifetime check passes. The committed backend
+passes the Task2 full-suite completion gate. Service and desktop work continue
+in the same feature branch; no release or user-facing control is claimed yet.
 
 ## Existing onboard mismatch
 
