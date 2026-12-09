@@ -45,3 +45,11 @@ synthetic verification; physical hardware writes, camera/audio capture, vendor
 equivalence and the separate serial I/O/microphone Stop-latency audit are not
 established here. Apply revision confirmation and unsupported-field coverage are
 also separate audit items. No IPC/schema change or migration was introduced.
+
+Delivery: PR10 merged0e19c4a; final full pushCI48102033310 and package/install-remove
+CI48102051458 passed. The redundant PR Rust run was cancelled after verifying its
+merge tree exactly matched the tested source tree; no failed test was bypassed.
+Release48104997249 published0.8.2. All9 downloaded assets passed manifest and GitHub
+digests/sizes, tag/source/archive/AUR/notes verification. Downloaded AppImage
+help and native41 read-recovery flows passed on X11 and private Weston Wayland,
+with six reads and zero writes/capture. Local and remote feature branches deleted.

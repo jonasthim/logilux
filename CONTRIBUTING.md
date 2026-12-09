@@ -8,7 +8,7 @@ Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the sys
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libudev-dev libgl-dev libwayland-dev \
+sudo apt-get install build-essential pkg-config libudev-dev libpipewire-0.3-dev libclang-dev libgl-dev libwayland-dev \
   libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --locked --all-features
@@ -21,6 +21,12 @@ dev_state=$(mktemp -d)
 ./target/debug/logilux gui --state-dir "$dev_state"
 ./target/debug/logilux stop --state-dir "$dev_state"
 ```
+
+The build produces `logilux` and the matching `logilux-audio` in the same output
+directory. Keep them together when installing or moving the build. Library
+embedders can pass an explicit helper path to `PlaybackJob::start_with_helper`, `VoiceJob::start_with_helper`
+and `Service::bind_with_audio_helper`; the desktop resolves its actual executable's
+sibling, without searching PATH.
 
 Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
 
@@ -35,11 +41,81 @@ cargo test --locked --all-features
 cargo test --release --locked --test highpass --test native_limiter
 ```
 
-If you change microphone routing, you can exercise it locally in a PipeWire session with `pw-cat`, `pactl` and the PulseAudio compatibility server. These opt-in tests run sequentially, create temporary virtual audio devices and use generated PCM.
+Native transport route/PCM components can be checked without an audio server:
 
 ```sh
-cargo test --locked --test voice_route -- --ignored --test-threads=1
+cargo test --locked --no-default-features --test playback_links --test playback_pcm_gate --test capture_route_proof
 ```
+
+The [capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
+checks incoming ownership and bounded mono PCM. The
+[native source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
+adds independent producer admission and a bounded current-audio queue. VoiceJob
+now uses both helpers; [application acceptance](docs/research/2026-12-09-native-voice-source-integration-acceptance.md)
+covers both audio stacks, stable Restart, helper failures and exact legacy
+recovery. Pure components can also be checked with:
+
+```sh
+cargo test --locked --no-default-features --lib source::tests
+cargo test --locked --no-default-features --lib voice::
+```
+
+The recorded-graph replay is opt-in and needs a supplied private generated-tone
+capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
+These guards are integrated into the native helper used by application playback. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
+
+For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
+`pacat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
+monitors disabled, rather than your desktop's audio session:
+
+```sh
+python3 tests/private_audio.py --out target/private-native-capture -- cargo test --locked --no-default-features --test native_capture_helper -- --ignored --test-threads=1 --nocapture
+python3 tests/private_audio.py --out target/private-native-source -- cargo test --locked --no-default-features --test native_source_helper -- --ignored --test-threads=1 --nocapture
+python3 tests/private_audio.py --out target/private-native-helper -- cargo test --locked --no-default-features --test native_playback_helper -- --ignored --test-threads=1 --nocapture
+python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback -- cargo test --locked --no-default-features --test playback_route -- --ignored --test-threads=1 --nocapture
+python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
+```
+
+The native-source suite also changes only its owned server's quantum to1024,
+2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
+integration targets in the guarded Ubuntu22.04 container, after compilation and
+without device mounts/network, so these opt-in cases remain enforced.
+
+The helper creates a private runtime, session bus and PipeWire/Pulse/WirePlumber
+processes, checks the initial graph for hardware, and passes its environment only
+to the test child. It fails on unknown WirePlumber hardware-profile configuration
+or changed private audio defaults. Logs and a versioned receipt stay under the
+chosen output directory; owned servers and temporary state are removed on exit.
+Three pure configuration-guard tests run in CI with
+`python3 -m unittest discover -s tests -p test_private_audio.py`. Unknown hardware
+profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
+unset so older pulse servers do not append a second runtime subdirectory.
+
+For Ubuntu22.04, use the
+[isolated audio image](tests/containers/audio-ubuntu22.Containerfile). Legacy Lua
+setup requires `LOGILUX_QA_ISOLATED_CONTAINER=1`, a container marker and no mounted
+audio/camera devices. Run containers with network disabled and no device mounts.
+Loaded Lua guard markers must be observed before the test command runs. Version
+metadata falls back to the installed package when old WirePlumber lacks --version.
+The [stack acceptance](docs/research/2026-12-09-audio-stack-acceptance.md) includes
+reproduction commands and the historical transport failure. The later
+[native source integration](docs/research/2026-12-09-native-voice-source-integration-acceptance.md)
+and [local delivery checks](docs/research/2026-12-09-headphones-delivery-acceptance.md)
+resolve that gate. Final CI/published-asset acceptance remains separate. Run timing-sensitive
+native audio suites after compiler/stress checks, rather than concurrently with them.
+The server/factory checks verify export ownership and actual child linking.
+The six playback integration cases measure generated stereo output and updates,
+check microphone continuity/no fallback, and exercise blocked-server, startup and
+process-crash cleanup. Fault signals target only the verified private server or
+owned helper; tool overrides apply only to the helper's environment. They never
+capture or play physical audio. The service cases exercise the real socket,
+database, saved revisions, microphone isolation and daemon restart recovery.
+Headphones controls have separate [native UI acceptance](docs/research/2026-12-09-headphones-ui-acceptance.md).
+See the [backend acceptance](docs/research/2026-12-08-headphone-eq-acceptance.md)
+and [service acceptance](docs/research/2026-12-09-playback-service-acceptance.md) for actual audio boundaries.
 
 ## Keep documentation current
 
@@ -52,6 +128,25 @@ record of that release. A docs-only follow-up is not the normal completion path.
 Release packaging and publishing are described in [the release guide](docs/releases/README.md).
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
+
+For Headphones, build the desktop binary and run the checked-in
+scenario after installing those QA tools:
+
+```sh
+cargo build --locked --all-features
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/playback-graph-x11" python3 tests/native_ui.py < tests/playback_graph_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-graph-wayland" python3 tests/native_ui.py < tests/playback_graph_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/playback-modes-x11" python3 tests/native_ui.py < tests/playback_modes_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-modes-wayland" python3 tests/native_ui.py < tests/playback_modes_ui.jsonl
+```
+
+Wayland additionally requires Weston and wl-clipboard. Set
+`LOGILUX_WESTON_BINARY` when Weston is installed outside PATH. The scenario checks
+native drags, paced numeric typing, exact presets/saved gains, saved/running
+revisions, explicit Start/Update/Stop, failures/retries and Stop during startup.
+Its service is synthetic IPC; actual worker/service audio is tested separately
+with tests/private_audio.py. The mode scenario switches Playback/Onboard without
+mutations. Neither changes host audio or writes physical devices.
 
 For the native profile-switch interaction check, install the QA tools and run:
 

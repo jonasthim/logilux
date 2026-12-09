@@ -16,6 +16,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 import re
 build_version=re.search(r'^version = "([0-9.]+)"', (root/'Cargo.toml').read_text(), re.M)[1]
+protocol_version=int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (root/'src/protocol.rs').read_text(), re.M)[1])
 qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
@@ -33,8 +34,9 @@ profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deep
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
-service_build='0.8.2' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
+service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 expected_imports=[]
@@ -55,9 +57,10 @@ def serve():
     req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
-     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
+     message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
+     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':message}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
-    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':8,'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False}}
+    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':(8 if service_build=='0.8.4' else protocol_version),'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False,'playback_active':snapshot.get('playback',{}).get('phase','') in ('Running','Stopping')}}
     elif op=='Shutdown' and os.environ.get('QA_MODE')=='service_upgrade':
      # Simulate another matching session winning the post-shutdown launch race.
      # Keep the entire fixture synthetic; the spawned candidate sees this valid
@@ -87,6 +90,20 @@ def serve():
      expected_imports.pop(0);snapshot['profiles'].append(imported);result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):snapshot['voice'].update(phase='Processing',input=req['request']['data']['source'],output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
+    elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
+     data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])
+     owner={'profile_id':saved['id'],'device_id':data['device_id'],'revision':saved['revision']}
+     gains=saved['devices'].get(data['device_id'],{}).get('eq',[0.]*10)
+     if op=='StartPlaybackEq':
+      assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
+      assert any(sink['name']==data['sink'] and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
+      snapshot['playback'].update(output='logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31})
+     else:
+      current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
+     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),error=None)
+     result={'Playback':snapshot['playback']}
+    elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
@@ -203,6 +220,25 @@ try:
    assert actual['bypass'] is False and actual['eq']==[0.]*10
    assert actual['gate_db']==-48. and actual['threshold_db']==-18. and actual['ratio']==3.
    continue
+  if action=='assert_playback_eq':
+   actual=snapshot['profiles'][0]['devices']['qa-headset']
+   expected=copy.deepcopy(settings)
+   # VoiceConfig intentionally omits its legacy default high-pass on save.
+   del expected['voice']['high_pass']
+   assert snapshot['profiles'][0]['devices']['qa-camera']==expected
+   expected['eq']=command['gains']
+   assert actual==expected,actual
+   continue
+  if action=='assert_playback':
+   active=snapshot['playback'];assert active['phase']==command['phase'],active
+   if 'revision' in command:assert active['owner']['revision']==command['revision'],active
+   if 'gains' in command:assert active['gains']==command['gains'],active
+   if 'voice_phase' in command:assert snapshot['voice']['phase']==command['voice_phase'],snapshot['voice']
+   for expected in command.get('requests',[]):
+    actual=[r for r in request_details if r['op']==expected['op']]
+    assert len(actual)==expected['count'],(expected,actual)
+    if 'revisions' in expected:assert [r['data']['expected_revision'] for r in actual]==expected['revisions'],actual
+   continue
   if action=='assert_clipboard_profile':
    data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False
    assert data['id'] not in [p['id'] for p in snapshot['profiles']];continue
@@ -221,6 +257,15 @@ try:
    continue
   if action=='click':
    xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+  elif action=='move':
+   xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);x11.XFlush(display)
+  elif action=='drag':
+   x,y=map(int,command['from']);end_x,end_y=map(int,command['to'])
+   steps=int(command.get('steps',12));assert 1<=steps<=100
+   xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display);time.sleep(.1)
+   for step in range(1,steps+1):
+    xtst.XTestFakeMotionEvent(display,0,round(x+(end_x-x)*step/steps),round(y+(end_y-y)*step/steps),0);x11.XFlush(display);time.sleep(.025)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='click_text':
    capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
    crop=[];offset_x=offset_y=0

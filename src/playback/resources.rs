@@ -1,0 +1,338 @@
+//! Private state ownership for playback exports.
+use super::export::ExportPlan;
+use crate::error::{Error, Result};
+use std::{
+    ffi::CString,
+    fs::{self, File, Metadata, OpenOptions},
+    io,
+    os::{
+        fd::AsRawFd,
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+        },
+    },
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Identity {
+    device: u64,
+    inode: u64,
+}
+impl From<&Metadata> for Identity {
+    fn from(m: &Metadata) -> Self {
+        Self {
+            device: m.dev(),
+            inode: m.ino(),
+        }
+    }
+}
+fn invalid(message: &str) -> Error {
+    Error::Unavailable(message.into())
+}
+fn owned(m: &Metadata) -> bool {
+    m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o077 == 0
+}
+fn metadata(path: &Path) -> Result<Option<Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(m) => Ok(Some(m)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+fn marker(m: &Metadata) -> Result<Identity> {
+    if !owned(m) || !m.is_file() || m.nlink() != 1 || m.len() != 0 {
+        return Err(invalid(
+            "Playback owner marker is not a private empty regular file",
+        ));
+    }
+    Ok(m.into())
+}
+fn fifo(m: &Metadata) -> Result<Identity> {
+    if !owned(m) || !m.file_type().is_fifo() || m.nlink() != 1 {
+        return Err(invalid("Playback input is not a private owned FIFO"));
+    }
+    Ok(m.into())
+}
+
+/// Held through recovery and the entire live route. Never unlink the lock file:
+/// another opener must keep locking the same inode after this handle closes.
+pub(super) struct RouteDirectory {
+    root: PathBuf,
+    _lock: File,
+    owner_pid: libc::pid_t,
+}
+impl Drop for RouteDirectory {
+    fn drop(&mut self) {
+        // flock follows the open file description, including copies briefly
+        // inherited by concurrent fork/exec. End the owner's lock explicitly;
+        // a forked copy must not release its still-running parent's lock.
+        if unsafe { libc::getpid() } == self.owner_pid {
+            while unsafe { libc::flock(self._lock.as_raw_fd(), libc::LOCK_UN) } != 0 {
+                if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                    break;
+                }
+            }
+        }
+    }
+}
+pub(super) struct ExportRecord {
+    pub(super) plan: ExportPlan,
+    marker: PathBuf,
+    marker_identity: Identity,
+    fifo_identity: Option<Identity>,
+}
+impl RouteDirectory {
+    pub(super) fn open(root: &Path) -> Result<Self> {
+        let m = fs::symlink_metadata(root)?;
+        if !owned(&m) || !m.is_dir() {
+            return Err(invalid(
+                "Playback state directory must be private and user-owned",
+            ));
+        }
+        let root = fs::canonicalize(root)?;
+        if Identity::from(&fs::symlink_metadata(&root)?) != Identity::from(&m) {
+            return Err(invalid("Playback state directory changed"));
+        }
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(root.join("playback.lock"))?;
+        marker(&lock.metadata()?)?;
+        // SAFETY: this live descriptor owns the same private lock throughout the route.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(invalid("Another playback route owns this state directory"));
+        }
+        Ok(Self {
+            root,
+            _lock: lock,
+            owner_pid: unsafe { libc::getpid() },
+        })
+    }
+    fn record(&self, id: uuid::Uuid) -> Result<ExportRecord> {
+        let plan = ExportPlan::new(&self.root, id)?;
+        let marker_path = self.root.join(format!("playback-{}.owner", id.simple()));
+        let marker_identity = marker(&fs::symlink_metadata(&marker_path)?)?;
+        let fifo_identity = metadata(&plan.fifo)?.as_ref().map(fifo).transpose()?;
+        Ok(ExportRecord {
+            plan,
+            marker: marker_path,
+            marker_identity,
+            fifo_identity,
+        })
+    }
+    pub(super) fn records(&self) -> Result<Vec<ExportRecord>> {
+        let mut records = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(id) = name
+                .strip_prefix("playback-")
+                .and_then(|n| n.strip_suffix(".owner"))
+            else {
+                continue;
+            };
+            if id.len() != 32
+                || !id
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            {
+                continue;
+            }
+            if records.len() >= 256 {
+                return Err(invalid("Too many playback recovery markers"));
+            }
+            let id = uuid::Uuid::parse_str(id)
+                .map_err(|_| invalid("Invalid playback owner identity"))?;
+            records.push(self.record(id)?);
+        }
+        Ok(records)
+    }
+    pub(super) fn create(&self) -> Result<(ExportRecord, File)> {
+        let id = uuid::Uuid::new_v4();
+        let plan = ExportPlan::new(&self.root, id)?;
+        let marker_path = self.root.join(format!("playback-{}.owner", id.simple()));
+        // The atomic empty marker is deliberately valid before any FIFO/server
+        // mutation. Failure leaves a retryable record; Drop cannot assert unload.
+        let owner = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&marker_path)?;
+        owner.sync_all()?;
+        let path = CString::new(plan.fifo.as_os_str().as_bytes())
+            .map_err(|_| invalid("Playback FIFO path contains NUL"))?;
+        // SAFETY: the unique, terminated path is within this owned private root.
+        if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } != 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let reader = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(&plan.fifo)?;
+        let record = self.record(id)?;
+        if record.fifo_identity != Some(fifo(&reader.metadata()?)?) {
+            return Err(invalid("Playback FIFO changed during creation"));
+        }
+        Ok((record, reader))
+    }
+    /// Call only after a fresh server inventory proves the exact export absent.
+    /// Preserve the owner marker on uncertainty, including failed unload.
+    pub(super) fn remove(&self, record: &ExportRecord) -> Result<()> {
+        if record.marker.parent() != Some(self.root.as_path())
+            || record.plan.fifo.parent() != Some(self.root.as_path())
+        {
+            return Err(invalid(
+                "Playback record belongs to another state directory",
+            ));
+        }
+        let marker_now = metadata(&record.marker)?;
+        let fifo_now = metadata(&record.plan.fifo)?;
+        if marker_now.is_none() && fifo_now.is_none() {
+            return Ok(());
+        }
+        if marker_now.as_ref().map(marker).transpose()? != Some(record.marker_identity) {
+            return Err(invalid("Playback recovery marker changed"));
+        }
+        if let Some(m) = fifo_now {
+            if Some(fifo(&m)?) != record.fifo_identity {
+                return Err(invalid("Playback FIFO identity changed"));
+            }
+            fs::remove_file(&record.plan.fifo)?;
+        }
+        fs::remove_file(&record.marker)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        io::Read,
+        os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, symlink},
+    };
+    fn root() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        root
+    }
+    // Missing validation/lock would allow two jobs to recover each other's route.
+    #[test]
+    fn directory_is_private_and_exclusive_until_the_owner_drops() {
+        let root = root();
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(RouteDirectory::open(root.path()).is_err());
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let first = RouteDirectory::open(root.path()).unwrap();
+        assert!(RouteDirectory::open(root.path()).is_err());
+        drop(first);
+        assert!(RouteDirectory::open(root.path()).is_ok());
+        let alias = root.path().join("alias");
+        symlink(root.path(), &alias).unwrap();
+        assert!(RouteDirectory::open(&alias).is_err());
+    }
+    #[test]
+    fn a_copied_descriptor_cannot_keep_or_release_a_new_owners_lock() {
+        let root = root();
+        let first = RouteDirectory::open(root.path()).unwrap();
+        let copied = first._lock.try_clone().unwrap();
+        assert!(RouteDirectory::open(root.path()).is_err());
+        drop(first);
+        // fork shares the open file description until exec closes CLOEXEC FDs.
+        // Keep that description alive deterministically rather than racing fork.
+        let second = RouteDirectory::open(root.path()).unwrap();
+        drop(copied);
+        assert!(RouteDirectory::open(root.path()).is_err());
+        drop(second);
+        assert!(RouteDirectory::open(root.path()).is_ok());
+    }
+    // A broad glob or an eager Drop cleanup would destroy unrelated/recoverable state.
+    #[test]
+    fn pending_export_has_private_fifo_and_survives_drop_for_scoped_recovery() {
+        let root = root();
+        fs::write(
+            root.path()
+                .join("microphone-00000000000000000000000000000000.fifo"),
+            b"keep",
+        )
+        .unwrap();
+        let directory = RouteDirectory::open(root.path()).unwrap();
+        let (record, mut reader) = directory.create().unwrap();
+        assert!(reader.metadata().unwrap().file_type().is_fifo());
+        assert_eq!(reader.metadata().unwrap().mode() & 0o777, 0o600);
+        let mut byte = [0];
+        assert_eq!(reader.read(&mut byte).unwrap(), 0);
+        assert_eq!(fs::metadata(&record.marker).unwrap().len(), 0);
+        let fifo = record.plan.fifo.clone();
+        drop(reader);
+        drop(record);
+        drop(directory);
+        assert!(
+            fifo.exists(),
+            "unconfirmed external module cleanup must retain its FIFO"
+        );
+        let directory = RouteDirectory::open(root.path()).unwrap();
+        let records = directory.records().unwrap();
+        assert_eq!(records.len(), 1);
+        directory.remove(&records[0]).unwrap();
+        directory.remove(&records[0]).unwrap();
+        assert!(!fifo.exists());
+        assert!(directory.records().unwrap().is_empty());
+        assert_eq!(
+            fs::read(
+                root.path()
+                    .join("microphone-00000000000000000000000000000000.fifo")
+            )
+            .unwrap(),
+            b"keep"
+        );
+    }
+    // Following an old marker/FIFO symlink would touch another file.
+    #[test]
+    fn recovery_refuses_replaced_marker_or_fifo_without_removing_either() {
+        let root = root();
+        let directory = RouteDirectory::open(root.path()).unwrap();
+        let (record, reader) = directory.create().unwrap();
+        drop(reader);
+        let foreign = root.path().join("foreign");
+        fs::write(&foreign, b"keep").unwrap();
+        fs::remove_file(&record.plan.fifo).unwrap();
+        symlink(&foreign, &record.plan.fifo).unwrap();
+        assert!(directory.records().is_err());
+        assert!(directory.remove(&record).is_err());
+        assert!(record.marker.exists());
+        assert_eq!(fs::read(&foreign).unwrap(), b"keep");
+        fs::remove_file(&record.plan.fifo).unwrap();
+        fs::remove_file(&record.marker).unwrap();
+        symlink(&foreign, &record.marker).unwrap();
+        assert!(directory.records().is_err());
+        assert!(directory.remove(&record).is_err());
+        assert_eq!(fs::read(&foreign).unwrap(), b"keep");
+    }
+    // A marker may precede FIFO creation or outlive FIFO removal; both must retry.
+    #[test]
+    fn marker_only_crash_is_recoverable_but_nonempty_marker_is_not_trusted() {
+        let root = root();
+        let directory = RouteDirectory::open(root.path()).unwrap();
+        let (record, reader) = directory.create().unwrap();
+        drop(reader);
+        fs::remove_file(&record.plan.fifo).unwrap();
+        let records = directory.records().unwrap();
+        assert_eq!(records.len(), 1);
+        fs::write(&record.marker, b"unexpected").unwrap();
+        assert!(directory.records().is_err());
+        assert!(directory.remove(&record).is_err());
+        fs::write(&record.marker, b"").unwrap();
+        directory.remove(&records[0]).unwrap();
+        assert!(!record.marker.exists());
+    }
+}

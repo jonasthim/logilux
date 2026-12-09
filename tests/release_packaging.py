@@ -40,8 +40,12 @@ class Packaging(unittest.TestCase):
             binary = tmp / 'logilux'
             binary.write_text('#!/bin/sh\necho test\n')
             binary.chmod(0o755)
+            helper = tmp / 'logilux-audio'
+            helper.write_text('#!/bin/sh\necho helper\n')
+            helper.chmod(0o755)
             stage = tmp / 'stage'
             release.stage_native(ROOT, binary, stage)
+            self.assertEqual((stage / 'usr/bin/logilux-audio').read_bytes(), helper.read_bytes())
             policy = stage / 'usr/lib/udev/rules.d/60-logilux.rules'
             self.assertTrue(policy.is_file(), 'native package omits its device policy')
             self.assertEqual((stage / 'usr/lib/modules-load.d/logilux.conf').read_text().splitlines()[-1], 'uinput')
@@ -53,6 +57,7 @@ class Packaging(unittest.TestCase):
             source.mkdir()
             (source / 'bin').mkdir()
             (source / 'bin/logilux').symlink_to(binary)
+            (source / 'bin/logilux-audio').symlink_to(helper)
             for path in ('packaging', 'assets', 'LICENSE', 'THIRD_PARTY_NOTICES.md'):
                 (source / path).symlink_to(ROOT / path, target_is_directory=(ROOT / path).is_dir())
             aur_stage = tmp / 'aur-stage'
@@ -60,6 +65,7 @@ class Packaging(unittest.TestCase):
             subprocess.run(['bash', '-ec', 'source "$1"; package', 'qa', str(aur / 'PKGBUILD')], cwd=tmp, env=environment, check=True, capture_output=True)
             self.assertEqual((aur_stage / 'usr/lib/udev/rules.d/60-logilux.rules').read_bytes(), policy.read_bytes())
             self.assertTrue((aur_stage / 'usr/lib/modules-load.d/logilux.conf').is_file())
+            self.assertEqual((aur_stage / 'usr/bin/logilux-audio').read_bytes(), helper.read_bytes())
 
     def test_layout_and_archive_include_licenses_and_matching_source(self):
         with tempfile.TemporaryDirectory(prefix='logilux package ') as tmp:
@@ -67,8 +73,12 @@ class Packaging(unittest.TestCase):
             binary = tmp / 'logilux'
             binary.write_text('#!/bin/sh\necho test\n')
             binary.chmod(0o755)
+            helper = tmp / 'logilux-audio'
+            helper.write_text('#!/bin/sh\necho helper\n')
+            helper.chmod(0o755)
             stage = tmp / 'stage'
             release.stage_native(ROOT, binary, stage)
+            self.assertEqual((stage / 'usr/bin/logilux-audio').read_bytes(), helper.read_bytes())
             self.assertTrue((stage / 'usr/bin/logilux').stat().st_mode & 0o111)
             for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'dependency-licenses.txt',
                          'Fira-Sans-OFL.txt', 'Inter-OFL.txt', 'JetBrainsMono-OFL.txt'):
@@ -80,6 +90,7 @@ class Packaging(unittest.TestCase):
                 names = tar.getnames()
                 prefix = f'logilux-{VERSION}-linux-x86_64/'
                 self.assertIn(prefix + 'bin/logilux', names)
+                self.assertEqual(tar.extractfile(prefix + 'bin/logilux-audio').read(), helper.read_bytes())
                 self.assertIn(prefix + 'Cargo.lock', names)
                 self.assertIn(prefix + 'src/main.rs', names)
                 self.assertFalse(any('/.analysis/' in name for name in names))

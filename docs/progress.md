@@ -1,3 +1,340 @@
+## Forced server buffers exposed and corrected live microphone sample loss
+
+A post-review private1024-frame probe failed at amplitude0.11232 versus0.12000:
+the publisher's fixed20ms queue was smaller than a live quantum. It now uses two
+recent live quanta, capped at64KiB, and returns to20ms for absent/stale consumers.
+The exact tone passes at1024/2048/4096 on current and actual old PipeWire without
+relaxing the original tolerance. Three new pure cases pass; full503/headless379
+and Clippy/fmt pass. Package CI now explicitly runs guarded native/application
+audio targets after compilation. All27 guarded helper/application cases pass on both stacks, and removing the
+live-window wiring reproduces the failure before exact restoration. Corrected
+binaries still require package rebuild acceptance; the prior local candidate is not
+promotable. [Evidence](research/2026-12-09-native-voice-source-integration-acceptance.md#corrective-live-buffer-boundary-check-before-merge).
+
+## Whole-branch review completed; stale status statements corrected
+
+The single planned review covered production, native FFI/lifecycle, UI/state/IPC,
+packages and evidence from914a2ea through1e702fa. No Critical or Important issue
+was found. The one Minor finding was verified: four contributor/spec/research
+statements still described superseded transport or local delivery failures.
+They now link to completed acceptance while retaining historical measurements.
+The reviewer independently passed51 pure audio, installer3 and packaging4 checks.
+Every declined physical/vendor/rate/layout/compositor/latency/publication/preview
+boundary has an explicit executor ruling and remains open where unverified.
+CI, merge, immutable publication and downloaded-byte acceptance are next.
+
+## 0.9 local delivery checks passed; final review and CI next
+
+Built the actual app/helper release pair on Ubuntu22.04 with all features and
+its PipeWire0.3.48 libraries. All28 optimized DSP cases pass; ELF inspection
+confirms the glibc2.35 baseline. Actual deb/rpm/AUR install/UI/removal checks
+pass on Ubuntu22.04/24.04, Fedora45 and Arch, with portable daemon/helper
+lifetime, policy cancellation/repair and isolated administrator setup accepted.
+The release binary passes graph85/modes10 on private X11 and Wayland at both
+sizes, with no fixture errors, physical writes or retained private state.
+
+Actionlint caught checksum assembly's read/write pipeline; fixed input discovery
+now precedes manifest creation and requires eight payloads before the ninth
+checksum asset. Exact shell checks reject incomplete/extra sets and verify stale
+manifest exclusion and spaced names without suppression. The workflow explicitly
+installs AppImage's file dependency. Authored0.9 notes and delivery docs are
+current. [Local evidence](research/2026-12-09-headphones-delivery-acceptance.md)
+records immutable source/build inputs and limits. Final whole-branch review,
+CI, merge/publication and downloaded-byte acceptance remain; no1.0 claim.
+
+## Native virtual microphone integrated; older idle and recovery failures fixed
+
+VoiceJob now connects native capture through Rust processing to an owned native
+source, retaining the same source helper/node/serial across Restart. Both helpers
+keep their creator lifetime and are reaped on Stop or daemon death. The worker
+checks source liveness even without fresh capture data. New jobs need no source
+module/FIFO or Pulse control query to remove their export.
+
+All 17 private application cases pass on current PipeWire and actual 0.3.48:
+playback6/service3/voice8, including frame progress without recorders, measured
+PCM, stable Restart, actual helper faults and exact legacy orphan recovery.
+Recovery confirms full arguments and disappearance before marker deletion;
+unknown/foreign exports remain intact. Full 500/headless 376, strict Clippy/fmt,
+packaging4/installer3 pass. Negative ownership/confirmation/liveness controls
+fail as intended and production files are restored. Final restored receipts,
+remaining installed-artifact/review/physical/vendor gates and scope are in
+[application acceptance](research/2026-12-09-native-voice-source-integration-acceptance.md).
+
+## Native virtual source helper verified on both audio stacks
+
+The paired Rust helper now publishes an owned mono Logilux Microphone source.
+Native client PID and node/client/port serials precede readiness and PCM. Input
+admission runs independently of recorder callbacks, retaining only the latest
+20ms of finite PCM and at most three partial bytes. Actual older tests showed
+that a detached source can remain STREAMING without callbacks; checking that
+state alone was insufficient and the failed assertion is retained.
+
+Two source cases pass on current PipeWire and actual0.3.48: repeated idle /
+record / detach / record, measured750Hz amplitude0.12000, bounded complete and
+malformed EOF, and source removal on helper death. Six pure source cases plus a
+mono scheduler regression pass; three deliberate ownership/finite/queue faults
+are caught, restored, and rerun. Full494/headless370 and Clippy/fmt pass.
+VoiceJob still uses the legacy export: application integration and exact orphan
+recovery are next, and no release/physical/vendor-equivalence claim is made.
+See [source helper acceptance](research/2026-12-09-native-source-helper-acceptance.md).
+
+## Native microphone Start/Restart integrated; older export failure exposed
+
+The app now consumes native capture after the exact version/protocol prefix,
+with managed creator-thread lifetime, source pinning and stable-export Restart.
+Four parent/ownership regressions pass, including request-thread exit and an
+exited leader whose inherited writer previously survived. Shared deadlines keep
+modern blocked-control worker Stop near905ms; pending cleanup remains recoverable.
+Full487/headless363, Clippy/fmt, packaging4/installer3 pass. Modern playback6 /
+service3 / microphone6 pass with actual frame-progress checks.
+
+Ubuntu22.04 now passes all six playback cases and combined microphone PCM.
+Stronger service checks expose a separate legacy virtual-export failure: old
+module-pipe-source ignores source properties, does not drain while unconsumed,
+and lacks the cleanup metadata. Its runtime failures and exact source evidence
+are retained. Native source export and strict legacy recovery are next; complete
+compatibility and release acceptance remain open. See [voice integration](research/2026-12-09-native-voice-integration-acceptance.md).
+
+## Native capture helper verified before application integration
+
+The paired Rust helper now supports pinned native capture with incoming-link
+proofs, shared-source access, finite raw mono output, normalized stereo mixing
+and64KiB bounded nonblocking backpressure. Eight route/PCM and three chunk
+regressions pass. Actual mono/stereo/monitor, same-name replacement and blocked
+parent-pipe cases pass on modern and Ubuntu22.04 stacks. A combined modern run
+passes all12 capture/playback helper and application playback cases. Full483 /
+headless359 and strict Clippy/fmt pass. No physical capture or host changes.
+
+Source inspection resolved the old header's missing EMPTY constant and the
+synthetic writer's unpaced pipe-tunnel overruns; original PCM checks stay intact.
+VoiceJob still uses pw-cat and its older-stack failure remains open. Next wire
+Start/Restart to the verified helper with managed creator-thread lifetime,
+versioned readiness and stable-export rollback, then verify actual application
+and installed artifacts. See [capture acceptance](research/2026-12-09-native-capture-helper-acceptance.md).
+
+## Native playback connected to the application and package payloads
+
+PlaybackJob and the service now launch the paired Rust helper, wait for a bounded
+matching-version acknowledgement and independently verify the route before
+Running. Missing/wrong helpers roll back. Native/tar/AppDir/AUR and user installer
+payloads include both executables and use the system PipeWire library/plugins.
+Full472/headless348, Clippy/fmt, packaging4/installer3 pass. Modern playback6,
+service3, helper3 and microphone5 pass. Ubuntu22.04 now measures correct processed
+stereo and passes5/6 playback cases; its combined case still fails because the
+unchanged microphone capture rejects pw-cat --raw. This failure stays open.
+Installed artifacts, capture replacement and final review remain delivery gates.
+See [integration acceptance](research/2026-12-09-native-playback-integration-acceptance.md).
+
+## Native Rust playback helper verified on two stacks
+
+The development helper now transfers bounded raw stereo through its own verified
+PipeWire links on both modern and Ubuntu22.04 servers. Independent graph checks,
+channel measurements, unrelated-client churn, same-name target replacement,
+complete/truncated EOF and missing-target failure pass. Native bindings compile
+against actual0.3.48 headers; all469/full and345/headless tests pass. A copied-file-
+descriptor regression also fixes playback-directory lock release. Application
+integration and paired packaging remain open; no shipped compatibility or
+physical/vendor equivalence claim. See [helper acceptance](research/2026-12-09-native-playback-helper-acceptance.md).
+
+## Serial-aware route proof and bounded PCM admission
+
+Two Rust components now pin native node/client/port/link identities and channel
+endpoints, then admit PCM only after readiness. Invalidated proofs latch closed.
+The PCM component reads at most once per render, retains at most seven partial
+bytes, preserves finite F32LE sample bits and rejects malformed/nonfinite input.
+Thirteen regressions include a real nonblocking pipe. Negative controls prove
+the stale-channel and pending-read checks can fail; retained native graphs pass
+or reject for their expected endpoint mapping. Full456/headless332 tests pass.
+
+These components are not wired into the application transport. Its older-stack
+failure and native helper integration remain open; this is not a shipped audio
+fix. See the [component acceptance](research/2026-12-09-playback-route-proof.md).
+
+## Transport candidates measured against actual Linux stacks
+
+The older-stack failure now has source-grounded alternatives and retained native
+probes. pacat reaches the target but identifies the Pulse bridge as native client
+owner, so it cannot preserve the current child-PID proof. A Rust helper using
+low-level PipeWire bindings compiles inside Ubuntu22.04 and passes generated
+stereo, ownership, explicit-link target-loss and same-name replacement probes.
+The high-level binding prototype failed against its actual older video headers.
+
+Two current-stack explicit-link probes exposed a stale numeric-port mapping and
+swapped channels. A diagnostic run with unchanged port serials passed, without a
+code correction; it does not resolve the race. Node/port serials and both actual
+link endpoints must be verified before PCM is admitted. Production code and its
+dependency lockfile remain unchanged. The transport decision is proposed and
+the integrated release gate remains open. See the [transport investigation](research/2026-12-09-native-audio-transport-decision.md).
+
+## Older audio-stack checks exposed a transport gate
+
+Integration verifies443 full/319 headless tests, strict Clippy, package contracts
+and Actionlint. Host private playback/service/microphone and native microphone
+restart flows pass. An Ubuntu22.04 image and baseline-linked test binaries now
+exercise PipeWire0.3.48/WirePlumber0.4.8, without hardware mounts or host audio.
+The helper supports its inspected Lua configuration only in an explicitly
+isolated container, requires loaded guard proofs and rejects unknown layouts.
+
+That run found a real startup mismatch: older exports omit device.string. The
+backend now retains exact module-argument, owner-link and pinned index/serial
+proofs while accepting the observed metadata; two regressions pass after RED.
+The next actual failure is its pw-cat lacking --raw/--properties. Transport
+compatibility remains a delivery gate before fresh review and release. A
+concurrent host stress run also hit the cleanup deadline; the worker reported
+pending recovery within its bound. Serial native acceptance passes without
+relaxing that bound. See [stack evidence](research/2026-12-09-audio-stack-acceptance.md).
+
+## Headphones processing controls connected
+
+Headphones now defaults to Playback EQ beside Onboard EQ. Inline and global
+presets share the original three curves; microphone-only owners are excluded.
+Output selection is explicit. Start/Update freeze saved owner/revision/gains and
+wait for matching acknowledgements; Stop remains available across navigation,
+dirty drafts and startup. Failed/mismatched replies preserve the prior status and
+draft, and a successful retry replaces its error notice. Hardware Apply history
+is retained separately without claiming current-revision proof. Unused duplicate
+read caches were removed; canonical readings remain authoritative.
+
+Eight new App/layout tests pass after RED. Both85-command X11/Wayland flows pass
+with seven saves, four Start attempts, seven Update attempts and four Stop
+attempts, including injected failures and Stop during pending Start. Both10-command
+mode flows send no mutations. Full441 tests and strict Clippy/fmt pass. Updated
+screenshots and KDE/backend guidance accompany the change. Integrated review,
+packaging and release acceptance remain Task5; physical/vendor equivalence stays
+open. See [Headphones evidence](research/2026-12-09-headphones-ui-acceptance.md).
+
+## Playback EQ graph edits verified
+
+The development Software equalizer page now has draggable fixed-frequency bands,
+Up/Down gain edits and ten numeric fields that fit the minimum window. Native
+testing caught IDs changing when the Save footer appeared, dropping either a drag
+or numeric focus; both now stay stable. A separate input regression caught the
+last movement being lost when release arrived in the same frame. Private X11 and
+Wayland flows persist exact gains with three explicit saves and no audio or
+hardware mutation;433 full tests and strict Clippy pass. Headphones integration,
+inline presets and saved-revision Start/Update/Stop controls remain in progress.
+See [editor evidence](research/2026-12-09-playback-editor-acceptance.md).
+
+## Failed playback startup remains recoverable
+
+A failed Start previously left the service's cached playback status at Stopped,
+including when an owned export still awaited confirmed cleanup. Two regressions
+reproduced that misleading status before the handler changed. The service now
+retains the failed owner, saved gains and error, allowing explicit Stop to retry
+recovery. A private daemon test creates a real export, loses its load reply,
+blocks unload, then restores control access and verifies Stop removes only the
+playback resources while the microphone remains running. All three native
+playback service cases pass. Headphones desktop implementation remains in progress.
+
+## Playback saved-revision service connected
+
+The 0.9.0 / IPC9 candidate now starts and updates EQ from the exact saved profile
+revision, reports typed acknowledgements, preserves another microphone route and
+stops a deleted owner. Stale/deleted-profile and playback-only idle/upgrade
+regressions pass after RED. Two private native cases verify the actual service
+flow and daemon restart recovery while retaining saved profiles. Schema5 stays
+unchanged. Final429 full/317 headless, strict Clippy/fmt, five private microphone
+regressions, package contracts and X11/Wayland upgrade flows pass. The process
+fixture now observes descendant exit within its unchanged budget after a failed
+instant-exit assumption; production termination code is unchanged. Desktop
+controls and final integrated delivery remain pending; see
+the [service evidence](research/2026-12-09-playback-service-acceptance.md).
+
+## Continuous headphone EQ backend verified
+
+The persistent Rust backend now delivers measured stereo PCM, applies acknowledged
+revision updates without changing the virtual output, and keeps the synthetic
+microphone running. Private consumer amplitudes change from 0.080/0.080 to
+0.152/0.042 with the selected EQ, then return to 0.080/0.080 with Flat.
+
+Six private-server cases cover processed output, real blocked playback, target
+loss without fallback, blocked server cleanup, startup faults and process-crash
+recovery that preserves another live job. Strict deadline tests caught and fixed
+small Start/Stop overruns; uncertain cleanup remains visible and retryable. Full
+426 / headless 314 tests, strict Clippy/fmt, native lifecycle and caller-thread
+lifetime checks pass. No physical capture/output or host audio changes occurred.
+
+The backend is not yet exposed by the app. Saved-revision service IPC and the
+Headphones UI are next; complete vendor equivalence and physical acceptance stay
+open. See the [focused evidence](research/2026-12-08-headphone-eq-acceptance.md).
+
+## Headphone EQ native route factory
+
+The owned factory now confirms exact export/target/client link readiness and
+retains export identity through valid gain changes. Native private-server checks
+reject a same-name target replacement and verify idempotent child/export/FIFO
+cleanup within the one-second assertion. Full421/headless309 and strict Clippy/
+fmt pass. Persistent worker, actual processed output, service and UI remain
+pending; this is not yet a user-accessible playback feature.
+
+## Headphone EQ transfer and child ownership
+
+Four socket-pair and three child-process regressions pass after RED, with420
+full/308 headless tests and strict Clippy/fmt. They verify exact fragmented PCM,
+complete-frame accounting, cancellable blocked I/O, rejected bad input/updates,
+and owned child lifetime. Actual creator-thread death confirms playback must
+spawn in its persistent worker. The complete route factory/worker remains pending.
+
+## Headphone EQ native export lifecycle
+
+The actual Rust server adapter loads two private exports, verifies ownership,
+removes one without touching the other, and recovers an orphan with defaults
+unchanged. Native execution exposed a trailing-tab field hidden by the earlier
+probe; a failing regression and formatter-source check grounded its correction.
+Full413/headless301 and strict Clippy/fmt pass. The reusable private-server
+launcher also passes all five microphone lifecycle checks. Processed playback,
+service and UI remain unfinished; see the [acceptance record](research/2026-12-08-headphone-eq-acceptance.md).
+
+## Headphone EQ private-resource milestone
+
+The pending playback export now has private FIFO/marker ownership and an exclusive
+state lock. Four filesystem regressions pass, including interrupted creation,
+scoped recovery and replaced/symlinked resources; full408/headless296 and strict
+Clippy/fmt pass. Server cleanup and the audio worker remain pending.
+
+## Headphone EQ export ownership milestone
+
+Actual private-server argument encoding now grounds the export planner and exact
+module ownership parser. Four regressions pass after an initial RED, with404
+full/292 headless tests and strict Clippy/fmt on the integrated0.8.4 baseline.
+No route is started by this code yet; owned resource/lifecycle and processed-audio
+acceptance remain pending. See the [focused record](research/2026-12-08-headphone-eq-acceptance.md).
+
+## Headphone EQ real target metadata correction
+
+A private silent-stream probe confirms serial pinning and no fallback to a
+same-name replacement. Actual client metadata exposed an incorrect synthetic
+PID location; the ownership guard now joins stream/client identities and checks
+the server PID. Its regression failed before correction;8 target/full330/
+headless245/strict Clippy/fmt pass. This remains route groundwork, with no
+physical playback or claim of completed EQ integration.
+
+## Headphone EQ bounded command milestone
+
+The new output route's control-command runner passes four scripted deadline,
+cancellation, size-bound and inherited-pipe cases. It never waits on blocking
+reader threads and preserves owned PID identity through group cleanup. Full329/
+headless244, strict Clippy and formatting pass. Route/export/worker integration
+remains unfinished; no audio graph or installed microphone was changed.
+
+## Headphone EQ target identity milestone
+
+Seven pure output-inventory and stream-link checks now pass, including duplicate
+identity, missing serial, same-name replacement, feedback export rejection and
+exact child ownership. Headless240, strict Clippy and formatting pass on the
+preserved feature branch. This does not start audio: the bounded worker/export
+and actual private-graph target-loss acceptance remain Task2 work.
+
+## Headphone EQ processor milestone
+
+The bounded stereo byte adapter passes7 targeted and233 headless tests, strict
+Clippy and fmt: measured tone response/channel isolation, Flat bit preservation,
+fragmented input, atomic rejection and smooth/coalesced gain updates. A separate
+synthetic-only pipe-sink probe verified the export mechanism and cleaned up with
+both real audio defaults unchanged. Playback routing/service/UI remain pending;
+the shipped software EQ is still saved-only. See the
+[focused record](research/2026-12-08-headphone-eq-acceptance.md).
+
 ## 0.8.4 published and accepted
 
 PR12 merged at90217fd after green Rust/package CI. All nine published0.8.4
@@ -156,6 +493,18 @@ automatic settings reads and native resize acceptance remain in progress. Nothin
 from this candidate is published yet. The udev design uses processed device events and retains
 periodic status/fallback refresh. See the [design](superpowers/specs/2026-12-08-upgrade-autoread-resize-design.md).
 
+## BRIO discovery0.8.3 published and verified
+
+PR11 merged atc429f44 after green Rust/package CI. All nine public release
+artifacts match their digests, frozen source, authored notes and AUR checksum.
+The downloaded AppImage passes both11-command X11/Wayland BRIO flows and reads
+17 actual StreamCam controls without capture or writes. Remote physical BRIO
+confirmation remains pending. Close old windows and stop the old daemon before
+running the new build; prerelease AUR registry publication is separate.
+The next user priority is a functional headphone EQ with draggable bands and
+inline presets. Its design records the virtual-output feasibility evidence and
+preserves the independent microphone stream. Preview work remains preserved.
+
 ## Video-only BRIO discovery candidate
 
 The reported BRIO 4K Stream Edition USB ID046d:086b was already in the catalogue,
@@ -176,7 +525,8 @@ startup timeout reproduced with a deliberately delayed display; the bounded
 readiness helper now handles slow/partial announcements with cleanup. Final
 post-correction311 full /226 headless, strict Clippy/fmt, optimized build, native-
 session5, packaging2 and both11-command X11/Wayland BRIO flows pass. Physical
-BRIO/CachyOS acceptance and publication are pending. See the
+BRIO/CachyOS acceptance remains pending; publication and downloaded acceptance
+completed as recorded above. See the
 [focused record](research/2026-12-08-v4l2-camera-discovery-acceptance.md).
 
 ## Device read-status candidate

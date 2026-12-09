@@ -24,14 +24,17 @@ case "$prefix" in
 esac
 if [ "$uninstall" = true ]; then
     # Stop an installed optional systemd unit manually before uninstalling.
-    rm -f -- "$prefix/bin/logilux" "$prefix/share/applications/logilux.desktop" "$prefix/share/icons/hicolor/scalable/apps/logilux.svg" "$prefix/lib/systemd/user/logilux.service"
+    rm -f -- "$prefix/bin/logilux" "$prefix/bin/logilux-audio" "$prefix/share/applications/logilux.desktop" "$prefix/share/icons/hicolor/scalable/apps/logilux.svg" "$prefix/lib/systemd/user/logilux.service"
     rm -f -- "$prefix/share/doc/logilux/LICENSE" "$prefix/share/doc/logilux/THIRD_PARTY_NOTICES.md" "$prefix/share/doc/logilux/dependency-licenses.txt" "$prefix/share/doc/logilux/Fira-Sans-OFL.txt"
     rm -f -- "$prefix/share/doc/logilux/Inter-OFL.txt" "$prefix/share/doc/logilux/JetBrainsMono-OFL.txt"
     printf 'Removed application files. Profiles and user data were preserved.\n'
     exit 0
 fi
 [ -x "$binary" ] || { printf 'Build first with: cargo build --release --all-features\n' >&2; exit 1; }
+helper=$(dirname -- "$binary")/logilux-audio
+[ -x "$helper" ] || { printf 'Matching logilux-audio is missing. Build/install both binaries together.\n' >&2; exit 1; }
 install -D -m 755 -- "$binary" "$prefix/bin/logilux"
+install -D -m 755 -- "$helper" "$prefix/bin/logilux-audio"
 install -D -m 644 -- "$script_dir/../LICENSE" "$prefix/share/doc/logilux/LICENSE"
 install -D -m 644 -- "$script_dir/../THIRD_PARTY_NOTICES.md" "$prefix/share/doc/logilux/THIRD_PARTY_NOTICES.md"
 install -D -m 644 -- "$script_dir/../packaging/dependency-licenses.txt" "$prefix/share/doc/logilux/dependency-licenses.txt"

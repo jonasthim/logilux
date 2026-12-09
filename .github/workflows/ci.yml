@@ -19,7 +19,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev \
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev libpipewire-0.3-dev libclang-dev \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-0 libx11-xcb1 \
             python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri \
@@ -45,10 +45,11 @@ jobs:
         run: cargo +stable clippy --locked --all-targets --all-features -- -D warnings
       - name: Run tests
         run: cargo +stable test --locked --all-features
-      - name: Verify installer requests and package policy layout
+      - name: Verify installer requests, package policy and audio QA guards
         run: |
           python3 tests/device_access_install.py
           python3 tests/release_packaging.py
+          python3 -m unittest discover -s tests -p test_private_audio.py
       - name: Run headless tests
         run: cargo +stable test --locked --no-default-features
       - name: Compare optimized DSP output against fixtures

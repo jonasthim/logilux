@@ -1,0 +1,85 @@
+{"action": "route", "query": "pro x 2 software equalizer"}
+{"action": "assert_text", "contains": ["Headphones", "Playback EQ", "Onboard EQ", "Choose output"]}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_ops", "sequence": [], "counts": {"StartPlaybackEq": 0}}
+{"action": "click_text", "text": "Choose output"}
+{"action": "click_text", "text": "Headset output (fixture)"}
+{"action": "click", "x": 420, "y": 216}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_playback_eq", "gains": [4, 3, 2, 1, 0, 0, 0, 0, 0, 0]}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_playback", "phase": "Running", "revision": 2, "gains": [4, 3, 2, 1, 0, 0, 0, 0, 0, 0]}
+{"action": "drag", "from": [636, 445], "to": [676, 395]}
+{"action": "assert_playback", "phase": "Running", "revision": 2, "gains": [4, 3, 2, 1, 0, 0, 0, 0, 0, 0]}
+{"action": "assert_ops", "sequence": [], "counts": {"UpdatePlaybackEq": 0, "SaveProfile": 1}}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_playback_eq", "gains": [4, 3, 2, 1, 6, 0, 0, 0, 0, 0]}
+{"action": "assert_playback", "phase": "Running", "revision": 2, "gains": [4, 3, 2, 1, 0, 0, 0, 0, 0, 0]}
+{"action": "capture", "path": "saved-update-ready.png"}
+{"action": "fail", "ops": ["UpdatePlaybackEq"]}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_playback", "phase": "Running", "revision": 2, "gains": [4, 3, 2, 1, 0, 0, 0, 0, 0, 0]}
+{"action": "assert_text", "contains": ["playback operation failed"]}
+{"action": "fail", "ops": []}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_playback", "phase": "Running", "revision": 3, "gains": [4, 3, 2, 1, 6, 0, 0, 0, 0, 0]}
+{"action": "click", "x": 350, "y": 216}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_playback_eq", "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_playback", "phase": "Running", "revision": 4, "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"action": "click", "x": 512, "y": 216}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_playback_eq", "gains": [-3, -2, -1, 0, 1, 2, 3, 2, 0, -1]}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_playback", "phase": "Running", "revision": 5, "gains": [-3, -2, -1, 0, 1, 2, 3, 2, 0, -1]}
+{"action": "click", "x": 350, "y": 216}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_playback_eq", "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_playback", "phase": "Running", "revision": 6, "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"action": "click", "x": 930, "y": 607}
+{"action": "key", "keys": ["Control_L", "a"]}
+{"action": "text", "text": "2"}
+{"action": "text", "text": ".5"}
+{"action": "key", "keys": ["Return"]}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_playback_eq", "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "click", "x": 740, "y": 756}
+{"action": "assert_playback", "phase": "Running", "revision": 7, "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "move", "x": 2, "y": 2}
+{"action": "capture", "path": "headphones-running-wide.png"}
+{"action": "fixture", "values": {"voice": {"phase": "Processing", "input": "qa_input", "output": "Logilux Microphone", "frames": 53248, "peak": 0.63, "error": null}}}
+{"action": "resize", "width": 940, "height": 640}
+{"action": "drag", "from": [380, 435], "to": [380, 480]}
+{"action": "assert_playback", "phase": "Running", "revision": 7, "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_playback_eq", "gains": [-6, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "assert_playback", "phase": "Running", "revision": 7, "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "click", "x": 650, "y": 596}
+{"action": "assert_playback", "phase": "Running", "revision": 8, "gains": [-6, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "move", "x": 2, "y": 2}
+{"action": "capture", "path": "headphones-running-small.png"}
+{"action": "click", "x": 580, "y": 24}
+{"action": "assert_playback", "phase": "Stopped", "voice_phase": "Processing"}
+{"action": "hold", "ops": ["StartPlaybackEq"]}
+{"action": "click", "x": 650, "y": 596}
+{"action": "click", "x": 580, "y": 24}
+{"action": "capture", "path": "headphones-pending-stop.png"}
+{"action": "release"}
+{"action": "assert_playback", "phase": "Stopped", "voice_phase": "Processing"}
+{"action": "fail", "ops": ["StartPlaybackEq"]}
+{"action": "click", "x": 650, "y": 596}
+{"action": "assert_playback", "phase": "Stopped"}
+{"action": "fail", "ops": []}
+{"action": "click", "x": 650, "y": 596}
+{"action": "assert_playback", "phase": "Running", "revision": 8, "gains": [-6, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "route", "query": "Gear"}
+{"action": "fail", "ops": ["StopPlaybackEq"]}
+{"action": "click", "x": 580, "y": 24}
+{"action": "assert_playback", "phase": "Running", "revision": 8, "gains": [-6, 0, 0, 0, 0, 0, 0, 0, 0, 2.5]}
+{"action": "fail", "ops": []}
+{"action": "click", "x": 580, "y": 24}
+{"action": "assert_playback", "phase": "Stopped", "voice_phase": "Processing", "requests": [{"op": "StartPlaybackEq", "count": 4, "revisions": [2, 8, 8, 8]}, {"op": "UpdatePlaybackEq", "count": 7, "revisions": [3, 3, 4, 5, 6, 7, 8]}, {"op": "StopPlaybackEq", "count": 4}]}
+{"action": "assert_ops", "sequence": ["SaveProfile", "StartPlaybackEq", "SaveProfile", "UpdatePlaybackEq", "StopPlaybackEq"], "counts": {"SaveProfile": 7, "ApplyDevice": 0, "SetHostControl": 0, "StartMicrophone": 0, "RestartMicrophone": 0, "StopMicrophone": 0}}
+{"action": "quit"}

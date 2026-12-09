@@ -38,5 +38,9 @@ Files: src/devices/mod.rs, new src/devices/video.rs, src/camera.rs, tests/discov
 
 - [x] One fresh whole-branch review; regress each Important fix once, ledger minor deferrals and rulings.
 - [x] Author new 0.8.3 notes and bump package version; verify release packaging contracts.
-- [ ] Push/CI/package checks, merge and delete branch, publish prerelease and verify all nine artifacts against frozen source and notes.
-- [ ] Archive acceptance/ledger; resume preserved preview work incorporating the discovery fix.
+- [x] Push/CI/package checks, merge and delete branch, publish prerelease and verify all nine artifacts against frozen source and notes.
+- [x] Archive acceptance/ledger; preserve preview work while the user-prioritized headphone EQ workflow proceeds.
+
+Delivered0.8.3 atc429f44; full frozen-source/all-nine-asset and downloaded AppImage
+acceptance is recorded in the focused research note. Physical BRIO confirmation
+remains pending. Preview resume order changed under the latest user steering.

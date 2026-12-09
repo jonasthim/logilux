@@ -4,9 +4,10 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/v0.8.4/home.png)
+![Logilux Headphones](docs/images/v0.9.0/headphones-wide.png)
 
-Native Logilux 0.8 interface shown with synthetic device fixture data.
+Development0.9 Headphones interface with synthetic fixture data. The latest
+published release is0.8.4; see Downloads below.
 
 ## Available now
 
@@ -16,10 +17,26 @@ Native Logilux 0.8 interface shown with synthetic device fixture data.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
+- Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls in the0.9 candidate.
 - StreamCam image controls using the actual V4L2 ranges and modes.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
+
+Headphones combines independent playback EQ and supported onboard hardware EQ.
+Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
+[private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
+and [saved-revision service](docs/research/2026-12-09-playback-service-acceptance.md)
+checks pass. Physical output acceptance and complete vendor DSP equivalence
+remain open.
+
+The 0.9 candidate uses the paired native Rust helper for playback, raw microphone
+capture and the processed virtual input. All seventeen private application audio
+cases pass on current PipeWire and actual Ubuntu22.04's older stack, including
+idle processing, stable-source Restart, bounded Stop and scoped legacy recovery.
+Local package installation and native desktop checks pass on four distributions.
+CI and published-artifact acceptance remain delivery gates. See
+[application evidence](docs/research/2026-12-09-native-voice-source-integration-acceptance.md).
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
@@ -53,7 +70,16 @@ cargo build --release --locked --all-features
 
 The native egui window supports X11 and Wayland. Drag its edges or corners to
 resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
-The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live microphone processing requires PipeWire, `pw-cat` and its PulseAudio compatibility server. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
+The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
+
+Distribution packages, including the AUR recipe, install an optional
+`logilux.service` user unit. The GUI starts its own daemon when none is running,
+so an inactive optional systemd unit does not mean the backend is missing.
+After upgrading, save your work, close all older windows, run `logilux stop`,
+then reopen the new app. An already-running daemon continues to use its old code,
+even when its IPC version is compatible. Stopping it ends microphone processing
+and macro playback; saved profiles remain in the state directory. See
+[upgrades and diagnostics](#profiles-upgrades-and-diagnostics).
 
 From a release archive, run `bin/logilux` or install as your normal user:
 
@@ -116,6 +142,28 @@ Report preview with synthetic fixture data.
 Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
+
+On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on a
+focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
+clarity**. Save the profile, choose an output, then press **Start EQ**. Select
+**Logilux Headphones** as the output in the application you want to process.
+Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
+the saved revision. The running profile/revision stays visible, and **Stop EQ**
+remains in the header across navigation and pending startup. Stop before choosing
+a different running owner or output. System defaults are not changed.
+
+**Onboard EQ** remains a separate mode for supported hardware. Read badges describe
+hardware reads; **Last hardware attempt** is historical feedback, not proof that
+the current draft or saved revision was applied. Playback presets are available
+for headsets/speakers; microphone-only devices retain their microphone workflow.
+
+On KDE Plasma, the volume panel can hide virtual devices: enable **Show virtual
+devices** in its menu. This filtering and option are present in the
+[upstream volume applet](https://github.com/KDE/plasma-pa/blob/12b04d70bb7e2c3b156356bc7b4b3174f29adb08/applet/main.qml#L779).
+Select **Logilux Microphone** as an input or **Logilux Headphones** as an output
+in the receiving application. An app using a hardware-only ALSA device list may
+expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
+backend when available so it can enumerate server sources and sinks by name.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same
@@ -184,7 +232,7 @@ Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
 ## Profiles, upgrades and diagnostics
 
 When opening an upgraded app, Logilux replaces a proven older **idle** background
-service automatically. An active microphone, macro or unknown legacy activity
+service automatically. An active microphone, playback EQ, macro or unknown legacy activity
 shows **Restart service · stops active work**; use it when you are ready to stop
 that work. A newer service is preserved and asks you to reopen the newer app.
 The app checks both package and protocol versions before using the service.
@@ -199,7 +247,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-The current source uses database/profile schema 5 and IPC 8. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The development source is 0.9.0 with database/profile schema 5 and IPC 9. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

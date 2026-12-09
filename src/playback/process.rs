@@ -1,0 +1,476 @@
+//! Deadline/cancellation-bound audio control commands, including inherited pipes.
+use crate::error::{Error, Result};
+use std::{
+    io::{self, Read},
+    os::{fd::AsRawFd, unix::process::CommandExt},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+struct Owned(Option<Child>);
+impl Owned {
+    fn finish(&mut self) -> io::Result<ExitStatus> {
+        let Some(mut child) = self.0.take() else {
+            return Err(io::Error::other("Audio command was already reaped"));
+        };
+        // Keep the leader unreaped until its group's SIGKILL is sent, so the
+        // PID/group cannot be reused for this kill. wait() reaps this direct
+        // child; its reparented descendants complete signal delivery separately.
+        unsafe {
+            libc::kill(-(child.id() as i32), libc::SIGKILL);
+        }
+        child.wait()
+    }
+}
+impl Drop for Owned {
+    fn drop(&mut self) {
+        if self.0.is_some() {
+            let _ = self.finish();
+        }
+    }
+}
+fn nonblocking(pipe: &impl AsRawFd) -> io::Result<()> {
+    let fd = pipe.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+fn read(pipe: &mut impl Read, buffer: &mut Vec<u8>, limit: usize) -> Result<bool> {
+    let mut block = [0u8; 8192];
+    loop {
+        match pipe.read(&mut block) {
+            Ok(0) => return Ok(true),
+            Ok(count) => {
+                if buffer.len() + count > limit {
+                    return Err(Error::Protocol(
+                        "Audio command output exceeded size limits".into(),
+                    ));
+                }
+                buffer.extend_from_slice(&block[..count]);
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+pub(crate) fn exited(pid: u32) -> io::Result<bool> {
+    let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { info.si_pid() } != 0)
+}
+fn check(deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Error::Unavailable("Playback setup cancelled".into()));
+    }
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    Ok(())
+}
+fn configure(command: &mut Command) {
+    command.process_group(0);
+    let parent = unsafe { libc::getpid() };
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(io::Error::other("Playback owner exited"));
+            }
+            Ok(())
+        });
+    }
+}
+
+pub(super) struct PlaybackChild {
+    process: Owned,
+    pub(super) writer: std::process::ChildStdin,
+    errors: std::process::ChildStderr,
+    diagnostics: Vec<u8>,
+    readiness: std::process::ChildStdout,
+    acknowledgement: Vec<u8>,
+}
+impl PlaybackChild {
+    /// Spawn on the long-lived worker thread: Linux PDEATHSIG follows the
+    /// creator thread's lifetime, even while other process threads survive.
+    pub(super) fn spawn(
+        mut command: Command,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        check(deadline, cancel)?;
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure(&mut command);
+        let mut process = Owned(Some(command.spawn()?));
+        let child = process.0.as_mut().unwrap();
+        let writer = child.stdin.take().unwrap();
+        let errors = child.stderr.take().unwrap();
+        let readiness = child.stdout.take().unwrap();
+        nonblocking(&writer)?;
+        nonblocking(&errors)?;
+        nonblocking(&readiness)?;
+        Ok(Self {
+            process,
+            writer,
+            errors,
+            diagnostics: Vec::new(),
+            readiness,
+            acknowledgement: Vec::new(),
+        })
+    }
+    pub(super) fn pid(&self) -> u32 {
+        self.process.0.as_ref().map(Child::id).unwrap_or(0)
+    }
+    pub(super) fn ensure_live(&mut self) -> Result<()> {
+        read(&mut self.errors, &mut self.diagnostics, 8192)?;
+        if self.pid() == 0 || exited(self.pid())? {
+            return Err(Error::Unavailable(format!(
+                "Playback child ended: {}",
+                String::from_utf8_lossy(&self.diagnostics).trim()
+            )));
+        }
+        let expected = super::HELPER_READY.as_bytes();
+        let eof = read(
+            &mut self.readiness,
+            &mut self.acknowledgement,
+            expected.len(),
+        )?;
+        if !expected.starts_with(&self.acknowledgement) || eof && self.acknowledgement != expected {
+            return Err(Error::Protocol(
+                "Playback helper acknowledgement is invalid; reinstall the matching app and helper"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+    pub(super) fn is_ready(&mut self) -> Result<bool> {
+        self.ensure_live()?;
+        Ok(self.acknowledgement == super::HELPER_READY.as_bytes())
+    }
+    pub(super) fn stop(&mut self) -> Result<()> {
+        if self.process.0.is_some() {
+            self.process.finish()?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn output(
+    mut command: Command,
+    deadline: Instant,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>> {
+    check(deadline, cancel)?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    configure(&mut command);
+    let mut child = Owned(Some(command.spawn()?));
+    let process = child.0.as_mut().unwrap();
+    let pid = process.id();
+    let mut stdout = process.stdout.take().unwrap();
+    let mut stderr = process.stderr.take().unwrap();
+    nonblocking(&stdout)?;
+    nonblocking(&stderr)?;
+    let (mut bytes, mut errors) = (Vec::new(), Vec::new());
+    loop {
+        check(deadline, cancel)?;
+        let complete =
+            read(&mut stdout, &mut bytes, 1024 * 1024)? & read(&mut stderr, &mut errors, 8192)?;
+        if complete && exited(pid)? {
+            if !child.finish()?.success() {
+                return Err(Error::Unavailable(format!(
+                    "Audio command failed: {}",
+                    String::from_utf8_lossy(&errors).trim()
+                )));
+            }
+            return Ok(bytes);
+        }
+        std::thread::sleep(
+            Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        process::Command,
+        sync::atomic::AtomicBool,
+        time::{Duration, Instant},
+    };
+    fn script(body: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", body]);
+        command
+    }
+    #[test]
+    fn helper_readiness_waits_for_a_complete_matching_live_acknowledgement() {
+        let mut child = PlaybackChild::spawn(
+            script(&format!(
+                "printf REA; sleep 0.1; printf '{}'; exec sleep 60",
+                &super::super::HELPER_READY[3..]
+            )),
+            Instant::now() + Duration::from_secs(1),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!child.is_ready().unwrap());
+        let end = Instant::now() + Duration::from_secs(1);
+        while !child.is_ready().unwrap() {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        child.stop().unwrap();
+        assert!(child.is_ready().is_err());
+    }
+    #[test]
+    fn helper_readiness_rejects_mismatch_truncation_flood_and_exited_child() {
+        for body in [
+            "printf 'READY 0.0.0 1\n'; exec sleep 60".to_string(),
+            format!(
+                "printf 'READY {} 2\n'; exec sleep 60",
+                env!("CARGO_PKG_VERSION")
+            ),
+            "printf REA; exec 1>&-; exec sleep 60".to_string(),
+            "head -c 8192 /dev/zero; exec sleep 60".to_string(),
+            format!("printf '{}'; exit 0", super::super::HELPER_READY),
+        ] {
+            let mut child = PlaybackChild::spawn(
+                script(&body),
+                Instant::now() + Duration::from_secs(1),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            let end = Instant::now() + Duration::from_secs(1);
+            loop {
+                if child.is_ready().is_err() {
+                    break;
+                }
+                assert!(Instant::now() < end, "accepted {body}");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            child.stop().unwrap();
+        }
+    }
+    #[test]
+    fn bounded_command_returns_actual_output_and_rejects_failure_or_flood() {
+        let cancel = AtomicBool::new(false);
+        assert_eq!(
+            output(
+                script("printf result"),
+                Instant::now() + Duration::from_secs(1),
+                &cancel
+            )
+            .unwrap(),
+            b"result"
+        );
+        for body in [
+            "printf failure >&2; exit 7",
+            "head -c 1048577 /dev/zero",
+            "head -c 8193 /dev/zero >&2",
+        ] {
+            assert!(
+                output(
+                    script(body),
+                    Instant::now() + Duration::from_secs(1),
+                    &cancel
+                )
+                .is_err()
+            );
+        }
+    }
+    #[test]
+    fn expired_or_cancelled_start_never_runs_the_command() {
+        let temporary = tempfile::tempdir().unwrap();
+        let marker = temporary.path().join("executed");
+        for cancel in [false, true] {
+            let mut command = Command::new("touch");
+            command.arg(&marker);
+            let deadline = if cancel {
+                Instant::now() + Duration::from_secs(1)
+            } else {
+                Instant::now() - Duration::from_secs(1)
+            };
+            assert!(output(command, deadline, &AtomicBool::new(cancel)).is_err());
+            assert!(!marker.exists());
+        }
+    }
+    #[test]
+    fn deadline_covers_child_that_exits_with_an_open_inherited_pipe() {
+        let start = Instant::now();
+        assert!(
+            output(
+                script("sleep 60 & printf parent-exited"),
+                start + Duration::from_millis(80),
+                &AtomicBool::new(false)
+            )
+            .is_err()
+        );
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+    #[test]
+    fn cancellation_kills_owned_group_and_reaps_its_direct_child() {
+        let temporary = tempfile::tempdir().unwrap();
+        let ids = temporary.path().join("children");
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let signal = cancel.clone();
+        let observed = ids.clone();
+        let worker = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(1);
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&observed)
+                    && text.ends_with("\nready\n")
+                    && text.lines().next().is_some_and(|line| {
+                        let ids: Vec<_> = line.split_whitespace().collect();
+                        ids.len() == 2
+                            && ids
+                                .iter()
+                                .all(|id| id.parse::<u32>().is_ok_and(|id| id > 0))
+                    })
+                {
+                    signal.store(true, Ordering::Release);
+                    return text;
+                }
+                if Instant::now() >= deadline {
+                    signal.store(true, Ordering::Release);
+                    panic!("owned command did not publish both child identities");
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let mut command =
+            script("sleep 60 & printf '%s %s\\nready\\n' \"$$\" \"$!\" > \"$1\"; wait");
+        command.arg("owned-test").arg(&ids);
+        let start = Instant::now();
+        let result = output(command, start + Duration::from_secs(2), &cancel);
+        let published = worker.join().unwrap();
+        assert!(result.is_err());
+        let pids: Vec<u32> = published
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .map(|id| id.parse().unwrap())
+            .collect();
+        assert_eq!(pids.len(), 2);
+        assert_ne!(pids[0], pids[1]);
+        assert!(
+            !std::path::Path::new(&format!("/proc/{}", pids[0])).exists(),
+            "direct child was not reaped"
+        );
+        // wait() covers the direct child, not its reparented descendants. The
+        // original failure had SIGKILL pending (stat field31=256) while state R.
+        // Wait for actual descendant exit within the SAME500ms original budget.
+        for pid in &pids[1..] {
+            loop {
+                let status =
+                    std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+                if status.is_empty()
+                    || status
+                        .rsplit_once(") ")
+                        .is_some_and(|(_, tail)| tail.starts_with('Z'))
+                {
+                    break;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_millis(500),
+                    "owned child survived: {status}"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+    #[test]
+    fn playback_child_accepts_pcm_and_reaps_on_idempotent_stop() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("received");
+        let mut command = script(&format!(
+            "printf '{}'; exec cat > \"$1\"",
+            super::super::HELPER_READY
+        ));
+        command.arg("owned-test").arg(&path);
+        let mut child = PlaybackChild::spawn(
+            command,
+            Instant::now() + Duration::from_secs(1),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let pid = child.pid();
+        child.writer.write_all(&[0x25; 8]).unwrap();
+        let end = Instant::now() + Duration::from_secs(1);
+        while std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != 8 {
+            child.ensure_live().unwrap();
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(std::fs::read(path).unwrap(), [0x25; 8]);
+        child.stop().unwrap();
+        child.stop().unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+    }
+    #[test]
+    fn playback_diagnostic_flood_is_bounded_and_stops_its_child() {
+        let mut child = PlaybackChild::spawn(
+            script("head -c 8193 /dev/zero >&2; sleep 60"),
+            Instant::now() + Duration::from_secs(1),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let end = Instant::now() + Duration::from_secs(1);
+        loop {
+            if child.ensure_live().is_err() {
+                break;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let pid = child.pid();
+        child.stop().unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+    }
+    #[test]
+    fn playback_child_dies_when_its_creator_thread_exits() {
+        let mut child = std::thread::spawn(|| {
+            PlaybackChild::spawn(
+                script("exec sleep 60"),
+                Instant::now() + Duration::from_secs(1),
+                &AtomicBool::new(false),
+            )
+            .unwrap()
+        })
+        .join()
+        .unwrap();
+        let end = Instant::now() + Duration::from_secs(1);
+        loop {
+            if child.ensure_live().is_err() {
+                break;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        child.stop().unwrap();
+    }
+}

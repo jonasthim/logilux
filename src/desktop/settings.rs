@@ -18,7 +18,13 @@ impl App {
             .snapshot
             .devices
             .iter()
-            .filter(|d| matches!(d.kind.as_str(), "HEADSET" | "MICROPHONE" | "SPEAKER"))
+            .filter(|d| {
+                if self.presets_voice {
+                    matches!(d.kind.as_str(), "HEADSET" | "MICROPHONE")
+                } else {
+                    playback::playback_owner(&d.kind)
+                }
+            })
             .cloned()
             .collect();
         egui::ComboBox::from_id_salt("preset_device")
@@ -86,46 +92,25 @@ impl App {
                 ui.add_space(12.);
             }
         } else {
-            widgets::badge(ui, presentation::Support::SavedOnly);
-            for (name, description, gains) in [
-                ("Flat", "Keep every band at zero.", [0.; 10]),
-                (
-                    "Bass lift",
-                    "Lift the low end with a gradual transition.",
-                    [4., 3., 2., 1., 0., 0., 0., 0., 0., 0.],
-                ),
-                (
-                    "Voice clarity",
-                    "Reduce low-frequency weight and lift speech presence.",
-                    [-3., -2., -1., 0., 1., 2., 3., 2., 0., -1.],
-                ),
-            ] {
+            widgets::badge(ui, presentation::Support::Implemented);
+            for (index, (name, description, _)) in headphones::PRESETS.iter().enumerate() {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(title(name, 18.));
-                    ui.label(description);
-                    if ui.button("Use in device profile ›").clicked() {
-                        if let (Some(profile), Some(id)) =
-                            (&mut self.editor.draft, &self.editor.selected_device)
-                        {
-                            if devices.iter().any(|d| &d.id == id) {
-                                profile.devices.entry(id.clone()).or_default().eq = gains;
-                                self.editor.dirty = true;
-                                self.page = Page::Device;
-                                self.tab = DeviceTab::SoftwareEq;
-                            }
-                        } else {
-                            self.notice = Some((
-                                "Create a profile and choose an audio device first.".into(),
-                                true,
-                            ));
-                        }
+                    ui.label(title(*name, 18.));
+                    ui.label(*description);
+                    if ui.button("Use in device profile ›").clicked()
+                        && !self.apply_playback_preset(index)
+                    {
+                        self.notice = Some((
+                            "Create a profile and choose an audio device first.".into(),
+                            true,
+                        ));
                     }
                 });
                 ui.add_space(12.);
             }
             ui.label(
-                RichText::new("Original local curves. Playback equalization is not connected yet.")
+                RichText::new("Original local curves. Save the profile, then explicitly Start or Update EQ in Headphones.")
                     .small()
                     .color(MUTED),
             );

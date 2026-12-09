@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod camera;
+pub mod capture;
 pub mod client;
 #[cfg(feature = "desktop")]
 pub mod desktop;
@@ -10,9 +11,11 @@ pub mod error;
 pub mod input;
 pub mod macros;
 pub mod model;
+pub mod playback;
 pub mod protocol;
 pub mod recovery;
 pub mod service;
+pub mod source;
 pub mod store;
 pub mod support;
 pub mod view_model;

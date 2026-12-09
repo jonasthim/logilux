@@ -73,10 +73,10 @@ jobs:
       - name: Install build and package tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev \
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev libpipewire-0.3-dev libclang-dev \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev python3 rpm desktop-file-utils \
-            zsync squashfs-tools libfuse2 librsvg2-bin
+            zsync squashfs-tools libfuse2 librsvg2-bin file
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Identify toolchain
         id: rust
@@ -100,6 +100,7 @@ jobs:
           cargo +stable build --release --locked --all-features
           python3 tests/release_packaging.py
           python3 tests/device_access_install.py
+          python3 -m unittest discover -s tests -p test_private_audio.py
       - name: Retain successful build cache before package checks
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -110,6 +111,27 @@ jobs:
             target/debug
             target/release
           key: linux-release-ubuntu22-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      - name: Verify native audio with generated signals in an isolated server
+        run: |
+          docker build -t logilux-audio-qa - < tests/containers/audio-ubuntu22.Containerfile
+          mkdir -p target/private-audio-ci
+          docker run --rm --network=none \
+            -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
+            -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/qa/build \
+            -e RUSTC=/rust/bin/rustc -e PATH=/rust/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            -e CARGO_BUILD_JOBS=2 \
+            -v "$PWD:/source:ro" -v "$(rustc +stable --print sysroot):/rust:ro" \
+            -v "$HOME/.cargo/registry:/cargo/registry:ro" \
+            -v "$PWD/target/private-audio-ci:/qa" -w /source logilux-audio-qa bash -c '
+              set -e
+              audio_tests=(--test native_capture_helper --test native_playback_helper --test native_source_helper --test playback_route --test playback_service --test voice_route)
+              cargo test --locked --offline --no-default-features "${audio_tests[@]}" --no-run
+              set +e
+              python3 tests/private_audio.py --out /qa/results -- cargo test --locked --offline --no-default-features "${audio_tests[@]}" -- --ignored --test-threads=1 --nocapture
+              audio_status=$?
+              cat /qa/results/tests.log
+              exit "$audio_status"
+            '
       - name: Package Debian, RPM, portable archive and AUR recipe
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -149,8 +171,13 @@ jobs:
             rustc +stable --version
             cargo +stable --version
           } > dist/release/BUILD_INFO.txt
-          (cd dist/release && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS)
-          (cd dist/release && sha256sum --check SHA256SUMS)
+          (
+            cd dist/release
+            mapfile -t release_assets < <(find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort)
+            test "${#release_assets[@]}" -eq 8
+            sha256sum -- "${release_assets[@]}" > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: logilux-release
@@ -164,7 +191,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: logilux-packaging-debug
-          path: dist/release/
+          path: |
+            dist/release/
+            target/private-audio-ci/results/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

@@ -1,0 +1,10 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"resize","width":940,"height":640}
+{"action":"click","x":470,"y":127}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"onboard-small.png"}
+{"action":"assert_text","contains":["Headphones","ONBOARD EQUALIZER","Include when applying","Hardware read verified"]}
+{"action":"click","x":378,"y":127}
+{"action":"assert_text","contains":["PLAYBACK EQUALIZER","Choose output"]}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"StartPlaybackEq":0,"UpdatePlaybackEq":0,"StopPlaybackEq":0,"StartMicrophone":0}}
+{"action":"quit"}

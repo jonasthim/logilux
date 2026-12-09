@@ -6,6 +6,21 @@ The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar
 
 Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart uses one acknowledged worker replacement and retains the exported input; a rejected replacement keeps the current stream available. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture.
 
+Microphone Start waits for matching readiness from the paired native capture and
+virtual-source helpers. Restart replaces only raw capture and retains the source
+node and recorder; a failed replacement leaves current processing intact. The
+source continues accepting processed audio without a recorder. Stop retires both
+helpers without Pulse export-control queries. These backend changes add no
+controls or layout. [Application acceptance](research/2026-12-09-native-voice-source-integration-acceptance.md)
+covers current and older private audio stacks; worker Stop bounds do not establish
+service/GUI end-to-end latency or physical audio acceptance.
+
+The all-feature release candidate also passes the graph/mode flows on both
+private backends and sizes, plus installed-package UI smoke checks on four
+distributions. [Local delivery acceptance](research/2026-12-09-headphones-delivery-acceptance.md)
+records those boundaries; the layout and synthetic documentation images remain
+unchanged.
+
 Profile selection in the title bar and Profiles list opens an editor. Selecting
 the same profile keeps its draft. Changing profiles with unsaved edits opens a
 Save and switch / Discard and switch / Keep editing dialog. Keep editing has
@@ -116,7 +131,7 @@ and disables capture/restart until an available input is chosen explicitly.
 Confirmed Stop replaces older restart/error feedback with its own status; cleanup
 failures remain errors.
 
-## Event-driven attachment refresh (0.8.4 candidate)
+## Event-driven attachment refresh (0.8.4)
 
 The desktop worker subscribes to processed udev USB/hidraw/video4linux events
 before its first discovery snapshot. Interface bursts coalesce for150ms, bounded
@@ -128,22 +143,60 @@ missed-event/monitor failure recovery. This alone does not grant hardware-read
 proof or start capture. Supported getters are scheduled automatically as
 described below.
 
-## Service replacement (0.8.4 candidate)
+## Service replacement (0.9.0 development)
 
 Before showing gear or profile creation, an unavailable or mismatched service
 shows a connecting/upgrade state. Older idle services upgrade automatically.
-Active or unknown work has an explicit Restart action explaining that it stops
-processing; the action targets the peer inspected by this window. Newer services
+Microphone processing, playback EQ, macros or unknown work require an explicit
+Restart action explaining that it stops processing; the action targets the peer inspected by this window. Newer services
 are preserved. Device-read failures from a reachable service do not mark it
 unavailable, and version recovery never replays a failed settings write.
 
-![Synthetic active service upgrade](images/v0.8.4/service-upgrade-active.png)
+![Synthetic active service upgrade](images/v0.9.0/service-upgrade-active.png)
 
-![Synthetic matching service after Restart](images/v0.8.4/service-upgrade-complete.png)
+![Synthetic matching service after Restart](images/v0.9.0/service-upgrade-complete.png)
 
-These images use private fake inventory, not user devices or profiles.
+These images use private fake inventory, not user devices or profiles. The current
+IPC9 fixture starts as a published0.8.4/IPC8 peer and verifies the explicit
+restart on private X11 and Weston Wayland.
 
-## Automatic controls (0.8.4 candidate)
+## Headphones (0.9 candidate)
+
+Headphones opens Playback EQ beside Onboard EQ. The former Software equalizer
+destination opens this same mode. Original presets appear inline and in Presets;
+microphone-only devices keep their microphone workflow. Speakers do not receive
+headset-only inspector controls. The graph shows fixed-frequency gain guides,
+with vertical0.1dB dragging, focused Up/Down edits and numeric entry.
+
+Save, Start and Update are separate actions. Output selection is explicit and
+excludes Logilux playback exports. The running profile/revision remains visible
+through draft edits; acknowledgements must match the frozen saved owner/revision
+and gains. Late startup replies cannot clear a pending Stop. The header offers
+Stop EQ across navigation, failures and pending startup; both microphone and EQ
+Stop controls fit at940px. The profile chooser narrows and busy feedback stays
+beside the logo to preserve their space.
+
+The sticky footer keeps Save and Start/Update available while the body scrolls.
+Ten numeric controls fit one row at1280px and two rows below the graph at940px.
+Onboard and sidetone/sleep badges remain explicitly read proof. Last hardware
+attempt is historical feedback; it does not prove the current revision applied.
+The Onboard graph explicitly labels saved profile gains and offers Use current
+gains to copy the last device read.
+
+![Synthetic running Headphones at1280px](images/v0.9.0/headphones-wide.png)
+
+![Synthetic running Headphones at940px](images/v0.9.0/headphones-small.png)
+
+![Synthetic Stop during startup](images/v0.9.0/headphones-pending-stop.png)
+
+[Saved revision awaiting Update](images/v0.9.0/headphones-update-ready.png) ·
+[Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
+
+These use private fake inventory and IPC. The
+[Headphones acceptance](research/2026-12-09-headphones-ui-acceptance.md) records
+exact saved values, explicit request counts and the separate audio evidence.
+
+## Automatic controls (0.8.4)
 
 Connected supported camera, PRO X2 and HID++ devices read automatically, selected
 first, with one request in flight after user actions. A successful read schedules
@@ -159,7 +212,7 @@ No capture, hardware settings writes or saved/draft replacement occurs.
 
 ![Automatic reconnect preserving a dirty draft](images/v0.8.4/camera-automatic-reconnected-940.png)
 
-## Frameless native resizing (0.8.4 candidate)
+## Frameless native resizing (0.8.4)
 
 Five-point edge strips and ten-point corner regions request native resizing with
 directional cursors. Maximized/fullscreen windows suppress the grips; title-bar

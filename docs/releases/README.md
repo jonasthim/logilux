@@ -32,6 +32,12 @@ and Rust toolchain. APPIMAGE_TOOLS.json records official tool asset IDs and
 SHA256 digests, verified before use. AppImage tooling follows official
 continuous releases; action dependencies are pinned to commit SHAs.
 
+Checksum assembly first enumerates and sorts the asset names, excluding any
+existing SHA256SUMS, then hashes that fixed Bash array and checks the result.
+Exactly eight payload files must exist before adding the ninth checksum asset.
+It does not discover inputs while opening the output manifest. Run Actionlint
+with ShellCheck when changing this workflow; do not suppress a failing check.
+
 ## Optional AUR publication
 
 Create an AUR account and register a dedicated SSH public key there. Add:
@@ -49,7 +55,7 @@ recipe artifact for review and local `makepkg -si` installation.
 
 ## Local verification
 
-Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils, `rsvg-convert`, a C
+Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils, `rsvg-convert`, `file`, a C
 compiler and the Rust build prerequisites are needed. Package installation checks
 require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 
@@ -66,6 +72,30 @@ ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 target/appimage-tools/appimagetool \
 cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
 scripts/validate-packages.sh dist/local-check
 ```
+
+Build both `logilux` and its sibling `logilux-audio`; the default Cargo build
+above produces both. A custom `--binary` path must also have the matching helper
+beside it. Native packages, AppDir, portable tar and AUR payloads include both
+executables. The app resolves the installed sibling directly, and playback
+requires its package-version/protocol acknowledgement before reporting Running.
+User installation also copies/removes both and rejects a missing helper before
+replacing an existing app.
+
+The native helper uses the system PipeWire client library and its matching SPA
+plugins. Native runtime dependencies include the distribution's PipeWire library;
+AppImages/tar installs require it on the target system. Do not bundle a modern
+client library against an older host's plugins. Package acceptance must execute
+`logilux-audio --version`, confirm helper removal, and check its continued
+availability in the daemon's private AppImage extraction after the client exits.
+Those checks supplement actual audio-route tests; a version response does not
+establish routing compatibility.
+
+Package CI also builds the guarded Ubuntu22.04 audio image, compiles its six
+integration targets before timing checks, and executes generated-signal capture,
+playback, source and application/service cases without network or device mounts.
+This includes live microphone buffering at forced1024/2048/4096-frame quanta.
+Failure receipts/server logs are retained with packaging diagnostics; a normal
+Cargo test run skips these explicitly opt-in cases and cannot replace this step.
 
 The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop

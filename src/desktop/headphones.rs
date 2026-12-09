@@ -1,6 +1,53 @@
 use super::*;
-use presentation::{Feature, Section, Support};
+use presentation::{Feature, Support};
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Mode {
+    #[default]
+    Playback,
+    Onboard,
+}
+pub(super) const PRESETS: [(&str, &str, [f32; 10]); 3] = [
+    ("Flat", "Keep every band at zero.", [0.; 10]),
+    (
+        "Bass lift",
+        "Lift the low end with a gradual transition.",
+        [4., 3., 2., 1., 0., 0., 0., 0., 0., 0.],
+    ),
+    (
+        "Voice clarity",
+        "Reduce low-frequency weight and lift speech presence.",
+        [-3., -2., -1., 0., 1., 2., 3., 2., 0., -1.],
+    ),
+];
 impl App {
+    pub(super) fn playback_page(&self) -> bool {
+        self.page == Page::Device
+            && self.tab == DeviceTab::Acoustics
+            && self.headphone_mode == Mode::Playback
+    }
+    pub(super) fn apply_playback_preset(&mut self, index: usize) -> bool {
+        let Some((_, _, gains)) = PRESETS.get(index) else {
+            return false;
+        };
+        let Some(device) = self.editor.selected_device.as_ref().and_then(|id| {
+            self.editor
+                .snapshot
+                .devices
+                .iter()
+                .find(|d| d.id == *id && playback::playback_owner(&d.kind))
+        }) else {
+            return false;
+        };
+        let Some(profile) = &mut self.editor.draft else {
+            return false;
+        };
+        profile.devices.entry(device.id.clone()).or_default().eq = *gains;
+        self.editor.dirty = true;
+        self.page = Page::Device;
+        self.tab = DeviceTab::Acoustics;
+        self.headphone_mode = Mode::Playback;
+        true
+    }
     pub(super) fn headphone_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -8,8 +55,38 @@ impl App {
         settings: &mut DeviceSettings,
         changed: &mut bool,
     ) {
+        if !playback::playback_owner(&d.kind) {
+            ui.label("Playback EQ requires a headset or speaker.");
+            return;
+        }
         ui.spacing_mut().item_spacing.y = 6.;
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Headphones");
+            if d.usb_id == "046d:0af7"
+                && ui
+                    .add_enabled(self.pending == 0, egui::Button::new("Refresh headset"))
+                    .clicked()
+            {
+                self.read_device(d);
+            }
+        });
+        widgets::segmented(
+            ui,
+            &mut self.headphone_mode,
+            &[
+                (Mode::Playback, "Playback EQ"),
+                (Mode::Onboard, "Onboard EQ"),
+            ],
+        );
+        ui.add_space(12.);
         let width = ui.available_width();
+        if d.kind != "HEADSET" {
+            match self.headphone_mode {
+                Mode::Playback => self.playback_equalizer(ui, settings, changed),
+                Mode::Onboard => self.onboard_equalizer(ui, d, settings, changed),
+            }
+            return;
+        }
         let inspector = if width > 800. { INSPECTOR - 36. } else { 208. };
         let main = (width - inspector - 24.).max(260.);
         ui.horizontal_top(|ui| {
@@ -18,7 +95,10 @@ impl App {
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     ui.set_width(main);
-                    self.onboard_equalizer(ui, d, settings, changed);
+                    match self.headphone_mode {
+                        Mode::Playback => self.playback_equalizer(ui, settings, changed),
+                        Mode::Onboard => self.onboard_equalizer(ui, d, settings, changed),
+                    }
                 },
             );
             ui.add_space(14.);
@@ -39,20 +119,6 @@ impl App {
         changed: &mut bool,
     ) {
         ui.horizontal_wrapped(|ui| {
-            ui.heading("Headphones");
-            if ui
-                .add_enabled(
-                    self.pending == 0 && d.usb_id == "046d:0af7",
-                    egui::Button::new("Refresh headset"),
-                )
-                .clicked()
-            {
-                self.read_device(d);
-            }
-        });
-        ui.label(RichText::new("Playback tuning stored in your profile.").color(MUTED));
-        ui.add_space(16.);
-        ui.horizontal_wrapped(|ui| {
             ui.label(label("01 · ONBOARD EQUALIZER"));
             widgets::badge(
                 ui,
@@ -70,6 +136,13 @@ impl App {
             .get(&d.id)
             .and_then(|h| h.onboard_eq.clone());
         if let Some(bands) = bands {
+            ui.label(
+                RichText::new(
+                    "Saved profile gains. Use current gains to copy the last device read.",
+                )
+                .small()
+                .color(MUTED),
+            );
             let mut included = s.onboard_eq.is_some();
             if widgets::toggle(ui, &mut included, "Include when applying").changed() {
                 s.onboard_eq = included.then(|| bands.each_ref().map(|b| b.gain));
@@ -83,7 +156,12 @@ impl App {
                 .zip(gains)
                 .map(|(b, g)| (f32::from(b.frequency), f32::from(g)))
                 .collect::<Vec<_>>();
-            graphs::eq(ui, &points, 240.);
+            let height = if ui.available_width() < 500. {
+                200.
+            } else {
+                240.
+            };
+            graphs::eq(ui, &points, height);
             let mut gains_changed = false;
             ui.add_enabled_ui(included, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -118,7 +196,7 @@ impl App {
             card().show(ui, |ui| {
                 ui.set_min_height(210.);
                 ui.label(title(if self.readings.status(&d.id).is_some_and(|s|s.starts_with("Reading")){"Reading headset settings…"}else{"Headset settings unavailable"},18.));
-                ui.label("Logilux reads the headset's band frequencies and current gains automatically. Refresh headset to retry.");
+                ui.label(if d.usb_id == "046d:0af7" { "Logilux reads this headset's band frequencies and current gains automatically. Refresh headset to retry." } else { "This model has no implemented onboard EQ adapter. Playback EQ runs independently in Logilux." });
                 if widgets::action(
                     ui,
                     d.usb_id == "046d:0af7" && self.pending == 0,
@@ -132,12 +210,7 @@ impl App {
         }
         ui.add_space(16.);
         ui.separator();
-        if ui.button("02   Software equalizer  ›").clicked() {
-            self.open_device(d.id.clone(), Section::SoftwareEq);
-        }
-        widgets::badge(ui, Support::SavedOnly);
-        ui.separator();
-        ui.label("03   Surround sound");
+        ui.label("Surround sound");
         widgets::badge(ui, Support::NotBuilt);
     }
     fn headphone_inspector(
@@ -222,55 +295,97 @@ impl App {
                 .small()
                 .color(MUTED),
         );
+        if let Some(report) = self
+            .editor
+            .draft
+            .as_ref()
+            .and_then(|profile| self.last_apply.get(&(profile.id, d.id.clone())))
+        {
+            ui.separator();
+            ui.collapsing("Last hardware attempt", |ui| {
+                ui.label(
+                    RichText::new(
+                        "Historical result; this does not confirm the current saved revision.",
+                    )
+                    .small()
+                    .color(MUTED),
+                );
+                for line in &report.applied {
+                    ui.label(RichText::new(line).small());
+                }
+                for line in report.unavailable.iter().chain(&report.errors) {
+                    ui.label(RichText::new(line).small().color(DANGER));
+                }
+            });
+        }
     }
-    pub(super) fn software_eq(
+    fn playback_equalizer(
         &mut self,
         ui: &mut egui::Ui,
         s: &mut DeviceSettings,
         changed: &mut bool,
     ) {
-        ui.heading("Software equalizer");
-        let support = self
-            .current_device()
-            .as_ref()
-            .map(|d| {
-                presentation::feature_support(
-                    d,
-                    Feature::SoftwareEq,
-                    &self.readings,
-                    &self.editor.snapshot,
-                )
-            })
-            .unwrap_or(Support::SavedOnly);
-        widgets::badge(ui, support);
-        ui.label(
-            RichText::new(
-                "Ten bands stored in the profile. Playback processing is not connected yet.",
-            )
-            .color(MUTED),
-        );
-        ui.add_space(20.);
-        let points = crate::dsp::FREQUENCIES
-            .iter()
-            .zip(s.eq)
-            .map(|(f, g)| (*f as f32, g))
-            .collect::<Vec<_>>();
-        graphs::eq(ui, &points, 260.);
         ui.horizontal_wrapped(|ui| {
-            for (i, gain) in s.eq.iter_mut().enumerate() {
-                ui.push_id(i, |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(label(format!("{} HZ", crate::dsp::FREQUENCIES[i])));
-                        *changed |= ui
-                            .add(egui::DragValue::new(gain).range(-12.0..=12.0).suffix(" dB"))
-                            .changed();
-                    });
-                });
+            ui.label(label("PLAYBACK EQUALIZER"));
+            if let Some(device) = self.current_device() {
+                widgets::badge(
+                    ui,
+                    presentation::feature_support(
+                        &device,
+                        Feature::SoftwareEq,
+                        &self.readings,
+                        &self.editor.snapshot,
+                    ),
+                );
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            for (name, description, gains) in PRESETS {
+                if ui
+                    .selectable_label(s.eq == gains, name)
+                    .on_hover_text(description)
+                    .clicked()
+                {
+                    s.eq = gains;
+                    *changed = true;
+                }
+            }
+        });
+        self.playback_output_controls(ui);
+        ui.add_space(8.);
+        let height = if ui.available_width() < 500. {
+            220.
+        } else {
+            240.
+        };
+        *changed |= graphs::playback_eq(ui, &mut s.eq, height).changed();
+        let columns = ((ui.available_width() + 8.) / 64.).floor().clamp(1., 10.) as usize;
+        egui::Grid::new("playback-gains")
+            .min_col_width(56.)
+            .spacing([8., 6.])
+            .show(ui, |ui| {
+                for (i, gain) in s.eq.iter_mut().enumerate() {
+                    // The save footer changes ancestor auto IDs when the draft
+                    // first becomes dirty; keep text editing focused through it.
+                    let id = ui.make_persistent_id(("playback-gain", i));
+                    ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(56.);
+                            ui.label(label(format!("{} HZ", crate::dsp::FREQUENCIES[i])));
+                            *changed |= ui
+                                .add(egui::DragValue::new(gain).range(-12.0..=12.0).suffix(" dB"))
+                                .changed();
+                        });
+                    });
+                    if (i + 1) % columns == 0 {
+                        ui.end_row();
+                    }
+                }
+            });
         if ui.button("Reset curve").clicked() {
             s.eq = [0.; 10];
             *changed = true;
         }
+        ui.label(RichText::new("After Start, select Logilux Headphones in your app or sound settings. System defaults stay unchanged.").small().color(MUTED));
     }
 }

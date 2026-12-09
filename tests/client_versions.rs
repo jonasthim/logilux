@@ -147,3 +147,16 @@ fn bootstrap_service_info_is_available_without_normal_ipc_compatibility() {
     assert!(Client::new(t.path()).request(request.unwrap()).is_ok());
     worker.join().unwrap();
 }
+
+#[test]
+fn playback_activity_in_bootstrap_inspection_prevents_idle_classification() {
+    let info: logilux::protocol::ServiceInfo = serde_json::from_value(serde_json::json!({
+        "build_version":BUILD_VERSION,"protocol_version":VERSION,
+        "voice_active":false,"macro_active":false,"playback_active":true
+    }))
+    .unwrap();
+    assert!(
+        !info.idle(),
+        "a playback-only service must not be eligible for automatic idle replacement"
+    );
+}

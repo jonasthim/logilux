@@ -57,7 +57,8 @@ pub(super) fn feature_support(
     let hidpp = snapshot.hidpp_states.get(&d.id);
     match feature {
         Feature::Voice => Support::Implemented,
-        Feature::SoftwareEq | Feature::Assignments => Support::SavedOnly,
+        Feature::SoftwareEq if super::playback::playback_owner(&d.kind) => Support::Implemented,
+        Feature::Assignments => Support::SavedOnly,
         Feature::Image if d.kind == "CAMERA" => Support::Implemented,
         Feature::Battery | Feature::Sidetone | Feature::Sleep | Feature::OnboardEq
             if d.usb_id == "046d:0af7" =>
@@ -179,12 +180,14 @@ impl Section {
 }
 pub(super) fn sections(d: &Device, s: &Snapshot) -> Vec<Section> {
     let mut tabs = match d.kind.as_str() {
-        "HEADSET" | "SPEAKER" | "MICROPHONE" => vec![
+        "HEADSET" => vec![
             Section::Overview,
             Section::Headphones,
             Section::Microphone,
             Section::Identity,
         ],
+        "SPEAKER" => vec![Section::Overview, Section::Headphones, Section::Identity],
+        "MICROPHONE" => vec![Section::Overview, Section::Microphone, Section::Identity],
         "MOUSE" => vec![
             Section::Overview,
             Section::Sensitivity,
@@ -266,15 +269,17 @@ pub(super) fn search_commands(s: &Snapshot, query: &str) -> Vec<Command> {
                 },
             });
         }
-        if matches!(d.kind.as_str(), "HEADSET" | "MICROPHONE" | "SPEAKER") {
+        if super::playback::playback_owner(&d.kind) {
             list.push(Command {
-                label: "Software equalizer".into(),
-                path: d.name.clone(),
+                label: "Playback equalizer".into(),
+                path: format!("{} / Headphones / Software equalizer", d.name),
                 destination: Destination::Device {
                     device_id: d.id.clone(),
                     section: Section::SoftwareEq,
                 },
             });
+        }
+        if matches!(d.kind.as_str(), "HEADSET" | "MICROPHONE") {
             for preset in crate::dsp::bluevoice::presets() {
                 list.push(Command {
                     label: preset.name.clone(),
