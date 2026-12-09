@@ -36,6 +36,8 @@ playback. Its GUI/package compatibility does not prove live-audio compatibility.
 An isolated native Rust transport prototype works on that older stack, but
 current-stack checks exposed a port/channel mapping race; it has not replaced
 the application transport.
+Its [route/PCM guards](docs/research/2026-12-09-playback-route-proof.md) now pass
+component regressions; native-helper integration remains unfinished.
 See the [audio-stack checks](docs/research/2026-12-09-audio-stack-acceptance.md).
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)

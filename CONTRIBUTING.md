@@ -35,6 +35,16 @@ cargo test --locked --all-features
 cargo test --release --locked --test highpass --test native_limiter
 ```
 
+Native transport route/PCM components can be checked without an audio server:
+
+```sh
+cargo test --locked --no-default-features --test playback_links --test playback_pcm_gate
+```
+
+The recorded-graph replay is opt-in and needs a supplied private generated-tone
+capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
+These guards are not yet integrated into the running transport.
+
 For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
 `pw-cat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
 monitors disabled, rather than your desktop's audio session:

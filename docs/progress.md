@@ -1,3 +1,17 @@
+## Serial-aware route proof and bounded PCM admission
+
+Two Rust components now pin native node/client/port/link identities and channel
+endpoints, then admit PCM only after readiness. Invalidated proofs latch closed.
+The PCM component reads at most once per render, retains at most seven partial
+bytes, preserves finite F32LE sample bits and rejects malformed/nonfinite input.
+Thirteen regressions include a real nonblocking pipe. Negative controls prove
+the stale-channel and pending-read checks can fail; retained native graphs pass
+or reject for their expected endpoint mapping. Full456/headless332 tests pass.
+
+These components are not wired into the application transport. Its older-stack
+failure and native helper integration remain open; this is not a shipped audio
+fix. See the [component acceptance](research/2026-12-09-playback-route-proof.md).
+
 ## Transport candidates measured against actual Linux stacks
 
 The older-stack failure now has source-grounded alternatives and retained native

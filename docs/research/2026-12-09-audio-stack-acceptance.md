@@ -102,6 +102,11 @@ one passing diagnostic run without a transport correction does not resolve it.
 No production transport has been replaced, and the application gate below
 remains intentionally failing on the older stack.
 
+The subsequent [route-proof/PCM components](2026-12-09-playback-route-proof.md)
+reject stale channel identities and withhold reads before readiness. Their
+thirteen regressions and recorded-graph replay pass; native-helper/application
+integration is still required. They do not close the gate below.
+
 ## Reproduce the older-stack gate
 
 Install Podman and the native test dependencies described in [CONTRIBUTING](../../CONTRIBUTING.md).

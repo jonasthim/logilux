@@ -1,6 +1,8 @@
 //! Explicit independent Rust stereo playback over an owned PipeWire route.
 mod export;
 mod job;
+pub mod links;
+pub mod pcm;
 mod process;
 pub mod processor;
 mod resources;

@@ -79,6 +79,11 @@ No cause for the port reconfiguration is asserted without an event trace.
 
 ## Proposed direction and required checks
 
+Implementation update: [serial-aware route proof and PCM admission components](2026-12-09-playback-route-proof.md)
+now pass thirteen regressions and retained graph replay. They are not integrated
+into a native helper or the running application; the remaining gates below stay
+open.
+
 Continue the native Rust process approach with explicit links. Pin node and port
 object serials, direction and channel, and validate both ends of each actual link
 before releasing application PCM. A stale/reconfigured port must invalidate the
