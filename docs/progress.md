@@ -1,3 +1,18 @@
+## 0.8.4 published and accepted
+
+PR12 merged at90217fd after green Rust/package CI. All nine published0.8.4
+downloads match their digests, frozen source, authored notes and AUR archive
+hash. The downloaded AppImage passes real0.8.3 idle upgrade, build/IPC handshake,
+administrator setup/private-cache cleanup, parent/daemon lifetime and both
+X11/Wayland upgrade7/automatic-read15/actual-resize7 flows. All fixtures clean
+owned state and avoid host hardware/audio/input changes. Native Debian payload
+and AUR hook inspection also pass. Registry publication remains unconfigured.
+See the [published acceptance](research/2026-12-09-0.8.4-release-acceptance.md).
+
+This completes the reliability/installer increment. Headphone playback EQ,
+camera preview and the remaining vendor behavior/device work stay in the
+active1.0 scope; no full parity or1.0 readiness is claimed.
+
 ## Reference analysis and final CI follow-up
 
 REA6.7.0 initially had no configured native decompiler. Official checksum-verified
