@@ -40,15 +40,15 @@ Interfaces: StereoEqStream::new(gains:[f32;10])->Result<Self>; process_pcm(&mut 
 
 ## Task 2: Owned output route and synthetic graph
 
-Files: new src/playback/route.rs, src/playback/target.rs, tests/playback_route.rs and tests/support/pipewire.rs; src/audio.rs only for bounded/cancellable pactl helpers if needed.
+Files: new src/playback/route.rs, src/playback/target.rs, tests/playback_route.rs and tests/private_audio.py; src/audio.rs only for bounded/cancellable pactl helpers if needed.
 
 Interfaces: PlaybackOwner{profile_id:Uuid,device_id:String,revision:u64}; PlaybackStatus with phase, owner, exported sink, selected target identity, frames/peak/error; PlaybackJob::start(root:&Path,target_name:&str,gains:[f32;10],owner:PlaybackOwner)->Result<Self>; update(gains,revision)->Result<()>; status/stop/recover_orphans. Match the spec's worker/deadline/ownership bounds.
 
-- [ ] Add failing scripted tests for failed creation, malformed inventory, stale/replaced serial, blocked I/O, Stop races, repeated Stop, update rejection/ack and instance-scoped cleanup.
-- [ ] Confirm PipeWire no-fallback stream properties from primary docs; implement fresh target resolution, FIFO/export/child ownership, cancellation/deadlines, stable export and orphan recovery. Reject Logilux-owned sinks; ordinary explicitly selected virtual outputs may be supported without special QA escapes.
-- [ ] Build opt-in private PipeWire/Pulse/WirePlumber test graph with hardware monitors disabled and private runtime/config/state/DBus. Run the integration body in an owned child with that environment, never mutate process-global environment in parallel Rust tests. Assert no physical nodes before streaming.
-- [ ] Observe actual generated stereo tone at owned output monitors, Flat and gain changes, stable export through Update, target removal with an alternate owned sink (no fallback), Stop/crash/orphan cleanup and unchanged real defaults. Record exact server versions; no physical acceptance claim.
-- [ ] Run targeted/headless checks GREEN, update evidence/docs and commit.
+- [x] Add failing scripted tests for failed creation, malformed inventory, stale/replaced serial, blocked I/O, Stop races, repeated Stop, update rejection/ack and instance-scoped cleanup.
+- [x] Confirm PipeWire no-fallback stream properties from primary docs; implement fresh target resolution, FIFO/export/child ownership, cancellation/deadlines, stable export and orphan recovery. Reject Logilux-owned sinks; ordinary explicitly selected virtual outputs may be supported without special QA escapes.
+- [x] Build opt-in private PipeWire/Pulse/WirePlumber test graph with hardware monitors disabled and private runtime/config/state/DBus. Run the integration body in an owned child with that environment, never mutate process-global environment in parallel Rust tests. Assert no physical nodes before streaming.
+- [x] Observe actual generated stereo tone at owned output monitors, Flat and gain changes, stable export through Update, target removal with an alternate owned sink (no fallback), Stop/crash/orphan cleanup and unchanged real defaults. Record exact server versions; no physical acceptance claim.
+- [x] Run targeted/headless checks GREEN, update evidence/docs and commit.
 
 ## Task 3: Saved-revision service contract
 
@@ -56,9 +56,9 @@ Files: src/protocol.rs, src/service.rs, src/client.rs as needed, service tests a
 
 Interfaces: Snapshot.playback; StartPlaybackEq{sink,profile_id,device_id,expected_revision}; UpdatePlaybackEq{profile_id,device_id,expected_revision}; StopPlaybackEq. Controller fetches saved eq, default Flat when the saved device entry is absent; revision mismatch fails before route mutation. Update requires the running owner; another owner/target requires Stop first.
 
-- [ ] Reproduce stale revision, deleted owner, different-owner update, independent mic job and failed Start/Update recovery in service tests before implementation.
-- [ ] Add explicit handlers, startup orphan recovery and profile-deletion cleanup; no automatic start or replacement on profile selection. Snapshot reports the acknowledged running revision, never merely the submitted one. Use a typed Playback response for Start/Update/Stop acknowledgements so unrelated inventory work does not consume their reply budget. Include playback activity in bootstrap service inspection and atomic idle shutdown.
-- [ ] Update fixtures/version contracts together after completed0.8.4 acceptance. Run full/headless/voice regression checks, document and commit.
+- [x] Reproduce stale revision, deleted owner, different-owner update, independent mic job and failed Start/Update recovery in service tests before implementation.
+- [x] Add explicit handlers, startup orphan recovery and profile-deletion cleanup; no automatic start or replacement on profile selection. Snapshot reports the acknowledged running revision, never merely the submitted one. Use a typed Playback response for Start/Update/Stop acknowledgements so unrelated inventory work does not consume their reply budget. Include playback activity in bootstrap service inspection and atomic idle shutdown.
+- [x] Update fixtures/version contracts together after completed0.8.4 acceptance. Run full/headless/voice regression checks, document and commit.
 
 ## Task 4: Headphones interaction and setup
 
@@ -74,13 +74,13 @@ Files: src/desktop/headphones.rs, graphs.rs, shell.rs, presentation.rs, settings
 
 - [x] Add serial/channel/end-point route proofs and bounded no-read-before-ready PCM admission components. Thirteen regressions plus correct/cross-wired native graph replay pass; this is not native-helper integration. See [component acceptance](../../research/2026-12-09-playback-route-proof.md).
 - [x] Implement the standalone native playback helper and pass raw PCM/route/EOF cases on older and current private servers. [Acceptance](../../research/2026-12-09-native-playback-helper-acceptance.md); this checkpoint preceded application integration.
-- [x] Connect native playback to the app with versioned readiness and explicit library helper configuration; include both binaries in package/installer payloads. [Integration evidence](../../research/2026-12-09-native-playback-integration-acceptance.md); actual installed-artifact checks and older-stack microphone capture remain open.
+- [x] Connect native playback to the app with versioned readiness and explicit library helper configuration; include both binaries in package/installer payloads. [Integration evidence](../../research/2026-12-09-native-playback-integration-acceptance.md); this checkpoint preceded the final installed-artifact and older-stack microphone checks below.
 - [x] Implement native capture helper with incoming-route proof and bounded mono PCM; pass mono/stereo/monitor, source replacement and backpressure on both stacks. [Acceptance](../../research/2026-12-09-native-capture-helper-acceptance.md); this checkpoint preceded VoiceJob integration.
-- [x] Connect VoiceJob Start/Restart with managed creator lifetime, exact READY parsing, shared deadlines and stable export; pass modern15 audio cases. [Acceptance](../../research/2026-12-09-native-voice-integration-acceptance.md). Older virtual-export idle/cleanup failures are retained and require native source replacement.
-- [x] Implement the standalone owned native source with bounded independent input admission; verify idle operation, recorded mono delivery, attach/detach and terminal removal on both stacks. [Helper acceptance](../../research/2026-12-09-native-source-helper-acceptance.md); not yet application integration.
+- [x] Connect VoiceJob Start/Restart with managed creator lifetime, exact READY parsing, shared deadlines and stable export; pass modern15 audio cases. [Acceptance](../../research/2026-12-09-native-voice-integration-acceptance.md). The older virtual-export idle/cleanup failures observed at this checkpoint motivated native source replacement below.
+- [x] Implement the standalone owned native source with bounded independent input admission; verify idle operation, recorded mono delivery, attach/detach and terminal removal on both stacks. [Helper acceptance](../../research/2026-12-09-native-source-helper-acceptance.md); this checkpoint preceded application integration.
 - [x] Connect the owned native source to VoiceJob; verify no-consumer operation, stable client attachment through Restart, scoped crash/Stop removal and exact legacy module recovery. Current/older application17 cases pass; [acceptance](../../research/2026-12-09-native-voice-source-integration-acceptance.md).
-- [ ] Revalidate corrected transport delivery after the forced-quantum fix: pre-fix current/older application tests and all-feature candidate packages/native UI passed; [delivery evidence](../../research/2026-12-09-headphones-delivery-acceptance.md). Final CI/published artifacts remain in the publication gate below.
-- [x] Run full500/headless376, fmt/strict Clippy, optimized28 DSP, application17 on each audio stack, native graph85/modes10 on X11/Wayland, actual four-distro package checks and Actionlint; update parity/progress and authored0.9.0 notes.
+- [x] Revalidate corrected transport delivery after the forced-quantum fix: both audio stacks, actual packaged binaries, four-distro CI and public assets pass. [Published acceptance](../../research/2026-12-09-0.9.0-release-acceptance.md); the earlier local candidate remains historical.
+- [x] Run 503 full/379 headless tests, fmt/strict Clippy, optimized28 DSP, application17 on each audio stack, native graph85/modes10 on X11/Wayland, actual four-distro package checks and Actionlint; update parity/progress and authored0.9.0 notes.
 - [x] One fresh whole-branch review of914a2ea..1e702fa: no Critical/Important findings; the Minor stale-status documentation correction is applied. Explicit declined-scope rulings are recorded in [delivery acceptance](../../research/2026-12-09-headphones-delivery-acceptance.md); no repeated review.
-- [ ] Push/CI/package acceptance, merge/delete branch, publish and verify all nine artifacts/frozen source/authored notes plus actual downloaded AppImage synthetic acceptance.
-- [ ] Archive this plan's ledger before deleting only its owned scratch. Continue the recorded hardware Apply/Stop-latency audits and preserved preview work; no premature1.0 claim.
+- [x] Push/CI/package acceptance, merge/delete branch, publish and verify all nine artifacts/frozen source/authored notes plus actual downloaded AppImage synthetic acceptance. Stable 0.9.0 is frozen at c66f200; AUR registry job skipped, recipe verified.
+- [x] Archive this plan's ledger before deleting only its owned scratch. Continue the recorded hardware Apply/Stop-latency audits and preserved preview work; no premature1.0 claim.
