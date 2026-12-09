@@ -1,3 +1,19 @@
+## Transport candidates measured against actual Linux stacks
+
+The older-stack failure now has source-grounded alternatives and retained native
+probes. pacat reaches the target but identifies the Pulse bridge as native client
+owner, so it cannot preserve the current child-PID proof. A Rust helper using
+low-level PipeWire bindings compiles inside Ubuntu22.04 and passes generated
+stereo, ownership, explicit-link target-loss and same-name replacement probes.
+The high-level binding prototype failed against its actual older video headers.
+
+Two current-stack explicit-link probes exposed a stale numeric-port mapping and
+swapped channels. A diagnostic run with unchanged port serials passed, without a
+code correction; it does not resolve the race. Node/port serials and both actual
+link endpoints must be verified before PCM is admitted. Production code and its
+dependency lockfile remain unchanged. The transport decision is proposed and
+the integrated release gate remains open. See the [transport investigation](research/2026-12-09-native-audio-transport-decision.md).
+
 ## Older audio-stack checks exposed a transport gate
 
 Integration verifies443 full/319 headless tests, strict Clippy, package contracts

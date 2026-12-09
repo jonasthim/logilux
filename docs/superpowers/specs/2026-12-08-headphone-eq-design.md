@@ -28,6 +28,13 @@ A synthetic-only feasibility probe already confirmed module-pipe-sink delivers
 48kHz F32 stereo to an owned FIFO. It removed its module/process/FIFO and verified
 both real defaults unchanged. This establishes only the export mechanism.
 
+Delivery update, 2026-12-09: the selected pw-cat transport is implemented but
+fails on stock Ubuntu22.04. A [native Rust alternative](../../research/2026-12-09-native-audio-transport-decision.md)
+is now being evaluated from older/current runtime evidence. Its explicit-link
+prototype exposed a current-stack port/channel identity race, so the alternative
+is proposed and is not an implemented replacement. Full application acceptance
+is required before changing this transport choice or closing the release gate.
+
 ## User flow
 
 Headphones contains two clearly labelled modes: Onboard EQ and Playback EQ. The

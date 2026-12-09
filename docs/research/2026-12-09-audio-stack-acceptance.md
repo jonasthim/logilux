@@ -91,6 +91,17 @@ d6aecc5ba87f95c0538f83572217936d2a3e37bc(pipe sink), and
 64739db798e55dc667c22c77eacee187ba15311f(pw-cat). Static source and smoke success
 are not substitutes for the currently failing native transport case.
 
+## Transport alternatives investigated
+
+The [native transport investigation](2026-12-09-native-audio-transport-decision.md)
+records actual pacat ownership metadata, a high-level binding/header build
+failure, and a baseline-built low-level Rust prototype. The latter passes older
+explicit-link/generated-stereo feasibility, target loss and same-name replacement.
+Current-stack testing also exposed a stale numeric-port/channel mapping race;
+one passing diagnostic run without a transport correction does not resolve it.
+No production transport has been replaced, and the application gate below
+remains intentionally failing on the older stack.
+
 ## Reproduce the older-stack gate
 
 Install Podman and the native test dependencies described in [CONTRIBUTING](../../CONTRIBUTING.md).

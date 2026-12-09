@@ -72,6 +72,7 @@ Files: src/desktop/headphones.rs, graphs.rs, shell.rs, presentation.rs, settings
 
 ## Task 5: Integrated delivery
 
+- [ ] Resolve the measured older transport incompatibility before release. Follow the [native transport investigation](../../research/2026-12-09-native-audio-transport-decision.md): raw stdin, authenticated child, node/port serial and channel/end-point verification, bounded lifecycle, actual older/current application tests and packaging. Passing prototype diagnostics do not close this gate.
 - [ ] Run full/headless, fmt/strict Clippy, processor + opt-in private playback integration and affected microphone regressions, native flows, packaging/Actionlint checks; update parity/progress and authored0.9.0 notes.
 - [ ] One fresh whole-branch review; regress each Important fix once, ledger explicit rulings and minor deferrals; no repeated requested review.
 - [ ] Push/CI/package acceptance, merge/delete branch, publish and verify all nine artifacts/frozen source/authored notes plus actual downloaded AppImage synthetic acceptance.

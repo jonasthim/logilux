@@ -33,6 +33,9 @@ remain open.
 Older audio stacks are still a delivery gate for the0.9 candidate: the stock
 Ubuntu22.04 `pw-cat` lacks the raw-stream/property options currently used by
 playback. Its GUI/package compatibility does not prove live-audio compatibility.
+An isolated native Rust transport prototype works on that older stack, but
+current-stack checks exposed a port/channel mapping race; it has not replaced
+the application transport.
 See the [audio-stack checks](docs/research/2026-12-09-audio-stack-acceptance.md).
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
