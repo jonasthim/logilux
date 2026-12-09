@@ -2,8 +2,10 @@
 
 This checkpoint restores the preserved Rust packet codec on the preview branch
 after the published 0.9.0 release. It does not open a camera or provide live
-preview. Capture/decoding, authenticated service leases and the desktop reader
+preview. Capture, authenticated service leases and the desktop reader
 remain unfinished in the [preview plan](../superpowers/plans/2026-12-08-webcam-preview.md).
+The subsequent [decoder checkpoint](2026-12-09-camera-decode-acceptance.md)
+adds generated-image conversion without opening a device.
 
 The contract uses a 44-byte header with internal protocol version 1, a session
 UUID and typed Hello, Frame, Stop, Stopped and Error packets. RGB8 frames must
@@ -21,11 +23,11 @@ the output empty. Logs: target/webcam-preview-codec-red.log and
 target/webcam-preview-codec-green.log.
 
 Socket/pipe owners must supply cancellation and an overall I/O deadline; generic
-`Read`/`Write` parsing alone does not provide either. Decoder, capture-helper and
+`Read`/`Write` parsing alone does not provide either. Capture-helper and
 service/GUI lifecycle acceptance is still required. No physical video, image
 controls, host service or personal profiles were touched. The preview target is
 0.10.0/IPC10; the external application remains 0.9.0/IPC9 until its service
 contract changes. Profile schema5 stays unchanged.
 
-Final checkpoint checks pass: 508 full and 384 headless tests, strict all-targets/
-all-features Clippy and formatting. No live capture is established by these checks.
+At this packet checkpoint, 508 full and 384 headless tests, strict all-targets/
+all-features Clippy and formatting all passed. These checks do not establish live capture.

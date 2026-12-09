@@ -18,6 +18,13 @@ Fira Sans regular and medium fonts are bundled under the SIL Open Font License1.
 - **Inter** and **JetBrains Mono**, their respective project authors, SIL Open Font License1.1. Google Fonts source commits and static instantiation details in assets/fonts/design-fonts.json; full notices bundled.
 - Device drawings and icon SVGs under assets/design were supplied by the project owner in the Logilux design handoff; shipped as project artwork.
 
+## Camera preview decoding
+
+The preview backend activates the JPEG feature of image 0.25.10
+(MIT OR Apache-2.0), using zune-jpeg 0.5.15 and zune-core 0.5.4
+(MIT OR Apache-2.0 OR Zlib). Their original notices are preserved in
+packaging/dependency-licenses.txt. Cargo.lock pins the exact registry archives.
+
 ## Character pitch processing
 
 **pitch_shift 2.1.0**, Nathan ROYER (author in the published crate manifest),

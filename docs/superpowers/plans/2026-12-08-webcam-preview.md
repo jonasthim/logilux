@@ -50,7 +50,7 @@ for cancellation and stdout for packets; internal CLI camera-preview-helper.
   session, sequence, dimensions, multiplication/length, wrong direction and truncated
   header/body. Pin limits and no allocation for invalid headers. Expect missing
   module/behavior RED; implement bounded packet contract, then GREEN.
-- [ ] Add failing decode tests: YUYV601/709 full/limited colour goldens, row padding,
+- [x] Add failing decode tests: YUYV601/709 full/limited colour goldens, row padding,
   odd width/short rows; generated JPEG dimensions/oversize/corruption. Implement
   bounded decode/downscale with pinned image/jpeg. Expect exact golden pixels and
   explicit errors, no panic/unbounded allocation. Regenerate dependency notices.

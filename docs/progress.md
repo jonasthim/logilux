@@ -1,3 +1,18 @@
+## Webcam decoder verified with generated JPEG and YUYV frames
+
+Seven decoder cases pass after RED: BT.601/709 full/limited color goldens,
+padding, malformed input/layouts, RGB/grayscale JPEGs, negotiated dimensions,
+bounds and aspect-preserving downscaling. A one-row oversized stride initially
+passed and is now rejected. Deliberately disabling horizontal blending fails
+the alternating-pixel resampling test; exact restoration passes. Full 515 and
+headless 391 tests, strict Clippy/fmt and 28 optimized DSP cases pass.
+
+The pinned image JPEG feature is active; regenerated dependency notices remain
+unchanged. Its allocation setting is not a strict memory cap, so own buffers
+are checked and the planned capture-helper process limit remains required.
+Native MMAP/helper, service leases and GUI preview are still unfinished. No
+physical camera was opened. [Decoder acceptance](research/2026-12-09-camera-decode-acceptance.md).
+
 ## Published 0.9.0 verified; full 1.0 work continues
 
 PR #14 merged at c66f200 after corrected Rust/package CI. The stable release
