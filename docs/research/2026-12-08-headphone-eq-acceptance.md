@@ -39,6 +39,21 @@ and [WirePlumber linking policy](https://pipewire.pages.freedesktop.org/wireplum
 use object.serial and set no-fallback/no-reconnect on the stream. Property names
 alone are not proof; synthetic target-loss acceptance remains required.
 
+## Target identity implementation
+
+Seven pure inventory/link tests pass after missing-module and missing-refresh
+guard RED cases. The parser bounds inventory size/count, requires an exact sink
+name and positive decimal object.serial, rejects duplicate names/indexes/serials
+and Logilux playback exports, and permits explicitly selected other virtual
+outputs. Refresh rejects a missing, renamed, reindexed or same-name replacement.
+Stream properties pin the serial and disable fallback/reconnect/move/default
+following. Link readiness also requires the owned node and child PID; unlinked
+is pending, another output/owner or duplicate stream is an error.
+
+The feature branch passes240 headless tests, strict Clippy and formatting at
+this milestone. These are parser/ownership checks only: no playback child or
+route exists yet, and no physical output or automatic fallback was exercised.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,

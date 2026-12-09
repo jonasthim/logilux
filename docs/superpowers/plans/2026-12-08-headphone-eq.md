@@ -17,7 +17,7 @@
 - One stable virtual sink through successful gain updates; selected output pinned to current PipeWire object.serial with no reconnect/fallback; reject Logilux exports as targets.
 - No automatic default-audio changes, application rerouting, physical capture/output in automated QA, recording, surround, new presets or claimed hardware/vendor equivalence.
 - Graceful failure/Stop removes child/FIFO/export. SIGKILL stops the playback child; silent export/FIFO may persist until state-scoped next-start orphan recovery. No separate supervisor.
-- Candidate0.9.0, IPC8, profile schema5. No migrations. Existing installed microphone stream remains untouched. Preview's planned version/IPC is renumbered only when resumed.
+- Candidate0.9.0, IPC9, profile schema5. No migrations. Existing installed microphone stream remains untouched. Preview's planned version/IPC is renumbered only when resumed.
 - Keep docs/screenshots current. Use a named branch in this checkout; final fresh review, CI, merge/branch cleanup and all-nine-asset acceptance remain required.
 
 ## Review focus
@@ -52,13 +52,13 @@ Interfaces: PlaybackOwner{profile_id:Uuid,device_id:String,revision:u64}; Playba
 
 ## Task3: Saved-revision service contract
 
-Files: src/protocol.rs, src/service.rs, src/client.rs as needed, service tests and all private IPC fixtures. Bump Cargo.toml/lock0.9.0 and IPC8 together; schema5 unchanged.
+Files: src/protocol.rs, src/service.rs, src/client.rs as needed, service tests and all private IPC fixtures. Bump Cargo.toml/lock0.9.0 and IPC9 together; schema5 unchanged.
 
 Interfaces: Snapshot.playback; StartPlaybackEq{sink,profile_id,device_id,expected_revision}; UpdatePlaybackEq{profile_id,device_id,expected_revision}; StopPlaybackEq. Controller fetches saved eq, default Flat when the saved device entry is absent; revision mismatch fails before route mutation. Update requires the running owner; another owner/target requires Stop first.
 
 - [ ] Reproduce stale revision, deleted owner, different-owner update, independent mic job and failed Start/Update recovery in service tests before implementation.
 - [ ] Add explicit handlers, startup orphan recovery and profile-deletion cleanup; no automatic start or replacement on profile selection. Snapshot reports the acknowledged running revision, never merely the submitted one.
-- [ ] Update fixtures/version contracts together after completed0.8.3 acceptance. Run full/headless/voice regression checks, document and commit.
+- [ ] Update fixtures/version contracts together after completed0.8.4 acceptance. Run full/headless/voice regression checks, document and commit.
 
 ## Task4: Headphones interaction and setup
 

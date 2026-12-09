@@ -87,8 +87,8 @@ before creating or changing an audio route. Controller reads saved eq values.
 Profile deletion stops its route; ordinary profile selection does not auto-start
 or silently replace processing. GUI polling cannot reassert overwritten drafts.
 
-Candidate IPC8/schema5 and0.9.0. Update all private IPC fixtures together only after
-0.8.3 downloaded acceptance. Preview's planned IPC8/version0.9.0 must be renumbered
+Candidate IPC9/schema5 and0.9.0. Update all private IPC fixtures together only after
+0.8.4 downloaded acceptance. Preview's planned IPC8/version0.9.0 must be renumbered
 when resumed; its branch/codec stash and ledger remain preserved. Use a named branch
 in this checkout, no extra worktree. No pre-1.0 migration machinery.
 

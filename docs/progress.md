@@ -1,3 +1,11 @@
+## Headphone EQ target identity milestone
+
+Seven pure output-inventory and stream-link checks now pass, including duplicate
+identity, missing serial, same-name replacement, feedback export rejection and
+exact child ownership. Headless240, strict Clippy and formatting pass on the
+preserved feature branch. This does not start audio: the bounded worker/export
+and actual private-graph target-loss acceptance remain Task2 work.
+
 ## Headphone EQ processor milestone
 
 The bounded stereo byte adapter passes7 targeted and233 headless tests, strict
