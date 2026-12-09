@@ -21,6 +21,13 @@ matrices pass on X11 and Wayland; staged-source packaging and installer contract
 Physical capture and final delivery remain open; this is not full vendor parity
 or 1.0 readiness. See [desktop acceptance](research/2026-12-10-camera-preview-ui-acceptance.md).
 
+The Ubuntu22.04-compatible local candidate also passes all twelve packaged
+AppImage preview flows and a new retained-descriptor Stop-before-Hello lifetime
+check. All 28 optimized DSP cases pass; app/audio-helper ELF requirements remain
+glibc2.35/2.34. Authored 0.10.0 release notes are prepared. The distribution
+matrix, final review, exact-head CI and published-byte acceptance remain open;
+see the [local delivery checkpoint](research/2026-12-10-camera-preview-delivery-acceptance.md).
+
 ## Camera preview leases and service ownership implemented
 
 Development source is now 0.10.0/IPC10 with schema5 unchanged. Start resolves fresh

@@ -90,10 +90,19 @@ opens no camera, plus generated preview UI flows. Run
 `python3 tests/webcam_preview_acceptance.py --backend x11` and the corresponding
 `--backend wayland` against the matching build. `LOGILUX_UI_BINARY` selects the
 candidate AppImage; use `APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
+Use `--out-root target/packaged-preview` to retain separate source/package results.
 Keep fixture build/IPC defaults matched to the candidate source. The flows verify
 actual moving pixels, Start/Stop, retry, cancellation, minimum size and owned
 cleanup without opening hardware. Physical camera acceptance is
 recorded separately.
+
+The AppImage lifetime check inspects the actual daemon's retained app descriptor
+after the initial client exits, then executes that pinned file with a valid
+Stop-before-Hello exchange. It requires the exact Stopped packet and zero exit
+status, without opening a camera. Together with the audio sibling check, this
+guards the daemon's private extraction lifetime, rather than only testing that
+the initial AppImage launches. Run it as an ordinary user under a retained
+container shell: PID1 cannot act as the helper owner in this parent-death proof.
 
 The native helper uses the system PipeWire client library and its matching SPA
 plugins. Native runtime dependencies include the distribution's PipeWire library;

@@ -5,12 +5,14 @@ from pathlib import Path
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--backend',choices=['x11','wayland'],required=True)
+parser.add_argument('--out-root',type=Path,help='Separate artifact root for packaged/downloaded binary checks')
 parser.add_argument('--cases',nargs='+',choices=['core','recovery','late','no-profile','unread','visibility'],default=['core','recovery','late','no-profile','unread','visibility'])
 args=parser.parse_args()
 root=Path(__file__).resolve().parents[1]
+output_root=(args.out_root or root/'target').resolve();output_root.mkdir(parents=True,exist_ok=True)
 for case in args.cases:
  subprocess.run([sys.executable,str(root/'tests/webcam_preview_ui.py'),'--case',case],check=True,cwd=root)
- output=root/'target'/f'webcam-preview-ui-{case}-{args.backend}';output.mkdir(parents=True,exist_ok=True)
+ output=output_root/f'webcam-preview-ui-{case}-{args.backend}';output.mkdir(parents=True,exist_ok=True)
  env=os.environ.copy();env.update(LOGILUX_UI_BACKEND=args.backend,LOGILUX_UI_OUT=str(output))
  env.pop('QA_MODE',None);env.pop('LOGILUX_UI_DESKTOP',None)
  if case=='unread':env['QA_MODE']='preview_unread'

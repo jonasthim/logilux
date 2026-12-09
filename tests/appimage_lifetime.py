@@ -10,8 +10,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 assert os.geteuid()!=0
 assert Path('/.dockerenv').exists() or Path('/run/.containerenv').exists()
+assert os.getpid()>1, 'Run under a retained container shell; a capture helper owner cannot be PID1'
 image=Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
     state=Path(name); state.chmod(0o700)
@@ -35,6 +37,18 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
         assert audio_helper.is_file() and os.access(audio_helper, os.X_OK), 'paired helper disappeared with parent extraction'
         helper_version=subprocess.run([str(audio_helper),'--version'],capture_output=True,text=True,timeout=5,env=environment)
         assert helper_version.returncode==0 and helper_version.stdout.startswith('logilux-audio '), helper_version.stderr
+        # The service pins its app, not the short-lived client's extraction.
+        # Exercise that actual retained file after the initial client has exited.
+        pinned=[]
+        for descriptor in Path(f'/proc/{pid}/fd').iterdir():
+            try:
+                if descriptor.samefile(executable):pinned.append(descriptor)
+            except (FileNotFoundError,PermissionError):pass
+        assert pinned, 'daemon has no retained camera-helper app descriptor'
+        session=uuid.uuid4().bytes
+        def packet(kind):return struct.pack('<4sHH16sQIII',b'LPVX',1,kind,session,0,0,0,0)
+        preview=subprocess.run([str(pinned[0]),'camera-preview-helper','fixture-never-open-camera',str(uuid.UUID(bytes=session))],input=packet(3),capture_output=True,timeout=3,env=environment)
+        assert preview.returncode==0 and preview.stdout==packet(4),(preview.returncode,preview.stdout,preview.stderr)
         assert not executable.is_relative_to(client_cache), 'daemon shares its parent extraction cache'
         daemon_cache=executable.parents[3]
         assert daemon_cache.parent==state and daemon_cache.name.startswith('.appimage-')
@@ -53,4 +67,4 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
     while daemon_cache.exists() and time.monotonic()<end: time.sleep(.02)
     assert not (state/'service.sock').exists()
     assert not daemon_cache.exists(), 'daemon launcher left its owned extraction directory behind'
-print('AppImage parent exit preserved daemon extraction; repeated client and clean stop passed')
+print('AppImage parent exit preserved daemon extraction and audio sibling; pinned camera helper Stop-before-Hello, repeated client and clean stop passed')

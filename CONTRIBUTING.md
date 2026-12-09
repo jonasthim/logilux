@@ -80,6 +80,7 @@ python3 tests/webcam_preview_acceptance.py --backend wayland
 Each backend runs core, recovery, late-reply, no-profile, unread/empty-controls
 and visibility cases. `--cases core recovery` selects cases during development.
 Results, logs and synthetic images stay under `target/webcam-preview-ui-*`.
+Use `--out-root target/packaged-preview` to keep packaged-binary evidence separate.
 Core compares actual rendered generated-color regions and changing pixels at
 1280×800 and 940×640. Exact session/open/cleanup/Stop counts and zero unrelated
 writes are asserted. Visibility uses a private desktop shell and actual close
