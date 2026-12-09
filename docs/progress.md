@@ -1,3 +1,11 @@
+## Headphone EQ transfer and child ownership
+
+Four socket-pair and three child-process regressions pass after RED, with420
+full/308 headless tests and strict Clippy/fmt. They verify exact fragmented PCM,
+complete-frame accounting, cancellable blocked I/O, rejected bad input/updates,
+and owned child lifetime. Actual creator-thread death confirms playback must
+spawn in its persistent worker. The complete route factory/worker remains pending.
+
 ## Headphone EQ native export lifecycle
 
 The actual Rust server adapter loads two private exports, verifies ownership,

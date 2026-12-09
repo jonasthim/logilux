@@ -137,6 +137,24 @@ child, PCM worker, stable updates, service and UI integration remain pending.
 A separate silent native stream links with latency256/48000 and retains serial
 pinning/no fallback after target replacement; this is still feasibility evidence.
 
+## Transfer and playback child ownership
+
+Four real socket-pair regressions fail without the transfer and pass with it:
+fragmented stereo arrives byte-exact under Flat, frames are counted only after
+the entire processed block is written, blocked input/output returns to
+cancellation within the100ms assertion, invalid PCM emits nothing, invalid gains
+preserve the current configuration, and closed output rejects pending audio.
+The transfer holds at most one8KiB processed block and uses nonblocking I/O with
+10ms polling; this is worker groundwork, not an end-to-end Stop latency claim.
+
+Three real child-process regressions verify actual stdin delivery, idempotent
+kill/reap, bounded diagnostic-flood failure, and creator-thread death. Linux
+PDEATHSIG follows the creating thread even if other threads remain alive; the
+factory must therefore spawn playback from the persistent worker thread. Existing
+bounded command tests still pass after sharing the process ownership setup.
+Full420/headless308 tests, strict Clippy and fmt pass. The route factory/worker
+has not yet connected these pieces or provided processed-output acceptance.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,

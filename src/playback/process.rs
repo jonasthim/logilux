@@ -79,6 +79,78 @@ fn check(deadline: Instant, cancel: &AtomicBool) -> Result<()> {
     }
     Ok(())
 }
+fn configure(command: &mut Command) {
+    command.process_group(0);
+    let parent = unsafe { libc::getpid() };
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(io::Error::other("Playback owner exited"));
+            }
+            Ok(())
+        });
+    }
+}
+
+#[allow(dead_code)] // Owned by the upcoming playback worker.
+pub(super) struct PlaybackChild {
+    process: Owned,
+    pub(super) writer: std::process::ChildStdin,
+    errors: std::process::ChildStderr,
+    diagnostics: Vec<u8>,
+}
+#[allow(dead_code)]
+impl PlaybackChild {
+    /// Spawn on the long-lived worker thread: Linux PDEATHSIG follows the
+    /// creator thread's lifetime, even while other process threads survive.
+    pub(super) fn spawn(
+        mut command: Command,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        check(deadline, cancel)?;
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        configure(&mut command);
+        let mut process = Owned(Some(command.spawn()?));
+        let child = process.0.as_mut().unwrap();
+        let writer = child.stdin.take().unwrap();
+        let errors = child.stderr.take().unwrap();
+        nonblocking(&writer)?;
+        nonblocking(&errors)?;
+        Ok(Self {
+            process,
+            writer,
+            errors,
+            diagnostics: Vec::new(),
+        })
+    }
+    pub(super) fn pid(&self) -> u32 {
+        self.process.0.as_ref().map(Child::id).unwrap_or(0)
+    }
+    pub(super) fn ensure_live(&mut self) -> Result<()> {
+        read(&mut self.errors, &mut self.diagnostics, 8192)?;
+        if self.pid() == 0 || exited(self.pid())? {
+            return Err(Error::Unavailable(format!(
+                "Playback child ended: {}",
+                String::from_utf8_lossy(&self.diagnostics).trim()
+            )));
+        }
+        Ok(())
+    }
+    pub(super) fn stop(&mut self) -> Result<()> {
+        if self.process.0.is_some() {
+            self.process.finish()?;
+        }
+        Ok(())
+    }
+}
+
 // Used by the route factory in the next Task2 implementation unit.
 #[allow(dead_code)]
 pub(super) fn output(
@@ -92,18 +164,7 @@ pub(super) fn output(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    let parent = unsafe { libc::getpid() };
-    unsafe {
-        command.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            if libc::getppid() != parent {
-                return Err(io::Error::other("Playback owner exited"));
-            }
-            Ok(())
-        });
-    }
+    configure(&mut command);
     let mut child = Owned(Some(command.spawn()?));
     let process = child.0.as_mut().unwrap();
     let pid = process.id();
@@ -232,5 +293,73 @@ mod tests {
                 "owned child survived: {status}"
             );
         }
+    }
+    #[test]
+    fn playback_child_accepts_pcm_and_reaps_on_idempotent_stop() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("received");
+        let mut command = script("exec cat > \"$1\"");
+        command.arg("owned-test").arg(&path);
+        let mut child = PlaybackChild::spawn(
+            command,
+            Instant::now() + Duration::from_secs(1),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let pid = child.pid();
+        child.writer.write_all(&[0x25; 8]).unwrap();
+        let end = Instant::now() + Duration::from_secs(1);
+        while std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != 8 {
+            child.ensure_live().unwrap();
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(std::fs::read(path).unwrap(), [0x25; 8]);
+        child.stop().unwrap();
+        child.stop().unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+    }
+    #[test]
+    fn playback_diagnostic_flood_is_bounded_and_stops_its_child() {
+        let mut child = PlaybackChild::spawn(
+            script("head -c 8193 /dev/zero >&2; sleep 60"),
+            Instant::now() + Duration::from_secs(1),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let end = Instant::now() + Duration::from_secs(1);
+        loop {
+            if child.ensure_live().is_err() {
+                break;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let pid = child.pid();
+        child.stop().unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+    }
+    #[test]
+    fn playback_child_dies_when_its_creator_thread_exits() {
+        let mut child = std::thread::spawn(|| {
+            PlaybackChild::spawn(
+                script("exec sleep 60"),
+                Instant::now() + Duration::from_secs(1),
+                &AtomicBool::new(false),
+            )
+            .unwrap()
+        })
+        .join()
+        .unwrap();
+        let end = Instant::now() + Duration::from_secs(1);
+        loop {
+            if child.ensure_live().is_err() {
+                break;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        child.stop().unwrap();
     }
 }
