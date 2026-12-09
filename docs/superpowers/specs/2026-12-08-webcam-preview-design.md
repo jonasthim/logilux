@@ -96,8 +96,8 @@ of detaching a live helper or starting a competing capture. STREAMOFF/unmap/buff
 release and FD closure happen on all ordinary and failed-start paths. Daemon crash
 kills the helper. No implicit default-camera fallback after identity changes.
 
-IPC becomes8; profile schema stays5. No migration for pre1.0 builds. Update old-
-service guidance, dependencies/licenses and release packaging; publish0.9.0 after
+IPC becomes 10; profile schema stays5. No migration for pre1.0 builds. Update old-
+service guidance, dependencies/licenses and release packaging; publish 0.10.0 after
 review and verified assets. The separate general device-I/O/microphone Stop-latency
 and Apply revision audits remain open and must not be declared completed here.
 

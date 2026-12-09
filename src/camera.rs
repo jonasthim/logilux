@@ -1,3 +1,5 @@
+pub mod frame;
+
 use crate::{
     devices::{ApplyReport, Device},
     error::{Error, Result},

@@ -32,6 +32,20 @@ live-window wiring reproduces the failure before exact restoration. Corrected
 binaries still require package rebuild acceptance; the prior local candidate is not
 promotable. [Evidence](research/2026-12-09-native-voice-source-integration-acceptance.md#corrective-live-buffer-boundary-check-before-merge).
 
+## Webcam preview resumed: bounded packet contract verified
+
+The preserved preview branch is rebased onto the frozen 0.9.0 source. Five
+packet-contract tests first fail with the missing module, then pass after
+restoring the codec and declaration. Header/session/direction, RGB dimensions,
+sequence, truncation and bounded error validation precede payload admission.
+Full 508/headless 384, strict Clippy and formatting pass. No camera was opened.
+[Packet acceptance](research/2026-12-09-camera-frame-contract.md).
+
+The preview target is now 0.10.0/IPC10, with the version/service change deferred
+together until its contract is implemented. Decode, native MMAP/helper, service
+leases and desktop preview remain unfinished; the full task stays in progress.
+The old source and unrelated documentation changes remain preserved in the stash.
+
 ## Whole-branch review completed; stale status statements corrected
 
 The single planned review covered production, native FFI/lifecycle, UI/state/IPC,

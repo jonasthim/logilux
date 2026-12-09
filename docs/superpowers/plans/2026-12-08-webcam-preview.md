@@ -16,10 +16,10 @@ No unrelated product features. Explicit Start/Stop; no automatic capture/recordi
 Preserve saved preferences, dirty drafts, other sessions and preview988394/988400.
 No physical camera capture in QA before consent for a concrete runnable build.
 Use generated frames/scripted devices/helper processes for acceptance first.
-IPC8/profile schema5; no migrations. Publish0.9.0 with updated docs, licenses,
-synthetic images, authored notes and verified nine assets. Published0.8.2 remains
-immutable; finish its artifact acceptance using the frozen IPC7 harness before
-changing native fixtures to IPC8.
+Target 0.10.0/IPC10/profile schema5; no migrations. Publish 0.10.0 with updated docs, licenses,
+synthetic images, authored notes and verified nine assets. Published 0.9.0 remains
+immutable; its nine-file and native-AppImage acceptance is complete. Change
+current fixtures to IPC10 only with Task2's completed service contract.
 Input maximum4096 per axis/8,847,360pixels/16MiB; checked decoder output allocation
 64MiB and helper address-space cap512MiB. RGB preview fits1920x1080, aspect intact.
 First frame5seconds; live stall3seconds; socket write200ms; cleanup target1second
@@ -46,7 +46,7 @@ StreamIo, decodes/requeues buffers and finishes idempotently; NativeStreamIo use
 one identity-validated opened FD. helper::run(device_id,session_id) uses stdin
 for cancellation and stdout for packets; internal CLI camera-preview-helper.
 
-- [ ] Write failing codec tests for valid RGB roundtrip and wrong magic/version,
+- [x] Write failing codec tests for valid RGB roundtrip and wrong magic/version,
   session, sequence, dimensions, multiplication/length, wrong direction and truncated
   header/body. Pin limits and no allocation for invalid headers. Expect missing
   module/behavior RED; implement bounded packet contract, then GREEN.
@@ -65,9 +65,9 @@ for cancellation and stdout for packets; internal CLI camera-preview-helper.
 ### Task 2: Service-owned authenticated preview leases
 
 **Files:** new camera/preview.rs, service.rs, protocol.rs, client version tests,
-service/preview lifecycle tests; all existing synthetic IPC fixtures/version docs.
+service/preview lifecycle tests, Cargo.toml/lock; all existing synthetic IPC fixtures/version docs.
 **Interfaces:** Request::StartCameraPreview{device_id,session_id};
-Response::CameraPreviewSession{device_id,session_id,socket_name}. VERSION8.
+Response::CameraPreviewSession{device_id,session_id,socket_name}. VERSION10.
 PreviewSessions::start(device,session_id)->session descriptor; cancel/reap/drop
 retain owned helper until confirmed exit. Source factory defaults to internal
 native helper; tests inject scripted producers through Rust interfaces only.
@@ -81,10 +81,10 @@ native helper; tests inject scripted producers through Rust interfaces only.
   only after cleanup/reap; retain pending ownership on timeout. Stop/data-channel
   loss works independently of blocked ordinary RPCs. Exercise malformed producer
   packets and forced kill/reap through real child processes.
-- [ ] Wire service fresh-device resolution and cleanup/reap; bump IPC to8 and update
+- [ ] Wire service fresh-device resolution and cleanup/reap; bump IPC to10 and package version to0.10.0 together; update
   current clients/fixtures. Verify old shutdown1 compatibility and old IPC rejection.
-  First ensure published0.8.2 artifact acceptance is complete or uses its frozen
-  extracted harness. Run full/headless/lint/package contracts; docs and commit.
+  Published 0.9.0 artifact acceptance is complete; preserve that release and its
+  frozen IPC9 evidence. Run full/headless/lint/package contracts; docs and commit.
 
 ### Task 3: Native preview controls, latest texture and recovery
 
@@ -118,7 +118,7 @@ identity, visible viewport and no close intent. Late replies/frames are ignored.
 ### Task 4: Complete preview acceptance and release
 
 **Files:** README/CONTRIBUTING/parity/desktop-design/progress/1.0-readiness,
-focused acceptance, docs/releases/v0.9.0.md, Cargo version and packaging docs.
+focused acceptance, docs/releases/v0.10.0.md, Cargo version and packaging docs.
 **Interfaces:** Existing GitHub Actions publish flow; unchanged nine asset formats.
 
 - [ ] Run full/headless/optimized/fmt/strict Clippy/native/package contracts on the
@@ -130,7 +130,7 @@ focused acceptance, docs/releases/v0.9.0.md, Cargo version and packaging docs.
   retain explicit physical acceptance status and keep1.0 gate open; synthetic
   results cannot establish physical support. Do not silently downgrade that gate.
 - [ ] One fresh whole-branch review and one regression-tested fix pass. Final CI,
-  authorized merge and branch cleanup; publish0.9.0 and verify all9 downloaded
+  authorized merge and branch cleanup; publish 0.10.0 and verify all9 downloaded
   assets, source/notes/digests/AUR hash and downloaded AppImage native preview.
   Archive this plan ledger/remove only owned scratch after delivery. Continue the
   original1.0 goal and the remaining compatibility/deadline audits.

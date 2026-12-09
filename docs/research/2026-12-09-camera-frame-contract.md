@@ -1,0 +1,31 @@
+# Webcam preview frame contract
+
+This checkpoint restores the preserved Rust packet codec on the preview branch
+after the published 0.9.0 release. It does not open a camera or provide live
+preview. Capture/decoding, authenticated service leases and the desktop reader
+remain unfinished in the [preview plan](../superpowers/plans/2026-12-08-webcam-preview.md).
+
+The contract uses a 44-byte header with internal protocol version 1, a session
+UUID and typed Hello, Frame, Stop, Stopped and Error packets. RGB8 frames must
+have positive increasing sequence numbers, exact payload lengths and dimensions
+within 1920×1080. Errors are nonempty UTF-8 bounded to 4096 bytes. Unexpected
+directions, sessions, fields and lengths are rejected before payload allocation
+or reading. A sequence is acknowledged only after a complete valid frame.
+Writers validate packets before emitting their headers.
+
+The existing five tests first failed because camera::frame was missing. Restoring
+the implementation and module declaration makes them pass. They exercise RGB
+round trips, control direction/UTF-8, malformed headers with a reader that refuses
+payload access, duplicate sequence/truncation, and rejected writes that leave
+the output empty. Logs: target/webcam-preview-codec-red.log and
+target/webcam-preview-codec-green.log.
+
+Socket/pipe owners must supply cancellation and an overall I/O deadline; generic
+`Read`/`Write` parsing alone does not provide either. Decoder, capture-helper and
+service/GUI lifecycle acceptance is still required. No physical video, image
+controls, host service or personal profiles were touched. The preview target is
+0.10.0/IPC10; the external application remains 0.9.0/IPC9 until its service
+contract changes. Profile schema5 stays unchanged.
+
+Final checkpoint checks pass: 508 full and 384 headless tests, strict all-targets/
+all-features Clippy and formatting. No live capture is established by these checks.
