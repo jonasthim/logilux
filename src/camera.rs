@@ -256,6 +256,13 @@ fn select_capture_in<T>(
         }
         let path = dev.join(entry.file_name());
         if let Ok(Some(opened)) = probe(&path) {
+            if crate::devices::video::usb_parent(&entry.path().join("device")).as_ref()
+                != Some(selected_usb)
+            {
+                return Err(Error::Unavailable(
+                    "Video node changed USB identity while opening capture".into(),
+                ));
+            }
             matches.push((path, opened));
         }
     }
@@ -278,6 +285,14 @@ fn select_capture_in<T>(
             "Multiple capture nodes match this camera; select a unique interface".into(),
         )),
     }
+}
+/// Compare the open file object with the current node without following a new link.
+fn opened_node_is_current(file: &File, path: &Path) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let opened = file.metadata()?;
+    let current = fs::symlink_metadata(path)?;
+    Ok((opened.dev(), opened.ino(), opened.rdev())
+        == (current.dev(), current.ino(), current.rdev()))
 }
 /// Return the validated open file description, never reopen a resolved path.
 fn open_capture(device: &Device) -> Result<File> {
@@ -302,6 +317,11 @@ fn open_capture(device: &Device) -> Result<File> {
     if !meta.file_type().is_char_device() {
         return Err(Error::Unavailable(
             "Camera capture node is not a character device".into(),
+        ));
+    }
+    if !opened_node_is_current(&file, &path)? {
+        return Err(Error::Unavailable(
+            "Camera node was replaced after opening".into(),
         ));
     }
     let name = path
@@ -384,6 +404,38 @@ pub fn apply(device: &Device, desired: &BTreeMap<u32, i32>) -> Result<ApplyRepor
 #[cfg(test)]
 mod node_identity_tests {
     use super::*;
+    #[test]
+    fn replacing_a_node_with_the_same_device_number_does_not_replace_the_open_file() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("node");
+        fs::write(&path, "first").unwrap();
+        let file = File::open(&path).unwrap();
+        assert!(opened_node_is_current(&file, &path).unwrap());
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "replacement").unwrap();
+        assert!(!opened_node_is_current(&file, &path).unwrap());
+    }
+    #[test]
+    fn reassigned_video_node_cannot_escape_through_the_selected_units_metadata_node() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "BRIO-A", &["video4", "video5"]);
+        usb_video(t.path(), "5-3", "BRIO-B", &["video6"]);
+        let cameras = crate::devices::discover(t.path());
+        let selected = cameras.iter().find(|d| d.id.ends_with("5-2")).unwrap();
+        let result = select_capture_in(selected, t.path(), Path::new("/fake-dev"), |path| {
+            if !path.ends_with("video4") {
+                return Ok(None);
+            }
+            let link = t.path().join("class/video4linux/video4/device");
+            fs::remove_file(&link)?;
+            std::os::unix::fs::symlink(t.path().join("devices/usb5/5-3/5-3:1.0"), link)?;
+            Ok(Some(()))
+        });
+        assert!(
+            result.is_err(),
+            "A reassigned video node must not become the selected camera"
+        );
+    }
     #[test]
     fn capture_selection_keeps_the_opened_payload_instead_of_reopening_a_path() {
         use std::io::Read;

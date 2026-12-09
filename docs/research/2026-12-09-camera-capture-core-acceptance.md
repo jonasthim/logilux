@@ -42,7 +42,8 @@ structure sizes/offsets and all fourteen used ioctl values. This includes the
 Mode/color tests exercise adjusted dimensions, discrete/ranged preferences and
 rejection of unsupported field, color, transfer and image sizes.
 
-Full 529/headless 405, strict Clippy and formatting pass. The camera library cases
+The original core checkpoint passed full 529/headless 405, strict Clippy and
+formatting. The camera library cases
 and scripted lifecycle suite also pass independently. No device controls,
 default audio routes, installed service, profiles or host policy were changed.
 
@@ -57,3 +58,18 @@ Evidence: target/webcam-preview-{capture,native}-*.log and
 target/webcam-preview-fork-peer-proof.json. These are scripted/ABI boundaries;
 physical streaming, startup/Stop bounds under a real driver and vendor behavior
 equivalence remain separate acceptance work.
+
+## Corrective node-reuse check
+
+A subsequent synthetic test kept the selected USB unit present through its
+metadata node while reassigning its video-node name to another camera during
+probing. Checking only the overall selected USB identity incorrectly accepted
+the reassigned node. The test reproduced that result before the correction.
+
+Selection now checks that the individual video node still belongs to the selected
+USB parent immediately after probing. Native opening also compares filesystem
+device, inode and device number against the pinned file, rejecting replacement
+of a node with the same device number. A temporary-file test covers that object
+replacement without hardware. The current full 531/headless 407, strict Clippy
+and formatting checks pass. Logs are retained under
+target/webcam-preview-capture-{reassignment-red,file-object-red,identity-*}.log.

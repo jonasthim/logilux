@@ -1,3 +1,14 @@
+## Video-node reuse now fails before capture
+
+A synthetic reassignment during probing kept the selected camera present through
+its metadata node. The original resolver incorrectly accepted the reassigned
+video node. Selection now rechecks that node's USB parent, and native opening
+also compares the pinned file's filesystem device/inode/device number with the
+current node. The replacement-object fixture and reassignment regression pass;
+full 531/headless 407, strict Clippy and formatting pass. No camera was opened.
+[Corrective evidence](research/2026-12-09-camera-capture-core-acceptance.md#corrective-node-reuse-check).
+The isolated helper/resource limits, service leases and GUI remain unfinished.
+
 ## Native V4L2 capture core and cleanup verified at scripted boundaries
 
 The capture engine and MMAP adapter are implemented with a pinned opened FD,
