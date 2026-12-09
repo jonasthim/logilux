@@ -4,7 +4,7 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/v0.8.2/home.png)
+![Logilux device view](docs/images/v0.8.4/home.png)
 
 Native Logilux 0.8 interface shown with synthetic device fixture data.
 
@@ -21,11 +21,11 @@ Native Logilux 0.8 interface shown with synthetic device fixture data.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-![Logilux voice controls](docs/images/v0.8.2/voice.png)
+![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
 Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
 
-![Logilux signal cleanup controls](docs/images/v0.8.2/cleanup.png)
+![Logilux signal cleanup controls](docs/images/v0.8.4/cleanup.png)
 
 Signal cleanup controls with synthetic fixture data.
 
@@ -46,6 +46,8 @@ cargo build --release --locked --all-features
 ./target/release/logilux
 ```
 
+The native egui window supports X11 and Wayland. Drag its edges or corners to
+resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
 The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live microphone processing requires PipeWire, `pw-cat` and its PulseAudio compatibility server. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 From a release archive, run `bin/logilux` or install as your normal user:
@@ -55,7 +57,7 @@ sh scripts/install-user.sh
 ~/.local/bin/logilux
 ```
 
-The installer adds the binary, desktop entry, original icon, license notices and optional user service unit. It does not enable startup, change permissions or apply device settings. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
+The installer adds the binary, desktop entry, original icon, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
 
 ## Editing profiles
 
@@ -125,7 +127,7 @@ Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, 
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 
-![Camera read recovery](docs/images/v0.8.2/camera-read-failed-940.png)
+![Camera read recovery](docs/images/v0.8.4/camera-read-failed-940.png)
 
 Logitech USB webcams are discovered through Linux video interfaces as well as HID.
 This includes the catalogue's BRIO 4K Stream Edition (`046d:086b`), even when it
@@ -136,8 +138,8 @@ serial cannot take over that identity during hot-plug. Moving a camera to anothe
 port changes its identity. In0.8.3, camera IDs change from earlier development
 builds: profiles remain readable, but camera preferences saved under old IDs must
 be entered and saved again for the newly identified camera. Discovery can list a camera before video-node access is available;
-**Read controls** checks access and reports an error if no unique capture node can
-be used. This does not establish physical acceptance of every catalogue model.
+**Refresh controls** retries a read and reports an error if no unique capture
+node can be used. This does not establish physical acceptance of every catalogue model.
 
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
 
@@ -146,13 +148,53 @@ write. Discard waits while operations are pending, so it cannot restore an old
 base underneath a save. A macro is marked saved only after its content and next revision are
 confirmed; failures and newer edits remain open.
 
+Logilux ships its own active-desktop-session access policy for Logitech HID and
+camera controls and uinput macro playback. Solaar is not required. AppImage users
+choose **Set up device access** in Gear or Settings and authenticate once;
+portable user installation requests this automatically. Setup loads uinput and
+refreshes device permissions where udev is running. An offline install applies
+on the next desktop boot. If controls remain unavailable, reconnect the device
+or sign in again; inactive/SSH sessions and application sandboxes may have
+additional restrictions. Setup respects administrator policy masks and keeps
+all ordinary app processes unprivileged. Its repair/status commands are
+`logilux device-access setup` and `logilux device-access status`; normal onboarding
+uses the installer or GUI.
+
 Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.
+
+Device changes wake discovery through processed udev USB, HID and video events.
+Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
+three-second service status refresh remains a fallback when monitoring is
+unavailable or an event is missed. Supported camera, PRO X2 and HID++ controls
+read automatically on connection/reconnection and refresh every30seconds while
+the app is open. The selected device goes first; reads run one at a time after
+pending user actions. Failures retry after2s and5s, then wait for a manual
+**Refresh**. Read failures remain visible on the device page. Saved preferences
+and unsaved drafts are retained. Automatic reads start no microphone or camera
+stream and apply no settings. Catalogue-only devices without a read adapter are
+not repeatedly probed.
+Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
+`systemd-libs` on Arch/Fedora); source builds also need its development headers.
 
 ## Profiles, upgrades and diagnostics
 
+When opening an upgraded app, Logilux replaces a proven older **idle** background
+service automatically. An active microphone, macro or unknown legacy activity
+shows **Restart service · stops active work**; use it when you are ready to stop
+that work. A newer service is preserved and asks you to reopen the newer app.
+The app checks both package and protocol versions before using the service.
+Interrupted upgrade transactions restore the old listener on the next launch.
+AppImages launch their daemon through the original AppImage, giving it a separate
+extraction lifetime. Profiles and unsaved editor drafts are retained.
+If the service already belongs to the optional `logilux.service` user unit,
+the installed app keeps that ownership and its enabled state during upgrade.
+Open the installed build for this handoff; a different AppImage or source build
+cannot take over another installation's unit.
+
+
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-The current source uses database/profile schema 5 and IPC 7. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database/profile schema 5 and IPC 8. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -175,7 +217,7 @@ logilux stop
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 
-To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. User data is preserved.
+To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
 
 ## Contributing
 
@@ -189,3 +231,6 @@ cargo test --release --locked --test highpass --test native_limiter
 ```
 
 Three additional PipeWire tests are opt-in and use synthetic sources only. No vendor executable, installer, UI bundle, encrypted depot, private research workspace or vendor artwork is distributed. Numerical preset/measurement data includes provenance. GPL-3.0-or-later; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+Settings also offers **Repair device access** to reapply an installed policy
+after deferred activation, with explicit administrator authentication.

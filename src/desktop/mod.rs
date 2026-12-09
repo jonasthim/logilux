@@ -1,8 +1,10 @@
 mod artwork;
 mod assignments;
+mod automatic;
 mod camera;
 mod catalogue;
 mod character_voice;
+mod device_access;
 mod device_controls;
 mod device_results;
 mod devices;
@@ -25,6 +27,7 @@ mod theme;
 mod voice;
 mod voice_effects;
 mod widgets;
+mod window_chrome;
 mod worker;
 use crate::{
     error::{Error, Result},
@@ -33,10 +36,7 @@ use crate::{
     view_model::EditorState,
 };
 use eframe::egui::{self, RichText};
-use std::{
-    path::PathBuf,
-    sync::mpsc::{Receiver, Sender},
-};
+use std::{path::PathBuf, sync::mpsc::Receiver};
 use theme::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -70,10 +70,11 @@ struct App {
     editor: EditorState,
     page: Page,
     tab: DeviceTab,
-    tx: Sender<Request>,
+    tx: worker::RequestSender,
     rx: Receiver<worker::Event>,
     pending: usize,
     connected: bool,
+    upgrade: Option<crate::client::upgrade::UpgradeNotice>,
     notice: Option<(String, bool)>,
     new_profile: String,
     macro_draft: Option<MacroDefinition>,
@@ -98,6 +99,9 @@ struct App {
     voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
+    automatic: automatic::AutomaticReads,
+    topology_pending: bool,
+    device_access: device_access::Setup,
     preferences: presentation::Preferences,
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
@@ -124,6 +128,7 @@ pub fn run(state: PathBuf) -> Result<()> {
             .with_title("Logilux")
             .with_inner_size([1280., 800.])
             .with_decorations(false)
+            .with_resizable(true)
             .with_min_inner_size([940., 640.]),
         ..Default::default()
     };
@@ -132,7 +137,8 @@ pub fn run(state: PathBuf) -> Result<()> {
         options,
         Box::new(move |cc| {
             configure(&cc.egui_ctx);
-            let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone());
+            window_chrome::initialize(&cc.egui_ctx);
+            let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone())?;
             Ok(Box::new(App::new(state, tx, rx)))
         }),
     )
@@ -190,32 +196,60 @@ impl App {
     }
     fn receive(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
-            if event.request.is_some() {
+            let (request, result) = match event {
+                worker::Event::Reply { request, result } => (request, result),
+                worker::Event::DevicesChanged(changes) => {
+                    self.topology_pending |=
+                        self.readings
+                            .topology_changed(&changes.paths, &changes.nodes, changes.all);
+                    continue;
+                }
+            };
+            let automatic = automatic::ticket(request.as_ref());
+            if let Some(ticket) = &automatic {
+                if !self.automatic.owns(ticket) {
+                    continue;
+                }
+                if self.readings.connection_epoch(&ticket.id) != Some(ticket.epoch) {
+                    self.automatic
+                        .complete(ticket, false, std::time::Instant::now());
+                    self.pending = self.pending.saturating_sub(1);
+                    continue;
+                }
+            }
+            if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
             }
-            match event.result {
+            match result {
                 Err(error) => {
-                    if let Some(target) = device_results::read_target(event.request.as_ref()) {
-                        self.readings.invalidate_read(target);
+                    if let Some(ticket) = &automatic {
+                        self.automatic
+                            .complete(ticket, false, std::time::Instant::now());
                     }
-                    if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                    if let Some(target) = device_results::read_target(request.as_ref()) {
+                        self.readings.failed(target, &error.message);
+                    }
+                    if let Some(Request::SaveProfile { profile, .. }) = &request {
                         self.profile_switch_failed(profile, &error);
                         self.copy_failed(profile);
                     }
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
                     ) {
                         self.mic_start_pending = false;
                     }
-                    if event.request.is_none() {
+                    if request.is_none() || !error.reachable {
                         self.connected = false;
                     }
-                    self.notice = Some((error, true));
+                    self.upgrade = error.upgrade;
+                    if automatic.is_none() || !error.reachable {
+                        self.notice = Some((error.message, true));
+                    }
                 }
                 Ok(response) => {
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
                     ) && !matches!(response, Response::Snapshot(_))
                     {
@@ -224,12 +258,12 @@ impl App {
                         continue;
                     }
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::SaveProfile { .. } | Request::SaveMacro { .. })
                     ) && !matches!(response, Response::Snapshot(_))
                     {
                         let error = "The service returned an unexpected save response. Your edits remain open.";
-                        if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                        if let Some(Request::SaveProfile { profile, .. }) = &request {
                             self.profile_switch_failed(profile, error);
                             self.copy_failed(profile);
                         }
@@ -237,19 +271,25 @@ impl App {
                         continue;
                     }
                     if let Err(error) = device_results::validate_device_response(
-                        event.request.as_ref(),
+                        request.as_ref(),
                         &response,
                         &self.editor.snapshot,
                     ) {
-                        if let Some(target) = device_results::read_target(event.request.as_ref()) {
-                            self.readings.invalidate_read(target);
+                        if let Some(target) = device_results::read_target(request.as_ref()) {
+                            self.readings.failed(target, error);
                         }
-                        self.notice = Some((error.into(), true));
-                        self.notice_since = Some(std::time::Instant::now());
+                        if let Some(ticket) = &automatic {
+                            self.automatic
+                                .complete(ticket, false, std::time::Instant::now());
+                        } else {
+                            self.notice = Some((error.into(), true));
+                            self.notice_since = Some(std::time::Instant::now());
+                        }
                         continue;
                     }
                     self.connected = true;
-                    if matches!(event.request, Some(Request::RestartMicrophone { .. }))
+                    self.upgrade = None;
+                    if matches!(request, Some(Request::RestartMicrophone { .. }))
                         && let Response::Snapshot(snapshot) = &response
                     {
                         self.notice = Some(
@@ -265,7 +305,7 @@ impl App {
                             },
                         );
                     }
-                    if matches!(event.request, Some(Request::StopMicrophone))
+                    if matches!(request, Some(Request::StopMicrophone))
                         && let Response::Snapshot(snapshot) = &response
                     {
                         self.notice = Some(if let Some(error) = &snapshot.voice.error {
@@ -279,31 +319,37 @@ impl App {
                             )
                         });
                     }
+                    if let Some(ticket) = &automatic {
+                        self.automatic
+                            .complete(ticket, true, std::time::Instant::now());
+                    }
                     self.readings.observe_for(
-                        event.request.as_ref(),
+                        request.as_ref(),
                         &response,
                         std::time::SystemTime::now(),
                     );
-                    if event.request.is_some() {
+                    if request.is_some() && automatic.is_none() {
                         self.notice_since = Some(std::time::Instant::now());
                     }
-                    if matches!(event.request, Some(Request::ImportProfile { .. })) {
+                    if matches!(request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
                     }
                     if matches!(
-                        event.request,
+                        request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
                     ) {
                         self.voice_saved_while_live = false;
                         self.mic_start_pending = false;
                     }
-                    if matches!(event.request, Some(Request::StopMicrophone)) {
+                    if matches!(request, Some(Request::StopMicrophone)) {
                         self.voice_saved_while_live = false;
                     }
                     match response {
+                        Response::ServiceInfo(_) => {}
                         Response::Snapshot(snapshot) => {
+                            self.topology_pending = false;
                             let snapshot = *snapshot;
-                            if let Some(Request::SaveProfile { profile, .. }) = &event.request {
+                            if let Some(Request::SaveProfile { profile, .. }) = &request {
                                 let before = self
                                     .editor
                                     .snapshot
@@ -351,12 +397,12 @@ impl App {
                                         self.notice = Some((error.into(), true));
                                     }
                                 }
-                            } else if let Some(Request::DeleteProfile { id }) = &event.request {
+                            } else if let Some(Request::DeleteProfile { id }) = &request {
                                 self.editor.acknowledge_delete(*id, snapshot);
                             } else {
                                 self.editor.reconcile(snapshot);
                             }
-                            if let Some(Request::SaveMacro { definition }) = &event.request {
+                            if let Some(Request::SaveMacro { definition }) = &request {
                                 self.notice = Some(if self.macro_saved(definition) {
                                     ("Macro saved".into(), false)
                                 } else {
@@ -373,7 +419,7 @@ impl App {
                                     .find(|m| m.id == current.id)
                                     .cloned();
                             }
-                            if let Some(Request::DeleteMacro { id }) = &event.request
+                            if let Some(Request::DeleteMacro { id }) = &request
                                 && self.macro_draft.as_ref().is_some_and(|m| m.id == *id)
                             {
                                 self.macro_draft = None;
@@ -382,7 +428,7 @@ impl App {
                         }
                         Response::ProfileCreated(profile) => {
                             let message = format!("Created profile {}", profile.name);
-                            if let Some(Request::DuplicateProfile { id, .. }) = &event.request {
+                            if let Some(Request::DuplicateProfile { id, .. }) = &request {
                                 self.editor.acknowledge_created(*id, profile);
                             }
                             self.notice = Some((message, false));
@@ -402,7 +448,7 @@ impl App {
                                 && let Some(Request::ApplyDevice {
                                     profile_id,
                                     device_id,
-                                }) = &event.request
+                                }) = &request
                             {
                                 self.pending_apply.remove(&(*profile_id, device_id.clone()));
                             }
@@ -415,15 +461,19 @@ impl App {
                             self.send(Request::Snapshot);
                         }
                         Response::HidppStates(entries) => {
-                            self.notice = Some((
-                                format!("Read {} HID++ device endpoint(s)", entries.len()),
-                                false,
-                            ));
+                            if automatic.is_none() {
+                                self.notice = Some((
+                                    format!("Read {} HID++ device endpoint(s)", entries.len()),
+                                    false,
+                                ));
+                            }
                             self.send(Request::Snapshot);
                         }
                         Response::HeadsetState { device_id, state } => {
                             self.live_headset = Some((device_id, state));
-                            self.notice = Some(("Live headset settings read".into(), false));
+                            if automatic.is_none() {
+                                self.notice = Some(("Live headset settings read".into(), false));
+                            }
                             self.send(Request::Snapshot);
                         }
                         Response::CameraControls {
@@ -431,7 +481,9 @@ impl App {
                             controls,
                         } => {
                             self.live_camera = Some((device_id, controls));
-                            self.notice = Some(("Camera controls read".into(), false));
+                            if automatic.is_none() {
+                                self.notice = Some(("Camera controls read".into(), false));
+                            }
                         }
                         Response::Message(message) => {
                             self.notice = Some((message, false));
@@ -440,6 +492,42 @@ impl App {
                     }
                 }
             }
+        }
+    }
+    fn automatic_reads(&mut self, ctx: &egui::Context) {
+        if !self.connected || self.topology_pending {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let states: Vec<_> = self
+            .editor
+            .snapshot
+            .devices
+            .iter()
+            .filter(|d| automatic::supported(d))
+            .filter_map(|device| {
+                Some(automatic::ReadState {
+                    id: device.id.clone(),
+                    epoch: self.readings.connection_epoch(&device.id)?,
+                    stamp: self.readings.current_stamp(&device.id),
+                })
+            })
+            .collect();
+        self.automatic.reconcile(&states, now);
+        if self.pending > 0 {
+            return;
+        }
+        if let Some(ticket) = self
+            .automatic
+            .next(self.editor.selected_device.as_deref(), now)
+        {
+            self.readings.loading(&ticket.id);
+            self.send(Request::AutomaticReadDevice {
+                device_id: ticket.id,
+                connection_epoch: ticket.epoch,
+            });
+        } else if let Some(wait) = self.automatic.wait(now) {
+            ctx.request_repaint_after(wait);
         }
     }
     fn new_profile(&mut self) {
@@ -463,6 +551,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive();
+        self.poll_device_access();
         if let Some(d) = self
             .editor
             .snapshot
@@ -564,6 +653,7 @@ impl eframe::App for App {
             self.close_dialog(ui.ctx());
             self.command_palette(ui.ctx());
         }
+        self.automatic_reads(ui.ctx());
         if let Some(id) = ui.ctx().memory(|m| m.focused())
             && let Some(r) = ui.ctx().read_response(id)
         {
@@ -574,5 +664,6 @@ impl eframe::App for App {
                 egui::StrokeKind::Outside,
             );
         }
+        window_chrome::resize_edges(ui.ctx());
     }
 }

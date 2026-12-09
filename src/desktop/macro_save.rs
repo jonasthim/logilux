@@ -89,7 +89,7 @@ mod tests {
         let mut snapshot = a.editor.snapshot.clone();
         snapshot.macros = saved.into_iter().collect();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::SaveMacro {
                     definition: submitted,
                 }),
@@ -114,7 +114,7 @@ mod tests {
                 vec![conflicting, expected]
             };
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::SaveMacro {
                         definition: submitted.clone(),
                     }),
@@ -237,7 +237,7 @@ mod tests {
         let request = requests.try_recv().unwrap();
         let before = a.macro_draft.clone();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Err("Revision conflict".into()),
             })
@@ -314,7 +314,7 @@ mod tests {
         let request = requests.try_recv().unwrap();
         let before = a.macro_draft.clone();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Ok(Response::ProfileExport(
                     "not a macro acknowledgement".into(),

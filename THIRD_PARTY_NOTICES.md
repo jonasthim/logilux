@@ -9,7 +9,7 @@ Protocol reconstruction and the EQ serialization implementation were informed by
 - **libratbag**, libratbag contributors, MIT-style license. Research reference only, commitf77322f9c8fa3d6ef27685628a5bed8080954ac9. https://github.com/libratbag/libratbag
 - **Logitech cpg-docs**, public protocol reference. Commitf9107a4e3190d798f9be8c5d596f255f5e5741d2. https://github.com/Logitech/cpg-docs
 
-The bundled packaging/dependency-licenses.txt preserves cached crate license and notice texts, authors and versions. Pinned Cargo.lock records Rust dependencies, each under its own published license. Direct dependencies include egui/eframe (MIT OR Apache-2.0), serde/serde_json (MIT OR Apache-2.0), thiserror (MIT OR Apache-2.0), uuid (MIT OR Apache-2.0), rusqlite (MIT), libc (MIT OR Apache-2.0), and the bundled SQLite engine (public domain). Preserve this source tree/Cargo.lock and the original dependency notices when redistributing builds.
+The bundled packaging/dependency-licenses.txt preserves cached crate license and notice texts, authors and versions. Pinned Cargo.lock records Rust dependencies, each under its own published license. Direct dependencies include egui/eframe (MIT OR Apache-2.0), serde/serde_json (MIT OR Apache-2.0), thiserror (MIT OR Apache-2.0), uuid (MIT OR Apache-2.0), rusqlite (MIT), udev (MIT), libc (MIT OR Apache-2.0), and the bundled SQLite engine (public domain). Preserve this source tree/Cargo.lock and the original dependency notices when redistributing builds.
 
 Logitech, G HUB, LIGHTSPEED, LIGHTSYNC, Blue VO!CE and other product names identify compatibility targets and remain their owners' marks. No vendor executable, artwork or UI bundle is included.
 
@@ -43,3 +43,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Desktop hotplug monitoring links the host libudev shared library (LGPL-2.1-or-later); native package metadata declares its platform provider. Headless builds omit the Rust udev dependency.

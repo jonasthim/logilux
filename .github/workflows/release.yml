@@ -11,6 +11,9 @@ name: Release packages
       - 'scripts/*packages*'
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
+      - 'tests/device_access*'
+      - 'tests/fixtures/namespace_adminexec.c'
+      - 'scripts/install-user.sh'
       - 'tests/native_ui.py'
       - 'tests/release_ui.jsonl'
       - 'packaging/**'
@@ -70,7 +73,7 @@ jobs:
       - name: Install build and package tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config \
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev python3 rpm desktop-file-utils \
             zsync squashfs-tools libfuse2 librsvg2-bin
@@ -96,6 +99,7 @@ jobs:
           cargo +stable test --release --locked --test highpass --test native_limiter --test character
           cargo +stable build --release --locked --all-features
           python3 tests/release_packaging.py
+          python3 tests/device_access_install.py
       - name: Retain successful build cache before package checks
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -126,6 +130,8 @@ jobs:
             "dist/release/Logilux-$VERSION-x86_64.AppImage"
           "dist/release/Logilux-$VERSION-x86_64.AppImage" --appimage-extract-and-run --help
           cp target/appimage-tools/tools.json dist/release/APPIMAGE_TOOLS.json
+      - name: Build container-only administrator authentication fixture
+        run: cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
       - name: Install and remove packages on clean distributions
         run: scripts/validate-packages.sh dist/release
       - name: Assemble verified release assets
@@ -133,7 +139,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           rm -rf dist/release/Logilux.AppDir
-          tar -czf "dist/release/logilux-bin-$VERSION-aur.tar.gz" -C dist/release/aur PKGBUILD .SRCINFO
+          tar -czf "dist/release/logilux-bin-$VERSION-aur.tar.gz" -C dist/release/aur PKGBUILD .SRCINFO logilux.install
           cp "docs/releases/v$VERSION.md" dist/release/RELEASE_NOTES.md
           {
             echo "Logilux $VERSION"

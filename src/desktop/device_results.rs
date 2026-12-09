@@ -6,6 +6,7 @@ pub(super) fn read_target(request: Option<&Request>) -> Option<&str> {
     match request {
         Some(
             Request::CameraControls { device_id }
+            | Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
             | Request::SetHostControl { device_id, .. },
         ) => Some(device_id),
@@ -70,6 +71,20 @@ pub(super) fn validate_device_response(
                 && slots.insert(returned.index)
         })
     };
+    let automatic = if let Some(Request::AutomaticReadDevice { device_id, .. }) = request {
+        match known(device_id) {
+            Some(device) if device.kind == "CAMERA" => Some(Request::CameraControls {
+                device_id: device_id.clone(),
+            }),
+            Some(_) => Some(Request::ProbeDevice {
+                device_id: device_id.clone(),
+            }),
+            None => return Err("Automatic read target is no longer connected"),
+        }
+    } else {
+        None
+    };
+    let request = automatic.as_ref().or(request);
     let valid = match (request, response) {
         (
             Some(Request::CameraControls { device_id }),

@@ -62,7 +62,7 @@ mod tests {
         a.export_draft_copy();
         let backup = a.json_buffer.clone();
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::ExportProfile {
                     id: a.editor.draft.as_ref().unwrap().id,
                 }),

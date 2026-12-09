@@ -13,7 +13,10 @@ for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Inst
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
 ctypes.CDLL("libXtst.so.6");ctypes.CDLL("libX11.so.6")
 from pathlib import Path
-root=Path(__file__).resolve().parents[1];qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
+root=Path(__file__).resolve().parents[1]
+import re
+build_version=re.search(r'^version = "([0-9.]+)"', (root/'Cargo.toml').read_text(), re.M)[1]
+qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
 profile={'schema_version':5,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
@@ -31,9 +34,17 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
+service_build='0.8.2' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
+if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 expected_imports=[]
+request_details=[]
+if os.environ.get('QA_MODE')=='automatic':
+ mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ snapshot['devices']=[headset,camera,mouse,wheel]
+
 def serve():
+ global service_build
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -41,19 +52,31 @@ def serve():
    try:
     line=c.makefile('r').readline()
     if not line:continue
-    req=json.loads(line);op=req['request']['op'];requests.append(op)
+    req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
-     c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
+     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
+    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':8,'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False}}
+    elif op=='Shutdown' and os.environ.get('QA_MODE')=='service_upgrade':
+     # Simulate another matching session winning the post-shutdown launch race.
+     # Keep the entire fixture synthetic; the spawned candidate sees this valid
+     # current peer and never binds or inventories physical devices.
+     service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
     elif op=='Snapshot':result={'Snapshot':snapshot}
+    elif op=='AutomaticReadDevice':
+     target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
+     if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'controls':controls}}
+     elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
+     elif target.get('hidpp'):result={'HidppStates':[{'device':target,'state':{}}]}
+     else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
     elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
     elif op=='SelectProfile':snapshot['selected']=req['request']['data']['id'];result={'Snapshot':snapshot}
     elif op=='SaveMacro':
      m=copy.deepcopy(req['request']['data']['definition']);old=next((x for x in snapshot['macros'] if x['id']==m['id']),None)
      if (old is not None and old['revision']!=m['revision']) or (old is None and m['revision']!=0):
-      c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
+      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
@@ -65,7 +88,7 @@ def serve():
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):snapshot['voice'].update(phase='Processing',input=req['request']['data']['source'],output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
-    c.sendall(json.dumps({'version':7,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+    c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
 session=app=log=None;completed=False
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
@@ -78,9 +101,9 @@ def cleanup():
  if session is not None:session.close()
  if log is not None:log.close()
  shutil.rmtree(state)
- (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
+ (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
 try:
- listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));listener.listen();listener.settimeout(.2)
+ listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
  thread=threading.Thread(target=serve,daemon=True);thread.start()
  session=NativeSession(qa,state,backend);session.start();env=session.app_env
  log=(qa/'ui-fixture.log').open('w')
@@ -103,11 +126,15 @@ try:
    xtest.fake_input(xc,X.KeyPress,code);xtest.fake_input(xc,X.KeyRelease,code)
    if shift:xtest.fake_input(xc,X.KeyRelease,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
   xc.sync()
- def read_text(path):
+ def read_text(path,region=None):
   # Tesseract 4 misreads light text on dark pills; normalize contrast and scale.
   normalized=qa/'ocr-input.png'
-  subprocess.run([shutil.which('magick') or 'convert',str(path),'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
-  return subprocess.check_output(['tesseract',str(normalized),'stdout'],stderr=subprocess.DEVNULL,text=True).casefold()
+  crop=[]
+  if region is not None:
+   x,y,width,height=map(int,region);assert x>=0 and y>=0 and width>0 and height>0
+   crop=['-crop',f'{width}x{height}+{x}+{y}','+repage']
+  subprocess.run([shutil.which('magick') or 'convert',str(path),*crop,'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
+  return subprocess.check_output(['tesseract',str(normalized),'stdout',*(['--psm','7'] if region is not None else [])],stderr=subprocess.DEVNULL,text=True).casefold()
  def clipboard_text():
   if backend=='wayland':return session.clipboard_text()
   import select
@@ -143,7 +170,8 @@ try:
  assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
  w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- assert ('connect your gear' if os.environ.get('QA_MODE')=='empty' else '2 devices detected') in initial,initial
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ assert initial_expected in initial,initial
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   if action=='quit':break
@@ -155,6 +183,13 @@ try:
    imported['devices']['qa-headset']['voice']['character']=command['character']
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
+  if action=='assert_auto_reads':
+   automatic=[r['data']['device_id'] for r in request_details if r['op']=='AutomaticReadDevice']
+   for device_id,count in command.get('counts',{}).items():assert automatic.count(device_id)==count,(device_id,count,automatic)
+   for device_id,count in command.get('minimum',{}).items():assert automatic.count(device_id)>=count,(device_id,count,automatic)
+   assert all(r['data']['connection_epoch']>0 for r in request_details if r['op']=='AutomaticReadDevice')
+   assert not any(op in requests for op in ['ApplyDevice','SetHostControl','StartMicrophone','RestartMicrophone','RunMacro']),requests
+   continue
   if action=='assert_ops':
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
    operations=[op for op in requests if op!='Snapshot'];cursor=0
@@ -180,22 +215,30 @@ try:
    continue
   if action in ['assert_text','assert_capture_text']:
    if action=='assert_text':capture('assertion.png')
-   actual=' '.join(read_text(qa/command.get('path','assertion.png')).split())
+   actual=' '.join(read_text(qa/command.get('path','assertion.png'),command.get('region')).split())
    for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
    for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
    continue
   if action=='click':
    xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='click_text':
-   capture('click-target.png');image_path=qa/'click-target.png';scale=1
-   if ' ' in command['text']:
-    scale=2;image_path=qa/'click-normalized.png'
-    subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
-   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+   capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
+   crop=[];offset_x=offset_y=0
+   if command.get('region') is not None:
+    offset_x,offset_y,width,height=map(int,command['region']);assert min(offset_x,offset_y)>=0 and min(width,height)>0
+    crop=['-crop',f'{width}x{height}+{offset_x}+{offset_y}','+repage']
+   subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),*crop,'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
+   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout',*(['--psm','7'] if crop else []),'-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
    rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
+   if not found and not crop:
+    # Inversion helps dark controls but can merge light text with its border
+    # (Import -> —|mport). Retain exact matching on the original rendering too.
+    scale=1
+    tsv=subprocess.check_output(['tesseract',str(qa/'click-target.png'),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+    rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
-   x=(left+right)//(2*scale);y=(top+bottom)//(2*scale)
+   x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
    xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])

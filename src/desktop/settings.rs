@@ -185,6 +185,8 @@ impl App {
             RichText::new("Audio output, the background service and diagnostics.").color(MUTED),
         );
         ui.add_space(12.);
+        self.device_access_card(ui);
+        ui.add_space(12.);
         ui.columns(2, |cols| {
             card().show(&mut cols[0], |ui| {
                 ui.set_width(ui.available_width());

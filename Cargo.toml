@@ -1,6 +1,6 @@
 [package]
 name = "logilux"
-version = "0.8.3"
+version = "0.8.4"
 edition = "2024"
 rust-version = "1.95"
 description = "Native Rust Logitech device configuration for Linux"
@@ -8,7 +8,7 @@ license = "GPL-3.0-or-later"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:eframe", "dep:egui_extras"]
+desktop = ["dep:eframe", "dep:egui_extras", "dep:udev"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -24,6 +24,7 @@ num-complex = { version = "=0.4.6", default-features = false, features = ["std"]
 eframe = { version = "0.38.0", optional = true, default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "clipboard"] }
 
 egui_extras = { version = "0.38.0", optional = true, default-features = false, features = ["svg"] }
+udev = { version = "0.9.3", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

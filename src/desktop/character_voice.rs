@@ -122,7 +122,7 @@ mod tests {
         let mut snapshot = a.editor.snapshot.clone();
         snapshot.profiles = vec![saved];
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(request),
                 result: Ok(Response::Snapshot(Box::new(snapshot))),
             })
