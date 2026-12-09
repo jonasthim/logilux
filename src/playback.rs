@@ -2,4 +2,5 @@
 mod export;
 mod process;
 pub mod processor;
+mod resources;
 pub mod target;

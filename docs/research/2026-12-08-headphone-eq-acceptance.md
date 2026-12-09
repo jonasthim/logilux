@@ -97,6 +97,21 @@ passed; the integrated0.8.4 baseline passes404 full/292 headless tests, strict
 Clippy and formatting. This is planning/parser groundwork: filesystem ownership,
 module lifecycle and the live Rust playback worker remain unfinished.
 
+## Private resources and recovery records
+
+Four real filesystem tests failed before implementation, then passed. A private,
+user-owned state directory and retained exclusive lock prevent competing jobs
+from recovering each other's exports. Creation puts an atomic empty owner marker
+before its0600 FIFO; a nonblocking read-only descriptor works before a writer.
+Dropping resources retains the marker/FIFO until server cleanup is confirmed.
+
+Recovery recognizes only exact playback UUID markers, ignores microphone files,
+handles an interrupted marker-only creation, and refuses symlinks, nonempty
+markers or replaced FIFO identities. Removal is idempotent and stays within the
+locked state directory. Full408/headless296 tests and strict Clippy/fmt pass.
+The server unload, deadline and worker integration are still pending; these
+filesystem checks alone do not prove crash cleanup or a functional route.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,

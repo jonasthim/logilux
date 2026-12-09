@@ -1,3 +1,10 @@
+## Headphone EQ private-resource milestone
+
+The pending playback export now has private FIFO/marker ownership and an exclusive
+state lock. Four filesystem regressions pass, including interrupted creation,
+scoped recovery and replaced/symlinked resources; full408/headless296 and strict
+Clippy/fmt pass. Server cleanup and the audio worker remain pending.
+
 ## Headphone EQ export ownership milestone
 
 Actual private-server argument encoding now grounds the export planner and exact
