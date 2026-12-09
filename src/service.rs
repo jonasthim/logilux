@@ -41,6 +41,7 @@ pub struct Service {
     voice_job: Option<crate::voice::VoiceJob>,
     voice_profile_id: Option<uuid::Uuid>,
     last_voice_status: crate::voice::VoiceStatus,
+    shutdown_requested: bool,
 }
 impl Service {
     pub fn bind(state: &Path) -> Result<Self> {
@@ -98,6 +99,7 @@ impl Service {
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
+            shutdown_requested: false,
             store,
             state_dir: state.into(),
             _lock: lock,
@@ -117,7 +119,10 @@ impl Service {
         })
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
-        while !stop.load(Ordering::Relaxed) && !TERMINATE.load(Ordering::Relaxed) {
+        while !stop.load(Ordering::Relaxed)
+            && !TERMINATE.load(Ordering::Relaxed)
+            && !self.shutdown_requested
+        {
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Err(error) = self.handle_connection(stream) {
@@ -253,10 +258,32 @@ impl Service {
             macro_status: self.macro_status.clone(),
         })
     }
+    fn info(&self) -> ServiceInfo {
+        ServiceInfo {
+            build_version: BUILD_VERSION.into(),
+            protocol_version: VERSION,
+            voice_active: self
+                .voice_job
+                .as_ref()
+                .is_some_and(|job| !job.is_finished()),
+            macro_active: self
+                .macro_job
+                .as_ref()
+                .is_some_and(|(_, job)| !job.is_finished()),
+        }
+    }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         match request {
+            Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
+            Request::ShutdownIfIdle => {
+                if !self.info().idle() {
+                    return Err(Error::Unavailable("The service is processing microphone audio or a macro. Restart it explicitly to stop that work.".into()));
+                }
+                self.shutdown_requested = true;
+                return Ok(Response::Message("Idle device service stopped".into()));
+            }
             Request::Shutdown => {
-                TERMINATE.store(true, Ordering::Relaxed);
+                self.shutdown_requested = true;
                 return Ok(Response::Message("Device service stopped".into()));
             }
             Request::Snapshot => {}
@@ -387,6 +414,24 @@ impl Service {
                 });
             }
             Request::SetAudioVolume { sink, percent } => crate::audio::set_volume(&sink, percent)?,
+            Request::AutomaticReadDevice { device_id, .. } => {
+                let physical = crate::devices::discover(Path::new("/sys"));
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                if device.kind == "CAMERA" {
+                    return self.dispatch(Request::CameraControls { device_id });
+                }
+                if device.usb_id == "046d:0af7"
+                    || device
+                        .hidpp
+                        .as_ref()
+                        .is_some_and(|address| address.reports.available())
+                {
+                    return self.dispatch(Request::ProbeDevice { device_id });
+                }
+                return Err(Error::Unavailable(
+                    "No read adapter is implemented for this device".into(),
+                ));
+            }
             Request::ProbeDevice { device_id } => {
                 let devices = crate::devices::discover(Path::new("/sys"));
                 let device = self.device_registry.resolve(&devices, &device_id)?;
@@ -572,19 +617,30 @@ impl Service {
             let bytes = read_message(BufReader::new(&stream))?;
             let wire: WireRequest = serde_json::from_slice(&bytes)?;
             id = wire.id;
-            if wire.version != VERSION
-                && !(wire.version == 1 && matches!(wire.request, Request::Shutdown))
-            {
+            let bootstrap = wire.version == 1 && wire.request.is_bootstrap();
+            if wire.version != VERSION && !bootstrap {
                 return Err(Error::Protocol("Unsupported protocol version".into()));
             }
             response_version = wire.version;
+            if !bootstrap && wire.client_version.as_deref() != Some(BUILD_VERSION) {
+                return Err(Error::ServiceBuild {
+                    protocol_version: VERSION,
+                    build_version: Some(BUILD_VERSION.into()),
+                });
+            }
             self.dispatch(wire.request)
         })();
         let mut response = WireResponse {
+            service_version: Some(BUILD_VERSION.into()),
             version: response_version,
             id,
             result: result.map_err(|e: Error| RemoteError {
-                kind: "request_failed".into(),
+                kind: if matches!(e, Error::ServiceBuild { .. }) {
+                    "build_mismatch"
+                } else {
+                    "request_failed"
+                }
+                .into(),
                 message: e.to_string(),
             }),
         };
@@ -615,6 +671,32 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn atomic_idle_shutdown_preserves_work_started_after_service_inspection() {
+        let t = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        assert!(service.info().idle());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let job = std::thread::spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(crate::macros::ExecutionReport::default())
+        });
+        service.macro_job = Some((cancel.clone(), job));
+        assert!(service.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(!service.shutdown_requested);
+        assert!(!cancel.load(Ordering::Relaxed));
+        assert!(service.dispatch(Request::Shutdown).is_ok());
+        assert!(service.shutdown_requested);
+        drop(service);
+        assert!(cancel.load(Ordering::Relaxed));
+    }
+
     #[test]
     fn deleting_active_profile_cancels_running_macro() {
         let t = tempfile::Builder::new()

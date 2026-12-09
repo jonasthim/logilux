@@ -109,6 +109,11 @@ pub fn probe_with<T: Transport>(
     {
         found.push(receiver);
     }
+    if found.is_empty() {
+        return Err(Error::Unavailable(
+            "No HID++ endpoint responded; receiver may be disconnected or inaccessible".into(),
+        ));
+    }
     Ok(found)
 }
 pub fn probe(parent: &Device) -> Result<Vec<ProbedDevice>> {

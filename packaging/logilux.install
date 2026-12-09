@@ -1,0 +1,11 @@
+post_install() {
+    /usr/bin/logilux device-access activate-system || printf '%s\n' 'Logilux: device policy activation deferred; retry setup in Settings.' >&2
+}
+post_upgrade() {
+    post_install
+}
+post_remove() {
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules || true
+    fi
+}

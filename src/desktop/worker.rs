@@ -1,52 +1,635 @@
+mod hotplug;
 use crate::{
-    client::{Client, ensure_service},
+    client::{
+        Client, ensure_service,
+        upgrade::{ServicePeer, UpgradeNotice, restart_service},
+    },
+    error::Error,
     protocol::{Request, Response},
 };
 use std::{
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::net::UnixStream,
+    },
     path::PathBuf,
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
-    time::Duration,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, Sender, TryRecvError},
+    },
+    time::{Duration, Instant},
 };
-pub struct Event {
-    pub request: Option<Request>,
-    pub result: std::result::Result<Response, String>,
+#[derive(Debug)]
+// Replies already occupied this size before adding the rare topology event.
+// Keep the serial worker's hot reply path free of an extra allocation.
+#[allow(clippy::large_enum_variant)]
+pub(super) enum Event {
+    Reply {
+        request: Option<Request>,
+        result: std::result::Result<Response, Failure>,
+    },
+    DevicesChanged(TopologyChanges),
 }
-pub fn spawn(state: PathBuf, ctx: eframe::egui::Context) -> (Sender<Request>, Receiver<Event>) {
-    let (tx, rx) = mpsc::channel::<Request>();
-    let (out, events) = mpsc::channel();
-    std::thread::spawn(move || {
-        let client = Client::new(&state);
-        let initial = ensure_service(&state)
-            .and_then(|_| client.request(Request::Snapshot))
-            .map_err(|e| e.to_string());
-        if out
-            .send(Event {
-                request: None,
-                result: initial,
-            })
-            .is_err()
-        {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DeviceChange {
+    node: Option<PathBuf>,
+    path: PathBuf,
+}
+#[derive(Default, Debug)]
+pub(super) struct TopologyChanges {
+    pub paths: Vec<PathBuf>,
+    pub nodes: Vec<PathBuf>,
+    pub all: bool,
+}
+impl TopologyChanges {
+    fn add(&mut self, change: DeviceChange) {
+        if self.all {
             return;
         }
-        ctx.request_repaint();
-        loop {
-            let request = match rx.recv_timeout(Duration::from_secs(3)) {
-                Ok(r) => Some(r),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => break,
+        let additional = usize::from(!self.paths.contains(&change.path))
+            + usize::from(
+                change
+                    .node
+                    .as_ref()
+                    .is_some_and(|node| !self.nodes.contains(node)),
+            );
+        if self.paths.len() + self.nodes.len() + additional > 128 {
+            self.paths.clear();
+            self.nodes.clear();
+            self.all = true;
+            return;
+        }
+        if !self.paths.contains(&change.path) {
+            self.paths.push(change.path);
+        }
+        if let Some(node) = change.node
+            && !self.nodes.contains(&node)
+        {
+            self.nodes.push(node);
+        }
+    }
+    fn empty(&self) -> bool {
+        !self.all && self.paths.is_empty() && self.nodes.is_empty()
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Failure {
+    pub message: String,
+    pub upgrade: Option<UpgradeNotice>,
+    pub reachable: bool,
+}
+impl std::ops::Deref for Failure {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.message
+    }
+}
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            upgrade: None,
+            reachable: true,
+        }
+    }
+}
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        let message = error.to_string();
+        let reachable = matches!(
+            error,
+            Error::Remote { .. } | Error::Model(_) | Error::Store(_)
+        );
+        let upgrade = if let Error::Upgrade(notice) = error {
+            Some(*notice)
+        } else {
+            None
+        };
+        Self {
+            message,
+            upgrade,
+            reachable,
+        }
+    }
+}
+/// A request queue with a pollable wakeup. Dropping the last sender also wakes
+/// the worker through socket EOF; no monitor thread retains the queue sender.
+#[derive(Clone)]
+pub(super) struct RequestSender {
+    tx: Sender<Request>,
+    wake: Option<Arc<UnixStream>>,
+    restart: Arc<Mutex<Option<ServicePeer>>>,
+}
+impl From<Sender<Request>> for RequestSender {
+    fn from(tx: Sender<Request>) -> Self {
+        Self {
+            tx,
+            wake: None,
+            restart: Arc::default(),
+        }
+    }
+}
+impl RequestSender {
+    pub fn restart_service(&self, peer: ServicePeer) -> Result<(), ()> {
+        let mut pending = self.restart.lock().map_err(|_| ())?;
+        *pending = Some(peer);
+        self.send(Request::Snapshot)
+    }
+    pub fn send(&self, request: Request) -> Result<(), ()> {
+        self.tx.send(request).map_err(|_| ())?;
+        if let Some(wake) = &self.wake {
+            // A full nonblocking wake socket is already readable. Other failures
+            // retain the periodic fallback; the queued command is never lost.
+            let _ = (&**wake).write(&[1]);
+        }
+        Ok(())
+    }
+}
+fn request_channel() -> io::Result<(RequestSender, Receiver<Request>, UnixStream)> {
+    let (writer, reader) = UnixStream::pair()?;
+    writer.set_nonblocking(true)?;
+    reader.set_nonblocking(true)?;
+    let (tx, rx) = mpsc::channel();
+    Ok((
+        RequestSender {
+            tx,
+            wake: Some(Arc::new(writer)),
+            restart: Arc::default(),
+        },
+        rx,
+        reader,
+    ))
+}
+pub(super) fn spawn(
+    state: PathBuf,
+    ctx: eframe::egui::Context,
+) -> io::Result<(RequestSender, Receiver<Event>)> {
+    let (tx, rx, wake) = request_channel()?;
+    let (out, events) = mpsc::channel();
+    let restart = tx.restart.clone();
+    std::thread::Builder::new()
+        .name("logilux-service".into())
+        .spawn(move || {
+            // Subscribe before the first snapshot: devices arriving during discovery
+            // remain queued on the monitor rather than slipping through startup.
+            let monitor = match hotplug::Monitor::new() {
+                Ok(monitor) => Some(monitor),
+                Err(error) => {
+                    eprintln!("Device events unavailable; using periodic discovery: {error}");
+                    None
+                }
             };
-            let operation = request.clone().unwrap_or(Request::Snapshot);
-            let result = if matches!(operation, Request::Snapshot) {
-                ensure_service(&state).and_then(|_| client.request(operation))
-            } else {
-                client.request(operation)
+            let client = Client::new(&state);
+            run_worker(
+                rx,
+                wake,
+                monitor,
+                out,
+                Duration::from_secs(3),
+                |operation| {
+                    let forced = restart.lock().ok().and_then(|mut slot| slot.take());
+                    let result = if let Some(peer) = forced {
+                        restart_service(&state, &peer).and_then(|_| client.request(operation))
+                    } else {
+                        let snapshot = matches!(operation, Request::Snapshot);
+                        client.request(operation.clone()).or_else(|error| {
+                            // Recover inventory only. A failed mutation is never
+                            // silently replayed against a replacement service.
+                            if snapshot
+                                && matches!(
+                                    error,
+                                    Error::Io(_)
+                                        | Error::Json(_)
+                                        | Error::Timeout
+                                        | Error::ServiceBuild { .. }
+                                )
+                            {
+                                ensure_service(&state).and_then(|_| client.request(operation))
+                            } else {
+                                Err(error)
+                            }
+                        })
+                    };
+                    result.map_err(Failure::from)
+                },
+                || ctx.request_repaint(),
+            );
+        })?;
+    Ok((tx, events))
+}
+trait DeviceMonitor {
+    fn fd(&self) -> RawFd;
+    fn drain(&mut self) -> io::Result<Vec<DeviceChange>>;
+}
+struct HotplugState<M> {
+    monitor: Option<M>,
+    pending: hotplug::Debounce,
+    topology: TopologyChanges,
+    failed: bool,
+}
+impl<M: DeviceMonitor> HotplugState<M> {
+    fn consume(&mut self, changed: io::Result<Vec<DeviceChange>>) -> bool {
+        match changed {
+            Ok(changes) if !changes.is_empty() => {
+                for change in changes {
+                    self.topology.add(change);
+                }
+                self.pending.changed(Instant::now());
+                true
             }
-            .map_err(|e| e.to_string());
-            if out.send(Event { request, result }).is_err() {
+            Ok(_) => false,
+            Err(error) => {
+                eprintln!("Device events stopped; using periodic discovery: {error}");
+                self.monitor = None;
+                self.failed = true;
+                self.topology = TopologyChanges {
+                    all: true,
+                    ..Default::default()
+                };
+                true
+            }
+        }
+    }
+    fn drain(&mut self) -> bool {
+        let Some(monitor) = self.monitor.as_mut() else {
+            return false;
+        };
+        let changed = monitor.drain();
+        self.consume(changed)
+    }
+    fn publish(&mut self, out: &Sender<Event>) -> bool {
+        self.topology.empty()
+            || out
+                .send(Event::DevicesChanged(std::mem::take(&mut self.topology)))
+                .is_ok()
+    }
+}
+fn run_worker<M: DeviceMonitor>(
+    rx: Receiver<Request>,
+    mut wake: UnixStream,
+    monitor: Option<M>,
+    out: Sender<Event>,
+    interval: Duration,
+    mut request: impl FnMut(Request) -> Result<Response, Failure>,
+    repaint: impl Fn(),
+) {
+    let mut hotplug = HotplugState {
+        monitor,
+        pending: Default::default(),
+        topology: Default::default(),
+        failed: false,
+    };
+    let send = |pending: Option<Request>,
+                request: &mut dyn FnMut(Request) -> Result<Response, Failure>,
+                hotplug: &mut HotplugState<M>| {
+        let getter = matches!(
+            &pending,
+            Some(
+                Request::ProbeDevice { .. }
+                    | Request::CameraControls { .. }
+                    | Request::AutomaticReadDevice { .. }
+            )
+        );
+        let mut result = request(pending.clone().unwrap_or(Request::Snapshot));
+        let changed = getter && {
+            let drained = hotplug.drain();
+            drained || !hotplug.topology.empty()
+        };
+        if changed {
+            // Reject conservatively even for a simultaneous change on another
+            // interface: no observation from before queued hotplug becomes fresh.
+            if !hotplug.publish(&out) {
+                return false;
+            }
+            result = Err(
+                "Device topology changed during this read; refreshing inventory before retry."
+                    .into(),
+            );
+        }
+        let alive = out
+            .send(Event::Reply {
+                request: pending,
+                result,
+            })
+            .is_ok();
+        repaint();
+        alive
+    };
+    if !send(None, &mut request, &mut hotplug) {
+        return;
+    }
+    let mut next_status = Instant::now() + interval;
+
+    loop {
+        if std::mem::take(&mut hotplug.failed) {
+            next_status = Instant::now();
+        }
+        // User commands take priority; there is never a separate event thread
+        // racing the UI worker's request ordering.
+        match rx.try_recv() {
+            Ok(command) => {
+                if !send(Some(command), &mut request, &mut hotplug) {
+                    return;
+                }
+                continue;
+            }
+            Err(TryRecvError::Disconnected) => return,
+            Err(TryRecvError::Empty) => {}
+        }
+        // Drain wake bytes, then recheck the queue. A concurrent send between
+        // try_recv and drain must not leave a queued command asleep in poll.
+        let mut bytes = [0; 256];
+        match wake.read(&mut bytes) {
+            Ok(0) => return,
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return,
+        }
+        let now = Instant::now();
+        if hotplug.pending.take_due(now) || now >= next_status {
+            if !hotplug.publish(&out) {
+                return;
+            }
+            repaint();
+            if !send(None, &mut request, &mut hotplug) {
+                return;
+            }
+            next_status = Instant::now() + interval;
+            continue;
+        }
+        let deadline = hotplug
+            .pending
+            .deadline()
+            .map_or(next_status, |due| due.min(next_status));
+        let mut descriptors = [
+            libc::pollfd {
+                fd: wake.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: hotplug.monitor.as_ref().map_or(-1, DeviceMonitor::fd),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let timeout = deadline
+            .saturating_duration_since(now)
+            .as_millis()
+            .max(1)
+            .min(i32::MAX as u128) as i32;
+        // SAFETY: descriptors is a live two-element pollfd array; all nonnegative
+        // fds are owned by this worker for the entire call. poll does not retain it.
+        let ready = unsafe {
+            libc::poll(
+                descriptors.as_mut_ptr(),
+                descriptors.len() as libc::nfds_t,
+                timeout,
+            )
+        };
+        if ready < 0 {
+            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return;
+        }
+        let events = descriptors[1].revents;
+        if events != 0 {
+            if events & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                hotplug.consume(Err(io::Error::other("device event socket closed")));
+            } else {
+                hotplug.drain();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io,
+        os::{
+            fd::{AsRawFd, RawFd},
+            unix::net::UnixDatagram,
+        },
+        sync::{Arc, Mutex},
+        time::Instant,
+    };
+
+    struct FakeMonitor(UnixDatagram);
+    impl DeviceMonitor for FakeMonitor {
+        fn fd(&self) -> RawFd {
+            self.0.as_raw_fd()
+        }
+        fn drain(&mut self) -> io::Result<Vec<DeviceChange>> {
+            let mut changed = Vec::new();
+            loop {
+                let mut byte = [0];
+                match self.0.recv(&mut byte) {
+                    Ok(_) if byte[0] == 255 => {
+                        return Err(io::Error::other("monitor disconnected"));
+                    }
+                    Ok(_) => changed.push(DeviceChange {
+                        node: Some("/dev/fixture".into()),
+                        path: "/sys/fixture".into(),
+                    }),
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(changed),
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    type Fixture = (
+        RequestSender,
+        Receiver<Event>,
+        UnixDatagram,
+        std::thread::JoinHandle<()>,
+        Arc<Mutex<Vec<Request>>>,
+    );
+    fn fixture(interval: Duration) -> Fixture {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let seen = calls.clone();
+        let worker = std::thread::spawn(move || {
+            run_worker(
+                rx,
+                wake,
+                Some(FakeMonitor(monitor)),
+                out,
+                interval,
+                move |request| {
+                    seen.lock().unwrap().push(request);
+                    Ok(Response::Snapshot(Box::default()))
+                },
+                || {},
+            );
+        });
+        events.recv_timeout(Duration::from_secs(1)).unwrap(); // Initial snapshot.
+        (tx, events, trigger, worker, calls)
+    }
+    #[test]
+    fn hotplug_wakes_idle_worker_and_coalesces_events_before_three_second_poll() {
+        let (tx, events, trigger, join, calls) = fixture(Duration::from_secs(3));
+        let start = Instant::now();
+        for _ in 0..20 {
+            trigger.send(&[1]).unwrap();
+        }
+        let changed = events.recv_timeout(Duration::from_secs(1));
+        let event = events.recv_timeout(Duration::from_secs(1));
+        drop(tx);
+        join.join().unwrap();
+        assert!(
+            matches!(changed, Ok(Event::DevicesChanged(_))),
+            "missing topology invalidation"
+        );
+        assert!(
+            matches!(event, Ok(Event::Reply { .. })),
+            "hotplug did not wake the worker"
+        );
+        assert!(start.elapsed() < Duration::from_secs(1));
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 2, "event burst made redundant requests");
+        assert!(calls.iter().all(|r| matches!(r, Request::Snapshot)));
+    }
+    #[test]
+    fn hotplug_during_blocked_getter_invalidates_before_rejecting_its_old_reply() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let join = std::thread::spawn(move || {
+            run_worker(
+                rx,
+                wake,
+                Some(FakeMonitor(monitor)),
+                out,
+                Duration::from_secs(60),
+                move |request| {
+                    if matches!(request, Request::ProbeDevice { .. }) {
+                        entered_tx.send(()).unwrap();
+                        resume.recv().unwrap();
+                        Ok(Response::Message("obsolete unit reading".into()))
+                    } else {
+                        Ok(Response::Snapshot(Box::default()))
+                    }
+                },
+                || {},
+            )
+        });
+        events.recv_timeout(Duration::from_secs(1)).unwrap();
+        tx.send(Request::ProbeDevice {
+            device_id: "fixture".into(),
+        })
+        .unwrap();
+        entered.recv_timeout(Duration::from_secs(1)).unwrap();
+        trigger.send(&[1]).unwrap();
+        release.send(()).unwrap();
+        let first = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let second = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let fresh = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        drop(tx);
+        join.join().unwrap();
+        assert!(
+            matches!(first, Event::DevicesChanged(_)),
+            "old getter reply beat its queued topology invalidation"
+        );
+        assert!(
+            matches!(second, Event::Reply { result: Err(_), .. }),
+            "read from an old unit was published"
+        );
+        assert!(matches!(
+            fresh,
+            Event::Reply {
+                result: Ok(Response::Snapshot(_)),
+                ..
+            }
+        ));
+    }
+    #[test]
+    fn commands_wake_worker_and_last_sender_drop_releases_it_promptly() {
+        let (tx, events, _trigger, join, calls) = fixture(Duration::from_secs(60));
+        let last = tx.clone();
+        drop(tx);
+        last.send(Request::StopMicrophone).unwrap();
+        let event = events.recv_timeout(Duration::from_secs(1));
+        let start = Instant::now();
+        drop(last);
+        join.join().unwrap();
+        assert!(event.is_ok());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(matches!(
+            calls.lock().unwrap().last(),
+            Some(Request::StopMicrophone)
+        ));
+    }
+    #[test]
+    fn monitor_failure_retains_periodic_discovery_and_manual_requests() {
+        let (tx, events, trigger, join, _calls) = fixture(Duration::from_millis(100));
+        trigger.send(&[255]).unwrap();
+        let invalidated = events.recv_timeout(Duration::from_secs(1));
+        let fallback = events.recv_timeout(Duration::from_secs(1));
+        let periodic = events.recv_timeout(Duration::from_secs(1));
+        tx.send(Request::StopMicrophone).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut command_seen = false;
+        while Instant::now() < deadline {
+            if let Ok(event) = events.recv_timeout(Duration::from_millis(100))
+                && matches!(
+                    event,
+                    Event::Reply {
+                        request: Some(Request::StopMicrophone),
+                        ..
+                    }
+                )
+            {
+                command_seen = true;
                 break;
             }
-            ctx.request_repaint();
         }
-    });
-    (tx, events)
+        drop(tx);
+        join.join().unwrap();
+        assert!(matches!(
+            invalidated,
+            Ok(Event::DevicesChanged(TopologyChanges { all: true, .. }))
+        ));
+        assert!(
+            matches!(fallback, Ok(Event::Reply { .. }))
+                && matches!(periodic, Ok(Event::Reply { .. }))
+        );
+        assert!(command_seen);
+    }
+    #[test]
+    fn topology_metadata_coalesces_duplicates_and_overflow_requests_full_invalidation() {
+        let mut changes = TopologyChanges::default();
+        for n in 0..128 {
+            changes.add(DeviceChange {
+                node: None,
+                path: format!("/sys/device-{n}").into(),
+            });
+        }
+        changes.add(DeviceChange {
+            node: None,
+            path: "/sys/device-0".into(),
+        });
+        assert!(!changes.all, "a duplicate at capacity is not overflow");
+        changes.add(DeviceChange {
+            node: None,
+            path: "/sys/one-more-device".into(),
+        });
+        assert!(changes.all);
+        assert!(changes.paths.is_empty() && changes.nodes.is_empty());
+    }
 }

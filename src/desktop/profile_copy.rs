@@ -113,7 +113,7 @@ mod tests {
         snapshot: Snapshot,
     ) {
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::SaveProfile {
                     expected_revision: p.revision,
                     profile: p,
@@ -156,7 +156,7 @@ mod tests {
         a.save_edited_copy();
         let p = request(&rx);
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: Some(Request::SaveProfile {
                     expected_revision: p.revision,
                     profile: p,
@@ -326,7 +326,7 @@ mod tests {
             a.save_edited_copy();
             let submitted = request(&requests);
             events
-                .send(worker::Event {
+                .send(worker::Event::Reply {
                     request: Some(Request::SaveProfile {
                         expected_revision: 0,
                         profile: submitted,

@@ -70,7 +70,7 @@ mod tests {
         let mut s = a.editor.snapshot.clone();
         s.profiles.push(Profile::new("New profile").unwrap());
         events
-            .send(worker::Event {
+            .send(worker::Event::Reply {
                 request: None,
                 result: Ok(Response::Snapshot(Box::new(s))),
             })

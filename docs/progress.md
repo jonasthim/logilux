@@ -33,6 +33,149 @@ both real audio defaults unchanged. Playback routing/service/UI remain pending;
 the shipped software EQ is still saved-only. See the
 [focused record](research/2026-12-08-headphone-eq-acceptance.md).
 
+## Reference analysis and final CI follow-up
+
+REA6.7.0 initially had no configured native decompiler. Official checksum-verified
+Ghidra12.1.4 now passes readiness and actually decompiles the pinned Blue VO!CE
+processing/gating entry points. The [evidence audit](research/2026-12-09-rea-evidence-audit.md)
+records observations and remaining reconstruction/measurement work; no DSP
+equivalence claim or product algorithm change follows from decompilation alone.
+
+The real enabled user-manager upgrade passes on hosted CI after removing
+unrelated fixture home/accounting initialization. The distro package matrix
+passes Ubuntu22/24, Fedora and Arch. A separate43-command Wayland clipboard
+flow needed the verified Copy report OCR crop and exact original-rendering
+fallback for Import; local actual clipboard assertions now pass. Final-head CI
+and public artifacts are still required.
+
+## 0.8.4 final review fixes in progress
+
+The review held the draft for installer trust/override behavior and upgrade/
+reconnect edge cases. Regression-tested fixes now cover private administrator
+extraction, masks and offline activation, in-flight topology, silent receivers,
+client deadlines, managed user-unit handoff and foreground terminal auth. The
+full verification and package matrix are being rerun; this is not yet a release.
+The frozen local source passes381 Rust/269 headless tests and strict Clippy/fmt;
+actual AppImage administrator extraction and override/offline checks pass in
+disposable containers. Exact OCR targeting now also passes the prior packaged
+candidate on Ubuntu22/Tesseract4. Actual hosted-manager and fresh distro artifact
+acceptance are still required before merge/publication.
+All five opt-in microphone route/lifecycle cases passed against a private
+PipeWire/Pulse/WirePlumber server with hardware monitors disabled and no host
+stream changes. See the focused [installer acceptance](research/2026-12-08-device-access-acceptance.md).
+
+## Installer-owned access candidate
+
+Logilux now ships its own active-seat device policy and uinput boot setup.
+Native package hooks activate it; portable installation requests administrator
+setup, and Gear/Settings provide an explicit asynchronous retry. Cancellation
+preserves drafts and live audio. Temporary-filesystem, real CLI, user-installer,
+AUR staging and X11/Wayland setup checks pass; full366/headless255 Rust tests.
+Fourteen inert-authenticator native commands and the actual AppImage daemon
+extraction lifetime/Stop cleanup pass in a disposable Arch container. Native
+package installation/removal and final review acceptance are next. See the
+[focused acceptance](research/2026-12-08-device-access-acceptance.md).
+
+## Delivery resilience and installer follow-up
+
+The 0.8.4 delivery audit adds unchanged-ID fast reconnect invalidation and
+ignores unrelated inherited AppImage launchers. Full Rust tests pass; the new
+installer-owned access policy is being incorporated before release. See the
+[installer design](superpowers/specs/2026-12-08-device-access-design.md) and
+[acceptance](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
+
+## Native resizing candidate
+
+The old frameless window ignored an actual east-edge drag. Eight native hit
+regions now handle direction/cursor/primary presses, with maximized/fullscreen
+suppression and adjacent title-bar controls preserved. Unit8-direction checks
+pass. Both private Openbox/X11 and Weston desktop Wayland pass seven actual drag,
+minimum, max-suppression, Restore and Close checks. Wayland commits real client
+geometry and exactly four native resize requests; no assertion uses direct
+window configuration as a substitute for dragging.
+
+Weston desktop startup fade blocked pointer delivery even while the app rendered;
+disabling that fixture animation admitted actual pointer events. Its interactive
+resize then reached350×1 despite recorded940×640 minimum hints. One-point native
+resize increments activate the pinned winit constraint path and the actual
+minimum regression now passes, without overriding maximized/fullscreen/tiled
+sizes. Source initialization uses the supported viewport command. Six native
+session cleanup/readiness tests pass, including the new failed-WM cleanup case.
+Full348 tests and strict Clippy/fmt pass before final integrated review. All
+runtime extraction/input was private; no host packages or desktop were changed.
+
+## Automatic device reads candidate
+
+Camera/PRO X2/HID++ getters now run on connect/reconnect and30s freshness, selected
+first, one request at a time after pending user actions. Five clock tests and an
+initial epoch regression failed before implementation and pass now. Actual read
+replies update observations; snapshots do not renew freshness. Connection epochs
+and flight ownership reject late/repeated old replies without acknowledging a
+new pending read. Receiver enrichment and manual reads avoid redundant polling.
+Failures retry after2s/5s, then require manual Refresh; a lost automatic permission
+reason reproduced before persistent bounded per-device details were added. Auto
+success/failure does not replace previous manual feedback with recurring toasts.
+Drafts and saved preferences remain separate from observations, with no setters
+or capture. Unimplemented catalogue getters are skipped.
+
+Full346 tests, strict Clippy/fmt and optimized build pass. New15-command automatic
+camera/headset/HID++/unsupported/reconnect/draft flow passes on X11 and Weston;
+41-command read recovery and11-command no-HID BRIO pass bothbackends.27 input/
+26 microphone retry and221-command/80-image native matrix passX11. Logs retain
+all requests plus automatic target/epoch details, no writes/capture and complete
+private-state cleanup. Screenshots are refreshed under v0.8.4. Native resize,
+final review/CI, physical acceptance and published artifacts remain.
+
+## Service upgrade recovery candidate
+
+The0.8.4 service upgrade transaction passes ten private process tests: idle
+legacy/current-protocol old builds, active/unknown/newer protection, concurrent
+launch, active work during final quiesced inspection, abandoned recovery, actual
+SIGKILL recovery and stale reviewed-peer refusal. Five original end-to-end cases
+failed under the old socket-presence check and pass after implementation.
+Partial replies extended a60ms management budget to300ms; the shared deadline
+regression now passes. A timed-out fake AppImage left its child alive; owned
+startup process-group cleanup now passes. A newly exported/live service is
+preserved because another window may already be using it. Original AppImage
+launch path/arguments are checked; actual packaged mount lifetime remains for
+final artifact acceptance.
+
+Typed desktop errors retain connectivity after hardware-read failures and expose
+a reviewed-peer Restart action for active older services. Invalid service state
+shows an upgrade/connect message before empty gear or profile creation. Drafts
+survive errors and the matching snapshot. A7-command synthetic native Restart
+flow passes on X11 and Weston Wayland with one explicit shutdown, zero settings
+writes/capture and complete state cleanup. Full336/headless244 tests, strict
+Clippy/fmt and optimized build pass. Final branch review/CI/publication remain.
+See the [acceptance record](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
+
+## Processed udev hotplug refresh candidate
+
+The worker now listens for USB/hidraw/video4linux device events and wakes promptly
+instead of waiting for the three-second status interval. A20-event burst that
+failed to wake the old loop now coalesces into one snapshot within one second.
+Fake event-socket tests cover manual-command wakeup, last-sender teardown,
+continuous-event debounce bounds and fallback after monitor failure. Real udev
+uses the maintained0.9.3 crate; development/runtime dependencies and redistribution
+notices are updated. Settings auto-read scheduling is not implemented yet, and
+physical plug/unplug acceptance remains open. Full319/headless229 Rust tests, strict Clippy/fmt, optimized desktop build and packaging2 pass. The11-command no-HID BRIO UI flow passes on private X11 and Weston Wayland with two manual reads, zero writes/capture and complete state cleanup. No settings writes or capture.
+
+## Upgrade / automatic read / resize work in progress
+
+The reported BRIO4K Stream046d:086b is confirmed visible in Gear on CachyOS after
+restarting a daemon whose executable had been replaced. Version0.8.3 discovery
+was working in the CLI; the stale service was the GUI discrepancy. This confirms
+discovery only, not camera setters or capture.
+
+The0.8.4 candidate now identifies client/service package versions as well as IPC8.
+A same-protocol older or unidentified client is rejected before profile mutation;
+read-only bootstrap service information and atomic idle shutdown are available.
+The regression first reproduced accepted stale writes and then passed, alongside
+client metadata/bootstrap tests. Profile schema5 is unchanged. Service upgrade recovery and udev discovery are now implemented in the candidate;
+automatic settings reads and native resize acceptance remain in progress. Nothing
+from this candidate is published yet. The udev design uses processed device events and retains
+periodic status/fallback refresh. See the [design](superpowers/specs/2026-12-08-upgrade-autoread-resize-design.md).
+
 ## BRIO discovery0.8.3 published and verified
 
 PR11 merged atc429f44 after green Rust/package CI. All nine public release

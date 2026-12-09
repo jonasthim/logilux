@@ -83,7 +83,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Image");
             if ui
-                .add_enabled(self.pending == 0, egui::Button::new("Read controls"))
+                .add_enabled(self.pending == 0, egui::Button::new("Refresh controls"))
                 .clicked()
             {
                 self.read_device(d);
@@ -102,9 +102,9 @@ impl App {
             ui.add_space(24.);
             card().show(ui,|ui|{
 ui.set_min_height(200.);
-ui.label(title("Read your camera first",18.));
-ui.label("The camera supplies its controls, current values and supported ranges. Reading does not capture video.");
-if widgets::action(ui,self.pending==0,"Read camera controls").clicked(){
+ui.label(title(if self.readings.status(&d.id).is_some_and(|s|s.starts_with("Reading")){"Reading camera controls…"}else{"Camera controls unavailable"},18.));
+ui.label("Logilux reads the camera's controls automatically. Refresh controls to retry. Reading does not capture video.");
+if widgets::action(ui,self.pending==0,"Retry camera read").clicked(){
 self.read_device(d);
 }
 }
@@ -122,7 +122,7 @@ self.read_device(d);
         if controls.is_empty() {
             card().show(ui, |ui| {
                 ui.label(title("Camera returned no controls", 18.));
-                ui.label("No editable hardware controls were reported. Saved profile settings are kept. Use Read controls to try again.");
+                ui.label("No editable hardware controls were reported. Saved profile settings are kept. Use Refresh controls to try again.");
             });
             return;
         }

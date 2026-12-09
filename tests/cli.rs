@@ -111,6 +111,11 @@ fn stopping_missing_or_stale_legacy_service_preserves_database_version() {
     for stale in [false, true] {
         if stale {
             drop(UnixListener::bind(state.join("service.sock")).unwrap());
+            std::fs::set_permissions(
+                state.join("service.sock"),
+                std::fs::Permissions::from_mode(0o600),
+            )
+            .unwrap();
         }
         let result = call();
         assert!(

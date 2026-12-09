@@ -49,17 +49,44 @@ recipe artifact for review and local `makepkg -si` installation.
 
 ## Local verification
 
-Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils and the Rust build
-prerequisites are needed. Package installation checks require Docker.
+Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils, `rsvg-convert`, a C
+compiler and the Rust build prerequisites are needed. Package installation checks
+require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 
 ```sh
 python3 tests/release_packaging.py
 cargo build --release --locked --all-features
 release_version=$(python3 -c 'import re; print(re.search(r"^version = \"([0-9.]+)\"", open("Cargo.toml").read(), re.M)[1])')
 python3 scripts/package-release.py --version "$release_version" --out dist/local-check
+rsvg-convert -w 256 -h 256 packaging/logilux.svg -o dist/local-check/Logilux.AppDir/logilux.png
+python3 scripts/fetch-appimage-tools.py
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 target/appimage-tools/appimagetool \
+  --runtime-file target/appimage-tools/runtime dist/local-check/Logilux.AppDir \
+  "dist/local-check/Logilux-$release_version-x86_64.AppImage"
+cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
 scripts/validate-packages.sh dist/local-check
 ```
 
 The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop
 and graphics libraries; they are not glibc-independent bundles.
+
+Native packages own `/usr/lib/udev/rules.d/60-logilux.rules` and
+`/usr/lib/modules-load.d/logilux.conf`; installation activates policy without
+starting the app. AUR releases include `logilux.install` in both the recipe
+archive and optional registry publication. Portable setup writes
+`/etc/udev/rules.d/60-logilux.rules` and `/etc/modules-load.d/logilux.conf`
+through an authenticated one-shot helper. These share the native basenames;
+normal Linux precedence applies. Unknown administrator files and masks block
+replacement; only exact known installer revisions advance. Test normal
+installer invocation, policy presence/ownership, native install hooks, deferred
+activation in containers, removal, and the GUI retry path. Never activate test
+rules on the development host or run the GUI/session daemon as root.
+
+The successful AppImage administrator test uses the compiled inert authenticator
+only inside a fresh disposable container. It verifies root-owned private
+extraction after elevation and cleanup; the fixture is never installed on the
+host or shipped. Offline/chroot package activation must defer before loading a
+module. Rust CI separately creates and removes a temporary hosted-runner user
+to verify an enabled systemd user unit owns the replacement service after a
+real 0.8.3 upgrade. Do not run that hosted-only check on a personal machine.

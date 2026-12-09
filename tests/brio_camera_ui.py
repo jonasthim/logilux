@@ -11,11 +11,11 @@ camera = dict(id='qa-camera', model_id='4kpro', name='BRIO 4K STREAM', kind='CAM
 commands = [
     {'action': 'fixture', 'values': {'devices': [camera]}},
     {'action': 'route', 'query': 'brio image'},
-    {'action': 'click_text', 'text': 'Read controls'},
+    {'action': 'click_text', 'text': 'Refresh controls'},
     {'action': 'assert_text', 'contains': ['17 controls read', 'Hardware read verified', 'Brightness']},
     {'action': 'capture', 'path': 'brio-video-only-1280.png'},
     {'action': 'resize', 'width': 940, 'height': 640},
-    {'action': 'click_text', 'text': 'Read controls'},
+    {'action': 'click_text', 'text': 'Refresh controls'},
     {'action': 'assert_text', 'contains': ['17 controls read', 'Hardware read verified', 'Brightness']},
     {'action': 'capture', 'path': 'brio-video-only-940.png'},
     {'action': 'assert_ops', 'sequence': ['CameraControls'] * 2,

@@ -1,0 +1,237 @@
+//! Bounded, same-user management sockets and state-file ownership.
+use crate::error::{Error, Result};
+use std::{
+    fs::{self, File, Metadata, OpenOptions},
+    io,
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+            net::UnixStream,
+        },
+    },
+    path::Path,
+    time::{Duration, Instant},
+};
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Peer {
+    pub pid: i32,
+    pub uid: u32,
+    pub device: u64,
+    pub inode: u64,
+}
+pub fn validate_state(state: &Path) -> Result<()> {
+    match fs::symlink_metadata(state) {
+        Ok(m)
+            if m.is_dir()
+                && !m.file_type().is_symlink()
+                && m.uid() == unsafe { libc::geteuid() }
+                && m.permissions().mode() & 0o077 == 0 =>
+        {
+            Ok(())
+        }
+        Ok(_) => Err(Error::Unavailable(
+            "State directory must be private and owned by this user (mode 0700)".into(),
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(state)?;
+            Ok(())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+pub fn owned_socket(path: &Path) -> Result<Metadata> {
+    let m = fs::symlink_metadata(path)?;
+    if !m.file_type().is_socket()
+        || m.uid() != unsafe { libc::geteuid() }
+        || m.permissions().mode() & 0o077 != 0
+    {
+        return Err(Error::Unavailable(
+            "Service socket must be private and owned by this user".into(),
+        ));
+    }
+    Ok(m)
+}
+pub fn private_lock(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)?;
+    let m = file.metadata()?;
+    if !m.is_file() || m.uid() != unsafe { libc::geteuid() } || m.permissions().mode() & 0o077 != 0
+    {
+        return Err(Error::Unavailable(
+            "Service lock must be private and owned by this user".into(),
+        ));
+    }
+    Ok(file)
+}
+pub fn try_lock(file: &File) -> Result<bool> {
+    // SAFETY: file remains owned and open throughout flock.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(true);
+    }
+    let error = io::Error::last_os_error();
+    if error.kind() == io::ErrorKind::WouldBlock {
+        Ok(false)
+    } else {
+        Err(error.into())
+    }
+}
+pub fn lock_until(file: &File, deadline: Instant) -> Result<()> {
+    while !try_lock(file)? {
+        pause(deadline)?;
+    }
+    Ok(())
+}
+pub fn pause(deadline: Instant) -> Result<()> {
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    std::thread::sleep(
+        Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
+    );
+    Ok(())
+}
+pub fn remaining(deadline: Instant) -> Result<Duration> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        Err(Error::Timeout)
+    } else {
+        Ok(left)
+    }
+}
+pub fn connect(path: &Path, deadline: Instant) -> Result<(UnixStream, Peer)> {
+    let before = owned_socket(path)?;
+    let bytes = path.as_os_str().as_bytes();
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.len() >= address.sun_path.len() || bytes.contains(&0) {
+        return Err(Error::Unavailable(
+            "Service socket path is too long or contains NUL".into(),
+        ));
+    }
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (out, byte) in address.sun_path.iter_mut().zip(bytes) {
+        *out = *byte as libc::c_char;
+    }
+    let stream = loop {
+        remaining(deadline)?;
+        // SAFETY: socket returns a new owned fd or -1; the sockaddr has a valid
+        // initialized AF_UNIX address and the exact bounded pathname length.
+        let raw = unsafe {
+            libc::socket(
+                libc::AF_UNIX,
+                libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+                0,
+            )
+        };
+        if raw < 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+        let result = unsafe {
+            libc::connect(
+                fd.as_raw_fd(),
+                (&address as *const libc::sockaddr_un).cast(),
+                (std::mem::size_of::<libc::sa_family_t>() + bytes.len() + 1) as libc::socklen_t,
+            )
+        };
+        if result == 0 {
+            break UnixStream::from(fd);
+        }
+        let error = io::Error::last_os_error();
+        // Linux AF_UNIX reports a full listen backlog as EAGAIN. Retry with a
+        // fresh socket; unlike blocking connect this respects the shared bound.
+        if error.kind() == io::ErrorKind::WouldBlock || error.kind() == io::ErrorKind::Interrupted {
+            pause(deadline)?;
+            continue;
+        }
+        return Err(error.into());
+    };
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(remaining(deadline)?))?;
+    stream.set_write_timeout(Some(remaining(deadline)?))?;
+    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: credentials and size use the Linux SO_PEERCRED ABI and live storage.
+    if unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut size,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error().into());
+    }
+    let after = owned_socket(path)?;
+    if size as usize != std::mem::size_of::<libc::ucred>()
+        || credentials.uid != unsafe { libc::geteuid() }
+        || (before.dev(), before.ino()) != (after.dev(), after.ino())
+    {
+        return Err(Error::Unavailable(
+            "Service peer changed or belongs to another user".into(),
+        ));
+    }
+    Ok((
+        stream,
+        Peer {
+            pid: credentials.pid,
+            uid: credentials.uid,
+            device: after.dev(),
+            inode: after.ino(),
+        },
+    ))
+}
+pub fn absent(error: &Error) -> bool {
+    matches!(error, Error::Io(e) if matches!(e.kind(),io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused))
+}
+pub fn same_socket(path: &Path, peer: &Peer) -> bool {
+    owned_socket(path).is_ok_and(|m| (m.dev(), m.ino()) == (peer.device, peer.inode))
+}
+pub fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
+    let from = std::ffi::CString::new(from.as_os_str().as_bytes())
+        .map_err(|_| Error::Protocol("Invalid socket path".into()))?;
+    let to = std::ffi::CString::new(to.as_os_str().as_bytes())
+        .map_err(|_| Error::Protocol("Invalid socket path".into()))?;
+    // SAFETY: both C strings outlive renameat2; RENAME_NOREPLACE prevents overwriting
+    // a socket created by another process during rollback or recovery.
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+/// Every successful short write consumes the same transaction deadline.
+pub fn write_until(stream: &mut UnixStream, mut bytes: &[u8], deadline: Instant) -> Result<()> {
+    use std::io::Write;
+    while !bytes.is_empty() {
+        stream.set_write_timeout(Some(remaining(deadline)?))?;
+        match stream.write(bytes) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
+            Ok(count) => bytes = &bytes[count..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}

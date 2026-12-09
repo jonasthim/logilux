@@ -47,4 +47,8 @@ mv -- "$prefix/share/applications/logilux.desktop.tmp" "$prefix/share/applicatio
 mkdir -p -- "$prefix/lib/systemd/user"
 { printf '[Unit]\nDescription=Logilux user device service\nAfter=graphical-session.target\n\n[Service]\nType=simple\nExecStart="%s/bin/logilux" daemon\nRestart=on-failure\nRestartSec=2\nTimeoutStopSec=5\n\n[Install]\nWantedBy=default.target\n' "$prefix"; } > "$prefix/lib/systemd/user/logilux.service"
 printf 'Installed in %s. Launch %s/bin/logilux gui\n' "$prefix" "$prefix"
-printf 'No service was enabled and no device permissions were changed.\n'
+printf 'No service was enabled. Setting up device access (administrator authentication may appear).\n'
+if ! "$prefix/bin/logilux" device-access setup; then
+    printf '%s\n' 'Application files installed; device setup is incomplete. Open Logilux and choose Set up device access to retry.' >&2
+    exit 1
+fi

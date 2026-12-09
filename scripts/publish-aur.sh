@@ -11,10 +11,10 @@ printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$work/key"
 printf '%s\n' "$AUR_KNOWN_HOSTS" > "$work/known_hosts"
 export GIT_SSH_COMMAND="ssh -i $work/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$work/known_hosts"
 git clone ssh://aur@aur.archlinux.org/logilux-bin.git "$work/repo"
-cp "$recipe/PKGBUILD" "$recipe/.SRCINFO" "$work/repo/"
+cp "$recipe/PKGBUILD" "$recipe/.SRCINFO" "$recipe/logilux.install" "$work/repo/"
 git -C "$work/repo" config user.name "$AUR_USERNAME"
 git -C "$work/repo" config user.email "$AUR_USERNAME@users.noreply.github.com"
-git -C "$work/repo" add PKGBUILD .SRCINFO
+git -C "$work/repo" add PKGBUILD .SRCINFO logilux.install
 if ! git -C "$work/repo" diff --cached --quiet; then
   git -C "$work/repo" commit -m "Release Logilux ${RELEASE_VERSION:?}"
   git -C "$work/repo" push origin HEAD:master

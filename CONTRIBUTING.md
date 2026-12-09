@@ -8,7 +8,7 @@ Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the sys
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libgl-dev libwayland-dev \
+sudo apt-get install build-essential pkg-config libudev-dev libgl-dev libwayland-dev \
   libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --locked --all-features
@@ -71,7 +71,7 @@ python3 tests/recovery_loop_ui.py
 LOGILUX_UI_OUT="$PWD/target/recovery-loop-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
 ```
 
-This is a40-command synthetic flow; it does not read or write your desktop
+This is a41-command synthetic flow; it does not read or write your desktop
 clipboard. To run it through an isolated native Wayland client, also install
 `weston`, `wl-clipboard` and `libegl1`, then run:
 
@@ -91,7 +91,7 @@ remains X11. See the [acceptance boundaries](docs/research/2026-12-08-wayland-ac
 The43-command clipboard sequence checks exact UTF-8 draft copying and external
 JSON paste/import with a character voice, at both window sizes. It owns a
 foreground `wl-copy` producer and reads using `wl-paste`; neither accesses your
-desktop clipboard. Rust CI runs it plus recovery40 on its distribution Weston.
+desktop clipboard. Rust CI runs it plus recovery41 on its distribution Weston.
 
 The save-integrity sequence checks actual keyboard/button saves, clean and repeated
 shortcuts, a deliberately held response, newer edits, a failed write and modal
@@ -103,6 +103,14 @@ LOGILUX_UI_OUT="$PWD/target/save-integrity-ui" python3 tests/native_ui.py < targ
 ```
 
 ## Submit evidence with your change
+
+For vendor behavior, inspect the pinned reference artifact before implementing
+an inferred algorithm or protocol. Verify REA's provider readiness; an installed
+CLI alone does not establish native decompilation. Follow the
+[reference evidence audit](docs/research/2026-12-09-rea-evidence-audit.md).
+For Linux integration, inspect the real interface or documented ABI before
+constructing sanitized fixtures. Keep recovered facts, synthetic measurements
+and physical acceptance distinct.
 
 Device read recovery has its own synthetic sequence. It reads no real device,
 captures no video and never saves or applies hardware settings:
@@ -161,3 +169,31 @@ switches, unavailable-source intent and the minimum window size:
 python3 tests/microphone_input_ui.py
 LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-ui/commands.jsonl
 ```
+
+## Actual window resize verification
+
+Install Openbox with the native QA dependencies. The following starts only owned
+Xvfb/Openbox or Weston desktop sessions; it never sends input to your desktop:
+
+```sh
+python3 tests/native_resize.py
+LOGILUX_UI_BACKEND=wayland python3 tests/native_resize.py
+```
+
+Unlike screenshot-layout resizing, these checks drag real edges/corners, enforce
+940×640, verify maximized suppression, and use the actual Restore/Close buttons.
+Wayland evidence includes four native xdg_toplevel resize requests and committed
+client geometry. The private desktop shell disables startup animation so input
+is ready before testing. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can select
+private runtimes; an extracted Weston can also set
+LOGILUX_WESTON_DESKTOP_CLIENT to its desktop-shell helper. No host install is
+performed by either test. Outputs live in target/native-resize-{x11,wayland}.
+
+Device-access setup is part of installation. Native packages install Logilux's
+own udev/modules-load policy. In a source build, the GUI offers **Set up device
+access** when needed; authenticate the one-shot helper only. Keep the GUI and
+session daemon unprivileged. `python3 tests/device_access_install.py` and
+`python3 tests/release_packaging.py` use inert binaries/temporary destinations;
+Rust policy tests use temporary filesystems. Do not trigger host udev or load
+modules for synthetic QA. Full package activation/removal checks belong in the
+disposable containers used by `scripts/validate-packages.sh`.

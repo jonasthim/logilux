@@ -21,9 +21,9 @@ values and verified proof, keeping the prior read time and a persistent reason.
 Reconnect and snapshot polling cannot restore proof. Receiver invalidation is
 scoped to its children; a child failure leaves siblings intact. An empty camera
 reply replaces old controls and shows a retry. Saved preferences and dirty drafts
-stay intact. [Empty result](images/v0.8.2/camera-empty-940.png),
-[read failure](images/v0.8.2/camera-read-failed-940.png) and
-[reconnected device](images/v0.8.2/camera-reconnected-unread-940.png) use synthetic
+stay intact. [Empty result](images/v0.8.4/camera-empty-940.png),
+[read failure](images/v0.8.4/camera-read-failed-940.png) and
+[reconnected device](images/v0.8.4/camera-reconnected-automatic-940.png) use synthetic
 fixtures. Support labels distinguish verified reads, implemented paths, saved
 preferences, recognised models and unbuilt features. The catalogue's 150 definitions
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
@@ -115,3 +115,77 @@ and disables capture/restart until an available input is chosen explicitly.
 [unavailable selection](images/v0.8.1/input-unavailable.png) use synthetic sources.
 Confirmed Stop replaces older restart/error feedback with its own status; cleanup
 failures remain errors.
+
+## Event-driven attachment refresh (0.8.4 candidate)
+
+The desktop worker subscribes to processed udev USB/hidraw/video4linux events
+before its first discovery snapshot. Interface bursts coalesce for150ms, bounded
+by500ms under continuous events. Device events and user requests wake the same
+worker through pollable descriptors; no background monitor retains its request
+sender after closing the window. Manual commands retain priority. Periodic
+three-second service status refresh remains for audio/battery/wireless state and
+missed-event/monitor failure recovery. This alone does not grant hardware-read
+proof or start capture. Supported getters are scheduled automatically as
+described below.
+
+## Service replacement (0.8.4 candidate)
+
+Before showing gear or profile creation, an unavailable or mismatched service
+shows a connecting/upgrade state. Older idle services upgrade automatically.
+Active or unknown work has an explicit Restart action explaining that it stops
+processing; the action targets the peer inspected by this window. Newer services
+are preserved. Device-read failures from a reachable service do not mark it
+unavailable, and version recovery never replays a failed settings write.
+
+![Synthetic active service upgrade](images/v0.8.4/service-upgrade-active.png)
+
+![Synthetic matching service after Restart](images/v0.8.4/service-upgrade-complete.png)
+
+These images use private fake inventory, not user devices or profiles.
+
+## Automatic controls (0.8.4 candidate)
+
+Connected supported camera, PRO X2 and HID++ devices read automatically, selected
+first, with one request in flight after user actions. A successful read schedules
+refresh after30seconds; ordinary snapshots cannot renew that deadline or proof.
+Failures retry after2s and5s, then leave Refresh available. Persistent device error
+reasons replace recurring automatic toasts. Manual controls say Refresh; blank
+states explain unavailability/ongoing reads instead of requiring an initial click.
+Connection epochs retire old replies, including a repeated old reply while a new
+read is pending. Actual receiver-child observations avoid redundant child reads.
+No capture, hardware settings writes or saved/draft replacement occurs.
+
+![Automatic camera controls](images/v0.8.4/camera-automatic.png)
+
+![Automatic reconnect preserving a dirty draft](images/v0.8.4/camera-automatic-reconnected-940.png)
+
+## Frameless native resizing (0.8.4 candidate)
+
+Five-point edge strips and ten-point corner regions request native resizing with
+directional cursors. Maximized/fullscreen windows suppress the grips; title-bar
+buttons stay interactive. The minimum remains940×640, including interactive
+Wayland resize when a compositor ignores minimum hints. One-point native
+increments keep free resize behavior while enabling the pinned window backend's
+minimum constraint. A small bottom-right mark makes the interaction discoverable.
+
+Actual pointer drags pass seven checks on private Openbox/X11 and Weston desktop
+Wayland: edge, both opposite corners, minimum, maximized suppression, Restore and
+Close. These checks do not substitute XConfigure for a user drag. Wayland logs
+contain exactly four native resize requests and committed client dimensions.
+This is reference-compositor acceptance, not a KWin/GNOME hardware claim.
+
+![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
+
+Device access setup appears in Gear when Logilux's own policy is missing or
+outdated, and always remains inspectable in Settings. **Set up device access**
+opens administrator authentication in a separate local job, outside device RPC.
+Cancellation leaves drafts, queued device work and live microphone processing
+intact. Success refreshes inventory and automatic getters; it never applies
+profile settings or restarts audio. Administrative masks are shown with their
+path for review. The GUI and session service stay unprivileged.
+
+Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
+[Settings at 940×640](images/v0.8.4/device-access-settings-940.png).
+
+Settings also offers **Repair device access** to reapply an installed policy
+after deferred activation, with explicit administrator authentication.
