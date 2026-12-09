@@ -1,0 +1,353 @@
+//! Owned playback route factory and teardown, run on the persistent worker thread.
+#![allow(dead_code)] // Connected to the public job/controller in the next unit.
+use super::{
+    process::PlaybackChild,
+    resources::{ExportRecord, RouteDirectory},
+    server::{self, Control, Pactl},
+    target::OutputTarget,
+    transfer::{Progress, StereoTransfer},
+};
+use crate::error::{Error, Result};
+use std::{
+    fs::File,
+    path::Path,
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ExportIdentity {
+    index: u32,
+    serial: u64,
+}
+pub(super) struct OwnedRoute {
+    directory: RouteDirectory,
+    export: ExportRecord,
+    input: File,
+    child: Option<PlaybackChild>,
+    transfer: StereoTransfer,
+    pub(super) target: OutputTarget,
+    module: Option<u32>,
+    export_identity: Option<ExportIdentity>,
+    node_name: String,
+    closed: bool,
+    cleanup_error: Option<String>,
+}
+fn budget(deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(Error::Unavailable("Playback setup cancelled".into()));
+    }
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    Ok(())
+}
+impl OwnedRoute {
+    /// All stages share the caller's overall budget, reserving its final second
+    /// for rollback. Invoke on the thread that will retain the live child.
+    pub(super) fn start(
+        root: &Path,
+        selected: &str,
+        gains: [f32; 10],
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        budget(deadline, cancel)?;
+        let transfer = StereoTransfer::new(gains)?;
+        let setup_end = deadline
+            .checked_sub(Duration::from_secs(1))
+            .ok_or(Error::Timeout)?;
+        budget(setup_end, cancel)?;
+        let directory = RouteDirectory::open(root)?;
+        let mut server = Pactl;
+        server::recover(&directory, &mut server, setup_end)?;
+        budget(setup_end, cancel)?;
+        let target = OutputTarget::from_pactl(
+            &server.call(&["--format=json", "list", "sinks"], setup_end, cancel)?,
+            selected,
+        )?;
+        let (export, input) = directory.create()?;
+        let node_name = format!("{}_playback", export.plan.sink);
+        let mut route = Self {
+            directory,
+            export,
+            input,
+            child: None,
+            transfer,
+            target,
+            module: None,
+            export_identity: None,
+            node_name,
+            closed: false,
+            cleanup_error: None,
+        };
+        let result = route.initialize(setup_end, cancel);
+        if let Err(error) = result {
+            return match route.close(deadline) {
+                Ok(()) => Err(error),
+                Err(cleanup) => Err(Error::Unavailable(format!(
+                    "{error}; playback cleanup pending: {cleanup}"
+                ))),
+            };
+        }
+        Ok(route)
+    }
+    fn initialize(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+        let mut server = Pactl;
+        self.module = Some(server::load(&self.export, &mut server, deadline, cancel)?);
+        let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
+        self.target.require_current(&sinks)?;
+        self.export_identity = Some(self.read_export(&sinks)?);
+        budget(deadline, cancel)?;
+        let mut command = Command::new("pw-cat");
+        command.args([
+            "--playback",
+            "--raw",
+            "--format",
+            "f32",
+            "--rate",
+            "48000",
+            "--channels",
+            "2",
+            "--channel-map",
+            "FL,FR",
+            "--latency",
+            "256",
+            "--target",
+            &self.target.serial.to_string(),
+            "--properties",
+            &self.target.stream_properties(&self.node_name).to_string(),
+            "-",
+        ]);
+        self.child = Some(PlaybackChild::spawn(command, deadline, cancel)?);
+        loop {
+            budget(deadline, cancel)?;
+            if self.check(deadline, cancel)? {
+                return Ok(());
+            }
+            std::thread::sleep(
+                Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
+            );
+        }
+    }
+    fn read_export(&self, bytes: &[u8]) -> Result<ExportIdentity> {
+        // target.require_current has already bounded and validated the complete
+        // sink inventory, including distinct indices/names/serials.
+        let sinks: Vec<serde_json::Value> = serde_json::from_slice(bytes)?;
+        let row = sinks
+            .iter()
+            .find(|row| row["name"] == self.export.plan.sink)
+            .ok_or_else(|| Error::Unavailable("Playback export disappeared".into()))?;
+        if row["owner_module"].as_u64() != self.module.map(u64::from)
+            || row["properties"]["device.string"].as_str() != self.export.plan.fifo.to_str()
+        {
+            return Err(Error::Unavailable(
+                "Playback export ownership changed".into(),
+            ));
+        }
+        let index = row["index"]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|&n| n != u32::MAX)
+            .ok_or_else(|| Error::Protocol("Playback export index is invalid".into()))?;
+        let serial = row["properties"]["object.serial"]
+            .as_str()
+            .and_then(|n| n.parse::<u64>().ok())
+            .filter(|&n| n > 0)
+            .ok_or_else(|| Error::Protocol("Playback export serial is invalid".into()))?;
+        Ok(ExportIdentity { index, serial })
+    }
+    pub(super) fn check(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<bool> {
+        budget(deadline, cancel)?;
+        let child = self
+            .child
+            .as_mut()
+            .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?;
+        child.ensure_live()?;
+        let pid = child.pid();
+        let mut server = Pactl;
+        let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
+        self.target.require_current(&sinks)?;
+        if Some(self.read_export(&sinks)?) != self.export_identity {
+            return Err(Error::Unavailable("Playback export was replaced".into()));
+        }
+        let streams = server.call(&["--format=json", "list", "sink-inputs"], deadline, cancel)?;
+        let clients = server.call(&["--format=json", "list", "clients"], deadline, cancel)?;
+        self.target
+            .playback_connected(&streams, &clients, &self.node_name, pid)
+    }
+    pub(super) fn sink(&self) -> &str {
+        &self.export.plan.sink
+    }
+    pub(super) fn update(&mut self, gains: [f32; 10]) -> Result<()> {
+        self.transfer.update(gains)
+    }
+    pub(super) fn tick(&mut self, cancel: &AtomicBool) -> Result<Progress> {
+        let child = self
+            .child
+            .as_mut()
+            .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?;
+        child.ensure_live()?;
+        self.transfer
+            .tick(&mut self.input, &mut child.writer, cancel)
+    }
+    pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
+        if self.closed {
+            return match &self.cleanup_error {
+                Some(error) => Err(Error::Unavailable(error.clone())),
+                None => Ok(()),
+            };
+        }
+        self.closed = true;
+        let stopped = self
+            .child
+            .as_mut()
+            .map(PlaybackChild::stop)
+            .unwrap_or(Ok(()));
+        let unloaded = server::cleanup(&self.directory, &self.export, &mut Pactl, deadline);
+        let result = stopped.and(unloaded);
+        if let Err(error) = &result {
+            self.cleanup_error = Some(error.to_string());
+        }
+        result
+    }
+}
+impl Drop for OwnedRoute {
+    fn drop(&mut self) {
+        if !self.closed {
+            let _ = self.close(Instant::now() + Duration::from_secs(1));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::playback::process;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    #[test]
+    fn invalid_cancelled_or_expired_factory_never_allocates_resources() {
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        for (gains, cancel, deadline) in [
+            (
+                [f32::NAN; 10],
+                false,
+                Instant::now() + Duration::from_secs(5),
+            ),
+            ([0.; 10], true, Instant::now() + Duration::from_secs(5)),
+            ([0.; 10], false, Instant::now()),
+        ] {
+            assert!(
+                OwnedRoute::start(
+                    root.path(),
+                    "unused",
+                    gains,
+                    deadline,
+                    &AtomicBool::new(cancel)
+                )
+                .is_err()
+            );
+            assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+        }
+    }
+    fn end() -> Instant {
+        Instant::now() + Duration::from_secs(5)
+    }
+    #[test]
+    #[ignore = "requires tests/private_audio.py; private virtual outputs only"]
+    fn private_factory_readiness_stable_update_target_loss_and_cleanup() {
+        assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
+        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+        assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
+        let cancel = AtomicBool::new(false);
+        let mut server = Pactl;
+        let nodes: Vec<serde_json::Value> = serde_json::from_slice(
+            &process::output(Command::new("pw-dump"), end(), &cancel).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            !nodes
+                .iter()
+                .any(|n| n["type"] == "PipeWire:Interface:Device")
+        );
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(runtime)
+            .unwrap();
+        assert!(OwnedRoute::start(root.path(), "absent-output", [0.; 10], end(), &cancel).is_err());
+        let mut route =
+            OwnedRoute::start(root.path(), "logilux_qa_baseline", [0.; 10], end(), &cancel)
+                .unwrap();
+        let sink = route.sink().to_owned();
+        let identity = route.export_identity;
+        assert!(route.check(end(), &cancel).unwrap());
+        assert!(route.update([f32::NAN; 10]).is_err());
+        route.update([3.; 10]).unwrap();
+        assert_eq!(route.sink(), sink);
+        assert_eq!(route.export_identity, identity);
+        assert!(route.check(end(), &cancel).unwrap());
+        assert_eq!(route.tick(&cancel).unwrap().frames, 0);
+        let now = Instant::now();
+        route.close(now + Duration::from_secs(1)).unwrap();
+        assert!(now.elapsed() < Duration::from_secs(1));
+        route.close(end()).unwrap();
+        drop(route);
+        assert!(
+            RouteDirectory::open(root.path())
+                .unwrap()
+                .records()
+                .unwrap()
+                .is_empty()
+        );
+        let id = server
+            .call(
+                &[
+                    "load-module",
+                    "module-null-sink",
+                    "sink_name=logilux_qa_loss",
+                    "rate=48000",
+                    "channels=2",
+                    "sink_properties=priority.session=0",
+                ],
+                end(),
+                &cancel,
+            )
+            .unwrap();
+        let id = std::str::from_utf8(&id).unwrap().trim();
+        let mut route =
+            OwnedRoute::start(root.path(), "logilux_qa_loss", [0.; 10], end(), &cancel).unwrap();
+        server.call(&["unload-module", id], end(), &cancel).unwrap();
+        let replacement = server
+            .call(
+                &[
+                    "load-module",
+                    "module-null-sink",
+                    "sink_name=logilux_qa_loss",
+                    "rate=48000",
+                    "channels=2",
+                    "sink_properties=priority.session=0",
+                ],
+                end(),
+                &cancel,
+            )
+            .unwrap();
+        assert!(route.check(end(), &cancel).is_err());
+        route
+            .close(Instant::now() + Duration::from_secs(1))
+            .unwrap();
+        server
+            .call(
+                &[
+                    "unload-module",
+                    std::str::from_utf8(&replacement).unwrap().trim(),
+                ],
+                end(),
+                &cancel,
+            )
+            .unwrap();
+    }
+}

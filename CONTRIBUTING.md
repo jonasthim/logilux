@@ -42,6 +42,7 @@ monitors disabled, rather than your desktop's audio session:
 ```sh
 python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
 ```
 
 The helper creates a private runtime, session bus and PipeWire/Pulse/WirePlumber
@@ -49,8 +50,9 @@ processes, checks the initial graph for hardware, and passes its environment onl
 to the test child. It fails on unknown WirePlumber hardware-profile configuration
 or changed private audio defaults. Logs and a versioned receipt stay under the
 chosen output directory; owned servers and temporary state are removed on exit.
-The playback server test covers export load/unload and scoped recovery, not
-processed playback audio. The live playback worker is still under development.
+The playback server test covers export load/unload and scoped recovery; the
+factory test verifies actual child linking and same-name target loss. Neither
+proves processed playback audio. The persistent worker is still under development.
 
 ## Keep documentation current
 

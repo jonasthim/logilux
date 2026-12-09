@@ -1,3 +1,12 @@
+## Headphone EQ native route factory
+
+The owned factory now confirms exact export/target/client link readiness and
+retains export identity through valid gain changes. Native private-server checks
+reject a same-name target replacement and verify idempotent child/export/FIFO
+cleanup within the one-second assertion. Full421/headless309 and strict Clippy/
+fmt pass. Persistent worker, actual processed output, service and UI remain
+pending; this is not yet a user-accessible playback feature.
+
 ## Headphone EQ transfer and child ownership
 
 Four socket-pair and three child-process regressions pass after RED, with420

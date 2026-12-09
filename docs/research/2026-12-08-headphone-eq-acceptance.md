@@ -155,6 +155,28 @@ bounded command tests still pass after sharing the process ownership setup.
 Full420/headless308 tests, strict Clippy and fmt pass. The route factory/worker
 has not yet connected these pieces or provided processed-output acceptance.
 
+## Native route factory
+
+Invalid gains, cancelled startup and expired deadlines reject before allocating
+state. The owned factory shares the overall startup deadline and reserves its
+last second for rollback. It recovers this state's pending exports, resolves the
+selected current serial, creates the export, verifies its sink/module/path and
+spawns the pinned playback child with a256-frame latency request. Readiness
+requires the actual owned client/stream to link to that exact output.
+
+The native private-server factory check passes: absent output rejects, silent
+readiness succeeds, valid/rejected gain edits retain export identity, and a
+removed output replaced under the same name invalidates the route. Explicit
+cleanup kills/reaps the child, confirms export absence and removes owned records;
+repeated close is idempotent. Cleanup completes within the one-second assertion.
+Private defaults remain unchanged; no PCM or physical capture/output occurs in
+this factory test. Full421/headless309 tests, strict Clippy and fmt pass.
+
+The persistent job worker, update acknowledgement/cancellation, continuous target
+monitoring and actual processed consumer output remain Task2 work. Service IPC
+and the new Headphones UI are still pending. Calling the factory alone does not
+establish continuous playback, full startup-fault acceptance or a UI Stop bound.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,
