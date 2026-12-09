@@ -41,6 +41,8 @@ pub struct Service {
     voice_job: Option<crate::voice::VoiceJob>,
     voice_profile_id: Option<uuid::Uuid>,
     last_voice_status: crate::voice::VoiceStatus,
+    playback_job: Option<crate::playback::PlaybackJob>,
+    last_playback_status: crate::playback::PlaybackStatus,
     shutdown_requested: bool,
 }
 impl Service {
@@ -93,6 +95,9 @@ impl Service {
         let cleanup_error = crate::voice::recover_orphans(state)
             .err()
             .map(|error| error.to_string());
+        let playback_cleanup_error = crate::playback::recover_orphans(state)
+            .err()
+            .map(|error| error.to_string());
         fs::set_permissions(state.join("profiles.db"), fs::Permissions::from_mode(0o600))?;
         let listener = UnixListener::bind(&socket)?;
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
@@ -114,6 +119,17 @@ impl Service {
             voice_profile_id: None,
             last_voice_status: crate::voice::VoiceStatus {
                 error: cleanup_error,
+                ..Default::default()
+            },
+            playback_job: None,
+            last_playback_status: crate::playback::PlaybackStatus {
+                phase: if playback_cleanup_error.is_some() {
+                    "Failed"
+                } else {
+                    "Stopped"
+                }
+                .into(),
+                error: playback_cleanup_error,
                 ..Default::default()
             },
         })
@@ -208,9 +224,61 @@ impl Service {
             .map(|job| job.status())
             .unwrap_or_else(|| self.last_voice_status.clone())
     }
+    fn stop_playback(&mut self) {
+        if let Some(mut job) = self.playback_job.take() {
+            self.last_playback_status = job.stop();
+        } else if self.last_playback_status.error.is_some() {
+            match crate::playback::recover_orphans(&self.state_dir) {
+                Ok(()) => {
+                    self.last_playback_status.error = None;
+                    self.last_playback_status.phase = "Stopped".into();
+                    self.last_playback_status.peak = 0.;
+                }
+                Err(error) => self.last_playback_status.error = Some(error.to_string()),
+            }
+        }
+    }
+    fn playback_status(&mut self) -> crate::playback::PlaybackStatus {
+        if self
+            .playback_job
+            .as_ref()
+            .is_some_and(|job| job.is_finished())
+        {
+            self.stop_playback();
+        }
+        self.playback_job
+            .as_ref()
+            .map(|job| job.status())
+            .unwrap_or_else(|| self.last_playback_status.clone())
+    }
+    fn playback_settings(
+        &self,
+        profile_id: uuid::Uuid,
+        device_id: &str,
+        expected_revision: u64,
+    ) -> Result<([f32; 10], crate::playback::PlaybackOwner)> {
+        let profile = self.store.profile(profile_id)?;
+        if profile.revision != expected_revision {
+            return Err(crate::store::StoreError::Conflict.into());
+        }
+        let gains = profile
+            .devices
+            .get(device_id)
+            .map(|settings| settings.eq)
+            .unwrap_or([0.; 10]);
+        Ok((
+            gains,
+            crate::playback::PlaybackOwner {
+                profile_id,
+                device_id: device_id.into(),
+                revision: profile.revision,
+            },
+        ))
+    }
     fn snapshot(&mut self) -> Result<Snapshot> {
         self.reap_macro();
         let voice = self.voice_status();
+        let playback = self.playback_status();
         let mut diagnostics = Vec::new();
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
@@ -234,6 +302,9 @@ impl Service {
         if let Some(error) = &voice.error {
             diagnostics.push(format!("Microphone processing: {error}"));
         }
+        if let Some(error) = &playback.error {
+            diagnostics.push(format!("Playback EQ: {error}"));
+        }
         for device in &mut devices {
             if let Some(state) = self.headset_states.get(&device.id) {
                 device.battery = Some(state.battery);
@@ -254,6 +325,7 @@ impl Service {
             audio,
             audio_sources,
             voice,
+            playback,
             diagnostics,
             macro_status: self.macro_status.clone(),
         })
@@ -264,6 +336,10 @@ impl Service {
             protocol_version: VERSION,
             voice_active: self
                 .voice_job
+                .as_ref()
+                .is_some_and(|job| !job.is_finished()),
+            playback_active: self
+                .playback_job
                 .as_ref()
                 .is_some_and(|job| !job.is_finished()),
             macro_active: self
@@ -277,7 +353,7 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service is processing microphone audio or a macro. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service is processing microphone audio, playback EQ or a macro. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
@@ -304,6 +380,14 @@ impl Service {
                 }
                 if self.store.selected_profile()? == Some(id) || self.voice_profile_id == Some(id) {
                     self.stop_voice();
+                }
+                if self
+                    .playback_status()
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.profile_id == id)
+                {
+                    self.stop_playback();
                 }
                 self.store.delete_profile(id)?;
             }
@@ -581,6 +665,54 @@ impl Service {
                 self.voice_profile_id = Some(profile_id);
             }
             Request::StopMicrophone => self.stop_voice(),
+            Request::StartPlaybackEq {
+                sink,
+                profile_id,
+                device_id,
+                expected_revision,
+            } => {
+                let (gains, owner) =
+                    self.playback_settings(profile_id, &device_id, expected_revision)?;
+                self.playback_status();
+                if self.playback_job.is_some() {
+                    return Err(Error::Unavailable(
+                        "Stop the running playback EQ first".into(),
+                    ));
+                }
+                let job =
+                    crate::playback::PlaybackJob::start(&self.state_dir, &sink, gains, owner)?;
+                self.last_playback_status = job.status();
+                self.playback_job = Some(job);
+                return Ok(Response::Playback(self.last_playback_status.clone()));
+            }
+            Request::UpdatePlaybackEq {
+                profile_id,
+                device_id,
+                expected_revision,
+            } => {
+                let (gains, owner) =
+                    self.playback_settings(profile_id, &device_id, expected_revision)?;
+                self.playback_status();
+                let job = self.playback_job.as_mut().ok_or_else(|| {
+                    Error::Unavailable("Playback EQ is no longer running; start it first".into())
+                })?;
+                let active = job.status();
+                if active.owner.as_ref().is_none_or(|current| {
+                    current.profile_id != owner.profile_id || current.device_id != owner.device_id
+                }) {
+                    return Err(Error::Unavailable(
+                        "Stop playback EQ before changing its running owner".into(),
+                    ));
+                }
+                job.update(gains, owner.revision)?;
+                self.last_playback_status = job.status();
+                return Ok(Response::Playback(self.last_playback_status.clone()));
+            }
+            Request::StopPlaybackEq => {
+                self.stop_playback();
+                return Ok(Response::Playback(self.last_playback_status.clone()));
+            }
+
             Request::CancelMacro => {
                 self.stop_macro()?;
                 return Ok(Response::Message(
@@ -659,6 +791,7 @@ impl Service {
 }
 impl Drop for Service {
     fn drop(&mut self) {
+        self.stop_playback();
         self.stop_voice();
         if let Some((cancel, job)) = self.macro_job.take() {
             cancel.store(true, Ordering::Relaxed);

@@ -21,9 +21,10 @@ Native Logilux 0.8 interface shown with synthetic device fixture data.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-Playback EQ is being connected to Headphones. Its Rust backend passes
-[private-output audio and lifecycle checks](docs/research/2026-12-08-headphone-eq-acceptance.md);
-the service and desktop controls are not yet available.
+Playback EQ is being connected to Headphones. Its backend and saved-revision
+service pass [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
+and [service checks](docs/research/2026-12-09-playback-service-acceptance.md).
+Desktop controls are not yet available.
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
@@ -203,7 +204,7 @@ Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
 ## Profiles, upgrades and diagnostics
 
 When opening an upgraded app, Logilux replaces a proven older **idle** background
-service automatically. An active microphone, macro or unknown legacy activity
+service automatically. An active microphone, playback EQ, macro or unknown legacy activity
 shows **Restart service · stops active work**; use it when you are ready to stop
 that work. A newer service is preserved and asks you to reopen the newer app.
 The app checks both package and protocol versions before using the service.
@@ -218,7 +219,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-The current source uses database/profile schema 5 and IPC 8. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The development source is 0.9.0 with database/profile schema 5 and IPC 9. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

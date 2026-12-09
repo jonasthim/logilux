@@ -346,6 +346,9 @@ impl App {
                     }
                     match response {
                         Response::ServiceInfo(_) => {}
+                        Response::Playback(status) => {
+                            self.editor.snapshot.playback = status;
+                        }
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;

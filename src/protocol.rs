@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -24,6 +24,8 @@ pub struct Snapshot {
     pub audio_sources: Vec<crate::audio::AudioSource>,
     #[serde(default)]
     pub voice: crate::voice::VoiceStatus,
+    #[serde(default)]
+    pub playback: crate::playback::PlaybackStatus,
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
@@ -101,6 +103,18 @@ pub enum Request {
         device_id: String,
     },
     StopMicrophone,
+    StartPlaybackEq {
+        sink: String,
+        profile_id: Uuid,
+        device_id: String,
+        expected_revision: u64,
+    },
+    UpdatePlaybackEq {
+        profile_id: Uuid,
+        device_id: String,
+        expected_revision: u64,
+    },
+    StopPlaybackEq,
 }
 impl Request {
     pub fn is_bootstrap(&self) -> bool {
@@ -116,16 +130,21 @@ pub struct ServiceInfo {
     pub protocol_version: u32,
     pub voice_active: bool,
     pub macro_active: bool,
+    // Playback did not exist in services with IPC<=8. Bootstrap inspection of
+    // those known older services remains available before normal IPC matching.
+    #[serde(default)]
+    pub playback_active: bool,
 }
 impl ServiceInfo {
     pub fn idle(&self) -> bool {
-        !self.voice_active && !self.macro_active
+        !self.voice_active && !self.macro_active && !self.playback_active
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Response {
     ServiceInfo(ServiceInfo),
     Snapshot(Box<Snapshot>),
+    Playback(crate::playback::PlaybackStatus),
     ProfileExport(String),
     ProfileCreated(Profile),
     Applied(ApplyReport),

@@ -13,8 +13,9 @@ impl Owned {
         let Some(mut child) = self.0.take() else {
             return Err(io::Error::other("Audio command was already reaped"));
         };
-        // The child has not been reaped, even if exited. Its reserved PID/group
-        // cannot be reused while any pipe-holding descendant is terminated.
+        // Keep the leader unreaped until its group's SIGKILL is sent, so the
+        // PID/group cannot be reused for this kill. wait() reaps this direct
+        // child; its reparented descendants complete signal delivery separately.
         unsafe {
             libc::kill(-(child.id() as i32), libc::SIGKILL);
         }
@@ -258,7 +259,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(500));
     }
     #[test]
-    fn cancellation_interrupts_a_running_command_and_reaps_its_owned_group() {
+    fn cancellation_kills_owned_group_and_reaps_its_direct_child() {
         let temporary = tempfile::tempdir().unwrap();
         let ids = temporary.path().join("children");
         let cancel = std::sync::Arc::new(AtomicBool::new(false));
@@ -266,29 +267,69 @@ mod tests {
         let observed = ids.clone();
         let worker = std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(1);
-            while !observed.exists() && Instant::now() < deadline {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&observed)
+                    && text.ends_with("\nready\n")
+                    && text.lines().next().is_some_and(|line| {
+                        let ids: Vec<_> = line.split_whitespace().collect();
+                        ids.len() == 2
+                            && ids
+                                .iter()
+                                .all(|id| id.parse::<u32>().is_ok_and(|id| id > 0))
+                    })
+                {
+                    signal.store(true, Ordering::Release);
+                    return text;
+                }
+                if Instant::now() >= deadline {
+                    signal.store(true, Ordering::Release);
+                    panic!("owned command did not publish both child identities");
+                }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            signal.store(true, std::sync::atomic::Ordering::Relaxed);
         });
-        let mut command = script("sleep 60 & echo \"$$ $!\" > \"$1\"; wait");
+        let mut command =
+            script("sleep 60 & printf '%s %s\\nready\\n' \"$$\" \"$!\" > \"$1\"; wait");
         command.arg("owned-test").arg(&ids);
         let start = Instant::now();
         let result = output(command, start + Duration::from_secs(2), &cancel);
-        worker.join().unwrap();
+        let published = worker.join().unwrap();
         assert!(result.is_err());
-        assert!(start.elapsed() < Duration::from_millis(500));
-        let pids = std::fs::read_to_string(ids).unwrap();
-        for pid in pids.split_whitespace() {
-            let status = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-            assert!(
-                status.is_empty()
+        let pids: Vec<u32> = published
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .map(|id| id.parse().unwrap())
+            .collect();
+        assert_eq!(pids.len(), 2);
+        assert_ne!(pids[0], pids[1]);
+        assert!(
+            !std::path::Path::new(&format!("/proc/{}", pids[0])).exists(),
+            "direct child was not reaped"
+        );
+        // wait() covers the direct child, not its reparented descendants. The
+        // original failure had SIGKILL pending (stat field31=256) while state R.
+        // Wait for actual descendant exit within the SAME500ms original budget.
+        for pid in &pids[1..] {
+            loop {
+                let status =
+                    std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+                if status.is_empty()
                     || status
                         .rsplit_once(") ")
-                        .is_some_and(|(_, s)| s.starts_with('Z')),
-                "owned child survived: {status}"
-            );
+                        .is_some_and(|(_, tail)| tail.starts_with('Z'))
+                {
+                    break;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_millis(500),
+                    "owned child survived: {status}"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
+        assert!(start.elapsed() < Duration::from_millis(500));
     }
     #[test]
     fn playback_child_accepts_pcm_and_reaps_on_idempotent_stop() {

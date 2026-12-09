@@ -1,3 +1,17 @@
+## Playback saved-revision service connected
+
+The 0.9.0 / IPC9 candidate now starts and updates EQ from the exact saved profile
+revision, reports typed acknowledgements, preserves another microphone route and
+stops a deleted owner. Stale/deleted-profile and playback-only idle/upgrade
+regressions pass after RED. Two private native cases verify the actual service
+flow and daemon restart recovery while retaining saved profiles. Schema5 stays
+unchanged. Final429 full/317 headless, strict Clippy/fmt, five private microphone
+regressions, package contracts and X11/Wayland upgrade flows pass. The process
+fixture now observes descendant exit within its unchanged budget after a failed
+instant-exit assumption; production termination code is unchanged. Desktop
+controls and final integrated delivery remain pending; see
+the [service evidence](research/2026-12-09-playback-service-acceptance.md).
+
 ## Continuous headphone EQ backend verified
 
 The persistent Rust backend now delivers measured stereo PCM, applies acknowledged

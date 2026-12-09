@@ -116,7 +116,7 @@ and disables capture/restart until an available input is chosen explicitly.
 Confirmed Stop replaces older restart/error feedback with its own status; cleanup
 failures remain errors.
 
-## Event-driven attachment refresh (0.8.4 candidate)
+## Event-driven attachment refresh (0.8.4)
 
 The desktop worker subscribes to processed udev USB/hidraw/video4linux events
 before its first discovery snapshot. Interface bursts coalesce for150ms, bounded
@@ -128,22 +128,25 @@ missed-event/monitor failure recovery. This alone does not grant hardware-read
 proof or start capture. Supported getters are scheduled automatically as
 described below.
 
-## Service replacement (0.8.4 candidate)
+## Service replacement (0.9.0 development)
 
 Before showing gear or profile creation, an unavailable or mismatched service
 shows a connecting/upgrade state. Older idle services upgrade automatically.
-Active or unknown work has an explicit Restart action explaining that it stops
-processing; the action targets the peer inspected by this window. Newer services
+Microphone processing, playback EQ, macros or unknown work require an explicit
+Restart action explaining that it stops processing; the action targets the peer inspected by this window. Newer services
 are preserved. Device-read failures from a reachable service do not mark it
 unavailable, and version recovery never replays a failed settings write.
 
-![Synthetic active service upgrade](images/v0.8.4/service-upgrade-active.png)
+![Synthetic active service upgrade](images/v0.9.0/service-upgrade-active.png)
 
-![Synthetic matching service after Restart](images/v0.8.4/service-upgrade-complete.png)
+![Synthetic matching service after Restart](images/v0.9.0/service-upgrade-complete.png)
 
-These images use private fake inventory, not user devices or profiles.
+These images use private fake inventory, not user devices or profiles. The current
+IPC9 fixture starts as a published0.8.4/IPC8 peer and verifies the explicit
+restart on private X11 and Weston Wayland. Typed playback acknowledgements update
+only the status cache; Headphones controls remain the next development step.
 
-## Automatic controls (0.8.4 candidate)
+## Automatic controls (0.8.4)
 
 Connected supported camera, PRO X2 and HID++ devices read automatically, selected
 first, with one request in flight after user actions. A successful read schedules
@@ -159,7 +162,7 @@ No capture, hardware settings writes or saved/draft replacement occurs.
 
 ![Automatic reconnect preserving a dirty draft](images/v0.8.4/camera-automatic-reconnected-940.png)
 
-## Frameless native resizing (0.8.4 candidate)
+## Frameless native resizing (0.8.4)
 
 Five-point edge strips and ten-point corner regions request native resizing with
 directional cursors. Maximized/fullscreen windows suppress the grips; title-bar

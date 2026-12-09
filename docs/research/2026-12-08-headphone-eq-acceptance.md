@@ -4,9 +4,9 @@
 
 The Rust playback backend now has continuous PCM transfer, explicit lifecycle,
 revision tracking and cancellation-safe updates. Six native private-server cases
-measure actual processed output and exercise failure/crash recovery. The saved
-profile revision must still be checked by the service, and service IPC plus the
-Headphones UI remain pending. The shipped UI is still saved-only for software EQ.
+measure actual processed output and exercise failure/crash recovery. The service
+now checks exact saved revisions and has its own [socket/native acceptance](2026-12-09-playback-service-acceptance.md).
+The Headphones UI remains pending; the shipped UI is still saved-only for software EQ.
 This record does not establish physical output acceptance, repaired onboard EQ or
 complete vendor equivalence.
 
@@ -64,10 +64,9 @@ route exists yet, and no physical output or automatic fallback was exercised.
 
 Four scripted process cases fail without the runner and pass with it: actual
 stdout, nonzero exit/output floods, expired/cancelled launch without execution,
-an exited parent whose child holds a pipe, and cancellation that kills/reaps the
-owned group. Nonblocking bounded stdout/stderr share the caller's deadline.
-waitid with WNOWAIT retains the PID until descendant cleanup; parent death kills
-the direct control child. Full329/headless244 tests and strict Clippy/fmt pass.
+an exited parent whose child holds a pipe, and cancellation that kills the owned group and reaps its direct child. Nonblocking bounded stdout/stderr share the caller's deadline.
+waitid with WNOWAIT retains the leader PID until group termination is requested;
+the caller reaps its direct child. Parent death kills the direct control child. Full329/headless244 tests and strict Clippy/fmt pass.
 The runner is not wired to a playback route yet. Crash/export cleanup and actual
 synthetic audio still require the remaining Task2 integration.
 

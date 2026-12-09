@@ -16,6 +16,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 import re
 build_version=re.search(r'^version = "([0-9.]+)"', (root/'Cargo.toml').read_text(), re.M)[1]
+protocol_version=int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (root/'src/protocol.rs').read_text(), re.M)[1])
 qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
@@ -33,8 +34,9 @@ profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deep
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
-service_build='0.8.2' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
+service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 expected_imports=[]
@@ -57,7 +59,7 @@ def serve():
     if op in fail_ops:
      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
-    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':8,'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False}}
+    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':(8 if service_build=='0.8.4' else protocol_version),'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False,'playback_active':snapshot.get('playback',{}).get('phase','') in ('Running','Stopping')}}
     elif op=='Shutdown' and os.environ.get('QA_MODE')=='service_upgrade':
      # Simulate another matching session winning the post-shutdown launch race.
      # Keep the entire fixture synthetic; the spawned candidate sees this valid

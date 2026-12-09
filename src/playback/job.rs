@@ -349,6 +349,9 @@ impl PlaybackJob {
         };
         await_start(job, receive, deadline)
     }
+    pub fn is_finished(&self) -> bool {
+        self.worker.as_ref().is_none_or(JoinHandle::is_finished)
+    }
     pub fn status(&self) -> PlaybackStatus {
         self.shared.status()
     }

@@ -44,6 +44,7 @@ python3 tests/private_audio.py --out target/private-voice -- cargo test --locked
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback -- cargo test --locked --no-default-features --test playback_route -- --ignored --test-threads=1 --nocapture
+python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
 ```
 
 The helper creates a private runtime, session bus and PipeWire/Pulse/WirePlumber
@@ -56,8 +57,10 @@ The six playback integration cases measure generated stereo output and updates,
 check microphone continuity/no fallback, and exercise blocked-server, startup and
 process-crash cleanup. Fault signals target only the verified private server or
 owned helper; tool overrides apply only to the helper's environment. They never
-capture or play physical audio. Saved-profile service controls and the Headphones
-UI are still under development. See the [backend acceptance](docs/research/2026-12-08-headphone-eq-acceptance.md).
+capture or play physical audio. The service cases exercise the real socket,
+database, saved revisions, microphone isolation and daemon restart recovery.
+The Headphones UI is still under development. See the [backend acceptance](docs/research/2026-12-08-headphone-eq-acceptance.md)
+and [service acceptance](docs/research/2026-12-09-playback-service-acceptance.md).
 
 ## Keep documentation current
 

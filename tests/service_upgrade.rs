@@ -29,6 +29,7 @@ enum Mode {
         version: &'static str,
         protocol: u32,
         active: bool,
+        playback: bool,
     },
 }
 struct Fixture {
@@ -145,6 +146,7 @@ impl Fixture {
                         version,
                         protocol,
                         active,
+                        playback,
                     } => (
                         if matches!(op, "ServiceInfo" | "Shutdown" | "ShutdownIfIdle") {
                             1
@@ -154,10 +156,12 @@ impl Fixture {
                         Some(*version),
                         match op {
                             "ServiceInfo" => {
-                                json!({"Ok":{"ServiceInfo":{"build_version":version,"protocol_version":protocol,"voice_active":active,"macro_active":false}}})
+                                json!({"Ok":{"ServiceInfo":{"build_version":version,"protocol_version":protocol,"voice_active":active,"macro_active":false,"playback_active":playback}}})
                             }
                             "Shutdown" => json!({"Ok":{"Message":"Stopped"}}),
-                            "ShutdownIfIdle" if !active => json!({"Ok":{"Message":"Stopped"}}),
+                            "ShutdownIfIdle" if !active && !playback => {
+                                json!({"Ok":{"Message":"Stopped"}})
+                            }
                             _ => json!({"Err":{"kind":"request_failed","message":"Active"}}),
                         },
                     ),
@@ -167,7 +171,10 @@ impl Fixture {
                 let _ = writeln!(stream, "{reply}");
                 if op == "Shutdown"
                     || (op == "ShutdownIfIdle"
-                        && !matches!(mode, Mode::Modern { active: true, .. }))
+                        && !matches!(
+                            mode,
+                            Mode::Modern { active: true, .. } | Mode::Modern { playback: true, .. }
+                        ))
                 {
                     done.store(true, Ordering::Relaxed);
                     break;
@@ -259,6 +266,7 @@ fn a_newer_service_is_inspected_but_never_downgraded() {
         version: "99.0.0",
         protocol: VERSION + 1,
         active: false,
+        playback: false,
     });
     let result = fixture.cli();
     assert!(!result.status.success());
@@ -273,6 +281,7 @@ fn an_older_build_using_current_ipc_uses_atomic_idle_shutdown() {
         version: "0.8.2",
         protocol: VERSION,
         active: false,
+        playback: false,
     });
     let result = fixture.cli();
     assert!(
@@ -344,6 +353,7 @@ fn explicit_restart_refuses_a_socket_that_replaced_the_reviewed_peer() {
         version: "0.8.2",
         protocol: VERSION,
         active: true,
+        playback: false,
     });
     let error = logilux::client::ensure_service(fixture.state.path()).unwrap_err();
     let logilux::error::Error::Upgrade(notice) = error else {
@@ -390,4 +400,23 @@ fn sigkill_during_private_legacy_inspection_is_recoverable_without_stopping_work
     assert!(String::from_utf8_lossy(&result.stderr).contains("microphone"));
     assert!(fixture.state.path().join("service.sock").exists());
     assert!(!fixture.calls().iter().any(|op| op.starts_with("Shutdown")));
+}
+
+#[test]
+fn playback_only_older_build_requires_explicit_restart() {
+    // Synthetic older semver tests the metadata contract, not released0.8 support.
+    let fixture = Fixture::new(Mode::Modern {
+        version: "0.8.99",
+        protocol: VERSION,
+        active: false,
+        playback: true,
+    });
+    let result = fixture.cli();
+    assert!(!result.status.success());
+    assert!(!fixture.calls().iter().any(|op| op.starts_with("Shutdown")));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("playback"),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }
