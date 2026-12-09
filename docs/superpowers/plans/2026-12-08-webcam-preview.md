@@ -54,15 +54,19 @@ for cancellation and stdout for packets; internal CLI camera-preview-helper.
   odd width/short rows; generated JPEG dimensions/oversize/corruption. Implement
   bounded decode/downscale with pinned image/jpeg. Expect exact golden pixels and
   explicit errors, no panic/unbounded allocation. Regenerate dependency notices.
-- [ ] Add scripted StreamIo tests for negotiated changes, unsupported formats,
+- [x] Add scripted StreamIo tests for negotiated changes, unsupported formats,
   bounds/indices/bytesused, queue-on-decode-error, cancellation and every partial
   init cleanup; C ABI check against Linux headers. Implement native MMAP and
   opened-FD identity resolution. Streaming helper starts only when invoked and
   reports bounded errors. No live camera invocation during tests.
-- [ ] Run focused/backend/full/headless/fmt/Clippy checks; document backend-only
+- [x] Run focused/backend/full/headless/fmt/Clippy checks; document backend-only
   state and remaining integration. Commit after GREEN and task-done evidence.
 
-Native capture core checkpoint: [scripted/ABI acceptance](../../research/2026-12-09-camera-capture-core-acceptance.md) passes. The isolated helper, process limits and helper lifecycle cases remain required before Task1 completes.
+Task1 complete: [scripted/ABI capture acceptance](../../research/2026-12-09-camera-capture-core-acceptance.md)
+and [owned-child helper acceptance](../../research/2026-12-09-camera-helper-acceptance.md)
+pass, with full 545/headless 421, strict Clippy and formatting. No physical camera
+was opened. Task2 must retain the helper's spawning thread, enforce termination/
+reaping around blocked driver calls and count previews as active service work.
 
 ### Task 2: Service-owned authenticated preview leases
 

@@ -33,6 +33,23 @@ extern "C" fn terminate(_signal: libc::c_int) {
 }
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Internal capture children do not initialize profile storage or the service.
+    if args
+        .first()
+        .is_some_and(|arg| arg == "camera-preview-helper")
+    {
+        if args.len() != 3 || args[1].is_empty() || args[1].len() > 4096 {
+            return Err(Error::Protocol(
+                "Invalid camera preview helper arguments".into(),
+            ));
+        }
+        let session = uuid::Uuid::parse_str(&args[2])
+            .map_err(|_| Error::Protocol("Invalid camera preview session".into()))?;
+        if session.is_nil() {
+            return Err(Error::Protocol("Camera preview session is missing".into()));
+        }
+        return logilux::camera::helper::run(&args[1], session);
+    }
     // Administrator setup is independent of HOME, profiles and the user service.
     if args.first().is_some_and(|arg| arg == "device-access") {
         let usage = || {

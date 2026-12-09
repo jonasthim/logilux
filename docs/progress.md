@@ -1,3 +1,19 @@
+## Camera capture helper verified in owned generated processes
+
+The internal Rust child now enforces Hello before opening, bounded packet IO,
+startup/live deadlines and independent Stop/EOF cancellation. It caps address
+space, preserves tighter limits, disables core dumps and dies when its parent or
+creator thread exits. Fourteen generated-child tests pass, including the actual
+binary's stdin/stdout dispatch without HOME. Stop during partial initialization
+first reproduced an Error and now confirms Stopped after successful cleanup;
+cleanup failures remain errors. Interrupted frame bodies receive no appended
+terminal packet.
+
+Full 545/headless 421, strict Clippy and formatting pass. No camera was opened.
+Task1's native backend/helper is complete; service leases, forced termination
+and reaping of blocked driver calls, and desktop preview remain unfinished.
+[Helper acceptance](research/2026-12-09-camera-helper-acceptance.md).
+
 ## Video-node reuse now fails before capture
 
 A synthetic reassignment during probing kept the selected camera present through

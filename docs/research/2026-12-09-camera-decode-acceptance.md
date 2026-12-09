@@ -1,8 +1,9 @@
 # Camera preview decoding
 
-This is the decoder component of the existing preview plan. The isolated capture helper,
-the process resource limit, service leases and the desktop preview remain
-unfinished. The external package/IPC remain 0.9.0/9; this work targets 0.10.0/10.
+This records the decoder component of the existing preview plan. The later
+[isolated helper checkpoint](2026-12-09-camera-helper-acceptance.md) adds the
+process resource limit. Service leases and the desktop preview remain unfinished.
+The external package/IPC remain 0.9.0/9; this work targets 0.10.0/10.
 No camera or microphone was opened for these checks.
 The subsequent [capture core checkpoint](2026-12-09-camera-capture-core-acceptance.md)
 adds native bindings and scripted lifecycle verification.

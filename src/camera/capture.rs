@@ -75,7 +75,11 @@ impl<D: StreamIo> CaptureEngine<D> {
     }
     fn check_cancel(&self) -> Result<()> {
         if self.cancel.load(Ordering::Acquire) {
-            Err(invalid("Camera preview cancelled"))
+            Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "Camera preview cancelled",
+            )
+            .into())
         } else {
             Ok(())
         }

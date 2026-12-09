@@ -1,9 +1,10 @@
 # Native camera capture core
 
 The preview branch now contains a Rust V4L2 MMAP adapter and a shared capture
-engine. No physical camera was opened. The isolated child helper, its process
-limits, authenticated service leases and live desktop preview remain unfinished;
-this is not a runnable preview or completed Task1.
+engine. No physical camera was opened. The subsequent
+[isolated helper checkpoint](2026-12-09-camera-helper-acceptance.md) adds process
+limits and generated-child lifecycle checks. Authenticated service leases and
+live desktop preview remain unfinished; this is not a runnable preview.
 
 ## Ownership and cleanup
 

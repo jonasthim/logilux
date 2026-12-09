@@ -197,6 +197,12 @@ node can be used. This does not establish physical acceptance of every catalogue
 
 Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
 
+The preview development branch has a native V4L2 capture helper with bounded
+MJPEG/YUYV decoding, cancellation and process limits. Generated-child tests cover
+its lifecycle; the service connection and desktop preview are still being built.
+See the [helper acceptance](docs/research/2026-12-09-camera-helper-acceptance.md).
+This does not establish physical camera acceptance.
+
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
 write. Discard waits while operations are pending, so it cannot restore an old
 base underneath a save. A macro is marked saved only after its content and next revision are

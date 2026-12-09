@@ -1,6 +1,7 @@
 pub mod capture;
 pub mod decode;
 pub mod frame;
+pub mod helper;
 pub mod native;
 
 use crate::{
