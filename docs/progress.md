@@ -1,3 +1,11 @@
+## Headphone EQ export ownership milestone
+
+Actual private-server argument encoding now grounds the export planner and exact
+module ownership parser. Four regressions pass after an initial RED, with404
+full/292 headless tests and strict Clippy/fmt on the integrated0.8.4 baseline.
+No route is started by this code yet; owned resource/lifecycle and processed-audio
+acceptance remain pending. See the [focused record](research/2026-12-08-headphone-eq-acceptance.md).
+
 ## Headphone EQ real target metadata correction
 
 A private silent-stream probe confirms serial pinning and no fallback to a

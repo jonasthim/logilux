@@ -81,6 +81,22 @@ not part of committed fixtures. Eight target tests, full330/headless245 and
 strict Clippy/fmt pass. The first copied probe wrapper accidentally ran the five
 private microphone tests; that run passed but was not counted as target proof.
 
+## Export argument and ownership milestone
+
+A private native probe confirmed that a nonblocking read-only FIFO can be opened
+before module-pipe-sink loads. Paths containing spaces, quotes and backslashes
+round-trip through Pulse argument encoding. The actual short module inventory
+retains module IDs and the full argument string; its JSON form omits IDs on the
+probed PipeWire1.6.12 server.
+
+The Rust export planner therefore fingerprints both the module type and exact
+private arguments, rather than a remembered module ID or path substring. Four
+regressions cover encoding, another state directory, reused IDs, invalid/duplicate
+owned IDs and bounded malformed input. They failed before implementation, then
+passed; the integrated0.8.4 baseline passes404 full/292 headless tests, strict
+Clippy and formatting. This is planning/parser groundwork: filesystem ownership,
+module lifecycle and the live Rust playback worker remain unfinished.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,
