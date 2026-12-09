@@ -112,6 +112,31 @@ locked state directory. Full408/headless296 tests and strict Clippy/fmt pass.
 The server unload, deadline and worker integration are still pending; these
 filesystem checks alone do not prove crash cleanup or a functional route.
 
+## Server lifecycle and native-format correction
+
+Four scripted server regressions cover exact owned unload, failed/unconfirmed
+cleanup retaining records, a lost load acknowledgement recovered by fresh
+fingerprint, and deadline/cancellation before mutation. The actual Rust adapter
+then loads two private exports, verifies sink/module/path identity, removes one
+without unloading the other, drops the other owner and recovers its orphan.
+Both private defaults remain unchanged. No PCM or physical device is used.
+
+The first native run failed because the earlier probe's `.strip()` removed a
+trailing tab: raw short module inventory has a fourth empty column. The
+[PulseAudio formatter](https://github.com/pulseaudio/pulseaudio/blob/master/src/utils/pactl.c)
+confirms this. A regression failed before the parser correction, then passed.
+Unknown extra fields fail closed; the complete argument fingerprint is preserved.
+Initial synthetic rows were corrected to retain the actual empty column.
+
+The committed `tests/private_audio.py` launcher owns the bus and audio servers,
+disables hardware monitors, passes environment only to the test process and
+checks defaults. The real export/recovery test and all five existing microphone
+route cases pass through it. PipeWire1.6.12, WirePlumber0.5.19 and libpulse17.0.0
+were observed. Full413/headless301 tests, strict Clippy and fmt pass. Playback
+child, PCM worker, stable updates, service and UI integration remain pending.
+A separate silent native stream links with latency256/48000 and retains serial
+pinning/no fallback after target replacement; this is still feasibility evidence.
+
 ## Existing onboard mismatch
 
 The user reported a partial hardware Apply: sidetone and sleep readback succeeded,

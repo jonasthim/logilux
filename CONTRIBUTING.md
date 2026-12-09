@@ -35,11 +35,22 @@ cargo test --locked --all-features
 cargo test --release --locked --test highpass --test native_limiter
 ```
 
-If you change microphone routing, you can exercise it locally in a PipeWire session with `pw-cat`, `pactl` and the PulseAudio compatibility server. These opt-in tests run sequentially, create temporary virtual audio devices and use generated PCM.
+For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
+`pw-cat` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
+monitors disabled, rather than your desktop's audio session:
 
 ```sh
-cargo test --locked --test voice_route -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 ```
+
+The helper creates a private runtime, session bus and PipeWire/Pulse/WirePlumber
+processes, checks the initial graph for hardware, and passes its environment only
+to the test child. It fails on unknown WirePlumber hardware-profile configuration
+or changed private audio defaults. Logs and a versioned receipt stay under the
+chosen output directory; owned servers and temporary state are removed on exit.
+The playback server test covers export load/unload and scoped recovery, not
+processed playback audio. The live playback worker is still under development.
 
 ## Keep documentation current
 

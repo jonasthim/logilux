@@ -1,3 +1,13 @@
+## Headphone EQ native export lifecycle
+
+The actual Rust server adapter loads two private exports, verifies ownership,
+removes one without touching the other, and recovers an orphan with defaults
+unchanged. Native execution exposed a trailing-tab field hidden by the earlier
+probe; a failing regression and formatter-source check grounded its correction.
+Full413/headless301 and strict Clippy/fmt pass. The reusable private-server
+launcher also passes all five microphone lifecycle checks. Processed playback,
+service and UI remain unfinished; see the [acceptance record](research/2026-12-08-headphone-eq-acceptance.md).
+
 ## Headphone EQ private-resource milestone
 
 The pending playback export now has private FIFO/marker ownership and an exclusive
