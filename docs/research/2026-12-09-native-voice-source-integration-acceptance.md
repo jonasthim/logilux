@@ -16,8 +16,10 @@ Microphone Start now launches two instances of the paired Rust helper: one for
 the pinned raw source and one publishing the processed virtual microphone. Both
 must acknowledge the matching package/protocol before startup succeeds. Rust
 VoiceStream processing connects capture stdout to source stdin. The source
-admits producer audio independently of recorders and keeps at most the latest
-20 ms, as verified in the [source helper checkpoint](2026-12-09-native-source-helper-acceptance.md).
+admits producer audio independently of recorders. Idle admission retains20ms;
+live admission fits two recent process quanta, capped at64KiB. Stale callbacks
+return it to the idle window. See the corrective boundary check below and the
+historical [source helper checkpoint](2026-12-09-native-source-helper-acceptance.md).
 New jobs create no persistent Pulse source module or microphone FIFO.
 
 Each helper retains its managed creator thread until group termination and
@@ -100,6 +102,42 @@ backpressuring on current/older servers respectively. These retain the original
 one-second assertions. Failed evidence remains at voice-source-integration-red,
 voice-source-legacy-red, voice-source-multiline-red and the negative-control
 logs, alongside the earlier older application failures.
+
+## Corrective live-buffer boundary check before merge
+
+After review, forcing the private server to1024 frames exposed a real live-data
+loss: the fixed20ms/960-frame window produced750Hz amplitude0.11232 instead of
+0.12000. The same tone and original0.005 tolerance failed. A node's requested
+latency does not override a server-forced quantum.
+
+The queue now retains a complete live quantum plus one quantum of scheduling
+headroom, capped at64KiB. A live window requires a consumer and recent process
+demand; absent consumers or callbacks older than two quanta (at least20ms) return
+to the960-frame idle window. Shrinking the window trims old queued audio even
+without another input read. Reads, PCM validation, partial words and rendering
+retain their existing bounds and ownership proof.
+
+Three new pure regressions cover complete1024-frame live buffering, returning to
+idle, the maximum bound, permanent failure and stale/absent consumer timing.
+The real source helper now records the unchanged0.12000 tone across1024,2048 and
+4096-frame settings on current and actual older PipeWire. The metadata changes
+are confined to the guarded private server and restored after the fixture.
+Full503/headless379 and strict Clippy/fmt pass. The package workflow now compiles
+then runs the six guarded integration targets in an isolated Ubuntu22.04 server,
+including this forced-quantum case, with no network or device mounts.
+
+This finding was not part of the earlier no-blocker review verdict. It is an
+executor-discovered corrective change with a retained failing measurement; it
+passes the final integration run but still requires rebuilt package artifacts.
+The prior32cc2ca local candidate is not the final corrected audio binary.
+
+The complete guarded run now passes27 cases on both stacks: capture4,
+playback-helper3, source3 and application17. Receipts are at
+ target/source-quantum-ci-27-modern and
+ target/headphones-audio-matrix/ubuntu22/source-quantum-ci-27. Defaults remain
+unchanged and no hardware devices are exposed. A deliberate removal of the new
+live-window wiring reproduces amplitude0.11232 and fails the new runtime case;
+exact source bytes were restored and1024/2048/4096 all pass again at0.12000.
 
 ## Delivery limits
 

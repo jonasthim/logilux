@@ -111,6 +111,27 @@ jobs:
             target/debug
             target/release
           key: linux-release-ubuntu22-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      - name: Verify native audio with generated signals in an isolated server
+        run: |
+          docker build -t logilux-audio-qa - < tests/containers/audio-ubuntu22.Containerfile
+          mkdir -p target/private-audio-ci
+          docker run --rm --network=none \
+            -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
+            -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/qa/build \
+            -e RUSTC=/rust/bin/rustc -e PATH=/rust/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            -e CARGO_BUILD_JOBS=2 \
+            -v "$PWD:/source:ro" -v "$(rustc +stable --print sysroot):/rust:ro" \
+            -v "$HOME/.cargo/registry:/cargo/registry:ro" \
+            -v "$PWD/target/private-audio-ci:/qa" -w /source logilux-audio-qa bash -c '
+              set -e
+              audio_tests=(--test native_capture_helper --test native_playback_helper --test native_source_helper --test playback_route --test playback_service --test voice_route)
+              cargo test --locked --offline --no-default-features "${audio_tests[@]}" --no-run
+              set +e
+              python3 tests/private_audio.py --out /qa/results -- cargo test --locked --offline --no-default-features "${audio_tests[@]}" -- --ignored --test-threads=1 --nocapture
+              audio_status=$?
+              cat /qa/results/tests.log
+              exit "$audio_status"
+            '
       - name: Package Debian, RPM, portable archive and AUR recipe
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -170,7 +191,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: logilux-packaging-debug
-          path: dist/release/
+          path: |
+            dist/release/
+            target/private-audio-ci/results/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

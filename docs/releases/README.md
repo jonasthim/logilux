@@ -90,6 +90,13 @@ availability in the daemon's private AppImage extraction after the client exits.
 Those checks supplement actual audio-route tests; a version response does not
 establish routing compatibility.
 
+Package CI also builds the guarded Ubuntu22.04 audio image, compiles its six
+integration targets before timing checks, and executes generated-signal capture,
+playback, source and application/service cases without network or device mounts.
+This includes live microphone buffering at forced1024/2048/4096-frame quanta.
+Failure receipts/server logs are retained with packaging diagnostics; a normal
+Cargo test run skips these explicitly opt-in cases and cannot replace this step.
+
 The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop
 and graphics libraries; they are not glibc-independent bundles.

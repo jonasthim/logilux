@@ -77,6 +77,7 @@ pub struct SourceGate {
     buffer: Vec<u8>,
     tail: usize,
     queued: VecDeque<u8>,
+    window_bytes: usize,
 }
 impl SourceGate {
     pub fn new(proof: SourceProof) -> Self {
@@ -87,6 +88,7 @@ impl SourceGate {
             buffer: vec![0; 65536],
             tail: 0,
             queued: VecDeque::with_capacity(3840),
+            window_bytes: 3840,
         }
     }
     fn latch(&mut self, error: Error) -> Error {
@@ -106,8 +108,22 @@ impl SourceGate {
         self.check()?;
         self.proof.verify(bytes).map_err(|error| self.latch(error))
     }
+    /// Keep a complete live quantum plus scheduling headroom. Idle/paused
+    /// admission retains only20ms; every live window remains bounded by64KiB.
+    pub fn recording_quantum(&mut self, frames: Option<usize>) -> Result<()> {
+        self.check()?;
+        let window = match frames {
+            None => 3840,
+            Some(frames) if (1..=16384).contains(&frames) => (frames * 8).clamp(3840, 65536),
+            Some(_) => return Err(self.latch(invalid("Virtual microphone quantum exceeds limits"))),
+        };
+        self.queued
+            .drain(..self.queued.len().saturating_sub(window));
+        self.window_bytes = window;
+        Ok(())
+    }
     /// One nonblocking read of at most 64 KiB, retaining at most three partial
-    /// bytes. The queue holds only the latest 20 ms, even while consumers pause.
+    /// bytes. Idle/paused queues hold20ms; live queues fit the observed quantum.
     /// A virtual microphone has no historical recording to replay on attachment.
     pub fn ingest(&mut self, input: &mut impl Read) -> Result<bool> {
         self.check()?;
@@ -151,10 +167,9 @@ impl SourceGate {
                 "Virtual microphone PCM contains a nonfinite sample",
             )));
         }
-        const QUEUE_BYTES: usize = 960 * 4;
-        let start = complete.saturating_sub(QUEUE_BYTES);
+        let start = complete.saturating_sub(self.window_bytes);
         let retained = complete - start;
-        let excess = (self.queued.len() + retained).saturating_sub(QUEUE_BYTES);
+        let excess = (self.queued.len() + retained).saturating_sub(self.window_bytes);
         self.queued.drain(..excess);
         self.queued.extend(&self.buffer[start..complete]);
         self.buffer.copy_within(complete..total, 0);
@@ -345,5 +360,34 @@ mod tests {
         let mut silence = [255; 4];
         assert!(!gate.render(&mut silence).unwrap());
         assert_eq!(silence, [0; 4]);
+    }
+    #[test]
+    fn live_quanta_keep_complete_pcm_and_return_to_bounded_idle() {
+        let mut gate = gate();
+        gate.recording_quantum(Some(1024)).unwrap();
+        let pcm: Vec<_> = (1..=2048).flat_map(|i| (i as f32).to_le_bytes()).collect();
+        gate.ingest(&mut pcm.as_slice()).unwrap();
+        let mut output = vec![0; 8192];
+        gate.render(&mut output).unwrap();
+        assert_eq!(output, pcm);
+        gate.ingest(&mut pcm.as_slice()).unwrap();
+        gate.recording_quantum(None).unwrap();
+        gate.render(&mut output).unwrap();
+        assert_eq!(&output[..4], &1089f32.to_le_bytes());
+        assert_eq!(&output[3836..3840], &2048f32.to_le_bytes());
+        assert!(output[3840..].iter().all(|&b| b == 0));
+    }
+    #[test]
+    fn maximum_live_window_stays_within_the_pcm_bound_and_cannot_reopen_failure() {
+        let mut gate = gate();
+        gate.recording_quantum(Some(16384)).unwrap();
+        let pcm: Vec<_> = (1..=16384).flat_map(|i| (i as f32).to_le_bytes()).collect();
+        gate.ingest(&mut pcm.as_slice()).unwrap();
+        let mut output = vec![0; 65536];
+        gate.render(&mut output).unwrap();
+        assert_eq!(output, pcm);
+        assert!(gate.recording_quantum(Some(16385)).is_err());
+        assert!(gate.recording_quantum(None).is_err());
+        assert!(gate.render(&mut output).is_err());
     }
 }

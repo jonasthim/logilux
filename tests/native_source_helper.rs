@@ -304,3 +304,44 @@ fn idle_source_eof_is_bounded_and_bad_samples_fail_closed() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires tests/private_audio.py; changes only owned server quantum"]
+fn source_keeps_live_pcm_with_large_and_changed_server_quanta() {
+    let root = private_root();
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            let _ = Command::new("pw-metadata")
+                .args(["-n", "settings", "0", "clock.force-quantum", "0"])
+                .output();
+        }
+    }
+    let _reset = Reset;
+    let quantum = |frames: &str| {
+        let result = Command::new("pw-metadata")
+            .args(["-n", "settings", "0", "clock.force-quantum", frames])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    quantum("1024");
+    let name = format!("logilux_microphone_{}", uuid::Uuid::new_v4().simple());
+    let errors = root.path().join("source-errors");
+    let mut source = start(&name, &errors);
+    let feed = Feed::new(source.0.stdin.take().unwrap());
+    wait_frames(&feed, &mut source, 48000, &errors);
+    for frames in ["1024", "2048", "4096"] {
+        quantum(frames);
+        record(&name, root.path());
+        assert!(
+            source.0.try_wait().unwrap().is_none(),
+            "{frames}: {}",
+            fs::read_to_string(&errors).unwrap()
+        );
+    }
+}

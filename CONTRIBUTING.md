@@ -79,6 +79,11 @@ python3 tests/private_audio.py --out target/private-playback -- cargo test --loc
 python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
 ```
 
+The native-source suite also changes only its owned server's quantum to1024,
+2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
+integration targets in the guarded Ubuntu22.04 container, after compilation and
+without device mounts/network, so these opt-in cases remain enforced.
+
 The helper creates a private runtime, session bus and PipeWire/Pulse/WirePlumber
 processes, checks the initial graph for hardware, and passes its environment only
 to the test child. It fails on unknown WirePlumber hardware-profile configuration

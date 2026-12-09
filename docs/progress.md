@@ -1,3 +1,16 @@
+## Forced server buffers exposed and corrected live microphone sample loss
+
+A post-review private1024-frame probe failed at amplitude0.11232 versus0.12000:
+the publisher's fixed20ms queue was smaller than a live quantum. It now uses two
+recent live quanta, capped at64KiB, and returns to20ms for absent/stale consumers.
+The exact tone passes at1024/2048/4096 on current and actual old PipeWire without
+relaxing the original tolerance. Three new pure cases pass; full503/headless379
+and Clippy/fmt pass. Package CI now explicitly runs guarded native/application
+audio targets after compilation. All27 guarded helper/application cases pass on both stacks, and removing the
+live-window wiring reproduces the failure before exact restoration. Corrected
+binaries still require package rebuild acceptance; the prior local candidate is not
+promotable. [Evidence](research/2026-12-09-native-voice-source-integration-acceptance.md#corrective-live-buffer-boundary-check-before-merge).
+
 ## Whole-branch review completed; stale status statements corrected
 
 The single planned review covered production, native FFI/lifecycle, UI/state/IPC,

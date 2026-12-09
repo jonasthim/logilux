@@ -1,6 +1,23 @@
 //! SPA clock.rate is seconds per position/duration unit. The raw client runs
 //! at48kHz; explicit RateMatch requests take precedence over the clock fallback.
 use logilux::error::{Error, Result};
+use std::time::{Duration, Instant};
+
+/// A link may remain while its recorder pauses, and old stream states can stay
+/// STREAMING without callbacks. Only recent process demand grants a live window.
+pub fn source_quantum(
+    tick: Option<(Instant, usize)>,
+    consumers: bool,
+    now: Instant,
+) -> Option<usize> {
+    let (at, frames) = tick?;
+    if !consumers || !(1..=16384).contains(&frames) || now < at {
+        return None;
+    }
+    let span = Duration::from_nanos(frames as u64 * 2 * 1_000_000_000 / 48000)
+        .max(Duration::from_millis(20));
+    (now.duration_since(at) <= span).then_some(frames)
+}
 #[derive(Clone, Copy)]
 pub struct Clock {
     pub duration: u64,
@@ -47,6 +64,29 @@ impl FrameScheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn idle_or_stale_callbacks_do_not_keep_a_large_live_window() {
+        let now = Instant::now();
+        assert_eq!(source_quantum(Some((now, 1024)), false, now), None);
+        assert_eq!(source_quantum(None, true, now), None);
+        assert_eq!(
+            source_quantum(Some((now, 1024)), true, now + Duration::from_millis(40)),
+            Some(1024)
+        );
+        assert_eq!(
+            source_quantum(Some((now, 1024)), true, now + Duration::from_millis(44)),
+            None
+        );
+        assert_eq!(
+            source_quantum(Some((now, 256)), true, now + Duration::from_millis(19)),
+            Some(256)
+        );
+        assert_eq!(
+            source_quantum(Some((now, 256)), true, now + Duration::from_millis(21)),
+            None
+        );
+        assert_eq!(source_quantum(Some((now, usize::MAX)), true, now), None);
+    }
     #[test]
     fn mono_quantum_uses_four_bytes_per_frame_and_keeps_the_byte_bound() {
         let mut scheduler = FrameScheduler::default();

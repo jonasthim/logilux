@@ -583,6 +583,9 @@ unsafe extern "C" fn process(data: *mut c_void) {
                     }
                 };
                 state.timing_ready = frames > 0;
+                if state.publishing && frames > 0 {
+                    state.source_tick = Some((Instant::now(), frames));
+                }
                 if state.announced && !state.timing_ready && !state.publishing {
                     state.fail("Native playback timing is unavailable");
                 }

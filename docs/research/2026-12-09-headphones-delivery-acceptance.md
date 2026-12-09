@@ -8,6 +8,11 @@ Final CI and published-asset acceptance remain required.
 The subsequent whole-branch review below is complete. CI and published-asset
 acceptance remain open at this checkpoint.
 
+A subsequent forced-quantum check found and corrected live microphone data loss;
+see [the corrective measurement](2026-12-09-native-voice-source-integration-acceptance.md#corrective-live-buffer-boundary-check-before-merge).
+The32cc2ca binaries below predate that fix and cannot be promoted. Final CI must
+rebuild the corrected source and rerun package validation before publication.
+
 ## Build and package inputs
 
 Both release executables were compiled with Rust1.98.1/Cargo1.98.1, all desktop

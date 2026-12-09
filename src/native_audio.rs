@@ -222,14 +222,21 @@ fn source(spec: SourceSpec) -> Result<()> {
         }
         // Drain producer input independently of consumer callbacks. In
         // particular, old servers may leave a detached source in STREAMING
-        // state without scheduling it. Keep only the latest 20 ms of PCM.
+        // state without scheduling it. Recent consumer demand needs a complete
+        // quantum; absent/paused consumers return to the20ms freshness window.
         if native.state().announced {
+            let quantum = timing::source_quantum(
+                native.state().source_tick,
+                native.source_has_consumers(),
+                Instant::now(),
+            );
             let state = native.state_mut();
-            let ended = state
+            let gate = state
                 .source_gate
                 .as_mut()
-                .ok_or_else(|| Error::Protocol("Native source gate is absent".into()))?
-                .ingest(&mut state.input)?;
+                .ok_or_else(|| Error::Protocol("Native source gate is absent".into()))?;
+            gate.recording_quantum(quantum)?;
+            let ended = gate.ingest(&mut state.input)?;
             if ended {
                 let since = input_ended.get_or_insert_with(Instant::now);
                 if !native.source_has_consumers() {
