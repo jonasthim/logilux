@@ -10,8 +10,9 @@ use std::{
 };
 const RULES: &str = include_str!("../packaging/60-logilux.rules");
 const MODULES: &str = include_str!("../packaging/logilux.conf");
-const LOCAL_RULES: &str = "etc/udev/rules.d/60-logilux-local.rules";
-const LOCAL_MODULES: &str = "etc/modules-load.d/logilux-device-access.conf";
+const PREVIOUS_RULES: &str = include_str!("../packaging/device-access-v1.rules");
+const LOCAL_RULES: &str = "etc/udev/rules.d/60-logilux.rules";
+const LOCAL_MODULES: &str = "etc/modules-load.d/logilux.conf";
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Status {
     pub policy_installed: bool,
@@ -74,33 +75,22 @@ fn effective(root: &Path, directory: &str, name: &str, uid: u32) -> io::Result<O
     Ok(None)
 }
 fn check(root: &Path, uid: u32) -> Result<Status> {
-    // Never bypass an administrator's override/mask of the native policy.
-    for directory in ["etc", "run", "usr/local/lib"] {
-        let name = format!("{directory}/udev/rules.d/60-logilux.rules");
-        if content(root, &name, uid)?.is_some_and(|value| value != RULES) {
-            return Err(Error::Unavailable(format!(
-                "Administrator policy override at /{name}; review it before device setup."
-            )));
-        }
-        let name = format!("{directory}/modules-load.d/logilux.conf");
-        if content(root, &name, uid)?.is_some_and(|value| value != MODULES) {
-            return Err(Error::Unavailable(format!(
-                "Administrator module override at /{name}; review it before device setup."
-            )));
-        }
+    // One basename per policy, matching udev/modules-load precedence exactly.
+    // Only exact known installer revisions may be updated; custom regular files
+    // and masks remain administrator decisions, regardless of their location.
+    let rules = effective(root, "udev/rules.d", "60-logilux.rules", uid)?;
+    if rules
+        .as_deref()
+        .is_some_and(|value| value != RULES && value != PREVIOUS_RULES)
+    {
+        return Err(Error::Unavailable("Administrator override for 60-logilux.rules; review the effective /etc, /run or /usr/local/lib policy before setup.".into()));
     }
-    let native = effective(root, "udev/rules.d", "60-logilux.rules", uid)?;
-    let local = effective(root, "udev/rules.d", "60-logilux-local.rules", uid)?;
-    let native_modules = effective(root, "modules-load.d", "logilux.conf", uid)?;
-    let local_modules = effective(root, "modules-load.d", "logilux-device-access.conf", uid)?;
-    let policy_installed = local
-        .as_deref()
-        .map_or(native.as_deref() == Some(RULES), |value| value == RULES);
-    let module_load_configured = local_modules
-        .as_deref()
-        .map_or(native_modules.as_deref() == Some(MODULES), |value| {
-            value == MODULES
-        });
+    let modules = effective(root, "modules-load.d", "logilux.conf", uid)?;
+    if modules.as_deref().is_some_and(|value| value != MODULES) {
+        return Err(Error::Unavailable("Administrator override for modules-load.d/logilux.conf; review the effective policy before setup.".into()));
+    }
+    let policy_installed = rules.as_deref() == Some(RULES);
+    let module_load_configured = modules.as_deref() == Some(MODULES);
     Ok(Status {
         policy_installed,
         module_load_configured,
@@ -145,9 +135,31 @@ pub fn install_system() -> Result<SetupReport> {
 }
 pub fn activate_system() -> Result<SetupReport> {
     require_root()?;
+    activate_at(Path::new("/"), 0, system::activate)
+}
+fn activate_at(
+    root: &Path,
+    uid: u32,
+    activate: impl FnOnce() -> Vec<String>,
+) -> Result<SetupReport> {
+    let mut status = check(root, uid)?;
+    if !status.installed()
+        && content(root, "usr/lib/udev/rules.d/60-logilux.rules", uid)?.as_deref() == Some(RULES)
+        && content(root, "usr/lib/modules-load.d/logilux.conf", uid)?.as_deref() == Some(MODULES)
+    {
+        // A native upgrade also advances an exact known portable revision at
+        // /etc; an administrative override was already rejected by check().
+        install_files(root, uid)?;
+        status = check(root, uid)?;
+    }
+    if !status.installed() {
+        return Err(Error::Unavailable(
+            "Device policy is missing or outdated; run device setup before activation.".into(),
+        ));
+    }
     Ok(SetupReport {
-        status: status(),
-        activation_deferred: system::activate(),
+        status,
+        activation_deferred: activate(),
     })
 }
 
@@ -165,7 +177,7 @@ pub fn setup() -> Result<SetupReport> {
         return Err(Error::Unavailable(status.message));
     }
     // Explicit setup also repairs deferred activation of an existing policy.
-    let source = crate::client::upgrade::current_executable_command()?;
+    let source = crate::client::upgrade::current_administrator_command()?;
     let mut command = if Path::new("/usr/bin/pkexec").is_file() {
         Command::new("/usr/bin/pkexec")
     } else if std::io::stdin().is_terminal() && Path::new("/usr/bin/sudo").is_file() {
@@ -186,11 +198,10 @@ pub fn setup() -> Result<SetupReport> {
     authenticated_setup(command)
 }
 fn authenticated_setup(mut command: std::process::Command) -> Result<SetupReport> {
-    use std::{
-        os::unix::process::CommandExt,
-        time::{Duration, Instant},
-    };
-    let mut child = command.process_group(0).spawn()?;
+    use std::time::{Duration, Instant};
+    // Keep an interactive authenticator in its caller's foreground terminal
+    // group. Only the owned child PID is cancelled; the root helper is bounded.
+    let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("piped setup output");
     let stderr = child.stderr.take().expect("piped setup errors");
     let output = std::thread::spawn(move || {
@@ -247,3 +258,6 @@ fn authenticated_setup(mut command: std::process::Command) -> Result<SetupReport
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tty_tests;

@@ -1,5 +1,6 @@
 //! Owned user-session service upgrades. Never touches another state directory.
-mod io;
+pub(super) mod io;
+mod systemd;
 use crate::{
     error::{Error, Result},
     protocol::*,
@@ -7,7 +8,7 @@ use crate::{
 pub use io::Peer as ServicePeer;
 use std::{
     fmt, fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -106,8 +107,8 @@ fn exchange(
         request,
     };
     let body = serde_json::to_vec(&wire)?;
-    stream.write_all(&body)?;
-    stream.write_all(b"\n")?;
+    io::write_until(&mut stream, &body, deadline)?;
+    io::write_until(&mut stream, b"\n", deadline)?;
     stream.set_read_timeout(Some(io::remaining(deadline)?))?;
     let bytes = read_reply(&mut stream, deadline)?;
     let reply: Reply = serde_json::from_slice(&bytes)?;
@@ -120,7 +121,10 @@ fn exchange(
     }
     Ok((peer, reply))
 }
-fn read_reply(stream: &mut std::os::unix::net::UnixStream, deadline: Instant) -> Result<Vec<u8>> {
+pub(super) fn read_reply(
+    stream: &mut std::os::unix::net::UnixStream,
+    deadline: Instant,
+) -> Result<Vec<u8>> {
     let mut message = Vec::new();
     let mut chunk = [0; 4096];
     loop {
@@ -409,15 +413,36 @@ impl Launch {
         command
     }
 }
-pub(crate) fn current_executable_command() -> Result<Command> {
-    Ok(Launch::resolve(
+pub(crate) fn current_administrator_command() -> Result<Command> {
+    let launch = Launch::resolve(
         std::env::current_exe()?,
         std::env::var_os("APPIMAGE"),
         std::env::var_os("APPDIR"),
-    )?
-    .executable_command())
+    )?;
+    if !launch.appimage {
+        return Ok(launch.executable_command());
+    }
+    // This trusted system shell is elevated first. Only the root process creates
+    // the extraction directory; no user-chosen/shared cache crosses that boundary.
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "umask 077; logilux_setup=$(/usr/bin/mktemp -d /tmp/logilux-setup.XXXXXXXXXX) || exit 1; trap '/bin/rm -rf -- \"$logilux_setup\"' EXIT; trap 'exit 143' TERM HUP INT; TMPDIR=$logilux_setup; export TMPDIR; unset APPDIR NO_CLEANUP TARGET_APPIMAGE; \"$@\"", "logilux-device-setup"])
+        .arg(launch.executable).arg("--appimage-extract-and-run");
+    Ok(command)
+}
+fn wait_owned(state: &Path, deadline: Instant) -> Result<()> {
+    loop {
+        match inspect(&state.join("service.sock"), None, deadline) {
+            Ok(info) if info.matching() => return Ok(()),
+            Ok(info) => return Err(Error::Upgrade(Box::new(info.notice()))),
+            Err(error) if io::absent(&error) => io::pause(deadline)?,
+            Err(error) => return Err(error),
+        }
+    }
 }
 fn launch(state: &Path, deadline: Instant) -> Result<()> {
+    if systemd::start_owned(state, deadline)? {
+        return wait_owned(state, deadline);
+    }
     let source = Launch::resolve(
         std::env::current_exe()?,
         std::env::var_os("APPIMAGE"),
@@ -535,6 +560,7 @@ fn ensure(state: &Path, forced: Option<&ServicePeer>) -> Result<()> {
     if !notice.can_restart || (!info.idle() && forced.is_none()) {
         return Err(Error::Upgrade(Box::new(notice)));
     }
+    systemd::remember(state, &info.peer, deadline)?;
     stop_old(state, &info, forced.is_some(), deadline)?;
     launch(state, deadline)
 }
@@ -549,9 +575,47 @@ pub fn restart_service(state: &Path, expected: &ServicePeer) -> Result<()> {
 mod tests {
     use super::*;
     use std::{
-        io::BufReader,
+        io::{BufReader, Write},
         os::unix::{fs::PermissionsExt, net::UnixListener},
     };
+    #[test]
+    fn managed_replacement_is_verified_before_the_upgrade_is_reported_ready() {
+        for (build, accepted) in [(BUILD_VERSION, true), ("0.8.3", false)] {
+            let t = tempfile::tempdir().unwrap();
+            let path = t.path().join("service.sock");
+            let socket = UnixListener::bind(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = socket.accept().unwrap();
+                let mut line = String::new();
+                use std::io::BufRead;
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let wire: WireRequest = serde_json::from_str(&line).unwrap();
+                let response = WireResponse {
+                    service_version: Some(build.into()),
+                    version: 1,
+                    id: wire.id,
+                    result: Ok(Response::ServiceInfo(ServiceInfo {
+                        build_version: build.into(),
+                        protocol_version: VERSION,
+                        voice_active: false,
+                        macro_active: false,
+                    })),
+                };
+                stream
+                    .write_all(&serde_json::to_vec(&response).unwrap())
+                    .unwrap();
+                stream.write_all(b"\n").unwrap();
+            });
+            let result = wait_owned(t.path(), Instant::now() + Duration::from_secs(1));
+            server.join().unwrap();
+            assert_eq!(
+                result.is_ok(),
+                accepted,
+                "replacement build {build} was not checked"
+            );
+        }
+    }
     #[test]
     fn original_appimage_launcher_is_used_instead_of_the_extracted_executable() {
         let t = tempfile::tempdir().unwrap();

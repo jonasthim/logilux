@@ -13,6 +13,12 @@ fn fake_json_server(
 ) -> (tempfile::TempDir, std::thread::JoinHandle<()>) {
     let t = tempfile::tempdir().unwrap();
     let socket = UnixListener::bind(t.path().join("service.sock")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(
+        t.path().join("service.sock"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
     let worker = std::thread::spawn(move || {
         let (mut stream, _) = socket.accept().unwrap();
         let mut line = String::new();

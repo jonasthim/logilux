@@ -44,7 +44,9 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
         time.sleep(.02)
     # The launcher must reap and retire its owned extraction after clean stop.
     assert executable is not None
-    while executable.exists() and time.monotonic()<end: time.sleep(.02)
+    # rm removes individual files before its extraction root. The executable
+    # disappearing is not a barrier for the supervisor's full cache cleanup.
+    while daemon_cache.exists() and time.monotonic()<end: time.sleep(.02)
     assert not (state/'service.sock').exists()
     assert not daemon_cache.exists(), 'daemon launcher left its owned extraction directory behind'
 print('AppImage parent exit preserved daemon extraction; repeated client and clean stop passed')

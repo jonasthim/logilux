@@ -1,3 +1,4 @@
+# Logilux device-access policy revision 2
 # Logilux: access for the active local desktop session, before 73-seat-late.rules.
 # No world-write permissions, raw input-event access or dependency on Solaar.
 ACTION=="remove", GOTO="logilux_access_end"

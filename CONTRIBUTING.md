@@ -71,7 +71,7 @@ python3 tests/recovery_loop_ui.py
 LOGILUX_UI_OUT="$PWD/target/recovery-loop-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
 ```
 
-This is a40-command synthetic flow; it does not read or write your desktop
+This is a41-command synthetic flow; it does not read or write your desktop
 clipboard. To run it through an isolated native Wayland client, also install
 `weston`, `wl-clipboard` and `libegl1`, then run:
 
@@ -91,7 +91,7 @@ remains X11. See the [acceptance boundaries](docs/research/2026-12-08-wayland-ac
 The43-command clipboard sequence checks exact UTF-8 draft copying and external
 JSON paste/import with a character voice, at both window sizes. It owns a
 foreground `wl-copy` producer and reads using `wl-paste`; neither accesses your
-desktop clipboard. Rust CI runs it plus recovery40 on its distribution Weston.
+desktop clipboard. Rust CI runs it plus recovery41 on its distribution Weston.
 
 The save-integrity sequence checks actual keyboard/button saves, clean and repeated
 shortcuts, a deliberately held response, newer edits, a failed write and modal

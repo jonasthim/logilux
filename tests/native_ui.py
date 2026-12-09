@@ -222,15 +222,17 @@ try:
   if action=='click':
    xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='click_text':
-   capture('click-target.png');image_path=qa/'click-target.png';scale=1
-   if ' ' in command['text']:
-    scale=2;image_path=qa/'click-normalized.png'
-    subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
-   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+   capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
+   crop=[];offset_x=offset_y=0
+   if command.get('region') is not None:
+    offset_x,offset_y,width,height=map(int,command['region']);assert min(offset_x,offset_y)>=0 and min(width,height)>0
+    crop=['-crop',f'{width}x{height}+{offset_x}+{offset_y}','+repage']
+   subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),*crop,'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
+   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout',*(['--psm','7'] if crop else []),'-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
    rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
-   x=(left+right)//(2*scale);y=(top+bottom)//(2*scale)
+   x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
    xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])

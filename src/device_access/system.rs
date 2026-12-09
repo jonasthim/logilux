@@ -154,35 +154,87 @@ fn tool(paths: &[&str], args: &[&str], deadline: Instant) -> bool {
     }
 }
 pub(super) fn activate() -> Vec<String> {
+    let live_root = std::fs::metadata("/")
+        .ok()
+        .zip(std::fs::metadata("/proc/1/root").ok())
+        .is_some_and(|(own, init)| own.dev() == init.dev() && own.ino() == init.ino());
+    activate_for_root(live_root, tool)
+}
+fn activate_for_root(
+    live_root: bool,
+    mut run: impl FnMut(&[&str], &[&str], Instant) -> bool,
+) -> Vec<String> {
+    if !live_root {
+        return vec!["Activation deferred in an offline or chroot environment; policy applies on the next desktop boot.".into()];
+    }
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut notes = Vec::new();
-    if !tool(
+    let udev = ["/usr/bin/udevadm", "/bin/udevadm", "/sbin/udevadm"];
+    // Offline/chroot package operations must never load the host's modules.
+    if !run(&udev, &["control", "--reload-rules"], deadline) {
+        notes.push(
+            "udev is unavailable; device policy is installed for the next desktop boot.".into(),
+        );
+        return notes;
+    }
+    if !run(
         &["/usr/sbin/modprobe", "/usr/bin/modprobe", "/sbin/modprobe"],
         &["uinput"],
         deadline,
     ) {
         notes.push("uinput could not be loaded now; macro playback may require a reboot or kernel module support.".into());
     }
-    let udev = ["/usr/bin/udevadm", "/bin/udevadm", "/sbin/udevadm"];
-    if !tool(&udev, &["control", "--reload-rules"], deadline) {
-        notes.push(
-            "udev is unavailable; device policy is installed for the next desktop boot.".into(),
-        );
-        return notes;
-    }
     for subsystem in ["hidraw", "video4linux", "misc"] {
         let args = ["trigger", "--action=change", "--subsystem-match", subsystem];
-        if !tool(&udev, &args, deadline) {
+        if !run(&udev, &args, deadline) {
             notes.push(format!(
                 "Could not refresh {subsystem} access; reconnect gear or sign in again."
             ));
         }
     }
-    if !tool(&udev, &["settle", "--timeout=2"], deadline) {
+    if !run(&udev, &["settle", "--timeout=2"], deadline) {
         notes.push(
             "Device events are still settling; reconnect gear if controls remain unavailable."
                 .into(),
         );
     }
     notes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn offline_activation_does_not_attempt_to_load_host_kernel_modules() {
+        let mut calls = Vec::new();
+        let notes = activate_for_root(true, |_paths, args, _deadline| {
+            calls.push(args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+            false
+        });
+        assert_eq!(calls, vec![vec!["control", "--reload-rules"]]);
+        assert!(
+            notes
+                .iter()
+                .any(|message| message.contains("next desktop boot"))
+        );
+    }
+}
+
+#[cfg(test)]
+mod chroot_tests {
+    use super::*;
+    #[test]
+    fn chroot_activation_does_not_touch_even_a_reachable_udev_or_kernel() {
+        let mut called = false;
+        let notes = activate_for_root(false, |_paths, _args, _deadline| {
+            called = true;
+            true
+        });
+        assert!(!called);
+        assert!(
+            notes
+                .iter()
+                .any(|message| message.contains("offline or chroot"))
+        );
+    }
 }

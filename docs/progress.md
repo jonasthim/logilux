@@ -1,3 +1,19 @@
+## 0.8.4 final review fixes in progress
+
+The review held the draft for installer trust/override behavior and upgrade/
+reconnect edge cases. Regression-tested fixes now cover private administrator
+extraction, masks and offline activation, in-flight topology, silent receivers,
+client deadlines, managed user-unit handoff and foreground terminal auth. The
+full verification and package matrix are being rerun; this is not yet a release.
+The frozen local source passes381 Rust/269 headless tests and strict Clippy/fmt;
+actual AppImage administrator extraction and override/offline checks pass in
+disposable containers. Exact OCR targeting now also passes the prior packaged
+candidate on Ubuntu22/Tesseract4. Actual hosted-manager and fresh distro artifact
+acceptance are still required before merge/publication.
+All five opt-in microphone route/lifecycle cases passed against a private
+PipeWire/Pulse/WirePlumber server with hardware monitors disabled and no host
+stream changes. See the focused [installer acceptance](research/2026-12-08-device-access-acceptance.md).
+
 ## Installer-owned access candidate
 
 Logilux now ships its own active-seat device policy and uinput boot setup.

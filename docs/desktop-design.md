@@ -125,7 +125,8 @@ worker through pollable descriptors; no background monitor retains its request
 sender after closing the window. Manual commands retain priority. Periodic
 three-second service status refresh remains for audio/battery/wireless state and
 missed-event/monitor failure recovery. This alone does not grant hardware-read
-proof or start capture; automatic getter scheduling is still in development.
+proof or start capture. Supported getters are scheduled automatically as
+described below.
 
 ## Service replacement (0.8.4 candidate)
 

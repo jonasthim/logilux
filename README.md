@@ -186,6 +186,10 @@ The app checks both package and protocol versions before using the service.
 Interrupted upgrade transactions restore the old listener on the next launch.
 AppImages launch their daemon through the original AppImage, giving it a separate
 extraction lifetime. Profiles and unsaved editor drafts are retained.
+If the service already belongs to the optional `logilux.service` user unit,
+the installed app keeps that ownership and its enabled state during upgrade.
+Open the installed build for this handoff; a different AppImage or source build
+cannot take over another installation's unit.
 
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.

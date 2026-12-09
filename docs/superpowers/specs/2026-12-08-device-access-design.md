@@ -26,14 +26,19 @@ load uinput and trigger the relevant interfaces, without starting Logilux.
 No running udev in an offline container is a deferred-activation result, not a
 failed file installation or a claim that ACLs were applied.
 
-Portable setup writes only fixed /etc paths: 60-logilux-local.rules and
-logilux-device-access.conf. It skips these when current native files suffice,
+Portable setup writes fixed /etc paths with the same basenames as native
+policy: 60-logilux.rules and logilux.conf. One effective precedence chain means
+normal administrator masks apply to both installation formats. Only exact known
+installer revisions may be updated; custom regular files are preserved. Setup
+skips /etc files when current native files suffice,
 respects administrative masks/overrides, refuses symlinks, and atomically
 replaces only its own files in root-owned directories. A command-line root
 helper accepts no destination or rule-content arguments. Use absolute trusted
 system-tool paths and bounded activation commands. Never elevate the GUI,
-user-session service or daemon RPC. AppImages elevate their original launcher
-only when the current executable belongs to that extraction directory.
+user-session service or daemon RPC. AppImages elevate a trusted system shell first; that root process establishes
+a private0700 extraction directory before invoking the original launcher. The
+source launcher is used only when the executable belongs to its AppDir. The
+private administrator cache is removed after the fixed helper returns.
 
 The user installer invokes setup normally. GUI Gear and Settings expose
 "Set up device access" when Logilux's policy is missing/outdated; only an

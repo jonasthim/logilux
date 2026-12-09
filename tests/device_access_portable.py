@@ -18,7 +18,7 @@ mask.symlink_to('/dev/null')
 try:
     rejected=invoke('install-system')
     assert rejected.returncode!=0 and '60-logilux.rules' in rejected.stderr
-    assert not Path('/etc/udev/rules.d/60-logilux-local.rules').exists()
+    assert mask.is_symlink(), 'administrator mask was replaced'
 finally:
     mask.unlink()
 result=invoke('install-system',preexec_fn=lambda:os.umask(0o077))
@@ -26,7 +26,7 @@ assert result.returncode==0,result.stderr
 report=json.loads(result.stdout)
 assert report['status']['policy_installed'] and report['status']['module_load_configured']
 assert report['activation_deferred'], 'offline container must not claim live ACL activation'
-for path in ['/etc/udev/rules.d/60-logilux-local.rules','/etc/modules-load.d/logilux-device-access.conf']:
+for path in ['/etc/udev/rules.d/60-logilux.rules','/etc/modules-load.d/logilux.conf']:
     info=Path(path).stat(); assert info.st_uid==0 and info.st_mode & 0o777==0o644
 value=subprocess.check_output(['runuser','-u','qa','--',binary,'device-access','status'],text=True)
 status=json.loads(value)
@@ -35,5 +35,5 @@ assert b'LOGILUX_INERT_AUTH_CANCELLATION' in Path('/usr/bin/pkexec').read_bytes(
 repair=subprocess.run(['runuser','-u','qa','--',binary,'device-access','setup'],capture_output=True,text=True,timeout=15)
 assert repair.returncode!=0 and 'cancelled or failed' in repair.stderr, 'installed policy must still allow explicit activation repair through authentication'
 if 'verify' in subprocess.check_output(['udevadm','--help'],text=True):
-    subprocess.run(['udevadm','verify','/etc/udev/rules.d/60-logilux-local.rules'],check=True)
+    subprocess.run(['udevadm','verify','/etc/udev/rules.d/60-logilux.rules'],check=True)
 print('Root helper respected mask; fixed local files installed under umask077; normal user reads policy; offline activation reported')

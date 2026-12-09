@@ -12,6 +12,7 @@ name: Release packages
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
       - 'tests/device_access*'
+      - 'tests/fixtures/namespace_adminexec.c'
       - 'scripts/install-user.sh'
       - 'tests/native_ui.py'
       - 'tests/release_ui.jsonl'
@@ -129,6 +130,8 @@ jobs:
             "dist/release/Logilux-$VERSION-x86_64.AppImage"
           "dist/release/Logilux-$VERSION-x86_64.AppImage" --appimage-extract-and-run --help
           cp target/appimage-tools/tools.json dist/release/APPIMAGE_TOOLS.json
+      - name: Build container-only administrator authentication fixture
+        run: cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
       - name: Install and remove packages on clean distributions
         run: scripts/validate-packages.sh dist/release
       - name: Assemble verified release assets

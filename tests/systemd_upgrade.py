@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Hosted-CI-only actual user-manager handoff. Never run on a developer host.
+Creates one temporary user, unit and empty profile state; always removes them.
+"""
+import json
+import os
+from pathlib import Path
+import pwd
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+assert os.geteuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true', 'Disposable hosted CI only'
+assert Path('/proc/1/comm').read_text().strip()=='systemd'
+old=Path(sys.argv[1]).resolve();new=Path(sys.argv[2]).resolve()
+assert old.is_file() and new.is_file()
+user='lqlxqa'+uuid.uuid4().hex[:8]
+created=False;uid=None
+with tempfile.TemporaryDirectory(prefix='logilux-unit-qa-') as name:
+    root=Path(name);root.chmod(0o755);home=root/'home'
+    def run(*args,check=True,**kwargs):
+        return subprocess.run(list(map(str,args)),check=check,capture_output=True,text=True,timeout=25,**kwargs)
+    try:
+        run('useradd','--create-home','--home-dir',home,'--shell','/bin/sh',user);created=True
+        info=pwd.getpwnam(user);uid=info.pw_uid
+        run('systemctl','start',f'user@{uid}.service')
+        environment=['env',f'HOME={home}',f'XDG_CONFIG_HOME={home}/.config',f'XDG_STATE_HOME={home}/.local/state',f'XDG_RUNTIME_DIR=/run/user/{uid}',f'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus',f'PULSE_SERVER=unix:/run/user/{uid}/logilux-no-audio']
+        def as_user(*args,**kwargs):return run('runuser','-u',user,'--',*environment,*args,**kwargs)
+        def manager(*args,**kwargs):return as_user('systemctl','--user',*args,**kwargs)
+        prefix=home/'bin';prefix.mkdir();os.chown(prefix,uid,info.pw_gid)
+        executable=prefix/'logilux'
+        shutil.copyfile(old,executable);executable.chmod(0o755);os.chown(executable,uid,info.pw_gid)
+        state=home/'state';state.mkdir(mode=0o700);os.chown(state,uid,info.pw_gid)
+        units=home/'.config/systemd/user';units.mkdir(parents=True)
+        for path in [home/'.config',home/'.config/systemd',units]:os.chown(path,uid,info.pw_gid)
+        unit=units/'logilux.service'
+        unit.write_text(f'[Unit]\nDescription=Logilux isolated upgrade acceptance\n\n[Service]\nType=simple\nExecStart={executable} daemon --state-dir {state}\nEnvironment=PULSE_SERVER=unix:/run/user/{uid}/logilux-no-audio\nRestart=on-failure\nTimeoutStopSec=5\n\n[Install]\nWantedBy=default.target\n')
+        os.chown(unit,uid,info.pw_gid)
+        manager('daemon-reload');manager('enable','logilux.service');manager('start','logilux.service')
+        def pid():return int(manager('show','--property=MainPID','--value','logilux.service').stdout.strip())
+        old_pid=pid();assert old_pid>0
+        deadline=time.monotonic()+10
+        while not (state/'service.sock').exists():
+            assert time.monotonic()<deadline,'old unit did not export its socket';time.sleep(.02)
+        # Atomic binary replacement leaves the old unit alive from a deleted inode.
+        with tempfile.NamedTemporaryFile(dir=prefix,delete=False) as target:
+            with new.open('rb') as source:shutil.copyfileobj(source,target)
+            os.fchmod(target.fileno(),0o755);os.fchown(target.fileno(),uid,info.pw_gid)
+            replacement=target.name
+        os.replace(replacement,executable)
+        assert json.loads(as_user(executable,'profiles','list','--state-dir',state).stdout)==[]
+        new_pid=pid();assert new_pid>0 and new_pid!=old_pid,'manager did not own the replacement'
+        assert manager('is-active','logilux.service').stdout.strip()=='active'
+        assert manager('is-enabled','logilux.service').stdout.strip()=='enabled'
+        credentials=as_user(sys.executable,'-c','import socket,struct,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); print(struct.unpack("3i",s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[0]);s.close()',state/'service.sock')
+        assert int(credentials.stdout)==new_pid,'service socket escaped its owning unit'
+        manager('stop','logilux.service')
+        assert pid()==0 and not (state/'service.sock').exists(),'systemctl stop no longer controls the daemon'
+        print('Actual enabled user unit: deleted old executable -> current build handshake, owned new PID, enabled state preserved, systemctl stop removed socket')
+    finally:
+        if created and uid is not None:
+            run('systemctl','stop',f'user@{uid}.service',f'user-runtime-dir@{uid}.service',check=False)
+        if created:run('userdel',user,check=False)

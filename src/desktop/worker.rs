@@ -204,7 +204,10 @@ pub(super) fn spawn(
                             if snapshot
                                 && matches!(
                                     error,
-                                    Error::Io(_) | Error::Json(_) | Error::ServiceBuild { .. }
+                                    Error::Io(_)
+                                        | Error::Json(_)
+                                        | Error::Timeout
+                                        | Error::ServiceBuild { .. }
                                 )
                             {
                                 ensure_service(&state).and_then(|_| client.request(operation))
@@ -224,18 +227,91 @@ trait DeviceMonitor {
     fn fd(&self) -> RawFd;
     fn drain(&mut self) -> io::Result<Vec<DeviceChange>>;
 }
+struct HotplugState<M> {
+    monitor: Option<M>,
+    pending: hotplug::Debounce,
+    topology: TopologyChanges,
+    failed: bool,
+}
+impl<M: DeviceMonitor> HotplugState<M> {
+    fn consume(&mut self, changed: io::Result<Vec<DeviceChange>>) -> bool {
+        match changed {
+            Ok(changes) if !changes.is_empty() => {
+                for change in changes {
+                    self.topology.add(change);
+                }
+                self.pending.changed(Instant::now());
+                true
+            }
+            Ok(_) => false,
+            Err(error) => {
+                eprintln!("Device events stopped; using periodic discovery: {error}");
+                self.monitor = None;
+                self.failed = true;
+                self.topology = TopologyChanges {
+                    all: true,
+                    ..Default::default()
+                };
+                true
+            }
+        }
+    }
+    fn drain(&mut self) -> bool {
+        let Some(monitor) = self.monitor.as_mut() else {
+            return false;
+        };
+        let changed = monitor.drain();
+        self.consume(changed)
+    }
+    fn publish(&mut self, out: &Sender<Event>) -> bool {
+        self.topology.empty()
+            || out
+                .send(Event::DevicesChanged(std::mem::take(&mut self.topology)))
+                .is_ok()
+    }
+}
 fn run_worker<M: DeviceMonitor>(
     rx: Receiver<Request>,
     mut wake: UnixStream,
-    mut monitor: Option<M>,
+    monitor: Option<M>,
     out: Sender<Event>,
     interval: Duration,
     mut request: impl FnMut(Request) -> Result<Response, Failure>,
     repaint: impl Fn(),
 ) {
+    let mut hotplug = HotplugState {
+        monitor,
+        pending: Default::default(),
+        topology: Default::default(),
+        failed: false,
+    };
     let send = |pending: Option<Request>,
-                request: &mut dyn FnMut(Request) -> Result<Response, Failure>| {
-        let result = request(pending.clone().unwrap_or(Request::Snapshot));
+                request: &mut dyn FnMut(Request) -> Result<Response, Failure>,
+                hotplug: &mut HotplugState<M>| {
+        let getter = matches!(
+            &pending,
+            Some(
+                Request::ProbeDevice { .. }
+                    | Request::CameraControls { .. }
+                    | Request::AutomaticReadDevice { .. }
+            )
+        );
+        let mut result = request(pending.clone().unwrap_or(Request::Snapshot));
+        let changed = getter && {
+            let drained = hotplug.drain();
+            drained || !hotplug.topology.empty()
+        };
+        if changed {
+            // Reject conservatively even for a simultaneous change on another
+            // interface: no observation from before queued hotplug becomes fresh.
+            if !hotplug.publish(&out) {
+                return false;
+            }
+            result = Err(
+                "Device topology changed during this read; refreshing inventory before retry."
+                    .into(),
+            );
+        }
         let alive = out
             .send(Event::Reply {
                 request: pending,
@@ -245,18 +321,20 @@ fn run_worker<M: DeviceMonitor>(
         repaint();
         alive
     };
-    if !send(None, &mut request) {
+    if !send(None, &mut request, &mut hotplug) {
         return;
     }
     let mut next_status = Instant::now() + interval;
-    let mut pending = hotplug::Debounce::default();
-    let mut topology = TopologyChanges::default();
+
     loop {
+        if std::mem::take(&mut hotplug.failed) {
+            next_status = Instant::now();
+        }
         // User commands take priority; there is never a separate event thread
         // racing the UI worker's request ordering.
         match rx.try_recv() {
             Ok(command) => {
-                if !send(Some(command), &mut request) {
+                if !send(Some(command), &mut request, &mut hotplug) {
                     return;
                 }
                 continue;
@@ -275,23 +353,19 @@ fn run_worker<M: DeviceMonitor>(
             Err(_) => return,
         }
         let now = Instant::now();
-        if pending.take_due(now) || now >= next_status {
-            if !topology.empty() {
-                if out
-                    .send(Event::DevicesChanged(std::mem::take(&mut topology)))
-                    .is_err()
-                {
-                    return;
-                }
-                repaint();
+        if hotplug.pending.take_due(now) || now >= next_status {
+            if !hotplug.publish(&out) {
+                return;
             }
-            if !send(None, &mut request) {
+            repaint();
+            if !send(None, &mut request, &mut hotplug) {
                 return;
             }
             next_status = Instant::now() + interval;
             continue;
         }
-        let deadline = pending
+        let deadline = hotplug
+            .pending
             .deadline()
             .map_or(next_status, |due| due.min(next_status));
         let mut descriptors = [
@@ -301,7 +375,7 @@ fn run_worker<M: DeviceMonitor>(
                 revents: 0,
             },
             libc::pollfd {
-                fd: monitor.as_ref().map_or(-1, DeviceMonitor::fd),
+                fd: hotplug.monitor.as_ref().map_or(-1, DeviceMonitor::fd),
                 events: libc::POLLIN,
                 revents: 0,
             },
@@ -328,28 +402,10 @@ fn run_worker<M: DeviceMonitor>(
         }
         let events = descriptors[1].revents;
         if events != 0 {
-            let changed = if events & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
-                Err(io::Error::other("device event socket closed"))
+            if events & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                hotplug.consume(Err(io::Error::other("device event socket closed")));
             } else {
-                monitor.as_mut().expect("polled live monitor").drain()
-            };
-            match changed {
-                Ok(changes) if !changes.is_empty() => {
-                    for change in changes {
-                        topology.add(change);
-                    }
-                    pending.changed(Instant::now());
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    eprintln!("Device events stopped; using periodic discovery: {error}");
-                    monitor = None;
-                    topology = TopologyChanges {
-                        all: true,
-                        ..Default::default()
-                    };
-                    next_status = Instant::now();
-                }
+                hotplug.drain();
             }
         }
     }
@@ -445,6 +501,62 @@ mod tests {
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 2, "event burst made redundant requests");
         assert!(calls.iter().all(|r| matches!(r, Request::Snapshot)));
+    }
+    #[test]
+    fn hotplug_during_blocked_getter_invalidates_before_rejecting_its_old_reply() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let join = std::thread::spawn(move || {
+            run_worker(
+                rx,
+                wake,
+                Some(FakeMonitor(monitor)),
+                out,
+                Duration::from_secs(60),
+                move |request| {
+                    if matches!(request, Request::ProbeDevice { .. }) {
+                        entered_tx.send(()).unwrap();
+                        resume.recv().unwrap();
+                        Ok(Response::Message("obsolete unit reading".into()))
+                    } else {
+                        Ok(Response::Snapshot(Box::default()))
+                    }
+                },
+                || {},
+            )
+        });
+        events.recv_timeout(Duration::from_secs(1)).unwrap();
+        tx.send(Request::ProbeDevice {
+            device_id: "fixture".into(),
+        })
+        .unwrap();
+        entered.recv_timeout(Duration::from_secs(1)).unwrap();
+        trigger.send(&[1]).unwrap();
+        release.send(()).unwrap();
+        let first = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let second = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let fresh = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        drop(tx);
+        join.join().unwrap();
+        assert!(
+            matches!(first, Event::DevicesChanged(_)),
+            "old getter reply beat its queued topology invalidation"
+        );
+        assert!(
+            matches!(second, Event::Reply { result: Err(_), .. }),
+            "read from an old unit was published"
+        );
+        assert!(matches!(
+            fresh,
+            Event::Reply {
+                result: Ok(Response::Snapshot(_)),
+                ..
+            }
+        ));
     }
     #[test]
     fn commands_wake_worker_and_last_sender_drop_releases_it_promptly() {

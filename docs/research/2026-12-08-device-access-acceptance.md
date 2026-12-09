@@ -73,3 +73,46 @@ single-line OCR region; a real pointer click then produced the cancelled-auth
 notice and preserved the unsaved character choice. The complete fixture reports
 no writes/audio starts/Shutdown and clean teardown. Native package artifacts
 still require the distro installation/removal matrix in release CI.
+
+## Final review correction boundary
+
+The fresh branch review held publication for the AppImage administrator cache,
+administrative overrides/offline activation, a getter/hotplug ordering race,
+all-timeout HID scans, the initial client deadline, user-unit ownership and
+terminal authentication process groups. Regression cases cover these inputs;
+final suite/native/CI evidence is being refreshed before merge.
+
+The administrator path now elevates the trusted system shell before creating
+its private root-owned0700 cache. An actual AppImage and a container-only inert
+setuid authenticator verify successful setup: the seeded other-user shared
+cache is not used, the private root cache is observed and removed, and policy
+files are root-owned. The static old-path fixture did not execute its seeded
+entrypoint (the runtime overwrote it), but failed the private-cache invariant.
+No host setuid helper or policy is installed by these tests.
+
+Portable/native policy shares one basename per precedence chain. Unknown regular
+administrator files and masks block updates; only byte-exact known installer
+revisions advance. Native package activation upgrades a recognized portable
+revision without masking another administrator file. Blocked policy never
+reaches activation tools. Root identity and a live udev reload are required
+before modprobe, so offline/chroot installation does not load a host module.
+A real private PTY reproduces the authenticator background-process-group read
+failure, then passes with the foreground group retained.
+
+The final local source freeze passes381 Rust tests (five opt-in audio cases
+excluded),269 headless tests, strict Clippy, formatting, three exact OCR-target
+helper cases, two user-installer and four package-layout cases. All five opt-in
+audio cases separately pass on an isolated PipeWire/Pulse/WirePlumber server
+with hardware monitors disabled. The staged actual AppImage passes successful
+administrator setup and portable mask/umask/offline/status acceptance. Native
+activation is also exercised against administrator masks and custom files at
+each effective /etc, /run and /usr/local/lib location inside the disposable
+container. No host policy is touched.
+
+Ubuntu22/Tesseract4 reproduced the old CI targeting environment using the prior
+candidate artifact and the current harness: character selection and cancelled
+setup now pass with exact normalized text matching. Recovery Copy report uses
+a bounded visible-button crop plus the existing actual clipboard JSON check;
+the complete41-command recovery flow passes X11 and Wayland. This corrects QA
+targeting, not product rendering. New-source distro packaging and the enabled
+user-manager check remain required in CI before merge.

@@ -162,13 +162,28 @@ fn completed_empty_receiver_scan_clears_last_observed_units() {
         error::{Error, Result},
     };
     use std::time::Duration;
-    struct Missing;
-    impl Transport for Missing {
-        fn send(&mut self, _: &[u8]) -> Result<()> {
-            Err(Error::Timeout)
+    struct RespondingReceiver {
+        reply: Option<Vec<u8>>,
+    }
+    impl Transport for RespondingReceiver {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            let mut reply = vec![0; 20];
+            reply[..4].copy_from_slice(&[17, 255, data[2], data[3]]);
+            match (data[2], data[3] >> 4) {
+                (0, 1) => reply[4..7].copy_from_slice(&[2, 0, data[6]]),
+                (0, 0) => {
+                    if u16::from_be_bytes([data[4], data[5]]) == 5 {
+                        reply[4] = 1;
+                    }
+                }
+                (1, 2) => reply[4] = 7,
+                _ => {}
+            }
+            self.reply = Some(reply);
+            Ok(())
         }
         fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
-            Err(Error::Timeout)
+            self.reply.take().ok_or(Error::Timeout)
         }
     }
     let p = parent();
@@ -181,8 +196,15 @@ fn completed_empty_receiver_scan_clears_last_observed_units() {
             state: state("old"),
         }],
     );
-    let entries = probe_with(&p, |_, _| Err::<Hidpp<Missing>, _>(Error::Timeout)).unwrap();
-    assert!(entries.is_empty());
+    let entries = probe_with(&p, |index, reports| {
+        if index != 255 {
+            return Err(Error::Timeout);
+        }
+        Hidpp::connect(RespondingReceiver { reply: None }, index, reports)
+    })
+    .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].state.kind.as_deref(), Some("RECEIVER"));
     r.replace(&p, entries);
     assert!(r.resolve(&[p], &old.id).is_err());
 }
@@ -292,4 +314,30 @@ fn failed_feature_isolated_from_remaining_controls_and_receiver_slots() {
             .iter()
             .any(|d| d.contains("DPI"))
     );
+}
+
+#[test]
+fn receiver_scan_with_no_responding_endpoint_is_a_retryable_failure() {
+    use logilux::{
+        devices::{hidpp::Hidpp, registry::probe_with, transport::Transport},
+        error::{Error, Result},
+    };
+    use std::time::Duration;
+    struct Silent;
+    impl Transport for Silent {
+        fn send(&mut self, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            Err(Error::Timeout)
+        }
+    }
+    let result = probe_with(&parent(), |_index, _reports| -> Result<Hidpp<Silent>> {
+        Err(Error::Timeout)
+    });
+    assert!(
+        result.is_err(),
+        "all-timeout receiver scan cannot establish a fresh successful observation"
+    );
+    assert!(result.unwrap_err().to_string().contains("respond"));
 }

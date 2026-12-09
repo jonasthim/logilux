@@ -71,6 +71,14 @@ jobs:
           python3 tests/test_native_text.py
           python3 tests/profile_switch_ui.py
           LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < target/profile-switch-ui/commands.jsonl
+      - name: Verify actual enabled user-unit ownership across an upgrade
+        run: |
+          mkdir -p target/systemd-reference-0.8.3
+          curl --fail --location --retry 3 https://github.com/jonasthim/logilux/releases/download/v0.8.3/Logilux-0.8.3-x86_64.AppImage -o target/systemd-reference-0.8.3/reference.AppImage
+          echo "f9239ec193127ab733bdb36ee3e91611a783fed20c834bd06dc8ec0fe933d2a9  target/systemd-reference-0.8.3/reference.AppImage" | sha256sum --check
+          chmod +x target/systemd-reference-0.8.3/reference.AppImage
+          (cd target/systemd-reference-0.8.3 && ./reference.AppImage --appimage-extract usr/bin/logilux)
+          sudo env GITHUB_ACTIONS=true python3 tests/systemd_upgrade.py target/systemd-reference-0.8.3/squashfs-root/usr/bin/logilux target/release/logilux
       - name: Exercise draft recovery and support-report clipboard flows
         run: |
           python3 tests/recovery_loop_ui.py

@@ -31,11 +31,7 @@ fn solaar_access_does_not_count_as_logilux_installation() {
     assert!(first.policy_installed && first.module_load_configured);
     install_files(root.path(), uid()).unwrap();
     assert_eq!(
-        fs::read_to_string(
-            root.path()
-                .join("etc/modules-load.d/logilux-device-access.conf")
-        )
-        .unwrap(),
+        fs::read_to_string(root.path().join("etc/modules-load.d/logilux.conf")).unwrap(),
         "# Logilux macro playback\nuinput\n"
     );
     assert!(
@@ -66,6 +62,12 @@ fn current_native_policy_needs_no_local_file_and_admin_mask_is_respected() {
     );
     assert!(install_files(root.path(), uid()).is_err());
     assert!(
+        fs::symlink_metadata(root.path().join("etc/udev/rules.d/60-logilux.rules"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
         !root
             .path()
             .join("etc/udev/rules.d/60-logilux-local.rules")
@@ -92,7 +94,7 @@ fn local_policy_target_symlink_is_preserved_instead_of_followed() {
     fs::create_dir_all(root.path().join("etc/udev/rules.d")).unwrap();
     symlink(
         root.path().join("untouched"),
-        root.path().join("etc/udev/rules.d/60-logilux-local.rules"),
+        root.path().join("etc/udev/rules.d/60-logilux.rules"),
     )
     .unwrap();
     assert!(install_files(root.path(), uid()).is_err());
@@ -106,12 +108,12 @@ fn outdated_portable_policy_is_replaced_atomically_with_private_ownership() {
     let root = root();
     put(
         root.path(),
-        "etc/udev/rules.d/60-logilux-local.rules",
-        "# old version\n",
+        "etc/udev/rules.d/60-logilux.rules",
+        PREVIOUS_RULES,
     );
     assert!(!status_at(root.path(), uid()).policy_installed);
     install_files(root.path(), uid()).unwrap();
-    let path = root.path().join("etc/udev/rules.d/60-logilux-local.rules");
+    let path = root.path().join("etc/udev/rules.d/60-logilux.rules");
     assert_eq!(fs::read_to_string(&path).unwrap(), RULES);
     assert_eq!(
         fs::metadata(path).unwrap().permissions().mode() & 0o777,
@@ -165,5 +167,85 @@ fn restrictive_installer_umask_keeps_new_policy_directories_readable() {
         fs::metadata(root.path()).unwrap().permissions().mode() & 0o777,
         0o700,
         "existing parent must remain private"
+    );
+}
+
+#[test]
+fn portable_install_cannot_shadow_regular_administrator_rules() {
+    for directory in ["etc", "run", "usr/local/lib"] {
+        let root = root();
+        let path = format!("{directory}/udev/rules.d/60-logilux.rules");
+        put(root.path(), &path, "# Administrator disables this grant\n");
+        assert!(
+            install_files(root.path(), uid()).is_err(),
+            "{directory} override was bypassed"
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join(path)).unwrap(),
+            "# Administrator disables this grant\n"
+        );
+    }
+}
+#[test]
+fn native_mask_after_portable_install_has_no_other_policy_basename_to_bypass_it() {
+    let root = root();
+    install_files(root.path(), uid()).unwrap();
+    let rule = root.path().join("etc/udev/rules.d/60-logilux.rules");
+    assert!(
+        rule.is_file(),
+        "portable policy must use the native basename"
+    );
+    fs::remove_file(&rule).unwrap();
+    symlink("/dev/null", &rule).unwrap();
+    assert!(status_at(root.path(), uid()).blocked);
+    assert!(
+        !root
+            .path()
+            .join("etc/udev/rules.d/60-logilux-local.rules")
+            .exists()
+    );
+}
+
+#[test]
+fn native_activation_respects_effective_module_mask_before_any_tools() {
+    let root = root();
+    put(root.path(), "usr/lib/udev/rules.d/60-logilux.rules", RULES);
+    put(root.path(), "usr/lib/modules-load.d/logilux.conf", MODULES);
+    fs::create_dir_all(root.path().join("etc/modules-load.d")).unwrap();
+    symlink(
+        "/dev/null",
+        root.path().join("etc/modules-load.d/logilux.conf"),
+    )
+    .unwrap();
+    let mut called = false;
+    assert!(
+        activate_at(root.path(), uid(), || {
+            called = true;
+            vec![]
+        })
+        .is_err()
+    );
+    assert!(
+        !called,
+        "masked module configuration reached privileged activation"
+    );
+}
+
+#[test]
+fn native_upgrade_advances_only_an_exact_known_portable_revision() {
+    let root = root();
+    put(
+        root.path(),
+        "etc/udev/rules.d/60-logilux.rules",
+        PREVIOUS_RULES,
+    );
+    put(root.path(), "usr/lib/udev/rules.d/60-logilux.rules", RULES);
+    put(root.path(), "usr/lib/modules-load.d/logilux.conf", MODULES);
+    assert!(!status_at(root.path(), uid()).policy_installed);
+    let report = activate_at(root.path(), uid(), Vec::new).unwrap();
+    assert!(report.status.installed());
+    assert_eq!(
+        fs::read_to_string(root.path().join("etc/udev/rules.d/60-logilux.rules")).unwrap(),
+        RULES
     );
 }

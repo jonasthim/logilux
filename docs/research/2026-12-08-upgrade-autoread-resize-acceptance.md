@@ -108,3 +108,44 @@ and inherited NO_CLEANUP. An ordinary-user disposable Arch container verifies
 parent exit, separate daemon executable cache, second client, explicit Stop and
 owned directory removal. Published Ubuntu-baseline artifact acceptance remains.
 See the [installer acceptance](2026-12-08-device-access-acceptance.md).
+
+## Review fix pass
+
+An in-flight getter now drains queued topology before delivery, invalidates the
+observations and rejects the pre-change result. Conservative rejection can add
+one retry for a simultaneous unrelated interface change. An all-timeout HID++
+scan is an error; a responding receiver with no children still retires old units.
+Ordinary client connect/write/read share an absolute eight-second deadline,
+including a full Unix listen backlog and partial response chunks.
+
+A proven owning logilux.service retains the handoff through a private marker.
+The upgrader waits for the old PID to leave, uses idempotent Start, preserves
+Enable state, and verifies the replacement package/IPC handshake. It never uses
+manager Restart to stop a concurrent replacement. A different installed binary
+is refused before shutdown; cross-install AppImage/source takeover is not
+transparent. Backend/handshake regressions pass; actual enabled-manager upgrade
+acceptance is required in the disposable hosted CI user before publication.
+
+The reviewed source freeze passes381 Rust/269 headless tests and strict Clippy/
+formatting. The15-command automatic-read flow passes X11 and Wayland; the
+seven-command explicit upgrade flow passes X11. The41-command recovery flow
+passes both backends with the actual isolated clipboard checks intact. All
+fixtures report completion, no physical writes and cleaned private state.
+
+The local AppImage lifetime check once observed the executable gone while the
+owned extraction directory still existed. Its wait condition watched a file
+inside a recursively deleted tree rather than the cache root it asserted.
+Diagnostic repetitions did not reproduce a persistent cache. The test now waits
+for that full root to disappear within the same five-second budget, preserving
+the complete-cleanup assertion. This does not change daemon code or claim
+SIGKILL cache cleanup.
+
+Review rulings retained for1.0: background getter requests still contribute to
+the global pending count and can temporarily disable Save/Discard; activation
+still triggers the misc subsystem more broadly than uinput alone. Documentation
+and CLI-help corrections were included under the contributor requirement to
+document shipped behavior in the same change. Physical active-seat/macro/device
+and host-compositor acceptance remains separate; published artifacts and distro
+installation/removal remain mandatory. EQ, preview and complete vendor behavior
+are still unfinished in the standing1.0 goal. None of these synthetic checks
+establishes vendor equivalence.

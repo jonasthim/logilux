@@ -81,3 +81,12 @@ done
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
 '
+# Successful administrator path uses an inert authenticator only in this fresh
+# container; no setuid fixture is installed on the runner or in release packages.
+"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" ubuntu:24.04 bash -exc '
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y --no-install-recommends python3 util-linux libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxcb1 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1 libudev1
+  useradd -m qa
+  python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec
+'
