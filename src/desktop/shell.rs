@@ -32,10 +32,10 @@ impl App {
             delete_macro: None,
             dialog_focus: None,
             state_dir: state,
-            live_headset: None,
-            live_camera: None,
             audio_selection: String::new(),
             audio_volume: 0,
+            playback_ui: Default::default(),
+            headphone_mode: Default::default(),
             microphone_selection: String::new(),
             presets_voice: true,
             voice_panel: VoicePanel::Equalizer,
@@ -47,6 +47,7 @@ impl App {
             preferences,
             last_device: None,
             pending_apply: Default::default(),
+            last_apply: Default::default(),
             voice_saved_while_live: false,
             mic_start_pending: false,
             notice_since: None,
@@ -125,16 +126,29 @@ impl App {
                 .or_else(|| self.last_device.as_ref().filter(|d| &d.id == id).cloned())
         })
     }
-    pub(super) fn open_device(&mut self, id: String, section: Section) {
+    pub(super) fn open_device(&mut self, id: String, mut section: Section) {
         if let Some(d) = self.editor.snapshot.devices.iter().find(|d| d.id == id) {
             self.last_device = Some(d.clone());
+            if matches!(section, Section::Headphones | Section::SoftwareEq)
+                && !playback::playback_owner(&d.kind)
+            {
+                section = if d.kind == "MICROPHONE" {
+                    Section::Microphone
+                } else {
+                    Section::Overview
+                };
+                self.notice = Some(("Playback EQ requires a headset or speaker.".into(), true));
+            }
         }
         self.editor.selected_device = Some(id);
         self.page = Page::Device;
+        if matches!(section, Section::Headphones | Section::SoftwareEq) {
+            self.headphone_mode = headphones::Mode::Playback;
+        }
         self.tab = match section {
             Section::Overview => DeviceTab::Overview,
             Section::Headphones => DeviceTab::Acoustics,
-            Section::SoftwareEq => DeviceTab::SoftwareEq,
+            Section::SoftwareEq => DeviceTab::Acoustics,
             Section::Microphone => DeviceTab::Microphone,
             Section::Sensitivity | Section::ReportRate => DeviceTab::Sensitivity,
             Section::Assignments => DeviceTab::Assignments,
@@ -235,6 +249,9 @@ impl App {
                             .fit_to_exact_size(egui::vec2(22., 22.)),
                         );
                         ui.label(title("Logilux", 13.));
+                        if self.pending > 0 {
+                            ui.spinner();
+                        }
                     },
                 );
                 let profiles = self.editor.snapshot.profiles.clone();
@@ -244,10 +261,15 @@ impl App {
                     .as_ref()
                     .map(|p| p.name.clone())
                     .unwrap_or_else(|| "Choose profile".into());
+                let profile_width = if width < 1100. && self.playback_stop_visible() {
+                    140.
+                } else {
+                    210.
+                };
                 ui.scope_builder(
                     egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
-                        egui::pos2(rect.center().x - 105., rect.top() + 6.),
-                        egui::vec2(210., 36.),
+                        egui::pos2(rect.center().x - profile_width / 2., rect.top() + 6.),
+                        egui::vec2(profile_width, 36.),
                     )),
                     |ui| {
                         let (_, choice) = widgets::profile_picker(
@@ -285,7 +307,13 @@ impl App {
                         }
                     },
                 );
-                let region_width = if width >= 1100. { 330. } else { 220. };
+                let region_width = if width >= 1100. {
+                    390.
+                } else if self.playback_stop_visible() {
+                    260.
+                } else {
+                    220.
+                };
                 ui.scope_builder(
                     egui::UiBuilder::new()
                         .max_rect(egui::Rect::from_min_size(
@@ -305,7 +333,7 @@ impl App {
                             self.palette_query.clear();
                             self.palette_index = 0;
                         }
-                        if width >= 1100. {
+                        if width >= 1100. && !self.playback_stop_visible() {
                             ui.label(RichText::new("Service").small().color(MUTED));
                         }
                         let (dot, response) =
@@ -335,8 +363,19 @@ impl App {
                         {
                             self.stop_voice();
                         }
-                        if self.pending > 0 {
-                            ui.spinner();
+                        if self.playback_stop_visible()
+                            && ui
+                                .add_enabled(
+                                    !self
+                                        .playback_ui
+                                        .pending
+                                        .as_ref()
+                                        .is_some_and(playback::Pending::stopping),
+                                    egui::Button::new(RichText::new("Stop EQ").color(ACCENT)),
+                                )
+                                .clicked()
+                        {
+                            self.stop_playback_eq();
                         }
                     },
                 );
@@ -462,10 +501,9 @@ impl App {
                         Section::Lighting => DeviceTab::Lighting,
                         Section::Image => DeviceTab::Image,
                         Section::Identity => DeviceTab::Identity,
-                        Section::SoftwareEq => DeviceTab::SoftwareEq,
+                        Section::SoftwareEq => DeviceTab::Acoustics,
                     };
-                    let chosen = self.tab == tab
-                        || (self.tab == DeviceTab::SoftwareEq && tab == DeviceTab::Acoustics);
+                    let chosen = self.tab == tab;
                     let response = ui.add_sized(
                         [ui.available_width(), 36.],
                         egui::Button::new("")
@@ -612,7 +650,10 @@ impl App {
         if self.tab == DeviceTab::Microphone {
             return self.editor.dirty || self.microphone_restart_needed();
         }
-        if self.tab == DeviceTab::SoftwareEq || self.tab == DeviceTab::Assignments {
+        if self.playback_page() {
+            return true;
+        }
+        if self.tab == DeviceTab::Assignments {
             return self.editor.dirty;
         }
         self.editor.dirty
@@ -632,6 +673,7 @@ impl App {
         };
         let device = self.current_device();
         let microphone = self.page == Page::Device && self.tab == DeviceTab::Microphone;
+        let playback = self.playback_page();
         let pending = device
             .as_ref()
             .is_some_and(|d| self.pending_apply.contains(&(profile.id, d.id.clone())));
@@ -676,6 +718,8 @@ impl App {
                                         "{changes} unsaved change{}",
                                         if changes == 1 { "" } else { "s" }
                                     )
+                                } else if playback {
+                                    self.playback_summary()
                                 } else if microphone && self.voice_saved_while_live {
                                     "Saved · restart to hear changes".into()
                                 } else if microphone && self.microphone_restart_needed() {
@@ -724,7 +768,37 @@ impl App {
                                     {
                                         self.save();
                                     }
-                                    if self.page == Page::Profiles {
+                                    if playback {
+                                        let intent = self.playback_intent();
+                                        let reason =
+                                            intent.as_ref().err().cloned().unwrap_or_else(|| {
+                                                "Use the saved profile revision.".into()
+                                            });
+                                        if ui
+                                            .add_enabled(
+                                                intent.is_ok(),
+                                                widgets::primary(
+                                                    if self.editor.snapshot.playback.phase
+                                                        == "Running"
+                                                    {
+                                                        "Update EQ"
+                                                    } else {
+                                                        "Start EQ"
+                                                    },
+                                                ),
+                                            )
+                                            .on_hover_text(reason)
+                                            .clicked()
+                                        {
+                                            self.request_playback_eq();
+                                        }
+                                        if pending && device.as_ref().is_some_and(|d| d.usb_id == "046d:0af7")
+                                            && ui.add_enabled(!self.editor.dirty && self.pending == 0, egui::Button::new("Apply hardware")).on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.").clicked()
+                                            && let Some(device) = &device
+                                        {
+                                            self.send(Request::ApplyDevice {device_id:device.id.clone(),profile_id:profile.id});
+                                        }
+                                    } else if self.page == Page::Profiles {
                                         if ui
                                             .add_enabled(
                                                 !self.editor.dirty
@@ -737,16 +811,14 @@ impl App {
                                             self.send(Request::SelectProfile { id: profile.id });
                                         }
                                     } else if !microphone {
-                                        let adapter = device.as_ref().is_some_and(|d| {
-                                            presentation::device_support(
-                                                d,
-                                                &self.readings,
-                                                &self.editor.snapshot,
-                                            ) != Support::Recognised
-                                        }) && !matches!(
-                                            self.tab,
-                                            DeviceTab::Assignments | DeviceTab::SoftwareEq
-                                        );
+                                        let adapter =
+                                            device.as_ref().is_some_and(|d| {
+                                                presentation::device_support(
+                                                    d,
+                                                    &self.readings,
+                                                    &self.editor.snapshot,
+                                                ) != Support::Recognised
+                                            }) && !matches!(self.tab, DeviceTab::Assignments);
                                         let allowed = device.as_ref().is_some_and(|d| {
                                             self.editor
                                                 .snapshot
@@ -923,6 +995,7 @@ mod tests {
         let (mut a, _, events, _t) = app();
         a.page = Page::Device;
         a.tab = DeviceTab::Acoustics;
+        a.headphone_mode = headphones::Mode::Onboard;
         let id = a.editor.draft.as_ref().unwrap().id;
         let pair = (id, "headset".into());
         assert!(!a.device_dock_visible());

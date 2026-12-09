@@ -143,24 +143,43 @@ unavailable, and version recovery never replays a failed settings write.
 
 These images use private fake inventory, not user devices or profiles. The current
 IPC9 fixture starts as a published0.8.4/IPC8 peer and verifies the explicit
-restart on private X11 and Weston Wayland. Typed playback acknowledgements update
-only the status cache; Headphones integration remains the next development step.
+restart on private X11 and Weston Wayland.
 
-The development Software equalizer page now allows vertical dragging of its ten
-fixed-frequency handles in0.1dB steps, focused Up/Down edits and numeric entry.
-These are draft edits until Save; they do not start or update audio. The graph
-shows band gain guides, not a measured frequency response. Numeric fields wrap
-into a second row at940px, keeping all ten available. Stable IDs preserve a drag
-or text edit when the dirty-draft footer appears. Integrated Headphones modes,
-inline presets and Start/Update/Stop are still pending.
+## Headphones (0.9 candidate)
 
-![Synthetic playback draft at1280px](images/v0.9.0/playback-draft-wide.png)
+Headphones opens Playback EQ beside Onboard EQ. The former Software equalizer
+destination opens this same mode. Original presets appear inline and in Presets;
+microphone-only devices keep their microphone workflow. Speakers do not receive
+headset-only inspector controls. The graph shows fixed-frequency gain guides,
+with vertical0.1dB dragging, focused Up/Down edits and numeric entry.
 
-![Synthetic playback draft at940px](images/v0.9.0/playback-draft-small.png)
+Save, Start and Update are separate actions. Output selection is explicit and
+excludes Logilux playback exports. The running profile/revision remains visible
+through draft edits; acknowledgements must match the frozen saved owner/revision
+and gains. Late startup replies cannot clear a pending Stop. The header offers
+Stop EQ across navigation, failures and pending startup; both microphone and EQ
+Stop controls fit at940px. The profile chooser narrows and busy feedback stays
+beside the logo to preserve their space.
 
-Both screenshots use synthetic profiles and private native sessions. The
-[editor acceptance](research/2026-12-09-playback-editor-acceptance.md) records exact
-saved-value and mutation checks.
+The sticky footer keeps Save and Start/Update available while the body scrolls.
+Ten numeric controls fit one row at1280px and two rows below the graph at940px.
+Onboard and sidetone/sleep badges remain explicitly read proof. Last hardware
+attempt is historical feedback; it does not prove the current revision applied.
+The Onboard graph explicitly labels saved profile gains and offers Use current
+gains to copy the last device read.
+
+![Synthetic running Headphones at1280px](images/v0.9.0/headphones-wide.png)
+
+![Synthetic running Headphones at940px](images/v0.9.0/headphones-small.png)
+
+![Synthetic Stop during startup](images/v0.9.0/headphones-pending-stop.png)
+
+[Saved revision awaiting Update](images/v0.9.0/headphones-update-ready.png) ·
+[Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
+
+These use private fake inventory and IPC. The
+[Headphones acceptance](research/2026-12-09-headphones-ui-acceptance.md) records
+exact saved values, explicit request counts and the separate audio evidence.
 
 ## Automatic controls (0.8.4)
 

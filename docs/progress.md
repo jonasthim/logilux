@@ -1,3 +1,22 @@
+## Headphones processing controls connected
+
+Headphones now defaults to Playback EQ beside Onboard EQ. Inline and global
+presets share the original three curves; microphone-only owners are excluded.
+Output selection is explicit. Start/Update freeze saved owner/revision/gains and
+wait for matching acknowledgements; Stop remains available across navigation,
+dirty drafts and startup. Failed/mismatched replies preserve the prior status and
+draft, and a successful retry replaces its error notice. Hardware Apply history
+is retained separately without claiming current-revision proof. Unused duplicate
+read caches were removed; canonical readings remain authoritative.
+
+Eight new App/layout tests pass after RED. Both85-command X11/Wayland flows pass
+with seven saves, four Start attempts, seven Update attempts and four Stop
+attempts, including injected failures and Stop during pending Start. Both10-command
+mode flows send no mutations. Full441 tests and strict Clippy/fmt pass. Updated
+screenshots and KDE/backend guidance accompany the change. Integrated review,
+packaging and release acceptance remain Task5; physical/vendor equivalence stays
+open. See [Headphones evidence](research/2026-12-09-headphones-ui-acceptance.md).
+
 ## Playback EQ graph edits verified
 
 The development Software equalizer page now has draggable fixed-frequency bands,

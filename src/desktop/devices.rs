@@ -424,7 +424,6 @@ self.page=Page::Catalogue;
             DeviceTab::Sensitivity => self.sensitivity(ui, &device, settings, &mut changed),
             DeviceTab::Lighting => self.lighting(ui, &device, settings, &mut changed),
             DeviceTab::Assignments => self.assignments(ui, &mut profile, &mut changed),
-            DeviceTab::SoftwareEq => self.software_eq(ui, settings, &mut changed),
             DeviceTab::Overview | DeviceTab::Identity | DeviceTab::Image => {}
         }
         if changed {

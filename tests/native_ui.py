@@ -57,7 +57,8 @@ def serve():
     req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
-     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: permission denied reading this device'}}}).encode()+b'\n');continue
+     message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
+     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':message}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
     elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':(8 if service_build=='0.8.4' else protocol_version),'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False,'playback_active':snapshot.get('playback',{}).get('phase','') in ('Running','Stopping')}}
     elif op=='Shutdown' and os.environ.get('QA_MODE')=='service_upgrade':
@@ -89,6 +90,20 @@ def serve():
      expected_imports.pop(0);snapshot['profiles'].append(imported);result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):snapshot['voice'].update(phase='Processing',input=req['request']['data']['source'],output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
+    elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
+     data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])
+     owner={'profile_id':saved['id'],'device_id':data['device_id'],'revision':saved['revision']}
+     gains=saved['devices'].get(data['device_id'],{}).get('eq',[0.]*10)
+     if op=='StartPlaybackEq':
+      assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
+      assert any(sink['name']==data['sink'] and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
+      snapshot['playback'].update(output='logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31})
+     else:
+      current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
+     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),error=None)
+     result={'Playback':snapshot['playback']}
+    elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except Exception as e:errors.append(str(e))
@@ -213,6 +228,16 @@ try:
    assert snapshot['profiles'][0]['devices']['qa-camera']==expected
    expected['eq']=command['gains']
    assert actual==expected,actual
+   continue
+  if action=='assert_playback':
+   active=snapshot['playback'];assert active['phase']==command['phase'],active
+   if 'revision' in command:assert active['owner']['revision']==command['revision'],active
+   if 'gains' in command:assert active['gains']==command['gains'],active
+   if 'voice_phase' in command:assert snapshot['voice']['phase']==command['voice_phase'],snapshot['voice']
+   for expected in command.get('requests',[]):
+    actual=[r for r in request_details if r['op']==expected['op']]
+    assert len(actual)==expected['count'],(expected,actual)
+    if 'revisions' in expected:assert [r['data']['expected_revision'] for r in actual]==expected['revisions'],actual
    continue
   if action=='assert_clipboard_profile':
    data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False

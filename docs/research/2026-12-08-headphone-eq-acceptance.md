@@ -6,9 +6,9 @@ The Rust playback backend now has continuous PCM transfer, explicit lifecycle,
 revision tracking and cancellation-safe updates. Six native private-server cases
 measure actual processed output and exercise failure/crash recovery. The service
 now checks exact saved revisions and has its own [socket/native acceptance](2026-12-09-playback-service-acceptance.md).
-Headphones integration remains pending. The development software EQ page now has
-a draggable draft graph with [native editor acceptance](2026-12-09-playback-editor-acceptance.md),
-but it cannot yet start or update processing. The published0.8.4 UI remains saved-only.
+Headphones now connects saved-revision Start/Update/Stop, shared presets and the
+draggable editor, with [native UI acceptance](2026-12-09-headphones-ui-acceptance.md).
+The published0.8.4 UI remains saved-only until the candidate passes delivery gates.
 This record does not establish physical output acceptance, repaired onboard EQ or
 complete vendor equivalence.
 

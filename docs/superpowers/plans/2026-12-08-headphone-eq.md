@@ -64,11 +64,11 @@ Interfaces: Snapshot.playback; StartPlaybackEq{sink,profile_id,device_id,expecte
 
 Files: src/desktop/headphones.rs, graphs.rs, shell.rs, presentation.rs, settings.rs, mod.rs and focused new playback UI helper/tests. Centralize the existing three software EQ presets for both entry points.
 
-- [ ] Add failing App/native interactions for draggable fixed-frequency handles at1280/940, exact preset persistence, dirty/saved/running revision separation, output selection, Start/Update/Stop and failure/retry. All automation stays on private Xvfb/Weston/fake IPC.
-- [ ] Put playback EQ inside Headphones with inline Flat/Bass lift/Voice clarity and numeric controls. Existing SoftwareEq entry points for headsets open this mode; prevent applying playback presets to microphone-only owners. Keep compatible audio-owner routing sensible.
-- [ ] Add saved-revision controls, active header Stop, status/error and output-selection instructions. Existing hardware Apply proof must be labelled as read proof; persistent last hardware Apply details are a small separate display, not a claim that the current draft/revision was applied. Do not retry physical setters.
-- [ ] Document KDE virtual-device visibility and app backend enumeration. Remove unused duplicate live_camera/live_headset caches if still unreferenced; no implementation-mirroring tests for that cleanup.
-- [ ] Pass X11/Wayland native flows, meaningful profile/RPC assertions, refresh synthetic screenshots and docs, commit.
+- [x] Add failing App/native interactions for draggable fixed-frequency handles at1280/940, exact preset persistence, dirty/saved/running revision separation, output selection, Start/Update/Stop and failure/retry. All automation stays on private Xvfb/Weston/fake IPC.
+- [x] Put playback EQ inside Headphones with inline Flat/Bass lift/Voice clarity and numeric controls. Existing SoftwareEq entry points for headsets open this mode; prevent applying playback presets to microphone-only owners. Keep compatible audio-owner routing sensible.
+- [x] Add saved-revision controls, active header Stop, status/error and output-selection instructions. Existing hardware Apply proof must be labelled as read proof; persistent last hardware Apply details are a small separate display, not a claim that the current draft/revision was applied. Do not retry physical setters.
+- [x] Document KDE virtual-device visibility and app backend enumeration. Remove unused duplicate live_camera/live_headset caches if still unreferenced; no implementation-mirroring tests for that cleanup.
+- [x] Pass X11/Wayland native flows, meaningful profile/RPC assertions, refresh synthetic screenshots and docs, commit.
 
 ## Task 5: Integrated delivery
 

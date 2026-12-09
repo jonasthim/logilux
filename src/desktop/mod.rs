@@ -14,6 +14,7 @@ mod macro_save;
 mod macros;
 mod overview;
 mod palette;
+mod playback;
 mod presentation;
 mod profile_copy;
 mod profile_recovery;
@@ -57,7 +58,6 @@ enum DeviceTab {
     Assignments,
     Lighting,
     Identity,
-    SoftwareEq,
     Image,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,10 +90,10 @@ struct App {
     delete_macro: Option<uuid::Uuid>,
     dialog_focus: Option<uuid::Uuid>,
     state_dir: PathBuf,
-    live_headset: Option<(String, crate::devices::centurion::HeadsetState)>,
-    live_camera: Option<(String, Vec<crate::camera::CameraControl>)>,
     audio_selection: String,
     audio_volume: u8,
+    playback_ui: playback::State,
+    headphone_mode: headphones::Mode,
     microphone_selection: String,
     presets_voice: bool,
     voice_panel: VoicePanel,
@@ -105,6 +105,7 @@ struct App {
     preferences: presentation::Preferences,
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
+    last_apply: std::collections::BTreeMap<(uuid::Uuid, String), crate::devices::ApplyReport>,
     voice_saved_while_live: bool,
     mic_start_pending: bool,
     notice_since: Option<std::time::Instant>,
@@ -222,6 +223,7 @@ impl App {
             }
             match result {
                 Err(error) => {
+                    self.playback_failed(request.as_ref(), &error.message);
                     if let Some(ticket) = &automatic {
                         self.automatic
                             .complete(ticket, false, std::time::Instant::now());
@@ -248,6 +250,11 @@ impl App {
                     }
                 }
                 Ok(response) => {
+                    if self.playback_reply(request.as_ref(), &response) {
+                        self.connected = true;
+                        self.upgrade = None;
+                        continue;
+                    }
                     if matches!(
                         request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
@@ -346,8 +353,12 @@ impl App {
                     }
                     match response {
                         Response::ServiceInfo(_) => {}
-                        Response::Playback(status) => {
-                            self.editor.snapshot.playback = status;
+                        Response::Playback(_) => {
+                            self.notice = Some((
+                                "Unexpected playback status reply. Refresh the service status."
+                                    .into(),
+                                true,
+                            ));
                         }
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
@@ -446,6 +457,14 @@ impl App {
                             self.json_open = true;
                         }
                         Response::Applied(report) => {
+                            if let Some(Request::ApplyDevice {
+                                profile_id,
+                                device_id,
+                            }) = &request
+                            {
+                                self.last_apply
+                                    .insert((*profile_id, device_id.clone()), report.clone());
+                            }
                             if report.errors.is_empty()
                                 && !report.applied.is_empty()
                                 && let Some(Request::ApplyDevice {
@@ -472,18 +491,13 @@ impl App {
                             }
                             self.send(Request::Snapshot);
                         }
-                        Response::HeadsetState { device_id, state } => {
-                            self.live_headset = Some((device_id, state));
+                        Response::HeadsetState { .. } => {
                             if automatic.is_none() {
                                 self.notice = Some(("Live headset settings read".into(), false));
                             }
                             self.send(Request::Snapshot);
                         }
-                        Response::CameraControls {
-                            device_id,
-                            controls,
-                        } => {
-                            self.live_camera = Some((device_id, controls));
+                        Response::CameraControls { .. } => {
                             if automatic.is_none() {
                                 self.notice = Some(("Camera controls read".into(), false));
                             }

@@ -74,19 +74,24 @@ Release packaging and publishing are described in [the release guide](docs/relea
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
 
-For the playback draft graph, build the desktop binary and run the checked-in
+For Headphones, build the desktop binary and run the checked-in
 scenario after installing those QA tools:
 
 ```sh
 cargo build --locked --all-features
 LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/playback-graph-x11" python3 tests/native_ui.py < tests/playback_graph_ui.jsonl
 LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-graph-wayland" python3 tests/native_ui.py < tests/playback_graph_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/playback-modes-x11" python3 tests/native_ui.py < tests/playback_modes_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-modes-wayland" python3 tests/native_ui.py < tests/playback_modes_ui.jsonl
 ```
 
 Wayland additionally requires Weston and wl-clipboard. Set
 `LOGILUX_WESTON_BINARY` when Weston is installed outside PATH. The scenario checks
-native drags, paced numeric typing, exact saved gains and absence of audio or
-hardware mutation. It does not exercise the unfinished processing controls.
+native drags, paced numeric typing, exact presets/saved gains, saved/running
+revisions, explicit Start/Update/Stop, failures/retries and Stop during startup.
+Its service is synthetic IPC; actual worker/service audio is tested separately
+with tests/private_audio.py. The mode scenario switches Playback/Onboard without
+mutations. Neither changes host audio or writes physical devices.
 
 For the native profile-switch interaction check, install the QA tools and run:
 

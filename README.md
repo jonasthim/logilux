@@ -4,9 +4,10 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux device view](docs/images/v0.8.4/home.png)
+![Logilux Headphones](docs/images/v0.9.0/headphones-wide.png)
 
-Native Logilux 0.8 interface shown with synthetic device fixture data.
+Development0.9 Headphones interface with synthetic fixture data. The latest
+published release is0.8.4; see Downloads below.
 
 ## Available now
 
@@ -16,19 +17,18 @@ Native Logilux 0.8 interface shown with synthetic device fixture data.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
+- Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls in the0.9 candidate.
 - StreamCam image controls using the actual V4L2 ranges and modes.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-Playback EQ is being connected to Headphones. Its backend and saved-revision
-service pass [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
-and [service checks](docs/research/2026-12-09-playback-service-acceptance.md).
-Start/Update controls are not yet available. The development Software equalizer
-page now supports dragging fixed-frequency band handles, Up/Down keyboard edits
-and numeric gain entry; these edit the profile draft until Save.
-Failed starts remain visible in service status; explicit Stop retries any
-unconfirmed export cleanup while preserving microphone processing.
+Headphones combines independent playback EQ and supported onboard hardware EQ.
+Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
+[private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
+and [saved-revision service](docs/research/2026-12-09-playback-service-acceptance.md)
+checks pass. Physical output acceptance and complete vendor DSP equivalence
+remain open.
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 
@@ -62,7 +62,7 @@ cargo build --release --locked --all-features
 
 The native egui window supports X11 and Wayland. Drag its edges or corners to
 resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
-The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live microphone processing requires PipeWire, `pw-cat` and its PulseAudio compatibility server. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
+The native egui window supports X11 and Wayland. Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live microphone and playback EQ processing require PipeWire, `pw-cat` and its PulseAudio compatibility server. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 Distribution packages, including the AUR recipe, install an optional
 `logilux.service` user unit. The GUI starts its own daemon when none is running,
@@ -135,11 +135,27 @@ Create a profile and open a device. Settings remain a draft until **Save profile
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 
+On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on a
+focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
+clarity**. Save the profile, choose an output, then press **Start EQ**. Select
+**Logilux Headphones** as the output in the application you want to process.
+Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
+the saved revision. The running profile/revision stays visible, and **Stop EQ**
+remains in the header across navigation and pending startup. Stop before choosing
+a different running owner or output. System defaults are not changed.
+
+**Onboard EQ** remains a separate mode for supported hardware. Read badges describe
+hardware reads; **Last hardware attempt** is historical feedback, not proof that
+the current draft or saved revision was applied. Playback presets are available
+for headsets/speakers; microphone-only devices retain their microphone workflow.
+
 On KDE Plasma, the volume panel can hide virtual devices: enable **Show virtual
-devices** in its **⋯** menu. **Logilux Microphone** must also be selected in the
-receiving application. An app using an ALSA-only device list may expose only a
-generic PulseAudio/PipeWire plugin; its backend must enumerate server sources to
-show the virtual microphone by name.
+devices** in its menu. This filtering and option are present in the
+[upstream volume applet](https://github.com/KDE/plasma-pa/blob/12b04d70bb7e2c3b156356bc7b4b3174f29adb08/applet/main.qml#L779).
+Select **Logilux Microphone** as an input or **Logilux Headphones** as an output
+in the receiving application. An app using a hardware-only ALSA device list may
+expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
+backend when available so it can enumerate server sources and sinks by name.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same

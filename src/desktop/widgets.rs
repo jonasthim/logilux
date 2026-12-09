@@ -156,13 +156,14 @@ pub(super) fn profile_picker(
     selected: Option<uuid::Uuid>,
 ) -> (egui::Response, Option<uuid::Uuid>) {
     let mut choice = None;
+    let width = ui.available_width().min(210.);
     let response = ui
         .allocate_ui_with_layout(
-            egui::vec2(210., 34.),
+            egui::vec2(width, 34.),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 egui::ComboBox::from_id_salt("header_profile")
-                    .width(210.)
+                    .width(width)
                     .truncate()
                     .selected_text(label)
                     .show_ui(ui, |ui| {
@@ -440,6 +441,32 @@ pub(super) fn meter(ui: &mut egui::Ui, peak: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn profile_picker_fits_the_header_when_both_audio_stop_controls_need_room() {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let profile = Profile::new(&"W".repeat(80)).unwrap();
+        let mut geometry = None;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(160., 36.),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    let bounds = ui.max_rect();
+                    let (picker, _) = profile_picker(
+                        ui,
+                        &profile.name,
+                        std::slice::from_ref(&profile),
+                        Some(profile.id),
+                    );
+                    geometry = Some((bounds, picker.rect));
+                },
+            );
+        });
+        output.textures_delta.clear();
+        let (bounds, picker) = geometry.unwrap();
+        assert!(bounds.contains_rect(picker), "{bounds:?} {picker:?}");
+    }
     #[test]
     fn long_profile_name_leaves_the_stop_action_inside_its_header_space() {
         let ctx = egui::Context::default();

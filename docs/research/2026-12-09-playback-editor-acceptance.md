@@ -1,9 +1,9 @@
 # Playback EQ draft editor acceptance
 
-This is a development increment on feature/headphone-eq. The existing Software
-equalizer page now edits the ten-band draft graph. Integration into Headphones,
-inline presets and saved-revision processing controls remain unfinished. The
-published0.8.4 release is unchanged.
+This records the earlier draft-editor increment on feature/headphone-eq. The
+subsequent [Headphones integration](2026-12-09-headphones-ui-acceptance.md) now
+connects inline presets and saved-revision processing controls, and supersedes
+this standalone layout and scenario. The published0.8.4 release is unchanged.
 
 ## Interaction
 
