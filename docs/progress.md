@@ -1,3 +1,21 @@
+## Native virtual microphone integrated; older idle and recovery failures fixed
+
+VoiceJob now connects native capture through Rust processing to an owned native
+source, retaining the same source helper/node/serial across Restart. Both helpers
+keep their creator lifetime and are reaped on Stop or daemon death. The worker
+checks source liveness even without fresh capture data. New jobs need no source
+module/FIFO or Pulse control query to remove their export.
+
+All 17 private application cases pass on current PipeWire and actual 0.3.48:
+playback6/service3/voice8, including frame progress without recorders, measured
+PCM, stable Restart, actual helper faults and exact legacy orphan recovery.
+Recovery confirms full arguments and disappearance before marker deletion;
+unknown/foreign exports remain intact. Full 500/headless 376, strict Clippy/fmt,
+packaging4/installer3 pass. Negative ownership/confirmation/liveness controls
+fail as intended and production files are restored. Final restored receipts,
+remaining installed-artifact/review/physical/vendor gates and scope are in
+[application acceptance](research/2026-12-09-native-voice-source-integration-acceptance.md).
+
 ## Native virtual source helper verified on both audio stacks
 
 The paired Rust helper now publishes an owned mono Logilux Microphone source.

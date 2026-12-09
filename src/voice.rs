@@ -1,24 +1,23 @@
 //! Explicitly started, independent Rust microphone processing over PipeWire.
+#[path = "voice/legacy.rs"]
+mod legacy;
 use crate::{
-    audio,
     dsp::{VoiceConfig, VoiceStream},
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    ffi::CString,
-    fs::{self, File, OpenOptions},
+    fs,
     io::{Read, Write},
     os::{
         fd::AsRawFd,
         unix::{
-            ffi::OsStrExt,
-            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+            fs::{FileTypeExt, MetadataExt},
             process::CommandExt,
         },
     },
     path::{Path, PathBuf},
-    process::{Child, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -38,10 +37,6 @@ pub struct VoiceStatus {
     pub error: Option<String>,
 }
 
-struct Export {
-    path: PathBuf,
-    attempted: bool,
-}
 fn quote(value: &str) -> Result<String> {
     if value.chars().any(char::is_control) {
         return Err(Error::Protocol("Invalid audio path".into()));
@@ -61,50 +56,6 @@ fn inventory_until(deadline: Instant) -> Result<Vec<serde_json::Value>> {
         &["--format=json", "list", "sources"],
         deadline,
     )?)?)
-}
-fn cleanup_path(
-    path: &Path,
-    inventory: impl FnOnce() -> Result<Vec<serde_json::Value>>,
-    mut unload: impl FnMut(u32) -> Result<()>,
-) -> Result<()> {
-    for source in inventory()? {
-        if source["name"]
-            .as_str()
-            .is_some_and(audio::is_processed_source)
-            && source
-                .pointer("/properties/device.string")
-                .and_then(|v| v.as_str())
-                == path.to_str()
-            && let Some(id) = source["owner_module"]
-                .as_u64()
-                .and_then(|n| u32::try_from(n).ok())
-        {
-            unload(id)?;
-        }
-    }
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
-    }
-}
-impl Export {
-    fn close(&mut self) -> Result<()> {
-        self.attempted = true;
-        let deadline = Instant::now() + Duration::from_millis(900);
-        cleanup_path(
-            &self.path,
-            || inventory_until(deadline),
-            |id| control(&["unload-module", &id.to_string()], deadline).map(|_| ()),
-        )
-    }
-}
-impl Drop for Export {
-    fn drop(&mut self) {
-        if !self.attempted {
-            let _ = self.close();
-        }
-    }
 }
 struct CaptureCreator {
     retire: mpsc::Sender<()>,
@@ -206,9 +157,7 @@ struct CaptureStream {
 impl CaptureStream {
     fn ensure_live(&mut self) -> Result<()> {
         if self.capture.stopped || crate::playback::process::exited(self.capture.child.id())? {
-            return Err(Error::Unavailable(
-                "Replacement microphone capture has ended".into(),
-            ));
+            return Err(Error::Unavailable("Native audio helper has ended".into()));
         }
         let mut fd = libc::pollfd {
             fd: self.reader.as_raw_fd(),
@@ -221,7 +170,7 @@ impl CaptureStream {
         }
         if fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
             return Err(Error::Unavailable(
-                "Replacement microphone capture has disconnected".into(),
+                "Native audio helper has disconnected".into(),
             ));
         }
         Ok(())
@@ -287,6 +236,9 @@ impl CaptureStream {
         let mut command = Command::new(helper);
         command.args(["capture", &serde_json::json!({"target":input,"name":format!("logilux_capture_{}",uuid::Uuid::new_v4().simple())}).to_string()])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        Self::from_command(command, deadline)
+    }
+    fn from_command(command: Command, deadline: Instant) -> Result<Self> {
         let mut capture = Capture::spawn(command, deadline)?;
         let reader = capture.child.stdout.take().expect("piped capture");
         let errors = capture.child.stderr.take().expect("piped errors");
@@ -334,7 +286,7 @@ impl CaptureStream {
             match self.reader.read(&mut bytes[used..]) {
                 Ok(0) => {
                     return Err(Error::Unavailable(
-                        "Native capture helper ended before readiness".into(),
+                        "Native audio helper ended before readiness".into(),
                     ));
                 }
                 Ok(n) => used += n,
@@ -349,10 +301,41 @@ impl CaptureStream {
                 Err(error) => return Err(error.into()),
             }
             if !expected.starts_with(&bytes[..used]) {
-                return Err(Error::Protocol("Native capture helper version/protocol does not match; reinstall the app and helper together".into()));
+                return Err(Error::Protocol("Native audio helper version/protocol does not match; reinstall the app and helper together".into()));
             }
         }
         self.ensure_live()
+    }
+}
+
+struct SourceStream {
+    stream: CaptureStream,
+    writer: ChildStdin,
+}
+impl SourceStream {
+    fn start(name: &str, helper: &Path, deadline: Instant) -> Result<Self> {
+        let mut command = Command::new(helper);
+        command
+            .args(["source", &serde_json::json!({"name":name}).to_string()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut stream = CaptureStream::from_command(command, deadline)?;
+        let writer = stream
+            .capture
+            .child
+            .stdin
+            .take()
+            .expect("piped source input");
+        let flags = unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_GETFL) };
+        if flags < 0
+            || unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) }
+                < 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        stream.ensure_live()?;
+        Ok(Self { stream, writer })
     }
 }
 
@@ -412,11 +395,7 @@ fn recover_orphans_until(state: &Path, deadline: Instant) -> Result<()> {
         return Ok(());
     }
     for path in paths {
-        cleanup_path(
-            &path,
-            || inventory_until(deadline),
-            |id| control(&["unload-module", &id.to_string()], deadline).map(|_| ()),
-        )?;
+        legacy::cleanup(&path, deadline)?;
     }
 
     Ok(())
@@ -468,43 +447,7 @@ impl VoiceJob {
         recover_orphans_until(&state, setup_end)?;
         let unique = uuid::Uuid::new_v4().simple().to_string();
         let output = format!("logilux_microphone_{unique}");
-        let path = state.join(format!("microphone-{unique}.fifo"));
-        let cpath = CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| Error::Protocol("Invalid FIFO path".into()))?;
-        // SAFETY: CString is NUL terminated; unique path belongs to a private directory.
-        if unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) } != 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        let export = Export {
-            path,
-            attempted: false,
-        };
-        let mut fifo = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOFOLLOW)
-            .open(&export.path)?;
-        if !fifo.metadata()?.file_type().is_fifo() {
-            return Err(Error::Protocol("Audio path is not a FIFO".into()));
-        }
-        let loaded = control(
-            &[
-                "load-module",
-                "module-pipe-source",
-                &format!("file={}", quote(&export.path.to_string_lossy())?),
-                &format!("source_name={output}"),
-                "format=float32le",
-                "rate=48000",
-                "channels=1",
-                "channel_map=mono",
-                "source_properties=\"device.description='Logilux Microphone' priority.session=0 node.virtual=true node.always-process=true\"",
-            ],
-            setup_end,
-        )?;
-        let _: u32 = std::str::from_utf8(&loaded)
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .ok_or_else(|| Error::Protocol("Audio server returned an invalid module ID".into()))?;
+        let mut export = SourceStream::start(&output, helper, setup_end)?;
         let mut capture = CaptureStream::start(&input, helper, setup_end)?;
         let status = Arc::new(Mutex::new(VoiceStatus {
             phase: "Waiting for audio".into(),
@@ -517,12 +460,11 @@ impl VoiceJob {
         let (updates, commands) = mpsc::sync_channel::<Replacement>(1);
         let (shared, stop, wake) = (status.clone(), cancel.clone(), interrupt.clone());
         let worker = std::thread::spawn(move || {
-            let mut export = export;
             let mut processor = processor;
             let result = loop {
                 let result = pump(
                     &mut capture.reader,
-                    &mut fifo,
+                    &mut export,
                     &mut processor,
                     &wake,
                     &stop,
@@ -537,8 +479,13 @@ impl VoiceJob {
                 wake.store(false, Ordering::Release);
                 replace_capture(&mut capture, &mut processor, &shared, replacement);
             };
-            let details = capture.finish();
-            let result = result.and(export.close());
+            let capture_details = capture.finish();
+            let source_details = export.stream.finish();
+            let details = [capture_details, source_details]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("; ");
             if let Ok(mut state) = shared.lock() {
                 match result {
                     Ok(()) => state.phase = "Stopped".into(),
@@ -639,8 +586,19 @@ fn ready(
     stop: &AtomicBool,
     deadline: Instant,
 ) -> Result<bool> {
+    ready_with_check(file, events, cancel, stop, deadline, || Ok(()))
+}
+fn ready_with_check(
+    file: &impl AsRawFd,
+    events: i16,
+    cancel: &AtomicBool,
+    stop: &AtomicBool,
+    deadline: Instant,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<bool> {
     // Restart can clear its interrupt; permanent Stop must remain observable.
     while !cancel.load(Ordering::Acquire) && !stop.load(Ordering::Acquire) {
+        check()?;
         if Instant::now() >= deadline {
             return Err(Error::Timeout);
         }
@@ -669,7 +627,7 @@ fn ready(
 }
 fn pump(
     reader: &mut impl ReadFd,
-    fifo: &mut File,
+    output: &mut SourceStream,
     processor: &mut VoiceStream,
     cancel: &AtomicBool,
     stop: &AtomicBool,
@@ -677,12 +635,13 @@ fn pump(
 ) -> Result<()> {
     let mut pending = Vec::new();
     let mut block = [0u8; 1024];
-    while ready(
+    while ready_with_check(
         reader,
         libc::POLLIN,
         cancel,
         stop,
         Instant::now() + Duration::from_secs(5),
+        || output.stream.ensure_live(),
     )? {
         let count = match reader.read(&mut block) {
             Ok(0) => return Err(Error::Unavailable("Microphone stream ended".into())),
@@ -707,10 +666,17 @@ fn pump(
         let mut written = 0;
         let deadline = Instant::now() + Duration::from_secs(1);
         while written < processed.len() {
-            if !ready(fifo, libc::POLLOUT, cancel, stop, deadline)? {
+            if !ready_with_check(
+                &output.writer,
+                libc::POLLOUT,
+                cancel,
+                stop,
+                deadline,
+                || output.stream.ensure_live(),
+            )? {
                 return Ok(());
             }
-            match fifo.write(&processed[written..]) {
+            match output.writer.write(&processed[written..]) {
                 Ok(0) => {
                     return Err(Error::Unavailable(
                         "Virtual microphone stopped accepting audio".into(),
@@ -1130,80 +1096,5 @@ mod tests {
             assert!(!Path::new(&format!("/proc/{old_pid}")).exists());
             assert!(!Path::new(&format!("/proc/{new_pid}")).exists());
         }
-    }
-    #[test]
-    fn failed_inventory_or_unload_preserves_cleanup_marker_for_retry() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("marker.fifo");
-        fs::write(&path, []).unwrap();
-        assert!(cleanup_path(&path, || Err(Error::Timeout), |_| Ok(())).is_err());
-        assert!(path.exists());
-        let owned = serde_json::json!({"name":"logilux_microphone_test","owner_module":42,"properties":{"device.string":path}});
-        assert!(cleanup_path(&path, || Ok(vec![owned.clone()]), |_| Err(Error::Timeout)).is_err());
-        assert!(path.exists());
-        let mut unloaded = None;
-        cleanup_path(
-            &path,
-            || Ok(vec![owned]),
-            |id| {
-                unloaded = Some(id);
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(unloaded, Some(42));
-        assert!(!path.exists());
-    }
-    #[test]
-    fn ambiguous_load_cleanup_uses_exact_path_and_leaves_other_exports() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("marker.fifo");
-        fs::write(&path, []).unwrap();
-        let own = serde_json::json!({"name":"logilux_microphone_own","owner_module":5,"properties":{"device.string":path}});
-        let other = serde_json::json!({"name":"logilux_microphone_other","owner_module":6,"properties":{"device.string":"/unrelated/path"}});
-        let mut removed = vec![];
-        cleanup_path(
-            &path,
-            || Ok(vec![own, other]),
-            |id| {
-                removed.push(id);
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(removed, vec![5]);
-        assert!(!path.exists());
-    }
-    #[test]
-    fn prototype_export_recovery_is_path_scoped_and_keeps_failed_marker() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("marker.fifo");
-        fs::write(&path, []).unwrap();
-        let own = serde_json::json!({"name":"ghub_linux_microphone_own","owner_module":5,"properties":{"device.string":path}});
-        let other = serde_json::json!({"name":"ghub_linux_microphone_other","owner_module":6,"properties":{"device.string":"/another/state/marker.fifo"}});
-        assert!(
-            cleanup_path(
-                &path,
-                || Ok(vec![own.clone(), other.clone()]),
-                |_| Err(Error::Timeout)
-            )
-            .is_err()
-        );
-        assert!(
-            path.exists(),
-            "failed old export recovery discarded its retry marker"
-        );
-        let mut removed = vec![];
-        cleanup_path(
-            &path,
-            || Ok(vec![own, other]),
-            |id| {
-                removed.push(id);
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(removed, vec![5]);
-        assert!(!path.exists());
     }
 }

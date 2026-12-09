@@ -48,16 +48,17 @@ cargo test --locked --no-default-features --test playback_links --test playback_
 ```
 
 The [capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
-has independent incoming-link and bounded PCM checks. Its mono/stereo sources
-and monitor tests use private generated tones only. VoiceJob now uses that helper;
-[application acceptance](docs/research/2026-12-09-native-voice-integration-acceptance.md)
-retains the older virtual-export failure. Helper success alone is not complete
-audio-stack acceptance.
+checks incoming ownership and bounded mono PCM. The
+[native source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
+adds independent producer admission and a bounded current-audio queue. VoiceJob
+now uses both helpers; [application acceptance](docs/research/2026-12-09-native-voice-source-integration-acceptance.md)
+covers both audio stacks, stable Restart, helper failures and exact legacy
+recovery. Pure components can also be checked with:
 
-The [native source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
-adds independent producer admission and a bounded current-audio queue. Its
-standalone acceptance does not yet replace VoiceJob's legacy export. Pure source
-checks run with `cargo test --locked --no-default-features --lib source::tests`.
+```sh
+cargo test --locked --no-default-features --lib source::tests
+cargo test --locked --no-default-features --lib voice::
+```
 
 The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).

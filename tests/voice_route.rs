@@ -65,7 +65,7 @@ fn raw_recorder(target: &str) -> Command {
         .stderr(Stdio::null());
     command
 }
-fn capture_child(daemon: u32) -> String {
+fn native_child(daemon: u32, mode: &str) -> String {
     let expected = std::fs::canonicalize(env!("CARGO_BIN_EXE_logilux-audio")).unwrap();
     let mut ids = std::collections::BTreeSet::new();
     for task in std::fs::read_dir(format!("/proc/{daemon}/task")).unwrap() {
@@ -76,15 +76,65 @@ fn capture_child(daemon: u32) -> String {
     let mut matching = ids.into_iter().filter(|pid| {
         std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe == expected)
             && std::fs::read(format!("/proc/{pid}/cmdline"))
-                .is_ok_and(|args| args.split(|b| *b == 0).nth(1) == Some(b"capture".as_slice()))
+                .is_ok_and(|args| args.split(|b| *b == 0).nth(1) == Some(mode.as_bytes()))
     });
-    let result = matching.next().expect("owned native capture child");
+    let result = matching
+        .next()
+        .unwrap_or_else(|| panic!("owned native {mode} child"));
     assert!(
         matching.next().is_none(),
-        "ambiguous native capture children"
+        "ambiguous native {mode} children"
     );
     result
 }
+fn capture_child(daemon: u32) -> String {
+    native_child(daemon, "capture")
+}
+
+fn source_identity(name: &str, pid: &str) -> (u64, u64) {
+    let output = Command::new("pw-dump").output().unwrap();
+    assert!(output.status.success());
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let number = |v: &serde_json::Value| v.as_u64().or_else(|| v.as_str()?.parse().ok()).unwrap();
+    let node = rows
+        .iter()
+        .find(|r| r["type"] == "PipeWire:Interface:Node" && r["info"]["props"]["node.name"] == name)
+        .unwrap();
+    let client = rows
+        .iter()
+        .find(|r| {
+            r["type"] == "PipeWire:Interface:Client"
+                && number(&r["id"]) == number(&node["info"]["props"]["client.id"])
+        })
+        .unwrap();
+    assert_eq!(
+        number(&client["info"]["props"]["pipewire.sec.pid"]),
+        pid.parse::<u64>().unwrap()
+    );
+    (
+        number(&node["id"]),
+        number(&node["info"]["props"]["object.serial"]),
+    )
+}
+fn source_absent(name: &str) {
+    let end = Instant::now() + Duration::from_secs(1);
+    loop {
+        let graph = Command::new("pw-dump").output().unwrap();
+        assert!(graph.status.success());
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&graph.stdout).unwrap();
+        if !rows.iter().any(|r| {
+            r["type"] == "PipeWire:Interface:Node" && r["info"]["props"]["node.name"] == name
+        }) {
+            return;
+        }
+        assert!(
+            Instant::now() < end,
+            "native microphone source survived its owner"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 struct Resources {
     module: String,
     children: Vec<std::process::Child>,
@@ -185,21 +235,27 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
         panic!("start")
     };
     let capture = capture_child(daemon.child.id());
+    let source = native_child(daemon.child.id(), "source");
+    source_identity(&started.voice.output, &source);
     daemon.child.kill().unwrap();
     daemon.child.wait().unwrap();
     let end = Instant::now() + Duration::from_secs(2);
-    loop {
-        let status = std::fs::read_to_string(format!("/proc/{capture}/status")).unwrap_or_default();
-        if status.is_empty()
-            || status
-                .lines()
-                .any(|line| line.starts_with("State:") && line.contains("Z (zombie)"))
-        {
-            break;
+    for child in [&capture, &source] {
+        loop {
+            let status =
+                std::fs::read_to_string(format!("/proc/{child}/status")).unwrap_or_default();
+            if status.is_empty()
+                || status
+                    .lines()
+                    .any(|line| line.starts_with("State:") && line.contains("Z (zombie)"))
+            {
+                break;
+            }
+            assert!(Instant::now() < end, "audio helper survived daemon death");
+            std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(Instant::now() < end, "capture survived daemon death");
-        std::thread::sleep(Duration::from_millis(20));
     }
+    source_absent(&started.voice.output);
     daemon.child = spawn();
     ready();
     assert!(
@@ -531,6 +587,8 @@ fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
     )
     .unwrap();
     let output = job.status().output;
+    let source_pid = native_child(std::process::id(), "source");
+    let native_identity = source_identity(&output, &source_pid);
     let output_node = || -> u64 {
         serde_json::from_str::<serde_json::Value>(&pactl(&["--format=json", "list", "sources"]))
             .unwrap()
@@ -594,6 +652,7 @@ fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
     assert_eq!(job.status().input, before.input);
     assert_eq!(job.status().output, output);
     assert_eq!(output_node(), identity);
+    assert_eq!(source_identity(&output, &source_pid), native_identity);
     let shifted = VoiceConfig {
         character: CharacterVoice::Giant,
         ..config
@@ -602,12 +661,14 @@ fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
     job.restart(&names[0], &shifted).unwrap();
     assert_eq!(job.status().output, output);
     assert_eq!(output_node(), identity);
+    assert_eq!(source_identity(&output, &source_pid), native_identity);
     wait_segment(&captured, offset, 667.4199, 1000.);
     assert!(resources[0].children[1].try_wait().unwrap().is_none());
     let offset = std::fs::metadata(&captured).unwrap().len();
     job.restart(&names[1], &shifted).unwrap();
     assert_eq!(job.status().input, names[1]);
     assert_eq!(output_node(), identity);
+    assert_eq!(source_identity(&output, &source_pid), native_identity);
     wait_segment(&captured, offset, 533.9359, 800.);
     assert!(resources[0].children[1].try_wait().unwrap().is_none());
     assert!(job.stop().error.is_none());
@@ -821,6 +882,97 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
 }
 
 struct PausedPulse(i32);
+#[test]
+#[ignore = "requires tests/private_audio.py; faults only the owned native source"]
+fn native_source_loss_fails_the_job_and_backpressure_stop_reaps_both_helpers() {
+    use std::os::unix::fs::PermissionsExt;
+    private_audio();
+    for signal in [libc::SIGKILL, libc::SIGSTOP] {
+        let state = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let job = VoiceJob::start_with_helper(
+            state.path(),
+            "logilux_qa_baseline.monitor",
+            &VoiceConfig::default(),
+            std::path::Path::new(env!("CARGO_BIN_EXE_logilux-audio")),
+        )
+        .unwrap();
+        let output = job.status().output;
+        let capture = capture_child(std::process::id());
+        let source = native_child(std::process::id(), "source");
+        source_identity(&output, &source);
+        let end = Instant::now() + Duration::from_secs(2);
+        while job.status().frames == 0 {
+            assert!(Instant::now() < end, "{:?}", job.status());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if signal == libc::SIGKILL {
+            // Observe source death even while the raw-input side has no new
+            // data; waiting for the next writer attempt would hide this fault.
+            assert_eq!(
+                unsafe { libc::kill(capture.parse().unwrap(), libc::SIGSTOP) },
+                0
+            );
+            let end = Instant::now() + Duration::from_secs(1);
+            let mut last = job.status().frames;
+            let mut stable = 0;
+            while stable < 4 {
+                assert!(Instant::now() < end, "capture did not become idle");
+                assert!(!job.is_finished(), "{:?}", job.status());
+                std::thread::sleep(Duration::from_millis(10));
+                let frames = job.status().frames;
+                if frames == last {
+                    stable += 1;
+                } else {
+                    last = frames;
+                    stable = 0;
+                }
+            }
+        }
+        // The helper was joined to this job by native PID/node identity above.
+        assert_eq!(unsafe { libc::kill(source.parse().unwrap(), signal) }, 0);
+        let end = Instant::now() + Duration::from_secs(1);
+        if signal == libc::SIGKILL {
+            while !job.is_finished() {
+                assert!(Instant::now() < end, "source death was not observed");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        } else {
+            let mut last = job.status().frames;
+            let mut stable = 0;
+            while stable < 4 {
+                assert!(Instant::now() < end, "source pipe did not backpressure");
+                assert!(!job.is_finished(), "{:?}", job.status());
+                std::thread::sleep(Duration::from_millis(10));
+                let frames = job.status().frames;
+                if frames == last {
+                    stable += 1;
+                } else {
+                    last = frames;
+                    stable = 0;
+                }
+            }
+        }
+        let started = Instant::now();
+        let stopped = job.stop();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "blocked source Stop: {elapsed:?}"
+        );
+        assert_eq!(
+            stopped.error.is_some(),
+            signal == libc::SIGKILL,
+            "{stopped:?}"
+        );
+        assert!(!std::path::Path::new(&format!("/proc/{capture}")).exists());
+        assert!(!std::path::Path::new(&format!("/proc/{source}")).exists());
+        source_absent(&output);
+        println!("Native source signal{signal}: worker Stop {elapsed:?}; both children reaped");
+    }
+}
 impl PausedPulse {
     fn new() -> Self {
         let pid: i32 = std::env::var("LOGILUX_PRIVATE_PULSE_PID")
@@ -852,8 +1004,108 @@ impl Drop for PausedPulse {
     }
 }
 #[test]
+#[ignore = "requires tests/private_audio.py; owned legacy module recovery only"]
+fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
+    use std::{
+        ffi::CString,
+        os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    };
+    private_audio();
+    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+    let root = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(runtime)
+        .unwrap();
+    let other = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(root.path())
+        .unwrap();
+    let create = |state: &std::path::Path, prefix: &str, description: &str| {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("{prefix}{id}");
+        let fifo = state.join(format!("microphone-{id}.fifo"));
+        let c = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let args = [
+            format!("file=\"{}\"", fifo.display()),
+            format!("source_name={name}"),
+            "format=float32le".into(),
+            "rate=48000".into(),
+            "channels=1".into(),
+            "channel_map=mono".into(),
+            format!(
+                "source_properties=\"device.description='{description}' priority.session=0 node.virtual=true node.always-process=true\""
+            ),
+        ];
+        let module = pactl(
+            &[
+                vec!["load-module", "module-pipe-source"],
+                args.iter().map(String::as_str).collect(),
+            ]
+            .concat(),
+        );
+        (
+            name,
+            fifo,
+            Resources {
+                module,
+                children: vec![],
+            },
+        )
+    };
+    let (other_name, other_fifo, _other) =
+        create(other.path(), "logilux_microphone_", "Logilux Microphone");
+    for (prefix, description) in [
+        ("logilux_microphone_", "Logilux Microphone"),
+        ("ghub_linux_microphone_", "G HUB Linux Microphone"),
+    ] {
+        let (name, fifo, _owned) = create(root.path(), prefix, description);
+        let modules = pactl(&["list", "short", "modules"]);
+        println!("actual legacy module inventory: {modules}");
+        let end = Instant::now() + Duration::from_secs(2);
+        while !logilux::audio::sources()
+            .unwrap()
+            .iter()
+            .any(|s| s.name == name)
+        {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        logilux::voice::recover_orphans(root.path()).unwrap();
+        assert!(
+            !logilux::audio::sources()
+                .unwrap()
+                .iter()
+                .any(|s| s.name == name),
+            "legacy source still advertised after marker cleanup"
+        );
+        assert!(!fifo.exists());
+        assert!(other_fifo.exists());
+        assert!(
+            logilux::audio::sources()
+                .unwrap()
+                .iter()
+                .any(|s| s.name == other_name)
+        );
+    }
+    let (name, fifo, _changed) = create(
+        root.path(),
+        "logilux_microphone_",
+        "Manually changed export",
+    );
+    assert!(logilux::voice::recover_orphans(root.path()).is_err());
+    assert!(fifo.exists(), "unknown export lost its marker");
+    assert!(
+        logilux::audio::sources()
+            .unwrap()
+            .iter()
+            .any(|s| s.name == name)
+    );
+    assert!(other_fifo.exists());
+}
+#[test]
 #[ignore = "requires tests/private_audio.py; pauses only its verified owned Pulse server"]
-fn blocked_control_server_keeps_voice_stop_bounded_and_cleanup_recoverable() {
+fn blocked_control_server_keeps_voice_stop_bounded_and_removes_native_source() {
     use std::os::unix::fs::PermissionsExt;
     private_audio();
     let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
@@ -870,6 +1122,7 @@ fn blocked_control_server_keeps_voice_stop_bounded_and_cleanup_recoverable() {
     .unwrap();
     let output = job.status().output;
     let child = capture_child(std::process::id());
+    let source = native_child(std::process::id(), "source");
     let end = Instant::now() + Duration::from_secs(2);
     while job.status().frames == 0 {
         assert!(Instant::now() < end, "{:?}", job.status());
@@ -880,37 +1133,36 @@ fn blocked_control_server_keeps_voice_stop_bounded_and_cleanup_recoverable() {
     let stopped = job.stop();
     let elapsed = started.elapsed();
     let reaped = !std::path::Path::new(&format!("/proc/{child}")).exists();
-    let retained = std::fs::read_dir(state.path()).unwrap().any(|e| {
-        e.unwrap()
-            .path()
-            .extension()
-            .is_some_and(|ext| ext == "fifo")
-    });
+    let source_reaped = !std::path::Path::new(&format!("/proc/{source}")).exists();
+    let end = Instant::now() + Duration::from_secs(1);
+    loop {
+        let graph = Command::new("pw-dump").output().unwrap();
+        assert!(graph.status.success());
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&graph.stdout).unwrap();
+        if !rows.iter().any(|r| {
+            r["type"] == "PipeWire:Interface:Node" && r["info"]["props"]["node.name"] == output
+        }) {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "native source survived Stop with Pulse paused"
+        );
+    }
     drop(paused);
-    logilux::voice::recover_orphans(state.path()).unwrap();
-    assert!(
-        !logilux::audio::sources()
-            .unwrap()
-            .iter()
-            .any(|s| s.name == output)
-    );
     assert!(!std::fs::read_dir(state.path()).unwrap().any(|e| {
         e.unwrap()
             .path()
             .extension()
             .is_some_and(|ext| ext == "fifo")
     }));
-    assert!(
-        stopped.error.is_some(),
-        "unconfirmed cleanup was reported successful"
-    );
-    assert!(reaped, "capture survived Stop");
-    assert!(retained, "pending cleanup lost its marker");
+    assert!(stopped.error.is_none(), "{:?}", stopped.error);
+    assert!(reaped && source_reaped, "capture or source survived Stop");
     assert!(
         elapsed < Duration::from_secs(1),
         "voice Stop exceeded1s: {elapsed:?}"
     );
     println!(
-        "Voice Stop with blocked control server {elapsed:?}; child reaped and pending export recovered"
+        "Voice Stop with blocked control server {elapsed:?}; both native children reaped and source removed"
     );
 }

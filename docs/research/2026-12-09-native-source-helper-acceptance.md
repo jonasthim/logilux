@@ -4,6 +4,10 @@
 audio only. VoiceJob still uses its legacy FIFO export at this checkpoint.
 This does not close the application or release delivery gate.
 
+Later [application integration](2026-12-09-native-voice-source-integration-acceptance.md)
+connects this helper to VoiceJob and verifies legacy recovery. The standalone
+checkpoint and its remaining-work section below describe the earlier stage.
+
 ## Owned source and bounded input
 
 The helper now supports an internal source role alongside playback and capture.

@@ -1,5 +1,10 @@
 # Native microphone integration and remaining export gate
 
+**Historical capture-only checkpoint.** The later
+[native source application integration](2026-12-09-native-voice-source-integration-acceptance.md)
+resolves the older idle/export cleanup failures retained below. This document
+preserves the evidence that led to that replacement.
+
 **Date:** 2026-12-09. **Scope:** Development application. Native capture is now
 used by Start/Restart; older-stack virtual-source behavior and installed release
 artifacts remain delivery gates. No physical audio or host service was used.

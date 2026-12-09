@@ -30,17 +30,12 @@ and [saved-revision service](docs/research/2026-12-09-playback-service-acceptanc
 checks pass. Physical output acceptance and complete vendor DSP equivalence
 remain open.
 
-The0.9 candidate uses the paired native Rust helper for playback and microphone
-capture, with pinned identities and matching-version readiness. On the current
-stack, all fifteen application audio cases pass. Ubuntu22.04 now passes combined
-PCM processing, but its older virtual-microphone export still fails idle operation
-and cleanup checks. Native export replacement and installed-artifact acceptance
-remain delivery gates. See [integration evidence](docs/research/2026-12-09-native-voice-integration-acceptance.md).
-
-The replacement [native virtual-source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
-now passes idle operation, recorder attach/detach, generated mono audio and
-terminal cleanup on both audio stacks. Connecting it to application microphone
-processing and recovering legacy exports remain required before release.
+The 0.9 candidate uses the paired native Rust helper for playback, raw microphone
+capture and the processed virtual input. All seventeen private application audio
+cases pass on current PipeWire and actual Ubuntu22.04's older stack, including
+idle processing, stable-source Restart, bounded Stop and scoped legacy recovery.
+Installed-artifact acceptance and final review remain delivery gates. See
+[application evidence](docs/research/2026-12-09-native-voice-source-integration-acceptance.md).
 
 ![Logilux voice controls](docs/images/v0.8.4/voice.png)
 

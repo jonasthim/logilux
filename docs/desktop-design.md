@@ -6,14 +6,14 @@ The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar
 
 Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart uses one acknowledged worker replacement and retains the exported input; a rejected replacement keeps the current stream available. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture.
 
-Microphone Start and Restart wait for the paired native helper's versioned
-readiness before processing PCM. A failed replacement leaves the current capture
-and exported input intact. These backend changes do not alter the documented
-controls or layout. The [voice integration acceptance](research/2026-12-09-native-voice-integration-acceptance.md)
-records current-stack checks and the remaining older virtual-export failure.
-The replacement [native source helper](research/2026-12-09-native-source-helper-acceptance.md)
-has standalone idle/attach/detach acceptance on both stacks. It is not yet wired
-to the desktop's microphone job; these helper changes add no controls or layout.
+Microphone Start waits for matching readiness from the paired native capture and
+virtual-source helpers. Restart replaces only raw capture and retains the source
+node and recorder; a failed replacement leaves current processing intact. The
+source continues accepting processed audio without a recorder. Stop retires both
+helpers without Pulse export-control queries. These backend changes add no
+controls or layout. [Application acceptance](research/2026-12-09-native-voice-source-integration-acceptance.md)
+covers current and older private audio stacks; worker Stop bounds do not establish
+service/GUI end-to-end latency or physical audio acceptance.
 
 Profile selection in the title bar and Profiles list opens an editor. Selecting
 the same profile keeps its draft. Changing profiles with unsaved edits opens a
