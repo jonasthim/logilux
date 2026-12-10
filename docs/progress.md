@@ -1,3 +1,18 @@
+## Audio review correction pass before 0.14.0
+
+The single whole-audio review found four release blockers: reconnect ownership,
+duplicate serial identities, an added preflight deadline and zero-test false
+success in the two-stack gate. Regressions reproduce all four. Corrections capture
+discovery evidence with serial/port keys, reject changed connections before
+allocation, share the original startup deadline and enforce functional test
+names/counts plus identical input hashes. The running-output label also retains
+its pinned destination after an inventory replacement. USB HID keys deliberately
+change before 1.0; previous settings are retained for export, require re-entry for
+the new gear identity, and are not migrated. Physical headset acceptance and
+release delivery remain pending. Source checks pass 712 full/532 headless
+(43 ignored), strict Clippy/fmt, six native desktop flows/258 commands and all
+34 functional cases on two audio stacks with identical compiled inputs. See the [focused acceptance note](research/2026-12-10-headset-audio-routing-acceptance.md).
+
 ## Camera footer stability after StreamCam physical confirmation
 
 The user reports both immediate slider changes and Discard restoration work on

@@ -475,7 +475,16 @@ as an independent functional case.
 
 The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
 then runs the identical clients read-only with hardware monitors disabled. Both
-stacks must pass 32 functional cases with unchanged defaults and zero hardware
+stacks must pass 34 functional cases with unchanged defaults and zero hardware
 devices; compare `compiled-inputs.json` before claiming the same-input result.
 The [release workflow](.github/workflows/release.yml) records the exact mounts
 and commands. Never substitute host audio or install QA packages on the host.
+
+
+The compiled audio driver requires the explicit functional test names and a
+successful nonzero execution count for each suite. Its guarded daemon child is
+excluded from that count. `python3 -m unittest discover -s tests -p test_compiled_audio.py`
+checks empty/unrelated binaries and incomplete runs are rejected. The current
+runtime invocation must supply `--compare-receipt` pointing to the baseline
+`compiled-inputs.json`; differing app, helper or test hashes fail the gate before
+execution. Both private server receipts and all suite logs remain required.

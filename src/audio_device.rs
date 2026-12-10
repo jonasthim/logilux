@@ -49,7 +49,12 @@ fn usb_word(path: &Path) -> Option<u16> {
 }
 /// A fresh, unique association from reported ALSA metadata and observed USB ancestry.
 /// Product names, descriptions, defaults and VID/PID alone never establish an owner.
-pub fn sink_owner(sysfs: &Path, devices: &[Device], sink: &Value) -> Option<String> {
+pub fn sink_owner(
+    sysfs: &Path,
+    devices: &[Device],
+    connections: &crate::devices::Connections,
+    sink: &Value,
+) -> Option<String> {
     let properties = sink.get("properties")?.as_object()?;
     if properties.get("media.class")?.as_str() != Some("Audio/Sink")
         || properties.get("device.api")?.as_str() != Some("alsa")
@@ -96,25 +101,7 @@ pub fn sink_owner(sysfs: &Path, devices: &[Device], sink: &Value) -> Option<Stri
         if !matches!(device.kind.as_str(), "HEADSET" | "SPEAKER") || device.usb_id != usb_id {
             continue;
         }
-        let Some(hid) = device
-            .hid_path
-            .as_ref()
-            .filter(|path| path.parent() == Some(Path::new("/dev")))
-        else {
-            continue;
-        };
-        let Some(name) = hid.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        let Some(number) = name.strip_prefix("hidraw") else {
-            continue;
-        };
-        if number.is_empty() || number.len() > 10 || !number.bytes().all(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        if usb_parent(&root, &root.join("class/hidraw").join(name).join("device")).as_ref()
-            != Some(&usb)
-        {
+        if !connections.owns_usb(&root, device, &usb) {
             continue;
         }
         if owner.replace(device.id.clone()).is_some() {

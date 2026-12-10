@@ -16,7 +16,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
-- Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls.
+- Stereo playback EQ in Headphones, with draggable bands, original presets, automatic device output selection and saved-revision Start/Update/Stop controls.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
@@ -210,6 +210,13 @@ names. An unavailable or unsupported profile stays explicit; use a stereo output
 profile when the current channel layout is unsupported. Development association
 currently covers USB HID/ALSA devices; other transports and missing identity
 remain unavailable rather than falling back to an unrelated output.
+
+Development 0.14.0 also changes USB HID device keys to include the USB port and
+serial, preventing identical serials from merging separate units. Existing saved
+entries are retained for export but are not automatically rebound. Re-enter and
+save settings for the newly identified gear; moving it to another USB port also
+requires selecting/saving that identity. Camera keys and non-USB HID keys are
+unchanged. No compatibility migration rewrites personal profiles.
 
 **Onboard EQ** remains a separate mode for supported hardware. Read badges describe
 hardware reads; **Last hardware attempt** is historical feedback, not proof that

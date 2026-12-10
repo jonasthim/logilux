@@ -218,6 +218,15 @@ other-device physical acceptance.
 The native audio gate compiles its test/app pair once on Ubuntu 22 and executes
 the same binaries on both the baseline and a pinned Ubuntu 26 runtime image.
 Each private server must report zero hardware devices, unchanged defaults and
-all 32 functional cases passing; the guarded child entry belongs to its parent.
+all 34 functional cases passing; the guarded child entry belongs to its parent.
 Both `compiled-inputs.json` records must identify the same bytes. Failure
 artifacts retain logs from both stacks. See [audio acceptance](../research/2026-12-10-headset-audio-routing-acceptance.md).
+
+
+The compiled audio driver requires the explicit functional test names and a
+successful nonzero execution count for each suite. Its guarded daemon child is
+excluded from that count. `python3 -m unittest discover -s tests -p test_compiled_audio.py`
+checks empty/unrelated binaries and incomplete runs are rejected. The current
+runtime invocation must supply `--compare-receipt` pointing to the baseline
+`compiled-inputs.json`; differing app, helper or test hashes fail the gate before
+execution. Both private server receipts and all suite logs remain required.

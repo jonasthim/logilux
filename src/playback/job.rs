@@ -319,7 +319,15 @@ impl PlaybackJob {
         owner: PlaybackOwner,
         helper: &Path,
     ) -> Result<Self> {
-        Self::start_selected(root, selected, None, gains, owner, helper)
+        Self::start_selected(
+            root,
+            selected,
+            None,
+            gains,
+            owner,
+            helper,
+            Instant::now() + Duration::from_secs(5),
+        )
     }
     fn start_selected(
         root: &Path,
@@ -328,7 +336,11 @@ impl PlaybackJob {
         gains: [f32; 10],
         owner: PlaybackOwner,
         helper: &Path,
+        deadline: Instant,
     ) -> Result<Self> {
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
         if owner.revision == 0
             || owner.device_id.is_empty()
             || owner.device_id.len() > 1024
@@ -339,7 +351,6 @@ impl PlaybackJob {
             ));
         }
         StereoEqStream::new(gains)?;
-        let deadline = Instant::now() + Duration::from_secs(5);
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
@@ -387,8 +398,33 @@ impl PlaybackJob {
         owner: PlaybackOwner,
         helper: &Path,
     ) -> Result<Self> {
+        Self::start_with_target_until(
+            root,
+            target,
+            gains,
+            owner,
+            helper,
+            Instant::now() + Duration::from_secs(5),
+        )
+    }
+    pub(crate) fn start_with_target_until(
+        root: &Path,
+        target: OutputTarget,
+        gains: [f32; 10],
+        owner: PlaybackOwner,
+        helper: &Path,
+        deadline: Instant,
+    ) -> Result<Self> {
         let selected = target.name.clone();
-        Self::start_selected(root, &selected, Some(target), gains, owner, helper)
+        Self::start_selected(
+            root,
+            &selected,
+            Some(target),
+            gains,
+            owner,
+            helper,
+            deadline,
+        )
     }
     pub fn is_finished(&self) -> bool {
         self.worker.as_ref().is_none_or(JoinHandle::is_finished)

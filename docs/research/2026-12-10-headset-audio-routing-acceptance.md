@@ -1,4 +1,4 @@
-# Headset audio routing correction — work in progress
+# Headset audio routing correction — source acceptance, delivery pending
 
 ## Report and reproduced boundaries
 
@@ -105,20 +105,20 @@ unimplemented, and failed onboard-EQ readback remains an error. This small text
 removal is checked by inspection and existing report/UI coverage, without a test
 that merely repeats a string.
 
-Current source checks pass 708 all-feature and 529 headless tests (41 explicitly
+The preceding source checks passed 708 all-feature and 529 headless tests (41 explicitly
 ignored external/harness entries in each), strict Clippy/fmt and the GUI build.
 The first association build passes six native flows / 244 commands on private
 X11/Wayland and all 32 functional private audio cases plus one guarded outer
 entry. The extended compatible/unsupported native flows and identical-binary
-checks on the current audio stack are still in progress. These intermediate
-results are not relabelled as final delivery or physical headset acceptance.
+checks completed as recorded below. These earlier results remain intermediate
+and are not relabelled as final delivery or physical headset acceptance.
 
-## Integrated source acceptance
+## Integrated source acceptance before the review correction
 
-The final compatible-output correction passes both of its semantic RED/GREEN
+The compatible-output correction before review passes both of its semantic RED/GREEN
 regressions. Source totals are 708 all-feature and 529 headless tests, with 41
 external/harness entries explicitly ignored in each. Strict Clippy/fmt and GUI
-build pass. Six current native flows / 252 commands pass across private X11 and
+build pass. Six pre-review native flows / 252 commands pass across private X11 and
 Weston/Pixman Wayland, consuming every command with no fixture errors, physical
 writes, retained state or active preview. The earlier 244-command acceptance is
 retained as an intermediate run, not counted again. Synthetic wide/minimum/error
@@ -146,3 +146,49 @@ other transports need their own verified association and remain unavailable for
 playback EQ in this increment; names do not provide a fallback. This limitation
 is explicit in the README and release notes and does not promote unverified
 models or transports to supported status.
+
+
+## Single review correction pass
+
+The fresh whole-audio review identified four Important defects: discovery could
+attribute a replacement HID endpoint to an old owner; duplicate nonzero HID
+serials collapsed separate USB units; preflight added a second startup budget;
+and the compiled-test driver accepted six successful zero-test runs. All four
+are release blockers. The pinned running-output label finding is also corrected
+because showing a replacement beside Running misrepresents the live route. The
+stale intermediate-results sentence above is corrected without a string test.
+
+Regression evidence uses fake sysfs, generated audio, private ordinary-user
+services and owned command wrappers. Actual discovery first collapses two units
+and incorrectly owns a replacement. A service deadline regression fails at
+5.63 seconds after a 1.7-second preflight delay. The original gate accepts empty
+and unrelated executables; both negative harness tests now reject them. Discovery
+now derives serial/port keys and connection observations from the same bounded
+uevent read, then revalidates the captured directory identities and uevent before
+association. Tests include same-serial recreation and both unplug orders. Service
+Snapshot and Start are exercised with replacement during pactl; Start cannot
+reach export allocation. Preflight and worker share the original five-second
+limit, retaining the existing rollback and delivery reserves.
+
+This pre-1.0 USB HID key change deliberately retains old profile entries without
+rebinding or migrating them. Users must re-enter/save settings for the new gear
+identity; moving ports creates another identity. Cameras and non-USB HID keys
+retain their existing convention. No personal data is rewritten by discovery.
+
+The review declined physical headset channel-map attribution, acoustic quality,
+Bluetooth or other unimplemented transport association, onboard-EQ hardware
+readback, vendor equivalence and 1.0 readiness. Those remain unverified or outside
+this correction. Closed runtime/footer/installer work is not reopened. Hosted
+CI, actual packages, publication and download verification remain separate gates.
+Final correction-pass verification passes 712 all-feature and 532 headless
+tests, with 43 harness/external entries ignored in each, strict Clippy/fmt and
+GUI build. Six native desktop flows consume all 258 commands across private X11
+and Wayland with no errors, physical writes, active preview or retained state.
+The identical app/helper/six test executables pass all 34 named functional audio
+cases on both the baseline 0.3.48/0.4.8/15.99 and current 1.6.2/0.5.13/17 stacks.
+Each private server reports zero hardware devices and unchanged defaults. The
+new gate checks actual executed counts and compares all eight input hashes.
+Source-file hashes, retained GUI pair and results are pinned in the local
+`review-build-receipt.json` and `review-pass-acceptance.json`; the earlier
+integrated acceptance above belongs to the preceding code. These are source
+checks, not actual published-byte or physical headset acceptance.

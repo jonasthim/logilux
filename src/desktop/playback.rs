@@ -225,36 +225,48 @@ impl App {
             .unwrap_or_else(|| "Choose output".into());
         let unavailable = selection.as_ref().err().cloned();
         ui.label(label("OUTPUT"));
-        match outputs.as_slice() {
-            [] => {
-                let reason = unavailable
-                    .as_deref()
-                    .filter(|reason| reason.contains("channel layout"))
-                    .unwrap_or("No associated audio output");
-                ui.label(RichText::new(reason).small().color(MUTED));
-            }
-            [only] => {
-                ui.add_sized(
-                    [ui.available_width().min(360.), 32.],
-                    egui::Label::new(&only.description).truncate(),
-                );
-            }
-            _ => {
-                ui.add_enabled_ui(!self.playback_stop_visible(), |ui| {
-                    egui::ComboBox::from_id_salt(("playback-output", &device_id))
-                        .width(ui.available_width().min(360.))
-                        .truncate()
-                        .selected_text(text)
-                        .show_ui(ui, |ui| {
-                            for sink in &outputs {
-                                ui.selectable_value(
-                                    &mut self.playback_ui.target,
-                                    sink.name.clone(),
-                                    &sink.description,
-                                );
-                            }
-                        });
-                });
+        if let Some(target) = running_target {
+            let pinned = outputs
+                .iter()
+                .find(|sink| sink.name == target)
+                .map(|sink| sink.description.clone())
+                .unwrap_or_else(|| format!("{target} · unavailable"));
+            ui.add_sized(
+                [ui.available_width().min(360.), 32.],
+                egui::Label::new(pinned).truncate(),
+            );
+        } else {
+            match outputs.as_slice() {
+                [] => {
+                    let reason = unavailable
+                        .as_deref()
+                        .filter(|reason| reason.contains("channel layout"))
+                        .unwrap_or("No associated audio output");
+                    ui.label(RichText::new(reason).small().color(MUTED));
+                }
+                [only] => {
+                    ui.add_sized(
+                        [ui.available_width().min(360.), 32.],
+                        egui::Label::new(&only.description).truncate(),
+                    );
+                }
+                _ => {
+                    ui.add_enabled_ui(!self.playback_stop_visible(), |ui| {
+                        egui::ComboBox::from_id_salt(("playback-output", &device_id))
+                            .width(ui.available_width().min(360.))
+                            .truncate()
+                            .selected_text(text)
+                            .show_ui(ui, |ui| {
+                                for sink in &outputs {
+                                    ui.selectable_value(
+                                        &mut self.playback_ui.target,
+                                        sink.name.clone(),
+                                        &sink.description,
+                                    );
+                                }
+                            });
+                    });
+                }
             }
         }
         if !same_owner && matches!(active.phase.as_str(), "Running" | "Stopping") {
@@ -585,6 +597,48 @@ mod tests {
             })
             .unwrap();
         a.receive();
+    }
+    #[test]
+    fn running_and_stopping_output_labels_do_not_follow_a_replacement() {
+        fn texts(shape: &egui::epaint::Shape, output: &mut Vec<String>) {
+            match shape {
+                egui::epaint::Shape::Text(t) => output.push(t.galley.job.text.clone()),
+                egui::epaint::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        texts(shape, output);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (mut a, _, _, _state) = app();
+        for phase in ["Running", "Stopping"] {
+            a.editor.snapshot.playback = status(&a, 1, [0.; 10]);
+            a.editor.snapshot.playback.phase = phase.into();
+            for outputs in [vec![], vec![associated("replacement-output", "headset")]] {
+                a.editor.snapshot.audio = outputs;
+                let ctx = egui::Context::default();
+                let mut frame = ctx.run_ui(Default::default(), |ui| a.playback_output_controls(ui));
+                frame.textures_delta.clear();
+                let mut labels = Vec::new();
+                for shape in &frame.shapes {
+                    texts(&shape.shape, &mut labels);
+                }
+                assert!(
+                    labels
+                        .iter()
+                        .any(|label| label.contains("physical-output")
+                            && label.contains("unavailable")),
+                    "lost pinned output: {labels:?}"
+                );
+                assert!(
+                    !labels
+                        .iter()
+                        .any(|label| label.contains("replacement-output")),
+                    "label followed a replacement: {labels:?}"
+                );
+            }
+        }
     }
     #[test]
     fn playback_uses_only_saved_revision_and_waits_for_matching_acknowledgement() {

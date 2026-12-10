@@ -83,3 +83,18 @@ No host audio, USB, camera, service, package or policy access is part of QA.
 Update README/parity/desktop design/progress and release/acceptance notes in the
 same change. One fresh review covers this new audio scope; do not reopen the
 already reviewed runtime/footer scope.
+
+
+## Review correction decisions
+
+USB HID IDs use serial plus root-relative USB port, so duplicate serials cannot
+collapse or transfer identity after unplug. No profile migration or implicit
+rebinding is introduced before 1.0; old entries remain exportable and require
+re-entry under the new key. Moving USB ports changes that key. The same bounded
+uevent read supplies both the discovered identity and transient HID/USB directory
+evidence; revalidate this evidence after pactl, before accepting ownership.
+Preflight receives the Start entry deadline and preserves the worker's existing
+rollback/delivery reserves. The compiled two-stack gate requires its named
+functional cases and exact successful execution counts, and verifies identical
+app/helper/test hashes before the second run. Running/Stopping UI labels retain
+the pinned target and mark it unavailable instead of displaying a replacement.

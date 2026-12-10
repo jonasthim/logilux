@@ -389,6 +389,23 @@ Global Stop and the original running owner remain intact across navigation. [Evi
 ![Synthetic unsupported output diagnostic](images/v0.14.0/headphones-unsupported.png)
 
 These development 0.14.0 captures use fabricated devices/settings and private
-IPC. The six native flows / 252 commands pass on X11 and Weston Wayland, including
+IPC. The six native flows / 258 commands pass on X11 and Weston Wayland, including
 unique/multiple/missing/unsupported output selection and saved-revision EQ/Stop.
 No user image, hardware state or physical audio is used.
+
+
+While EQ is Running or Stopping, the output label remains attached to its pinned
+target. If that target disappears, its name is marked unavailable; a replacement
+output cannot appear as the running destination. Stopped selection still chooses
+the only compatible output automatically or asks among multiple own outputs.
+USB HID discovery keys include serial and port. Discovery retains transient HID
+and USB directory identity with the same observed uevent; audio preflight rejects
+an endpoint whose identity changed while audio inventory was collected. These
+observations are neither profile data nor IPC fields.
+
+
+![Synthetic pinned output after it disappears](images/v0.14.0/headphones-pinned-unavailable.png)
+
+The synthetic Running snapshot above represents the interval before the next
+worker status arrives. It identifies the original target as unavailable and
+keeps Stop visible; the live worker independently detects replacement and stops.

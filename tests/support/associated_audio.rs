@@ -5,7 +5,8 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-pub const DEVICE_ID: &str = "046d:0af7:logilux-qa-headset";
+pub const DEVICE_ID: &str =
+    "046d:0af7:usb-path:6c6f67696c75782d71612d68656164736574:devices/usb-test/1-1";
 pub struct Platform {
     root: tempfile::TempDir,
     pub sink: String,
@@ -33,7 +34,7 @@ impl Platform {
             fs::create_dir_all(&entry).unwrap();
             symlink(path, entry.join("device")).unwrap();
         }
-        let discovered = logilux::devices::discover(root.path());
+        let (discovered, connections) = logilux::devices::discover_with_connections(root.path());
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].id, DEVICE_ID);
         let sink = format!("logilux_qa_associated_{}", uuid::Uuid::new_v4().simple());
@@ -45,7 +46,8 @@ impl Platform {
         );
         let module = String::from_utf8(result.stdout).unwrap().trim().to_owned();
         let platform = Self { root, sink, module };
-        let inventory = logilux::audio::sinks_for_devices(platform.sysfs(), &discovered).unwrap();
+        let inventory =
+            logilux::audio::sinks_for_devices(platform.sysfs(), &discovered, &connections).unwrap();
         assert_eq!(
             inventory
                 .iter()

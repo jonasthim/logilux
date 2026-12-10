@@ -403,6 +403,126 @@ impl Drop for Daemon {
         let _ = logilux::playback::recover_orphans(&self.state);
     }
 }
+// The wrapper changes only this child's private server and fake sysfs.
+fn preflight_daemon(state: &std::path::Path, platform: &Platform, mode: &str) -> Daemon {
+    let bin = state.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let original = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&original)
+        .map(|p| p.join("pactl"))
+        .find(|p| p.is_file())
+        .unwrap();
+    let wrapper = bin.join("pactl");
+    fs::write(
+        &wrapper,
+        r#"#!/bin/sh
+if [ -e "$LOGILUX_QA_ARMED" ]; then
+  if [ "$1" = --format=json ] && [ "$2" = list ] && [ "$3" = sinks ]; then
+    rm "$LOGILUX_QA_ARMED"
+    if [ "$LOGILUX_QA_PREFLIGHT" = replace ]; then
+      printf 'HID_ID=0003:0000046D:00000AF7\nHID_UNIQ=replacement\n' > "$LOGILUX_QA_HID_EVENT"
+    else
+      sleep 1.7
+    fi
+  fi
+fi
+if [ "$1" = load-module ] && [ "$2" = module-pipe-sink ]; then
+  printf 'allocation attempted\n' >> "$LOGILUX_QA_ALLOCATION"
+  if [ "$LOGILUX_QA_PREFLIGHT" = deadline ]; then sleep 60; fi
+fi
+exec "$LOGILUX_REAL_PACTL" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut path = vec![bin];
+    path.extend(std::env::split_paths(&original));
+    let child = Daemon::command(state, platform.sysfs())
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .env("LOGILUX_REAL_PACTL", real)
+        .env("LOGILUX_QA_PREFLIGHT", mode)
+        .env("LOGILUX_QA_ARMED", state.join("armed"))
+        .env("LOGILUX_QA_ALLOCATION", state.join("allocated"))
+        .env(
+            "LOGILUX_QA_HID_EVENT",
+            platform
+                .sysfs()
+                .join("devices/usb-test/1-1/1-1:1.0/hid-device/uevent"),
+        )
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    Daemon {
+        child,
+        state: state.into(),
+    }
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; private discovery interleaving only"]
+fn replacement_during_audio_inventory_cannot_receive_the_old_profile() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    for request_snapshot in [true, false] {
+        let state = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let platform = Platform::new();
+        let mut daemon = preflight_daemon(state.path(), &platform, "replace");
+        let client = Client::new(state.path());
+        daemon.ready(&client);
+        let profile = save(&client, Profile::new("Reconnect").unwrap());
+        fs::write(state.path().join("armed"), []).unwrap();
+        if request_snapshot {
+            let snap = snapshot(&client);
+            let sink = snap
+                .audio
+                .iter()
+                .find(|row| row.name == platform.sink)
+                .unwrap();
+            assert_eq!(
+                sink.device_id, None,
+                "snapshot must reject an identity changed during pactl"
+            );
+        } else {
+            assert!(start(&client, &profile, DEVICE_ID, &platform.sink).is_err());
+            assert!(
+                !state.path().join("allocated").exists(),
+                "Start reached export allocation for a replacement"
+            );
+            assert_eq!(snapshot(&client).playback.phase, "Stopped");
+        }
+    }
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; stalls only an owned daemon command"]
+fn service_preflight_and_worker_share_the_original_five_second_deadline() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let state = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let platform = Platform::new();
+    let mut daemon = preflight_daemon(state.path(), &platform, "deadline");
+    let client = Client::new(state.path());
+    daemon.ready(&client);
+    let profile = save(&client, Profile::new("One deadline").unwrap());
+    fs::write(state.path().join("armed"), []).unwrap();
+    let began = std::time::Instant::now();
+    assert!(start(&client, &profile, DEVICE_ID, &platform.sink).is_err());
+    let elapsed = began.elapsed();
+    assert!(
+        state.path().join("allocated").exists(),
+        "must reach the stalled worker after preflight"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_millis(5300),
+        "preflight added a second startup budget: {elapsed:?}"
+    );
+}
 #[test]
 #[ignore = "requires tests/private_audio.py; fault tools affect only the owned daemon"]
 fn failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microphone() {

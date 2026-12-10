@@ -14,6 +14,9 @@
 {"action":"click_text","text":"Own analog"}
 {"action":"click_text","text":"Start EQ"}
 {"action":"assert_playback","phase":"Running","target":"own-analog","revision":1}
+{"action":"fixture","values":{"audio":[{"name":"replacement","description":"Replacement output","volume":60,"muted":false,"device_id":"qa-headset"}]}}
+{"action":"assert_text","contains":["own-analog","unavailable"],"absent":["Replacement output"]}
+{"action":"capture","path":"pinned-output-unavailable.png"}
 {"action":"click_text","text":"Stop EQ"}
 {"action":"assert_playback","phase":"Stopped"}
 {"action":"fixture","values":{"audio":[{"name":"own-digital","description":"Own digital","volume":60,"muted":false,"device_id":"qa-headset"}]}}

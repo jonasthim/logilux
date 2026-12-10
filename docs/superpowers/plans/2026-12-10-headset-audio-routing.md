@@ -56,6 +56,6 @@
 **Files:** Cargo/protocol/fixtures version where required, authored `docs/releases/v0.14.0.md`, README/parity/design/progress and focused acceptance.
 
 - [x] Verify combined saved-revision, Start/Restart/Stop, disconnect/recovery and owner-switch behavior on the supported private server baselines. Expected: measured PCM, bounded resources and unchanged unrelated defaults/routes.
-- [ ] Obtain one fresh whole-audio-branch review. Correct Critical/Important findings in one RED/GREEN pass; retain any declined scope/remaining physical limitations. Do not re-review merged runtime/footer code.
+- [x] Obtain one fresh whole-audio-branch review. Correct Critical/Important findings in one RED/GREEN pass; retain any declined scope/remaining physical limitations. Do not re-review merged runtime/footer code.
 - [ ] Inspect final hosted CI/package gates, merge and remove the feature branch remotely/locally after switching away.
 - [ ] Publish through Actions, verify actual downloaded assets/source/notes and run the relevant actual AppImage audio UI checks. Record AUR recipe versus registry outcome separately. Do not claim physical headset acceptance or 1.0 readiness from synthetic results.

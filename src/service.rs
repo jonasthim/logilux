@@ -348,9 +348,9 @@ impl Service {
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
         }
-        let physical = crate::devices::discover(&self.sysfs);
+        let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
         let mut devices = self.device_registry.devices(&physical);
-        let audio = match crate::audio::sinks_for_devices(&self.sysfs, &devices) {
+        let audio = match crate::audio::sinks_for_devices(&self.sysfs, &devices, &connections) {
             Ok(a) => a,
             Err(e) => {
                 diagnostics.push(e.to_string());
@@ -789,6 +789,7 @@ impl Service {
                 device_id,
                 expected_revision,
             } => {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 let (gains, owner) =
                     self.playback_settings(profile_id, &device_id, expected_revision)?;
                 self.playback_status();
@@ -797,7 +798,8 @@ impl Service {
                         "Stop the running playback EQ first".into(),
                     ));
                 }
-                let physical = crate::devices::discover(&self.sysfs);
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
                 let devices = self.device_registry.devices(&physical);
                 if devices
                     .iter()
@@ -812,7 +814,10 @@ impl Service {
                         "Selected headset or speaker is disconnected or ambiguous".into(),
                     ));
                 }
-                let inventory = crate::audio::pactl(&["--format=json", "list", "sinks"])?;
+                let preflight_end = (std::time::Instant::now() + std::time::Duration::from_secs(2))
+                    .min(deadline - std::time::Duration::from_millis(1100));
+                let inventory =
+                    crate::audio::pactl_until(&["--format=json", "list", "sinks"], preflight_end)?;
                 let target = crate::playback::target::OutputTarget::from_pactl(&inventory, &sink)?;
                 let rows: Vec<serde_json::Value> = serde_json::from_slice(&inventory)?;
                 let selected = rows
@@ -821,17 +826,19 @@ impl Service {
                     .ok_or_else(|| {
                         Error::Unavailable("Selected audio output disappeared".into())
                     })?;
-                if crate::audio_device::sink_owner(&self.sysfs, &devices, selected).as_deref()
+                if crate::audio_device::sink_owner(&self.sysfs, &devices, &connections, selected)
+                    .as_deref()
                     != Some(device_id.as_str())
                 {
                     return Err(Error::Unavailable("This audio output is not associated with the selected device; refresh its audio profile".into()));
                 }
-                let job = match crate::playback::PlaybackJob::start_with_target(
+                let job = match crate::playback::PlaybackJob::start_with_target_until(
                     &self.state_dir,
                     target,
                     gains,
                     owner.clone(),
                     &self.audio_helper,
+                    deadline,
                 ) {
                     Ok(job) => job,
                     Err(error) => {

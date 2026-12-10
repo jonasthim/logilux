@@ -125,12 +125,13 @@ pub fn sinks() -> Result<Vec<AudioSink>> {
 pub fn sinks_for_devices(
     sysfs: &std::path::Path,
     devices: &[crate::devices::Device],
+    connections: &crate::devices::Connections,
 ) -> Result<Vec<AudioSink>> {
     let bytes = pactl(&["--format=json", "list", "sinks"])?;
     let mut sinks = parse_sinks(&bytes)?;
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&bytes)?;
     for (sink, row) in sinks.iter_mut().zip(rows.iter()) {
-        sink.device_id = crate::audio_device::sink_owner(sysfs, devices, row);
+        sink.device_id = crate::audio_device::sink_owner(sysfs, devices, connections, row);
     }
     Ok(sinks)
 }
@@ -143,6 +144,16 @@ pub fn set_volume(sink: &str, percent: u8) -> Result<()> {
     }
     pactl(&["set-sink-volume", sink, &format!("{percent}%")])?;
     Ok(())
+}
+/// A service Start passes its original deadline, including device preflight.
+pub(crate) fn pactl_until(args: &[&str], deadline: std::time::Instant) -> Result<Vec<u8>> {
+    let mut command = std::process::Command::new("pactl");
+    command.args(args);
+    crate::playback::process::output(
+        command,
+        deadline,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
 }
 pub(crate) fn pactl(args: &[&str]) -> Result<Vec<u8>> {
     use std::{

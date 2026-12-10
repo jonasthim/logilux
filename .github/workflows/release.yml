@@ -12,6 +12,7 @@ name: Release packages
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
       - 'tests/compiled_audio.py'
+      - 'tests/test_compiled_audio.py'
       - 'tests/containers/audio-*'
       - 'tests/*appimage*'
       - 'tests/fixtures/appimage-runtime/**'
@@ -107,6 +108,7 @@ jobs:
           python3 tests/release_packaging.py
           python3 tests/device_access_install.py
           python3 -m unittest discover -s tests -p test_private_audio.py
+          python3 -m unittest discover -s tests -p test_compiled_audio.py
       - name: Retain successful build cache before package checks
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -147,7 +149,7 @@ jobs:
             -v "$PWD:/source:ro" -v "$PWD/target/private-audio-ci:/qa:ro" \
             -v "$PWD/target/private-audio-current-ci:/results" -w /source logilux-audio-current-qa bash -c '
               set +e
-              python3 tests/private_audio.py --out /results/tests -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/tests/compiled-inputs.json
+              python3 tests/private_audio.py --out /results/tests -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/tests/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
               audio_status=$?
               cat /results/tests/tests.log
               exit "$audio_status"
