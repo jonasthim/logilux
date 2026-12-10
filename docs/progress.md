@@ -1,3 +1,15 @@
+## Runtime package acceptance wiring in development
+
+The next checkpoint wires packed-prefix/provenance checks and generated launcher
+fixtures into Actions. Both Ubuntu package checks now require actual-image
+concurrent launch, helper continuity and boundary fixtures as the ordinary QA
+user, alongside the retained existing lifetime/admin checks. Native packages must
+contain the source/license notices. Container command bodies use quoted stdin
+scripts to preserve deferred variables without ambiguous outer-shell quoting.
+Actionlint with ShellCheck 0.10.0 and shell syntax checks pass. Actual rebuilt-
+package CI remains a separate gate; no new runtime
+asset is published by this checkpoint.
+
 ## Runtime provenance and notice staging checkpoint
 
 The restored Task 2 provenance component passes nine checks against actual raw

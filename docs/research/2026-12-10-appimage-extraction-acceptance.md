@@ -119,3 +119,13 @@ actual rebuilt AppImage ownership/fixture harness and existing daemon/helper/
 admin/distro checks. Version/IPC selection must follow the independently delivered
 camera branch; old published notes/tags/assets remain immutable. Normal FUSE,
 whole-branch review and published-download acceptance remain open.
+
+
+Development workflow wiring now runs actual packed-prefix verification and all
+nine provenance tests, builds the launcher boundary fixtures and requires the
+actual-image concurrent/lifetime/fixture harness as the ordinary QA user on both
+Ubuntu baselines. Installed source/license notices are required on all native
+package baselines. The container command bodies are quoted stdin scripts so their
+variables expand inside the disposable container. These wiring changes still need
+actual rebuilt-package CI after the camera branch lands; static lint is distinct
+from that execution gate.

@@ -153,6 +153,14 @@ jobs:
             --runtime-file target/appimage-tools/runtime dist/release/Logilux.AppDir \
             "dist/release/Logilux-$VERSION-x86_64.AppImage"
           "dist/release/Logilux-$VERSION-x86_64.AppImage" --appimage-extract-and-run --help
+          python3 scripts/appimage-runtime-provenance.py \
+            --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json \
+            --image "dist/release/Logilux-$VERSION-x86_64.AppImage" --out target/runtime-prefix-receipt.json
+          python3 tests/appimage_runtime_provenance.py \
+            --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json \
+            --image "dist/release/Logilux-$VERSION-x86_64.AppImage"
+          python3 tests/build_appimage_runtime_fixture.py --tool target/appimage-tools/appimagetool \
+            --runtime target/appimage-tools/runtime --out target/appimage-runtime-fixtures
           cp target/appimage-tools/tools.json dist/release/APPIMAGE_TOOLS.json
       - name: Build container-only administrator authentication fixture
         run: cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec

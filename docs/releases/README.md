@@ -72,6 +72,9 @@ python3 scripts/fetch-appimage-tools.py
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 target/appimage-tools/appimagetool \
   --runtime-file target/appimage-tools/runtime dist/local-check/Logilux.AppDir \
   "dist/local-check/Logilux-$release_version-x86_64.AppImage"
+python3 scripts/appimage-runtime-provenance.py --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json --image "dist/local-check/Logilux-$release_version-x86_64.AppImage" --out target/runtime-prefix-receipt.json
+python3 tests/appimage_runtime_provenance.py --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json --image "dist/local-check/Logilux-$release_version-x86_64.AppImage"
+python3 tests/build_appimage_runtime_fixture.py --tool target/appimage-tools/appimagetool --runtime target/appimage-tools/runtime --out target/appimage-runtime-fixtures
 cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
 scripts/validate-packages.sh dist/local-check
 ```
@@ -185,3 +188,11 @@ and verifies the packed prefix except for its observed 16-byte digest field.
 Native/AppDir and AUR staging preserve the runtime source/recipe and dependency
 notices. Actual rebuilt-image concurrent-launch/fixture acceptance and all existing
 lifetime/admin/distro checks remain required before this integration ships.
+
+
+Development package validation runs `tests/appimage_runtime.py` as the ordinary
+container QA user on both Ubuntu baselines, using the actual product AppImage and
+the generated fixture images above. The existing pinned-helper lifetime and
+administrator/setup checks remain. Keep a fresh fixture output directory; its
+builder rejects an existing path. The lifecycle harness uses private state and
+Stop-before-Hello, so it opens no camera or audio stream.
