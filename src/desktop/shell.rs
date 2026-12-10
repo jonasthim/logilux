@@ -659,6 +659,10 @@ impl App {
         if self.playback_page() {
             return true;
         }
+        // Keep camera controls stationary when a drag first makes the draft dirty.
+        if self.tab == DeviceTab::Image {
+            return true;
+        }
         if self.tab == DeviceTab::Assignments {
             return self.editor.dirty;
         }

@@ -165,9 +165,11 @@ integration. The current camera controller is described below.
 ## Camera preview (0.10.0 development)
 
 Image places a preview card beside independently scrollable camera controls on
-wide windows. At 940×640, preview appears above the controls with a 160px
-letterboxed stage; Start/Stop and the header's Retry camera read remain visible.
-Scroll the content pane to reach the camera sliders below preview at this size.
+wide windows. At 940×640, a compact card pairs preview identity/actions with a
+128px letterboxed stage above an independent control scroll pane. Start/Stop,
+video and the header's Retry camera read stay visible while scrolling to lower
+camera controls. With a profile selected, Image keeps the save dock present so
+the first edit does not shift a slider during a drag.
 The card appears even without a profile, successful control read or any returned
 controls. Ordinary settings operations do not queue preview Start/Stop.
 
@@ -190,7 +192,7 @@ close dialog keeps the draft and leaves preview Off until explicitly started.
 
 ![Synthetic moving preview at wide size](images/v0.10.0/camera-preview-wide.png)
 
-![Synthetic preview at minimum size](images/v0.10.0/camera-preview-940.png)
+![Synthetic preview while editing a lower control at minimum size](images/v0.10.0/camera-preview-940.png)
 
 These images contain generated video and synthetic devices/profiles. They are
 not camera captures. [UI acceptance](research/2026-12-10-camera-preview-ui-acceptance.md)

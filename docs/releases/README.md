@@ -94,7 +94,9 @@ opens no camera, plus generated preview UI flows. Run
 candidate AppImage; use `APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
 Use `--out-root target/packaged-preview` to retain separate source/package results.
 Keep fixture build/IPC defaults matched to the candidate source. The flows verify
-actual moving pixels, Start/Stop, retry, cancellation, minimum size and owned
+all nine cases, including actual moving pixels while dragging/saving a lower
+synthetic camera control at minimum size with Stop still visible. Start/Stop,
+retry, navigation/close-only late cancellation and owned
 cleanup without opening hardware. Physical camera acceptance is
 recorded separately.
 

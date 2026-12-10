@@ -82,13 +82,16 @@ python3 tests/webcam_preview_acceptance.py --backend x11
 python3 tests/webcam_preview_acceptance.py --backend wayland
 ```
 
-Each backend runs core, recovery, late-reply, no-profile, unread/empty-controls
-and visibility cases. `--cases core recovery` selects cases during development.
+Each backend runs nine cases: core, compact-controls, recovery, late-reply,
+navigation-only and close-only late replies, no-profile, unread/empty-controls
+and visibility. `--cases core recovery` selects cases during development.
 Results, logs and synthetic images stay under `target/webcam-preview-ui-*`.
 Use `--out-root target/packaged-preview` to keep packaged-binary evidence separate.
 Core compares actual rendered generated-color regions and changing pixels at
 1280×800 and 940×640. Exact session/open/cleanup/Stop counts and zero unrelated
-writes are asserted. Visibility uses a private desktop shell and actual close
+writes are asserted. Compact-controls explicitly saves a synthetic Zoom edit,
+checking a full slider drag, moving pixels and visible Stop at minimum size.
+Visibility uses a private desktop shell and actual close
 and minimize input. The Python fixture is separate from the Rust service/helper
 lifecycle tests; neither substitutes for physical camera acceptance. See the
 [UI acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md).

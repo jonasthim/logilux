@@ -1,3 +1,20 @@
+## Compact preview remains visible during camera edits
+
+At 940×640, Image now keeps a compact video/action card above an independent
+control scroll pane. The profile save dock stays present before the first edit,
+so dragging does not shift the controls. The original native regression loses
+Stop after scrolling to Zoom; the corrected 32-command flow passes on private
+X11 and Wayland with moving pixels before and during the edit, a full Zoom drag
+saved in the synthetic profile, three opens/cleanups and minimum-size Retry.
+Updated screenshots contain only generated video and synthetic state. Full
+Rust tests pass 589 cases; headless remains 460 with unchanged backend source,
+each with33 intentionally ignored entries. Strict Clippy and packaging/installer
+contracts pass. All nine native preview flows pass on both backends with18
+completed results, removed private state and zero physical writes. Corrected
+package/CI/publication gates remain open; this does not establish physical support
+or 1.0 readiness.
+See the [correction evidence](research/2026-12-10-camera-preview-review-corrections.md).
+
 ## Native preview negotiation and restoration corrected
 
 New scripted kernel-boundary regressions reproduce lost capture configuration,

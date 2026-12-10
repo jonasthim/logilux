@@ -49,6 +49,98 @@ impl State {
             ctx.request_repaint_after(std::time::Duration::from_millis(20));
         }
     }
+    fn heading(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device, eligible: bool) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Camera preview", 16.));
+            ui.with_layout(
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| match self.client.phase() {
+                    Phase::Starting | Phase::Live => {
+                        if ui.button("Stop preview").clicked() {
+                            self.stop();
+                        }
+                    }
+                    Phase::Stopping => {
+                        ui.add_enabled(false, egui::Button::new("Stopping…"));
+                    }
+                    Phase::Off | Phase::Error => {
+                        let text =
+                            if self.client.phase() == Phase::Error || self.local_error.is_some() {
+                                "Retry preview"
+                            } else {
+                                "Start preview"
+                            };
+                        if ui.add_enabled(eligible, widgets::primary(text)).clicked() {
+                            self.clear_image();
+                            let ctx = ui.ctx().clone();
+                            self.local_error = self
+                                .client
+                                .start(&d.id, move || ctx.request_repaint())
+                                .err()
+                                .map(|error| error.to_string());
+                        }
+                    }
+                },
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&d.name).small().color(MUTED));
+            let (text, color) = match self.client.phase() {
+                Phase::Off => ("Off", FAINT),
+                Phase::Starting => ("Starting…", CAUTION),
+                Phase::Live => ("Live", OK),
+                Phase::Stopping => ("Stopping…", CAUTION),
+                Phase::Error => ("Unavailable", DANGER),
+            };
+            ui.colored_label(color, text);
+        });
+    }
+    fn image(&self, ui: &mut egui::Ui, height: f32) {
+        let width = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 9, BASE);
+        if let (Some(texture), Some([w, h])) = (&self.texture, self.dimensions) {
+            let scale = (rect.width() / w as f32).min(rect.height() / h as f32);
+            let image =
+                egui::Rect::from_center_size(rect.center(), egui::vec2(w as f32, h as f32) * scale);
+            ui.painter().image(
+                texture.id(),
+                image,
+                egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
+                egui::Color32::WHITE,
+            );
+        } else {
+            let text = match self.client.phase() {
+                Phase::Starting => "Starting camera…",
+                Phase::Stopping => "Stopping camera…",
+                Phase::Error => "Preview unavailable",
+                _ => "Check your framing",
+            };
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                text,
+                egui::FontId::proportional(16.),
+                MUTED,
+            );
+        }
+    }
+    fn notes(&self, ui: &mut egui::Ui) {
+        if let Some(error) = self.local_error.as_deref().or(self.client.error()) {
+            ui.add_space(8.);
+            ui.colored_label(DANGER, error);
+        }
+        ui.add_space(8.);
+        ui.label(
+            RichText::new("Preview stops when you leave Image or hide the window.")
+                .small()
+                .color(MUTED),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("HDR and stabilization").small().color(FAINT));
+            widgets::badge(ui, presentation::Support::NotBuilt);
+        });
+    }
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -58,101 +150,18 @@ impl State {
     ) {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.label(title("Camera preview", 16.));
-                ui.with_layout(
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| match self.client.phase() {
-                        Phase::Starting | Phase::Live => {
-                            if ui.button("Stop preview").clicked() {
-                                self.stop();
-                            }
-                        }
-                        Phase::Stopping => {
-                            ui.add_enabled(false, egui::Button::new("Stopping…"));
-                        }
-                        Phase::Off | Phase::Error => {
-                            let text = if self.client.phase() == Phase::Error
-                                || self.local_error.is_some()
-                            {
-                                "Retry preview"
-                            } else {
-                                "Start preview"
-                            };
-                            if ui.add_enabled(eligible, widgets::primary(text)).clicked() {
-                                self.clear_image();
-                                let ctx = ui.ctx().clone();
-                                self.local_error = self
-                                    .client
-                                    .start(&d.id, move || ctx.request_repaint())
-                                    .err()
-                                    .map(|error| error.to_string());
-                            }
-                        }
-                    },
-                );
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&d.name).small().color(MUTED));
-                let (text, color) = match self.client.phase() {
-                    Phase::Off => ("Off", FAINT),
-                    Phase::Starting => ("Starting…", CAUTION),
-                    Phase::Live => ("Live", OK),
-                    Phase::Stopping => ("Stopping…", CAUTION),
-                    Phase::Error => ("Unavailable", DANGER),
-                };
-                ui.colored_label(color, text);
-            });
-            ui.add_space(8.);
-            let width = ui.available_width();
-            let height = if compact {
-                160.
+            if compact {
+                ui.columns(2, |columns| {
+                    self.heading(&mut columns[0], d, eligible);
+                    self.notes(&mut columns[0]);
+                    self.image(&mut columns[1], 128.);
+                });
             } else {
-                (width * 9. / 16.).min(300.)
-            };
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 9, BASE);
-            if let (Some(texture), Some([w, h])) = (&self.texture, self.dimensions) {
-                let scale = (rect.width() / w as f32).min(rect.height() / h as f32);
-                let image = egui::Rect::from_center_size(
-                    rect.center(),
-                    egui::vec2(w as f32, h as f32) * scale,
-                );
-                ui.painter().image(
-                    texture.id(),
-                    image,
-                    egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
-                    egui::Color32::WHITE,
-                );
-            } else {
-                let text = match self.client.phase() {
-                    Phase::Starting => "Starting camera…",
-                    Phase::Stopping => "Stopping camera…",
-                    Phase::Error => "Preview unavailable",
-                    _ => "Check your framing",
-                };
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    text,
-                    egui::FontId::proportional(16.),
-                    MUTED,
-                );
-            }
-            if let Some(error) = self.local_error.as_deref().or(self.client.error()) {
+                self.heading(ui, d, eligible);
                 ui.add_space(8.);
-                ui.colored_label(DANGER, error);
+                self.image(ui, (ui.available_width() * 9. / 16.).min(300.));
+                self.notes(ui);
             }
-            ui.add_space(8.);
-            ui.label(
-                RichText::new("Preview stops when you leave Image or hide the window.")
-                    .small()
-                    .color(MUTED),
-            );
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("HDR and stabilization").small().color(FAINT));
-                widgets::badge(ui, presentation::Support::NotBuilt);
-            });
         });
     }
 }
@@ -230,6 +239,24 @@ mod tests {
         app.last_device = Some(camera.clone());
         app.editor.snapshot.devices = vec![camera];
         (app, root)
+    }
+    #[test]
+    fn image_save_dock_keeps_control_geometry_stable_before_the_first_edit() {
+        let (mut app, _root) = app();
+        app.editor.draft = Some(crate::model::Profile::new("Synthetic").unwrap());
+        assert!(
+            app.device_dock_visible(),
+            "Image must reserve the save dock before dragging a control"
+        );
+        app.editor.dirty = true;
+        assert!(app.device_dock_visible());
+        app.editor.dirty = false;
+        assert!(app.device_dock_visible());
+        app.page = Page::Devices;
+        assert!(!app.device_dock_visible());
+        app.page = Page::Device;
+        app.editor.draft = None;
+        assert!(!app.device_dock_visible());
     }
     #[test]
     fn preview_is_available_without_profile_or_controls_and_during_ordinary_work() {

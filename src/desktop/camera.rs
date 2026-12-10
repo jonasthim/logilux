@@ -106,17 +106,23 @@ impl App {
         let eligible = self.camera_preview_device(ui.ctx()).as_deref() == Some(&d.id);
         ui.add_space(12.);
         if ui.available_width() >= 850. {
+            let controls_height = ui.available_height();
             ui.columns(2, |columns| {
                 self.preview.show(&mut columns[0], d, eligible, false);
                 egui::ScrollArea::vertical()
                     .id_salt(("camera-controls", &d.id))
-                    .max_height(560.)
+                    .max_height(controls_height)
+                    .auto_shrink([false, false])
                     .show(&mut columns[1], |ui| self.camera_hardware_controls(ui, d));
             });
         } else {
             self.preview.show(ui, d, eligible, true);
             ui.add_space(12.);
-            self.camera_hardware_controls(ui, d);
+            egui::ScrollArea::vertical()
+                .id_salt(("camera-controls", &d.id))
+                .max_height(ui.available_height().max(1.))
+                .auto_shrink([false, false])
+                .show(ui, |ui| self.camera_hardware_controls(ui, d));
         }
     }
     fn camera_hardware_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {

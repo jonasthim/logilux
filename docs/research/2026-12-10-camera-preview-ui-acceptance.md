@@ -5,10 +5,20 @@ artifacts and notes are unchanged. This checkpoint implements the desktop client
 over the previously accepted [capture/helper/service paths](2026-12-09-camera-preview-service-acceptance.md).
 No physical camera was opened during these checks.
 
+The review-corrected source now passes all nine generated flows on both native
+backends, 589 all-feature Rust tests, 460 headless tests and strict Clippy.
+The full source rerun is recorded under `target/webcam-preview-review-complete`,
+with orchestration logs `target/webcam-preview-review-complete-{x11,wayland}.log`.
+The original Task3 counts below are retained as a historical checkpoint;
+[review corrections](2026-12-10-camera-preview-review-corrections.md) and final
+package/CI/publication gates remain separate.
+
 ## Behavior and ownership
 
 Image has explicit Start/Stop and error/Retry controls, with a wide preview beside
-scrollable hardware controls and a compact 160px letterboxed stage above controls.
+scrollable hardware controls and a compact 128px letterboxed stage above an
+independent control scroll pane. Image retains the save dock when a profile is
+selected, avoiding a geometry change during the first control drag.
 It is available before profile, unread-controls and empty-controls returns. The
 header retains Refresh controls or Retry camera read and a compact read count.
 Preview does not save/apply a profile or alter microphone state. HDR and
@@ -51,8 +61,11 @@ after cleanup, removed private state and zero physical writes.
 | Flow | Evidence per backend |
 |---|---|
 | Core | Two opens, two cleanup acknowledgments; actual rendered generated-color regions and changing pixels at 1280×800 and 940×640; dirty draft preserved; explicit control read still works |
+| Compact controls | Three opens/cleanups and two Stops; lower Zoom slider stays editable beside visible Stop and moving video at940×640, full drag saved to the synthetic profile, stable save dock and minimum-size error/Retry |
 | Recovery | Four opens/cleanups, three Stop acknowledgments and one typed startup error; Retry, navigation, Stop before the delayed first frame (zero delayed frames delivered), disconnect |
 | Late reply | One expired lease, zero capture opens after cancelling Start and leaving Image |
+| Navigation-only late reply | One expired lease and zero opens after leaving Image with a held response, without pressing Stop |
+| Close-only late reply | One expired lease and zero opens after close intent with a held response, preserving the dirty confirmation dialog without pressing Stop |
 | No profile | One open/cleanup/Stop with no profile selected, minimum-size rendering |
 | Unread/empty | Two opens/cleanups/Stops, failed controls followed by actual header Retry at 940×640, then preview despite empty controls |
 | Visibility | Two opens/cleanups/Stops; actual close button cancels before the dirty dialog, Keep editing retains edits, actual minimize hides the client and releases capture |
@@ -61,7 +74,9 @@ The fixture authenticates subscriptions and generates moving 480×270 RGB. It is
 a Python service substitute; the separate Rust service/helper tests establish
 their real implementation boundaries. Image comparison checks blue video pixels
 and changing output, rather than treating a Live label as proof of display.
-All flows assert zero unrelated Save/Apply/microphone operations.
+The compact-control regression explicitly saves its synthetic Zoom preference;
+other flows assert zero unrelated Save/Apply/microphone operations. All retain
+zero physical writes.
 
 Native testing caught minimum-size read/retry information below the preview;
 the header now exposes that information. Harness corrections keep exact OCR
@@ -71,7 +86,8 @@ positioned client. These were observed test-input/rendering problems, not
 evidence of a camera driver failure. Cleanup errors also fail final fixture
 results rather than appearing after a successful result.
 
-Full all-feature Rust tests: 572 passed. Headless: 444 passed. Each has 33
+At the original Task3 checkpoint, all-feature Rust tests passed572 and headless
+passed444. Each had33
 intentionally ignored helper/benchmark entries, whose owned parent tests run
 normally. Strict all-target/all-feature Clippy and formatting pass.
 
@@ -109,6 +125,9 @@ only synthetic profiles/devices and generated pixels.
 Physical camera frames, driver error/disconnect behavior and interactive
 KWin/GNOME acceptance remain unverified. Consent for a concrete StreamCam test
 has been requested; silence does not authorize capture. No private images are
-saved in these artifacts. HDR/EIS, final branch review, package/release delivery
+saved in these artifacts. The single fresh branch review has completed; its
+corrections and delivery gates are tracked in the
+[review correction note](2026-12-10-camera-preview-review-corrections.md).
+HDR/EIS, package/release delivery
 and full 1.0 readiness remain open. Generated preview and matching vendor preset
 values do not establish complete vendor equivalence.

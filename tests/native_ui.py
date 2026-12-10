@@ -360,7 +360,7 @@ try:
    for step in range(1,steps+1):
     motion(round(x+(end_x-x)*step/steps),round(y+(end_y-y)*step/steps));x11.XFlush(display);time.sleep(.025)
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
-  elif action=='click_text':
+  elif action in ('click_text','drag_from_text'):
    capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
    crop=[];offset_x=offset_y=0
    if command.get('region') is not None:
@@ -386,8 +386,14 @@ try:
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
+   dx,dy=command.get('offset',[0,0]);x+=int(dx);y+=int(dy)
    last_text_target=(x,y)
-   motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
+   if action=='drag_from_text':
+    dx,dy=command['drag_by'];time.sleep(.1)
+    for step in range(1,13):
+     motion(x+round(dx*step/12),y+round(dy*step/12));x11.XFlush(display);time.sleep(.025)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])
   elif action=='scroll':
@@ -409,6 +415,10 @@ try:
    snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)
   elif action=='profile_add':
    added=copy.deepcopy(snapshot['profiles'][0]);added['id']=str(uuid.uuid4());added['name']=command['name'];snapshot['profiles'].append(added);time.sleep(2.5)
+  elif action=='assert_camera_value':
+   value=snapshot['profiles'][0]['devices']['qa-camera']['camera'][command['id']]
+   assert value>=command['minimum'],('Camera preference did not change',value)
+   if 'maximum' in command:assert value<=command['maximum'],('Camera preference exceeded expected drag',value)
   elif action=='assert_profiles':
    assert sorted(p['name'] for p in snapshot['profiles'])==sorted(command['names']),snapshot['profiles']
   elif action=='profile_name':

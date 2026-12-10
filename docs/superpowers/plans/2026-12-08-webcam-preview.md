@@ -119,7 +119,8 @@ identity, visible viewport and no close intent. Late replies/frames are ignored.
   error/retry, data backpressure and no profile requirement. Preserve mic/save state.
 - [x] Implement dedicated reader/latest slot/egui texture and explicit controls,
   with preview available before unread/empty control returns. Wide side-by-side
-  preview and scrollable controls; compact preview above controls at minimum size.
+  preview and scrollable controls; compact preview above independent controls
+  at minimum size, with a stable save dock during slider edits.
   HDR/stabilization retain their unfinished labels separately from preview support.
 - [x] Extend synthetic native service with authenticated generated moving RGB
   sessions. First observe missing Start/preview RED, then actual changing pixels,

@@ -198,6 +198,8 @@ node can be used. This does not establish physical acceptance of every catalogue
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
 of profiles and control reads, including when a camera returns no controls.
+Camera controls scroll independently, keeping the image and Stop visible at
+the minimum window size. With a profile, the save bar stays in place during edits.
 Frames stay in memory; preview does not record or save images. Navigation and
 preview subscription are synchronized, so a delayed start cannot authorize
 capture during a page change. Leaving Image,

@@ -1,4 +1,4 @@
-# Camera preview review corrections in progress
+# Camera preview review corrections
 
 The single fresh review of `9762ef0..9e6001a` holds the preview release. It found
 six Important issues: late subscription during navigation, helper parent-death
@@ -129,14 +129,40 @@ explicit metadata and kernel-header ABI/constant checks. Logs:
 `target/webcam-preview-review-color-{red,green}.log`. These generated format tests
 do not establish physical color fidelity.
 
+## Compact preview and lower control interaction
+
+The original native 940×640 regression scrolls to Zoom and observes that Stop
+has disappeared. Image now owns a separate hardware-control scroll pane; its
+preview/action card remains fixed. At minimum size the card pairs metadata and
+actions with a 128px letterboxed image. With a profile, the save dock is present
+before the first edit. A new unit regression reproduces its absence, then passes
+with the stable dock, preventing a first drag from shifting the controls.
+
+The 32-command native flow passes on private X11 and Wayland. It scrolls to Zoom,
+verifies changing generated pixels before and during a real slider drag, checks
+visible Stop and unsaved state, saves the changed synthetic Zoom preference in
+the expected 250–330 range, and exercises Stop and error/Retry at 940×640. Each
+backend reports three opens/cleanups and two Stop acknowledgments with no active
+session or physical writes. The initial ordinary click did not perform a full
+slider drag; the harness now drags from an actual OCR-located control target.
+No image assertion was relaxed. The first 104px arrangement failed the unchanged
+moving-pixel threshold and was replaced by the compact two-column arrangement.
+Logs: `target/webcam-preview-review-compact-{red,dock-red,dock-green}.log` and
+`target/webcam-preview-review-complete-{x11,wayland}.log`.
+
+The updated documentation screenshots show generated pixels, including the
+lower editable control and visible Stop at minimum size. All nine flows pass on
+both backends, with18 completed results, removed private state, no unexpected
+errors and zero physical writes. Corrected-candidate release gates remain open.
+
 ## Combined correction checks
 
 After the JPEG and startup-owner changes, all-feature tests pass
 577 cases and headless tests pass 449, each with33 intentionally ignored
 helper/benchmark entries. Strict all-target/all-feature Clippy and formatting
 pass. Logs: `target/webcam-preview-review-two-fixes-{full,headless,clippy}.log`.
-The remaining compact-layout product finding and corrected release/package gates
-are still open; these counts do not establish full preview or 1.0 acceptance.
+At that checkpoint the compact-layout finding and corrected release/package
+gates were still open; these counts do not establish full preview or1.0 acceptance.
 
 After navigation and native format/rate/color corrections, all-feature tests
 pass 588 cases and headless tests pass 460, each with33 intentionally ignored
@@ -144,7 +170,9 @@ entries. Strict all-target/all-feature Clippy and formatting pass. The native
 kernel-boundary cases separately exercise optional size, interval and G_PARM
 errors; fatal errors remain fatal, and restoration waits for buffer release.
 Logs: `target/webcam-preview-review-native-{full,headless,clippy}.log`.
-The compact-layout finding and corrected release/package gates remain open.
+The compact-layout correction is described above. Corrected release/package
+gates remain open. After the layout and stable dock change, all-feature tests
+pass589, headless remains460 (backend source unchanged), and strict Clippy passes.
 
 ## CI Stop-before-first-frame input
 
@@ -162,9 +190,9 @@ in place; the deadline and zero-frame assertion were not relaxed. Logs:
 `target/webcam-preview-ci-timing-{x11,wayland}.log`. Corrected exact-head CI remains
 required after the product fixes.
 
-All seven Important product findings must be closed before release; the JPEG and
-startup ownership and navigation component checks do not replace the remaining fixes or full
-corrected-candidate validation. The baseline package
+All seven Important product corrections are implemented and covered by the
+regressions above. They do not replace corrected-candidate package, exact-head CI
+and publication validation. The baseline package
 matrix and local AppImage passes are preserved in the [delivery checkpoint](2026-12-10-camera-preview-delivery-acceptance.md),
 whose binaries cannot be promoted. Physical acceptance and the original full 1.0
 goal remain open.

@@ -662,6 +662,11 @@ impl eframe::App for App {
                     )),
             )
             .show(ui, |ui| {
+                // Image owns its control scroll pane; keep video and Stop fixed.
+                if self.page == Page::Device && self.tab == DeviceTab::Image {
+                    self.device(ui);
+                    return;
+                }
                 egui::ScrollArea::vertical()
                     .id_salt((
                         "page_scroll",
