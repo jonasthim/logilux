@@ -64,4 +64,9 @@ restart interfaces stay unchanged.
 - [x] Update existing gate assertions for measured initial state and signal delay, retaining hold/release/floor/attack sensitivity. Document full-chain 960-frame delay with all three buffered components enabled.
 - [x] Run full/headless suites, strict Clippy/fmt, optimized native-gating tests and the relevant private audio restart/continuity checks. Fix observed failures without weakening native expectations.
 - [x] Obtain one independent review of the new component/integration; fix findings and rerun affected checks. Verify code/docs describe the same behavior.
-- [ ] Push, inspect final-head CI, merge when gates pass, verify main and delete both feature branches after switching away. Publish a point release only after its complete packaging/download acceptance; keep 1.0 goal active.
+- [x] Push, inspect final-head CI, merge when gates pass, verify main and delete both feature branches after switching away. Publish a point release only after its complete packaging/download acceptance; keep 1.0 goal active.
+
+Delivered as 0.12.0 at d63c96d; final-head/main/release gates passed. All nine actual
+downloads and 22 native desktop flows / 450 commands verified. See the
+[published acceptance record](../../research/2026-12-10-0.12.0-release-acceptance.md).
+The wider 1.0 goal remains active.

@@ -285,7 +285,7 @@ Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
 Settings also offers **Repair device access** to reapply an installed policy
 after deferred activation, with explicit administrator authentication.
 
-## Measured voice-stage timing in development 0.12.0
+## Measured voice-stage timing in 0.12.0
 
 The existing microphone transport note now states that noise reduction,
 gate/compressor and limiting add up to 20 ms of buffering/processing delay.

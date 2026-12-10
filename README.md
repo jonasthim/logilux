@@ -22,10 +22,11 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-Development 0.12.0 replaces the microphone gate/compressor with the measured Rust core
+Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
-The published 0.11.0 build predates this replacement. Existing preset values,
-saved settings and explicit microphone restart controls are retained.
+Existing preset values, saved settings and explicit microphone restart controls
+are retained. Full-chain buffering with noise reduction, gate/compressor and
+limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
 
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
@@ -48,9 +49,10 @@ distributions. Published files match their digests, frozen source and authored
 notes; the packaged pair passes generated-audio checks. See
 [release acceptance](docs/research/2026-12-09-0.9.0-release-acceptance.md).
 
-![Logilux voice controls](docs/images/v0.8.4/voice.png)
+![Logilux voice controls](docs/images/v0.12.0/character-voices.png)
 
-Voice controls with synthetic fixture data. [Design and acceptance checks](docs/research/2026-12-08-design-handoff-acceptance.md).
+Microphone and character voice controls in 0.12.0 with synthetic fixture data.
+[Measured component and interaction checks](docs/research/2026-12-10-native-gating-acceptance.md).
 
 ![Logilux signal cleanup controls](docs/images/v0.8.4/cleanup.png)
 
@@ -58,11 +60,11 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[0.11.0](https://github.com/jonasthim/logilux/releases/tag/v0.11.0) binds hardware
-Apply to the selected saved revision and preserves newer pending settings/edits.
-It also includes webcam preview and independently scrollable image controls from
-0.10.0. Its [published-artifact acceptance](docs/research/2026-12-10-0.11.0-release-acceptance.md)
-records checks of all downloads, 20 native desktop flows and remaining limits.
+[0.12.0](https://github.com/jonasthim/logilux/releases/tag/v0.12.0) replaces the
+microphone gate/compressor with measured Rust processing behind the existing
+presets and controls. It includes saved-revision hardware Apply and webcam
+preview from earlier releases. Its [published-artifact acceptance](docs/research/2026-12-10-0.12.0-release-acceptance.md)
+records checks of the downloads and remaining limits.
 
 GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
 Debian, RPM, AppImage, portable archives and an AUR recipe with release notes

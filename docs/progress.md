@@ -1,3 +1,24 @@
+## 0.12.0 published and actual downloads verified
+
+PR20 merged as d63c96d after final-head Rust/package gates passed; main Rust
+run 48477791166 passed afterward. The stable
+release workflow 48477820733 passed full 605/optimized 37 Rust tests, 27 private
+audio cases and clean package installation/removal/setup, then published all nine
+assets. AUR registry upload skipped; the tested recipe is included. Downloads
+match API/manifest digests, 515 exact source files/permissions, strict 573-member
+archive layout, authored notes, AUR hook/hash and AppImage/portable executables.
+The actual AppImage passes 22 native flows / 450 commands across private X11 and
+Wayland, with no unexpected errors or physical writes and cleaned private state.
+The measured gate/compressor iteration is delivered; full 1.0 remains open. See
+[published acceptance](research/2026-12-10-0.12.0-release-acceptance.md).
+
+The next reliability investigation reproduces shared-TMPDIR `Text file busy`
+using the actual 0.11 AppImage in three controlled writer overlaps. Sixteen normal
+parallel launches succeed; an attempted cleanup-deletion reproduction does not
+fail as predicted. These distinct results are retained in the
+[runtime evidence](research/2026-12-10-appimage-fallback-concurrency.md). No runtime
+fix is included in 0.12 and no host devices/services/settings were changed.
+
 ## Package smoke assertion corrected against actual CI packages
 
 The 0.12.0 package run fails because OCR returns Signalcleanup while a literal
@@ -930,7 +951,7 @@ character checks, strict Clippy/fmt and 3 opt-in synthetic PipeWire lifecycle
 checks pass. The actual published0.7.0 daemon refused a private schema 5 state
 without changing either saved profile or Giant settings. No personal state used.
 
-The complete native matrix passes221 commands/80 fresh screenshots at both
+The complete native matrix passes 221 commands/80 fresh screenshots at both
 window sizes, including errors/disconnect/long names. The 49-command character
 flow passes with 0.8.0; earlier69/56/40 profile/macro/recovery flows pass current
 IPC 6. Readme/home/voice/cleanup/character images are refreshed, authored0.8.0 notes

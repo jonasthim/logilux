@@ -1,6 +1,6 @@
 # Measured gate/compressor integration acceptance
 
-Development 0.12.0 connects an original Rust
+Published 0.12.0 connects an original Rust
 [gate/compressor core](../../src/dsp/native_gating.rs) to the existing mono
 microphone chain. It replaces the prior independent dynamics behind unchanged
 settings and Save/Restart controls. IPC remains 11; no profile schema changes.
@@ -85,7 +85,10 @@ hashes. Its count/peak-history wording minor is corrected. Stronger detector-his
 continuation coverage after an invalid read is deferred as a test-only minor;
 the current code validates before either detector runs. Package CI at `8cc3f6a`
 then exposed an OCR whitespace assertion mismatch; the [tested fixture correction](2026-12-10-package-ui-text-acceptance.md)
-retains exact visible-label selection and cleanup-control checks. Final-head CI,
-merge and published-asset acceptance remain delivery gates. Live native parameter/bypass transitions, other sample rates,
+retains exact visible-label selection and cleanup-control checks. Final-head Rust
+and package CI passed; PR20 merged with the exact tested tree, and the release
+workflow published 0.12.0. All nine actual downloads and 22 downloaded native
+desktop flows pass; see [published acceptance](2026-12-10-0.12.0-release-acceptance.md).
+Live native parameter/bypass transitions, other sample rates,
 additional parameter boundaries, full voice-chain equivalence and physical
 speech acceptance remain open. This component improvement does not close 1.0.
