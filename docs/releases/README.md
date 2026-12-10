@@ -215,24 +215,21 @@ with exact Apply-region stability and no intermediate Ctrl+S save. Record the
 user-confirmed StreamCam 0.13.0 live edit/Discard separately from automated and
 other-device physical acceptance.
 
-The native audio gate compiles its test/app pair once on Ubuntu 22 and executes
-the same binaries on both the baseline and a pinned Ubuntu 26 runtime image.
-Each private server must report zero hardware devices, unchanged defaults and
-all 34 functional cases passing; the guarded child entry belongs to its parent.
-Both `compiled-inputs.json` records must identify the same bytes. Failure
-artifacts retain logs from both stacks. See [audio acceptance](../research/2026-12-10-headset-audio-routing-acceptance.md).
+The native audio gate compiles six integration tests on Ubuntu 22.04. It places
+the optimized app and audio helper from the packaging build at the paths those
+tests launch and checks both files byte for byte. Ubuntu 22.04, Ubuntu 26.04
+and Arch run the same six tests and two executables. Each private session must
+pass all 34 functional cases, report zero hardware devices and retain its audio
+defaults. The guarded daemon child runs as part of its parent case.
 
+The Ubuntu 26.04 and Arch runs each pass the baseline `compiled-inputs.json`
+to `--compare-receipt`. A changed app, helper or test hash fails the check.
+Failure artifacts retain logs for the stacks that ran.
+`python3 -m unittest discover -s tests -p test_compiled_audio.py` checks that
+empty binaries, unrelated tests and incomplete runs fail.
+See the [audio acceptance results](../research/2026-12-10-headset-audio-routing-acceptance.md).
 
-The compiled audio driver requires the explicit functional test names and a
-successful nonzero execution count for each suite. Its guarded daemon child is
-excluded from that count. `python3 -m unittest discover -s tests -p test_compiled_audio.py`
-checks empty/unrelated binaries and incomplete runs are rejected. The current
-runtime invocation must supply `--compare-receipt` pointing to the baseline
-`compiled-inputs.json`; differing app, helper or test hashes fail the gate before
-execution. Receipts for Ubuntu 22.04, Ubuntu 26.04 and Arch and all suite logs are required.
-
-
-The release check runs the same 34 cases on an Arch runtime as well. A server
+A server
 reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
 a stale marker without a live module. The retained test export belongs to the
 outer private server until it shuts down. The other tested server versions

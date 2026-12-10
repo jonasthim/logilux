@@ -1637,3 +1637,10 @@ the selected executable to handle the request.
 The corrected camera fixture passed all 13 active preview cases. Final local
 Rust verification passed 713 full and 533 headless tests, with 43 opt-in cases
 in each run. Strict Clippy, formatting and the GUI build passed.
+
+The packaging gate now copies the optimized app and helper into the integration
+test paths before the Ubuntu 22.04, Ubuntu 26.04 and Arch runs. Copies are checked
+against the exact package inputs. A local optimized Ubuntu 26.04 run missed one
+stereo level after EQ reset. The recorded follow-up runs recovered the expected
+level with the same binaries and thresholds.
+[Audio acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).

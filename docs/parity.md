@@ -113,3 +113,8 @@ On a Pulse server reporting PipeWire 1.6.2, live legacy microphone exports
 are retained until session logout. Inactive FIFO cleanup and current native
 microphone processing remain available. On the other tested stacks, recovery
 unloads positively identified legacy modules. [Acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+The 0.14.0 packaging gate exercises the optimized app and audio helper.
+One supplemental Ubuntu 26.04 reset-to-flat measurement missed the expected
+level. Three focused checks and a full subsequent run passed.
+[Recorded levels and limits](research/2026-12-10-headset-audio-routing-acceptance.md).

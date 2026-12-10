@@ -275,3 +275,17 @@ At ca8fad0, all 34 functional cases passed on each of stock Ubuntu 22.04
 executables and two application binaries had identical hashes across all three
 runs. Each session reported zero hardware devices, unchanged defaults and all
 four owned services still running before teardown.
+
+### Optimized package binaries
+
+The release workflow stages the optimized GUI executable and audio helper at
+the paths used by Cargo's six integration tests. It checks both staged files
+against the packaging inputs before testing. The other distributions use the
+same files and compare all eight hashes with the Ubuntu 22.04 receipt.
+
+In an additional local run on stock Ubuntu 26.04, the reset-to-flat playback
+measurement missed its threshold (left 0.0197 and right 0.0200, expected
+0.08 each). The job reported revision 3 with flat gains. The private servers
+stayed up. Three isolated repetitions met the original thresholds, and a
+subsequent full 34-case run measured 0.0800 on both channels after reset.
+The first recording was unavailable for analysis. Its cause is unresolved.
