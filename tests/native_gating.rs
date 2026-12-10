@@ -1,4 +1,4 @@
-use logilux::dsp::bluevoice::{GatingCompressorSettings, presets};
+use logilux::dsp::bluevoice::{BlueVoiceStream, GatingCompressorSettings, presets};
 use logilux::dsp::native_gating::{NativeGatingCompressor, NativeGatingCompressorStream};
 
 fn fixture(name: &str) -> Vec<f32> {
@@ -262,4 +262,58 @@ fn extreme_valid_parameters_remain_finite() {
         core.process_blocks(&mut input).unwrap();
         assert!(input.iter().all(|v| v.is_finite() && v.abs() <= 256.));
     }
+}
+
+// The actual voice chain must use the measured component and its buffering,
+// rather than passing only a standalone component test with unrelated routing.
+#[test]
+fn microphone_chain_matches_quiet_capture_and_rejects_before_mutation() {
+    let mut settings = presets()[0].settings.clone();
+    settings.high_pass_filter.enabled = false;
+    settings.multi_band_eq.enabled = false;
+    settings.noise_reduction.enabled = false;
+    settings.de_popper.enabled = false;
+    settings.de_esser.enabled = false;
+    settings.hard_limiter.enabled = false;
+    let input = fixture("quiet_tone-mono-input");
+    let native = fixture("warm-quiet-mono-output");
+    for irregular in [false, true] {
+        let mut actual = input.clone();
+        let mut stream = BlueVoiceStream::new(48000., &settings).unwrap();
+        let mut start = 0;
+        for count in if irregular {
+            vec![1, 17, 31, 32, 63, 255, 13]
+        } else {
+            vec![input.len()]
+        }
+        .into_iter()
+        .cycle()
+        {
+            let end = (start + count).min(actual.len());
+            stream.process(&mut actual[start..end]).unwrap();
+            start = end;
+            if start == actual.len() {
+                break;
+            }
+        }
+        assert!(actual[..32].iter().all(|v| v.to_bits() == 0));
+        compare(&actual[32..], &native[..native.len() - 32], 0);
+    }
+    let mut actual = BlueVoiceStream::new(48000., &settings).unwrap();
+    let mut control = BlueVoiceStream::new(48000., &settings).unwrap();
+    actual.process(&mut [0.2; 17]).unwrap();
+    control.process(&mut [0.2; 17]).unwrap();
+    let mut bad = vec![0.4; 65];
+    bad[64] = f32::NAN;
+    let original: Vec<_> = bad.iter().map(|v| v.to_bits()).collect();
+    assert!(actual.process(&mut bad).is_err());
+    assert_eq!(
+        original,
+        bad.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+    let mut a = vec![0.1; 512];
+    let mut b = a.clone();
+    actual.process(&mut a).unwrap();
+    control.process(&mut b).unwrap();
+    compare(&a, &b, 0);
 }

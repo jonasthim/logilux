@@ -147,10 +147,18 @@ fn gate_attack_release_and_floor_each_control_the_envelope() {
     g.noise_gate_attack = 0.;
     g.noise_gate_release = 50.;
     g.noise_gate_max_attenuation = -40.;
-    let fast = run(&s, vec![0.2; 4800]);
+    // Native gate starts open. Let the quiet prefix close it before testing
+    // opening attack, and account for the 128 + 32 frame signal delay.
+    let mut opening = vec![0.00001; 32768];
+    opening.extend(vec![0.2; 4800]);
+    let fast = run(&s, opening.clone());
     s.gating_compressor.noise_gate_attack = 200.;
-    let slow = run(&s, vec![0.2; 4800]);
-    assert!(fast[480] > slow[480] * 10., "opening attack was ignored");
+    let slow = run(&s, opening);
+    let opening_probe = 32768 + 160 + 480;
+    assert!(
+        fast[opening_probe] > slow[opening_probe] * 10.,
+        "opening attack was ignored"
+    );
     s.gating_compressor.noise_gate_attack = 0.;
     let mut x = vec![0.2; 4800];
     x.extend(vec![0.00001; 24000]);
@@ -163,10 +171,11 @@ fn gate_attack_release_and_floor_each_control_the_envelope() {
     );
     s.gating_compressor.noise_gate_max_attenuation = 0.;
     let open = run(&s, x.clone());
+    assert!(open[..160].iter().all(|v| v.to_bits() == 0));
     assert_eq!(
-        bits(&open),
-        bits(&x),
-        "0dB maximum attenuation changed the signal"
+        bits(&open[160..]),
+        bits(&x[..x.len() - 160]),
+        "0dB floor changed gain beyond the measured signal delay"
     );
 }
 
@@ -182,9 +191,17 @@ fn compressor_follows_ratio_pre_post_gain_and_attack_release() {
     g.compressor_attack = 100.;
     g.compressor_release = 100.;
     let y = run(&s, vec![1.; 48000]);
+    assert!(y[..160].iter().all(|v| v.to_bits() == 0));
     assert!(
-        y[0] > 0.9,
-        "attack must not instantly jump to steady reduction"
+        y[160] > 0.9,
+        "attack must not instantly jump to steady reduction after signal delay"
+    );
+    let mut instantaneous = s.clone();
+    instantaneous.gating_compressor.compressor_attack = 0.;
+    let zero_attack = run(&instantaneous, vec![1.; 48000]);
+    assert!(
+        y[160] > zero_attack[160] * 4.,
+        "compressor attack had no effect"
     );
     assert!(
         (y[47999] - 0.177828).abs() < 0.002,
@@ -568,6 +585,31 @@ fn noise_and_measured_limiting_add_672_samples_of_latency() {
         output.iter().position(|sample| sample.abs() > 1e-8),
         Some(672),
         "512 sample spectral delay and 160 sample limiter delay must add"
+    );
+}
+
+#[test]
+fn noise_gating_compression_and_limiter_add_960_samples_of_latency() {
+    let mut s = disabled();
+    s.noise_reduction.enabled = true;
+    s.noise_reduction.max_attenuation = 0.;
+    s.gating_compressor.noise_gate_enabled = true;
+    s.gating_compressor.noise_gate_max_attenuation = 0.;
+    s.gating_compressor.compressor_enabled = true;
+    s.gating_compressor.compressor_ratio = 1.;
+    s.gating_compressor.compressor_pre_gain = 0.;
+    s.gating_compressor.compressor_post_gain = 0.;
+    s.hard_limiter.enabled = true;
+    s.hard_limiter.attack = 5.;
+    s.hard_limiter.release = 250.;
+    s.hard_limiter.boost = 0.;
+    let mut input = vec![0.; 2048];
+    input[0] = 0.5;
+    let output = run(&s, input);
+    assert_eq!(
+        output.iter().position(|sample| sample.abs() > 1e-8),
+        Some(960),
+        "512 spectral + 288 gate/compressor + 160 limiter frames must add"
     );
 }
 

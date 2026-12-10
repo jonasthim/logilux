@@ -63,6 +63,7 @@ require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 
 ```sh
 python3 tests/release_packaging.py
+cargo test --release --locked --test highpass --test native_limiter --test native_gating
 cargo build --release --locked --all-features
 release_version=$(python3 -c 'import re; print(re.search(r"^version = \"([0-9.]+)\"", open("Cargo.toml").read(), re.M)[1])')
 python3 scripts/package-release.py --version "$release_version" --out dist/local-check

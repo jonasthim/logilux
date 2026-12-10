@@ -1,3 +1,17 @@
+## Measured gate/compressor connected to the existing microphone chain
+
+The existing voice pipeline now uses the measured core through its mono adapter.
+A native quiet-capture integration test first fails against the old pipeline,
+then passes for whole and irregular reads; late non-finite input preserves PCM
+and state. Two old dynamics tests assumed a closed startup gate or zero delay;
+they now test a settled gate opening and explicit measured signal alignment,
+retaining attack/hold/release/floor sensitivity. An impulse verifies 960 frames
+for noise reduction, gate/compressor and limiting together. Development is
+0.12.0 with unchanged settings/IPC schema. Full 605/headless 472, optimized 34,
+strict Clippy/fmt, 27 private audio cases and two 50-command native desktop flows
+pass. Independent review, final CI and release acceptance remain pending. See
+[focused acceptance](research/2026-12-10-native-gating-acceptance.md).
+
 ## Measured gate/compressor core in development
 
 The new original Rust core and mono arbitrary-read adapter consume unchanged
@@ -5,7 +19,7 @@ settings, with complete-call validation and measured per-stage signal delay.
 Bundled synthetic native fixtures cover every factory mono level-change case,
 default stereo linking and initial single-stage operation. All 603 full-suite Rust tests pass, including eight new gating tests; 33
 external integration cases are explicitly skipped. The live microphone
-chain has not switched over yet. See the [design](superpowers/specs/2026-12-10-native-gating-design.md)
+chain integration followed in the next checkpoint. See the [design](superpowers/specs/2026-12-10-native-gating-design.md)
 and [implementation plan](superpowers/plans/2026-12-10-native-gating.md).
 
 ## All factory gate/compressor configurations and mono bypass measured

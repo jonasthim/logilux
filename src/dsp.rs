@@ -1,4 +1,4 @@
-//! Rust audio processing. High-pass and default limiter have captured native comparisons.
+//! Rust audio processing with captured component comparisons for high-pass, gating/compression and default limiting.
 pub mod bluevoice;
 pub mod character;
 mod highpass;

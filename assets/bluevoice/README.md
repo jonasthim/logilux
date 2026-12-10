@@ -42,8 +42,10 @@ captured 48 kHz/stereo/60 Hz comparisons. The limiter matches 24,576 captured
 native output words from fresh default 48 kHz/stereo instances. Its mono adapter
 uses the same reconstructed channel-independent core. Nondefault limiter
 parameters follow recovered source formulas and have not been independently
-captured. **The other algorithms are original implementations. Matching preset
-parameters and two measured stages does not establish vendor full-chain timing,
+captured. Gate/compressor factory configurations now have stereo/mono synthetic
+captures, with [explicit numerical and timing boundaries](../../docs/research/2026-12-10-gating-factory-matrix.md).
+**The other algorithms are original implementations. Matching preset parameters
+and these component captures does not establish vendor full-chain timing,
 coefficient or PCM equality.**
 
 - EQ uses the actual three frequency/gain/Q tuples.
@@ -56,12 +58,19 @@ coefficient or PCM equality.**
   recovery. It adds a fixed **512 samples / 10.67 ms** of latency. The last 512
   samples remain buffered until further input arrives; callers exporting a
   finite recording can append 512 zero samples and trim the leading delay.
-- The gate uses a peak detector with 5 ms decay, a hold counter, and independent
-  opening/closing gain smoothing. Its floor is the configured maximum
-  attenuation; it does not replace stationary-noise estimation.
-- The compressor applies pre-gain, detects peaks with a 5 ms decay, derives
-  threshold/ratio reduction in dB, smooths it with attack/release, and applies
-  post-gain.
+- Gate/compressor processing uses the measured shared peak history, 32-frame
+  gain interpolation, quantized gate hold, dual gate envelopes and cascaded
+  compressor envelopes. It preserves the configured threshold, attenuation,
+  ratio, pre/post gain and timing controls. Eleven factory configurations match
+  captured PCM exactly on tested builds; Warm's level-change case has at most
+  75 differing mono words, bounded by 2e-8 absolute error. This is a captured
+  component boundary, not a universal bit-equality claim.
+- Each enabled gate/compressor stage adds 128 samples of core signal delay.
+  The combined mono adapter adds another 32 samples: **288 samples / 6 ms**
+  with both stages enabled, **160 samples / 3.33 ms** with one and zero with
+  neither. The initial gate envelope is open. Even a 0 dB gate floor retains
+  the enabled stage's delay. Changes use the existing explicit restart workflow;
+  native live parameter/bypass transitions remain unverified.
 - De-esser and de-popper use unity-center band-pass filters with configured
   frequency/Q. They reduce only the selected band, with threshold, attenuation
   floor and attack/release dynamics; remaining frequencies pass through.
@@ -69,13 +78,14 @@ coefficient or PCM equality.**
   smoothed dB boost, lookahead and hard normalized ceiling. The mono streaming
   adapter adds **160 samples / 3.33 ms** of latency (128 native ring samples plus
   32 samples of explicit buffering). Disabled limiting adds no delay. Noise
-  reduction and limiting together add **672 samples / 14 ms**. Their buffered
-  tail requires further input; a finite recording can append 672 zero samples
-  and trim the leading delay when both are enabled.
+  reduction and limiting together add **672 samples / 14 ms**. With gate and
+  compressor also enabled, the total is **960 samples / 20 ms**. Buffered tails
+  require further input; a finite recording can append the total enabled-stage
+  delay in zero samples and trim that leading delay.
 
-All enabled chains normalize finite input to [−1, 1]. After the effects, the
-limiter input is bounded to [−16, 16] as an application policy protecting its
-accepted numerical domain; this policy is not proof of the vendor chain's
+All enabled chains normalize finite input to [−1, 1]. The gate/compressor input
+and the later limiter input are bounded to [−16, 16] as application policies protecting each
+accepted numerical domain; these policies are not proof of the vendor chain's
 normalization. Final normalized output is clamped to [−1, 1], even if limiting
 is disabled. A completely disabled chain preserves all finite PCM bits,
 including signed zero and out-of-range finite values. Configuration and the
@@ -83,10 +93,11 @@ entire input read are validated before any state/sample mutation. History and
 frame phase persist across arbitrary caller chunk boundaries.
 
 Synthetic tests cover gain/frequency/Q, noise attenuation and tone preservation,
-noise calibration after initial silence, STFT roundtrip/latency, gate hold and
-envelopes, compressor response, frequency-selective band reduction, limiter
-boost/bounds/timing, exact native-adapter integration with arbitrary reads,
-160/672-sample impulse latency, parameter validation, bit-preserving disable and
-chunk invariance for all twelve presets. These tests do not capture physical
-microphones. The standalone limiter's native PCM fixtures are separate synthetic
-reference evidence, not proof of complete preset-chain equivalence.
+noise calibration after initial silence, STFT roundtrip/latency, measured gating,
+compressor response, frequency-selective band reduction, limiter boost/bounds/timing,
+exact captured component integration with arbitrary reads, 160/672/960-sample
+impulse latency, parameter validation, bit-preserving disable and chunk invariance
+for all twelve presets. These tests do not capture physical microphones.
+The [gate/compressor native fixtures](../../tests/fixtures/gating/README.md) and
+standalone limiter fixtures are synthetic component evidence, not complete
+preset-chain equivalence.

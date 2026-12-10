@@ -55,7 +55,7 @@ jobs:
       - name: Run headless tests
         run: cargo +stable test --locked --no-default-features
       - name: Compare optimized DSP output against fixtures
-        run: cargo +stable test --release --locked --test highpass --test native_limiter --test character
+        run: cargo +stable test --release --locked --test highpass --test native_limiter --test native_gating --test character
       - name: Verify optimized headless character processing
         run: cargo +stable test --release --locked --no-default-features --test character
       - name: Retain successful build cache before GUI checks

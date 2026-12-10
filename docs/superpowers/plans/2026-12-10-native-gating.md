@@ -58,10 +58,10 @@ focused acceptance documentation. Update optimized CI test selection.
 **Interfaces consumed:** the mono stream from Task 1. Settings and microphone
 restart interfaces stay unchanged.
 
-- [ ] Add a quiet native-capture comparison through `BlueVoiceStream`, with other stages disabled and a 32-frame transport alignment; test irregular reads and whole-read non-finite rejection.
-- [ ] Run it against the current independent chain and observe failure.
-- [ ] Replace the two independent gate/compressor fields with the combined mono stream; remove only unused independent dynamics code.
-- [ ] Update existing gate assertions for measured initial state and signal delay, retaining hold/release/floor/attack sensitivity. Document full-chain 960-frame delay with all three buffered components enabled.
-- [ ] Run full/headless suites, strict Clippy/fmt, optimized native-gating tests and the relevant private audio restart/continuity checks. Fix observed failures without weakening native expectations.
+- [x] Add a quiet native-capture comparison through `BlueVoiceStream`, with other stages disabled and a 32-frame transport alignment; test irregular reads and whole-read non-finite rejection.
+- [x] Run it against the current independent chain and observe failure.
+- [x] Replace the two independent gate/compressor fields with the combined mono stream; remove only unused independent dynamics code.
+- [x] Update existing gate assertions for measured initial state and signal delay, retaining hold/release/floor/attack sensitivity. Document full-chain 960-frame delay with all three buffered components enabled.
+- [x] Run full/headless suites, strict Clippy/fmt, optimized native-gating tests and the relevant private audio restart/continuity checks. Fix observed failures without weakening native expectations.
 - [ ] Obtain one independent review of the new component/integration; fix findings and rerun affected checks. Verify code/docs describe the same behavior.
 - [ ] Push, inspect final-head CI, merge when gates pass, verify main and delete both feature branches after switching away. Publish a point release only after its complete packaging/download acceptance; keep 1.0 goal active.

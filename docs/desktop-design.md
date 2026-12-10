@@ -119,9 +119,9 @@ Character native acceptance covers all choices, persisted payloads, unchanged
 cleanup/bypass, explicit restarts and global Stop. Selecting a factory voice
 preset through Ctrl K leaves Character for Equalizer, where its preset row is
 visible; navigation itself does not change settings or start audio. The pitch-delay note stays
-above the choices at 940x640. [Wide controls](images/v0.8.1/character-voices.png),
-[minimum-size controls](images/v0.8.1/character-voices-940.png), and
-[explicit restart state](images/v0.8.1/character-restart.png) use synthetic fixtures.
+above the choices at 940x640. [Wide controls](images/v0.12.0/character-voices.png),
+[minimum-size controls](images/v0.12.0/character-voices-940.png), and
+[explicit restart state](images/v0.12.0/character-restart.png) use synthetic fixtures.
 
 Input-only changes also show the Restart dock without making the profile dirty.
 The picker initializes from the running input, preserves an unavailable selection
@@ -284,3 +284,13 @@ Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
 
 Settings also offers **Repair device access** to reapply an installed policy
 after deferred activation, with explicit administrator authentication.
+
+## Measured voice-stage timing in development 0.12.0
+
+The existing microphone transport note now states that noise reduction,
+gate/compressor and limiting add up to 20 ms of buffering/processing delay.
+Processing compatibility includes the newly compared factory gate/compressor
+component while retaining the distinction from full-chain equivalence. Controls,
+profile fields and explicit Save/Restart behavior are unchanged. Updated [wide](images/v0.12.0/character-voices.png) and
+[minimum-size](images/v0.12.0/character-voices-940.png) synthetic captures show
+the new note; two 50-command native flows pass on X11 and Weston Wayland.
