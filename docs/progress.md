@@ -1584,3 +1584,16 @@ PipeWire 0.3.48/WirePlumber 0.4.8 and PipeWire 1.6.2/WirePlumber 0.5.13 servers.
 Receipts confirm equal input hashes, zero hardware devices and unchanged defaults.
 The release workflow now keeps this two-stack gate. Final review, hosted package
 checks, delivery and physical headset acceptance remain open.
+
+## 0.14.0 package verification
+
+Rust CI passed at 9e30ec3. The baseline package test passed all 34 cases. During
+the voice suite on the newer stack the private Pulse service became unreachable.
+A local run also observed that service exit. Earlier successful runs on both
+stacks remain recorded in the acceptance note. The cause is still open.
+[Hosted package check](https://github.com/jonasthim/logilux/actions/runs/48614633188).
+
+The private harness now records server exit status even if reading the final
+default devices fails. Isolated checks exercised a passing child, a child
+exiting with status 17, and a timed-out child. Five Python checks passed,
+including simulated loss of the default-device query.

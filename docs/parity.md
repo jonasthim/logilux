@@ -92,3 +92,8 @@ the blanket software-microphone/spatial unavailability message. Software effects
 retain explicit Microphone Start/Restart/Stop. Spatial audio is still unfinished
 and onboard-EQ readback mismatch remains explicit. No physical or vendor-parity
 status is promoted by the synthetic routing results.
+
+0.14.0 packaging remains held after the private Pulse service disappeared during
+the newer-stack voice tests. The earlier 34-case passes document individual
+successful runs. Repeatable newer-stack acceptance is still open.
+[Hosted package check](https://github.com/jonasthim/logilux/actions/runs/48614633188).

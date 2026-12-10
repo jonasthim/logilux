@@ -492,3 +492,9 @@ execution. Both private server receipts and all suite logs remain required.
 Cargo's artifact JSON supplies executable locations under the selected build
 root's `debug` tree. Both `debug/deps` and the hosted toolchain's per-package
 `debug/build/.../out` layout are accepted; locations outside that root fail.
+
+After the test command runs, the private harness writes `receipt.json` before
+teardown. Inspect `server_exit_codes` for each owned service (null means still
+running), `timed_out` for the test deadline, and `defaults_error` if the final
+default-device query failed. In that case `defaults_unchanged` is null. An
+exited server, a timeout or an unreadable default fails the check.

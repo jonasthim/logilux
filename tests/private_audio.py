@@ -92,6 +92,18 @@ def tool_version(tool, env):
     raise RuntimeError(f'Cannot establish the installed version of {tool}')
 
 
+def session_outcome(call, before, servers):
+    unchanged = None
+    error = None
+    try:
+        after = [call("pactl", "get-default-sink"), call("pactl", "get-default-source")]
+        unchanged = before == after
+    except (OSError, subprocess.SubprocessError) as exc:
+        error = str(exc)
+    return dict(defaults_unchanged=unchanged, defaults_error=error,
+                server_exit_codes={name: process.poll() for name, process in servers.items()})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("target/private-audio"))
@@ -125,6 +137,7 @@ def main():
                     "WIREPLUMBER_PROFILE", "DBUS_SESSION_BUS_ADDRESS", "PULSE_RUNTIME_PATH"):
             env.pop(key, None)
         children, logs = [], []
+        servers = {}
 
         def spawn(argv, address=False, name=None):
             log = (args.out / ((name or Path(argv[0]).name) + ".log")).open("w")
@@ -132,6 +145,7 @@ def main():
             child = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE if address else log,
                                      stderr=log, start_new_session=True)
             children.append(child)
+            servers[name or Path(argv[0]).name] = child
             return child
 
         def wait_socket(path):
@@ -192,13 +206,14 @@ def main():
             try:
                 result = test.wait(timeout=args.timeout)
             except subprocess.TimeoutExpired:
-                raise RuntimeError("Private audio test exceeded its deadline") from None
-            after = [call("pactl", "get-default-sink"), call("pactl", "get-default-source")]
-            receipt = dict(exit_code=result, versions=versions, defaults_unchanged=before == after,
+                result = None
+            outcome = session_outcome(call, before, servers)
+            receipt = dict(exit_code=result, timed_out=result is None, versions=versions,
                            hardware_devices=0, wireplumber_config=config_mode,
-                           configuration_proofs=config_proofs, command=command)
+                           configuration_proofs=config_proofs, command=command, **outcome)
             (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
-            if result or before != after:
+            if (result != 0 or outcome["defaults_unchanged"] is not True
+                    or any(code is not None for code in outcome["server_exit_codes"].values())):
                 raise RuntimeError(f"Private audio test failed; inspect {args.out / 'tests.log'}")
             print("Private audio test passed; defaults unchanged and hardware monitors disabled.")
         finally:
