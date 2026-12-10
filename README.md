@@ -22,6 +22,11 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
+Development now includes a standalone measured Rust gate/compressor core and
+mono buffering adapter with [synthetic native fixtures](tests/fixtures/gating/README.md).
+Its live microphone integration is in progress; the released workflow above
+still uses the existing gate/compressor processing.
+
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.

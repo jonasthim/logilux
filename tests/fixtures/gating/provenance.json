@@ -1,0 +1,362 @@
+{
+  "source": "Generated synthetic audio only; standalone native component in private Wine/namespace; no physical microphone or device capture",
+  "dll_sha256": "21ab694f61b1558e092b5669c5564451065e9f3e81994e9c594562979763fc46",
+  "rate_hz": 48000,
+  "frames_per_case": 32768,
+  "native_api_frames": 256,
+  "transform": "Mono: retain configured channel zero exactly. Stereo: transpose captured planar channels to interleaved words without numerical conversion. Inputs are shared only after exact byte equality checks.",
+  "files": {
+    "quiet_tone-mono-input.f32le": {
+      "sha256": "26c047bb6976b8b1ab7230e000adb2aafa3e89cd42c4a0ef3aff5048594b58b7",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-00/quiet_tone-channel0-input.f32le",
+          "sha256": "26c047bb6976b8b1ab7230e000adb2aafa3e89cd42c4a0ef3aff5048594b58b7"
+        }
+      ]
+    },
+    "level_steps-mono-input.f32le": {
+      "sha256": "4a04d8332da27a954cbed58b0c752617c12ff585548d60480c1ea0c105cac4b7",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-00/level_steps-channel0-input.f32le",
+          "sha256": "4a04d8332da27a954cbed58b0c752617c12ff585548d60480c1ea0c105cac4b7"
+        }
+      ]
+    },
+    "preset-00-mono-output.f32le": {
+      "sha256": "b59c0a42c63f878f686e27a6b377c94cd1063ef1f42610a5f8d18e9b9d75c3ad",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-00/level_steps-channel0-output.f32le",
+          "sha256": "b59c0a42c63f878f686e27a6b377c94cd1063ef1f42610a5f8d18e9b9d75c3ad"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-00/preset-source.json",
+          "sha256": "43958005c4e475a3f337a7cd96fa6759dc46e269aa69ef69b0116aac854f3c7f"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-00/stage-baseline-stdout.txt",
+          "sha256": "3fab901bcc59267c7e7cbac25f89d2fb11b8eeaf92eba09456d371a4da13853b"
+        }
+      ]
+    },
+    "preset-01-mono-output.f32le": {
+      "sha256": "aa715e7bd3ee06d78401a9cd9f3d41a149250c78ece3d88b873a2d472d9a1151",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-01/level_steps-channel0-output.f32le",
+          "sha256": "aa715e7bd3ee06d78401a9cd9f3d41a149250c78ece3d88b873a2d472d9a1151"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-01/preset-source.json",
+          "sha256": "8679980b6dfa9e948c4a44d186454a49d9261ab6807fc65ce24ea09baf9ac681"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-01/stage-baseline-stdout.txt",
+          "sha256": "f06c1df8a31d1ce4c01b1051c4a341636c4f8ac74d5648378cc4cdd155130f08"
+        }
+      ]
+    },
+    "preset-02-mono-output.f32le": {
+      "sha256": "d5309754f340e2999d6d12dd93433dfda131325e4d0ca96ba12efb70a6ab088a",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-02/level_steps-channel0-output.f32le",
+          "sha256": "d5309754f340e2999d6d12dd93433dfda131325e4d0ca96ba12efb70a6ab088a"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-02/preset-source.json",
+          "sha256": "1ec68bcb3168e72a0909d45cb745cff04cb44aa1ab16cdb72278217fe7527ceb"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-02/stage-baseline-stdout.txt",
+          "sha256": "7764ff0912a58a8774f559370e6714a4053ad9803cb5354cb7e23e53123b2328"
+        }
+      ]
+    },
+    "preset-03-mono-output.f32le": {
+      "sha256": "91d4ac0dd5bab94197cae94e6f8ba7f8fb1a27e35b7ca0ca4391660a06129cec",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-03/level_steps-channel0-output.f32le",
+          "sha256": "91d4ac0dd5bab94197cae94e6f8ba7f8fb1a27e35b7ca0ca4391660a06129cec"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-03/preset-source.json",
+          "sha256": "4d0a542c1ab0781c4d575b301da5e8aa7331d3737d94794960e680dcc30f44bc"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-03/stage-baseline-stdout.txt",
+          "sha256": "fb584ff60b0bead2feb1a7a92ec42e02aa58a51102afef7950b1a04f77a557cc"
+        }
+      ]
+    },
+    "preset-04-mono-output.f32le": {
+      "sha256": "01008d22065063251b19af955940c6dd390e32d6f8b162ebf8db23aaf8e37fe0",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-04/level_steps-channel0-output.f32le",
+          "sha256": "01008d22065063251b19af955940c6dd390e32d6f8b162ebf8db23aaf8e37fe0"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-04/preset-source.json",
+          "sha256": "e3c48c3fee1b96fa7dce4729ab749a1c88f6fdbaf310441d840e64b1961fa6d8"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-04/stage-baseline-stdout.txt",
+          "sha256": "99a057917c4316a807e30c60f4cedd58aaab4f2eea619a512536c591112fbc6a"
+        }
+      ]
+    },
+    "preset-05-mono-output.f32le": {
+      "sha256": "65bdd6bd207ef0db3a7cc9c902185b22d849bbdd22c02b30adce512d8bc62d76",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-05/level_steps-channel0-output.f32le",
+          "sha256": "65bdd6bd207ef0db3a7cc9c902185b22d849bbdd22c02b30adce512d8bc62d76"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-05/preset-source.json",
+          "sha256": "0fbc3797e3ba0228cd01713473259a14756b8dd704feef1783a22269f0a1e63a"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-05/stage-baseline-stdout.txt",
+          "sha256": "b3e4ec4296f57e857211237f609153bfa39a6f33e8b45d6c0464e98fd047ac7d"
+        }
+      ]
+    },
+    "preset-06-mono-output.f32le": {
+      "sha256": "7feefb5f4bda8c8abba1b323b3a3d3cabc42cbe8bb64adb6e3d7e5a82c182e1f",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-06/level_steps-channel0-output.f32le",
+          "sha256": "7feefb5f4bda8c8abba1b323b3a3d3cabc42cbe8bb64adb6e3d7e5a82c182e1f"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-06/preset-source.json",
+          "sha256": "0772ba7305b2cf5b2a0b7ca808996314074c86974768a114abfc45da6bae8313"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-06/stage-baseline-stdout.txt",
+          "sha256": "98edd5b4ee6e1dbd07434845f2099381910710ff0a83288cce28afde0c1abd08"
+        }
+      ]
+    },
+    "preset-07-mono-output.f32le": {
+      "sha256": "c9034988c909d2e51214a31f40e51f65ef1efcc50097350dcd1ee9a744d3326e",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-07/level_steps-channel0-output.f32le",
+          "sha256": "c9034988c909d2e51214a31f40e51f65ef1efcc50097350dcd1ee9a744d3326e"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-07/preset-source.json",
+          "sha256": "368ccbdba51333f0a9f5f4104b86df380c541ea17951ff9f1356ccbae41ac329"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-07/stage-baseline-stdout.txt",
+          "sha256": "291baff1d88595735db1b187aa1e0b6f7371215b17236aec9beca58b21bccfc7"
+        }
+      ]
+    },
+    "preset-08-mono-output.f32le": {
+      "sha256": "edf5d3115f2a89007249188a64b47a6a21c2447964430d1591894e53eaede3f9",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-08/level_steps-channel0-output.f32le",
+          "sha256": "edf5d3115f2a89007249188a64b47a6a21c2447964430d1591894e53eaede3f9"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-08/preset-source.json",
+          "sha256": "befea719a4ee82c5f5e745fad833be52446bee169b7b6f758b92bf475537dc9d"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-08/stage-baseline-stdout.txt",
+          "sha256": "422db17b6cf1925891909a9c413389c869156dc377c9d87674513154ea45e3fe"
+        }
+      ]
+    },
+    "preset-09-mono-output.f32le": {
+      "sha256": "edf5d3115f2a89007249188a64b47a6a21c2447964430d1591894e53eaede3f9",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-09/level_steps-channel0-output.f32le",
+          "sha256": "edf5d3115f2a89007249188a64b47a6a21c2447964430d1591894e53eaede3f9"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-09/preset-source.json",
+          "sha256": "973020d989ccf2aefa7b258a5d9f2faffb87485df43688fcc82148b5cbba7bf8"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-09/stage-baseline-stdout.txt",
+          "sha256": "422db17b6cf1925891909a9c413389c869156dc377c9d87674513154ea45e3fe"
+        }
+      ]
+    },
+    "preset-10-mono-output.f32le": {
+      "sha256": "26da1a967d6fca4003deac5297adb3de5ff0886228c4e972a855e0ade88866a3",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-10/level_steps-channel0-output.f32le",
+          "sha256": "26da1a967d6fca4003deac5297adb3de5ff0886228c4e972a855e0ade88866a3"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-10/preset-source.json",
+          "sha256": "919cc9991da9397b4d3f22ffde6317955b515b33abd2904c6dab0fe7238d2cbd"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-10/stage-baseline-stdout.txt",
+          "sha256": "e819d5071eb227a994d806d5e41c787384a30dc8006012905d0fe011f3081838"
+        }
+      ]
+    },
+    "preset-11-mono-output.f32le": {
+      "sha256": "b8181079cab2f1480f4a72ffe89295b66d3f2242281fd05d1d878e4a2511bedf",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-11/level_steps-channel0-output.f32le",
+          "sha256": "b8181079cab2f1480f4a72ffe89295b66d3f2242281fd05d1d878e4a2511bedf"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-11/preset-source.json",
+          "sha256": "6439e327cc9130ba8a078787e06525da4f5a8e0750f0ffd21484d82392e3284c"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-11/stage-baseline-stdout.txt",
+          "sha256": "0f225ce1826cdd477d6ab131bd242d1b12c715a1661c1ed272dcc9a7a8698570"
+        }
+      ]
+    },
+    "gate-only-mono-output.f32le": {
+      "sha256": "0a27fb1f3ac7ac92893a4db31f2950256cae0ecf08389e324453e327d3863939",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-12/level_steps-channel0-output.f32le",
+          "sha256": "0a27fb1f3ac7ac92893a4db31f2950256cae0ecf08389e324453e327d3863939"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-12/preset-source.json",
+          "sha256": "00feb423aad957c41520c24af0703cae4acc449d1f495505d25bfb74e230d725"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-12/stage-baseline-stdout.txt",
+          "sha256": "82f7e62c077985ad1d15e9a0659eff7844736902c25aaf213a74a7570df4db26"
+        }
+      ]
+    },
+    "compressor-only-mono-output.f32le": {
+      "sha256": "66a8a9bbe24d769c27db266394e924b7ee85c4bf40a9e097f51f8020abb33514",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-13/level_steps-channel0-output.f32le",
+          "sha256": "66a8a9bbe24d769c27db266394e924b7ee85c4bf40a9e097f51f8020abb33514"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-13/preset-source.json",
+          "sha256": "38729b8808aa41fe0a84db990300af2dc6b1348f8d5a31458f06bb0fbda85871"
+        },
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-13/stage-baseline-stdout.txt",
+          "sha256": "fa4c4667e2203311e52ff441cac7e3b14671ad1c86084cff0d5071932b10e175"
+        }
+      ]
+    },
+    "warm-quiet-mono-output.f32le": {
+      "sha256": "cb70c0faf8c4dd64028d6dfb9aee8e1073d97d0b7deedd8764f7fc8d69ba45af",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-mono-20261210/case-00/quiet_tone-channel0-output.f32le",
+          "sha256": "cb70c0faf8c4dd64028d6dfb9aee8e1073d97d0b7deedd8764f7fc8d69ba45af"
+        }
+      ]
+    },
+    "default-quiet_tone-stereo-input.f32le": {
+      "sha256": "c92f5bb79d21ee5563e9f946f8cb4eb8bfe79d2484550286ddcd74bb7341d06b",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-levels-20261210/quiet_tone-channel0-input.f32le",
+          "sha256": "26c047bb6976b8b1ab7230e000adb2aafa3e89cd42c4a0ef3aff5048594b58b7"
+        },
+        {
+          "file": ".analysis/rea-gating-levels-20261210/quiet_tone-channel1-input.f32le",
+          "sha256": "34567ac74f2b92bea7504076bfb70c64e253bbf9d813b6baee523c3dd5e1dfed"
+        }
+      ]
+    },
+    "default-quiet_tone-stereo-output.f32le": {
+      "sha256": "45bd7c659082dd4c8336366936736edbe1b855c1d261f1e3e7a898de48d8e787",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-levels-20261210/quiet_tone-channel0-output.f32le",
+          "sha256": "c625f9ea3a9a48b3112a7a7c8c160d1201ff86a62cecb4b83bdb35279f52d4c1"
+        },
+        {
+          "file": ".analysis/rea-gating-levels-20261210/quiet_tone-channel1-output.f32le",
+          "sha256": "a6a1aa9f9cd2098f429c8db76e80fb10c1cd9b4ba8ac960aa21ea576a5658787"
+        }
+      ]
+    },
+    "default-level_steps-stereo-input.f32le": {
+      "sha256": "7dc8f9a1e53e81bcae1f47a5cdcd8f72054f9c4f0d49d0724b222521006aa14e",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-levels-20261210/level_steps-channel0-input.f32le",
+          "sha256": "4a04d8332da27a954cbed58b0c752617c12ff585548d60480c1ea0c105cac4b7"
+        },
+        {
+          "file": ".analysis/rea-gating-levels-20261210/level_steps-channel1-input.f32le",
+          "sha256": "ce406c4f6854f260ad43a520dfddb4b483efbd154d87f5efbb669f1a8dc5f4aa"
+        }
+      ]
+    },
+    "default-level_steps-stereo-output.f32le": {
+      "sha256": "0870fbd0ae8f5b41e30596a100d9d07dda225f0b5f67d92f1518b3e0e1274d46",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-levels-20261210/level_steps-channel0-output.f32le",
+          "sha256": "403142e76133e465a66de9c5ca81bfd5c94ff06d60d4a8d0d9df8130da7f3755"
+        },
+        {
+          "file": ".analysis/rea-gating-levels-20261210/level_steps-channel1-output.f32le",
+          "sha256": "fad9095f1fe91f65d9f29fcfe32675f78b8ec9b932e03d5dfd98824fdeeed76c"
+        }
+      ]
+    },
+    "default-linked_stereo-stereo-input.f32le": {
+      "sha256": "2226acd838b8b4af00a3e12b263578b140fa93ab0880db8cf0612fdc36ab2cc2",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-levels-20261210/linked_stereo-channel0-input.f32le",
+          "sha256": "26c047bb6976b8b1ab7230e000adb2aafa3e89cd42c4a0ef3aff5048594b58b7"
+        },
+        {
+          "file": ".analysis/rea-gating-levels-20261210/linked_stereo-channel1-input.f32le",
+          "sha256": "db35a409b4a38441776ce43049434f9b6a473a72a1f93410674f755c240e33e8"
+        }
+      ]
+    },
+    "default-linked_stereo-stereo-output.f32le": {
+      "sha256": "a428ebc2d97c559b9e19c05da66d55f516b82a2006837e0d41a55e62b774a28b",
+      "sources": [
+        {
+          "file": ".analysis/rea-gating-levels-20261210/linked_stereo-channel0-output.f32le",
+          "sha256": "d673301afb85a6289c7da6e9395de7a3b2f403eb54b8f340a01635aed28c8e6e"
+        },
+        {
+          "file": ".analysis/rea-gating-levels-20261210/linked_stereo-channel1-output.f32le",
+          "sha256": "afd0c1e55995b35f40874121da8badb3392d909eccfb58d7d45fefc4b7d05992"
+        }
+      ]
+    }
+  },
+  "matrix_native_calls": {
+    "stereo": 4608,
+    "mono": 6144
+  },
+  "warm_level_acceptance": {
+    "mono_max_word_mismatches": 75,
+    "max_absolute_error": 2e-08,
+    "note": "No diagnostic scalar substitution. Exact-bit expectation retained for selected other captures."
+  }
+}

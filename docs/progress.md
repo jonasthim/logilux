@@ -1,3 +1,13 @@
+## Measured gate/compressor core in development
+
+The new original Rust core and mono arbitrary-read adapter consume unchanged
+settings, with complete-call validation and measured per-stage signal delay.
+Bundled synthetic native fixtures cover every factory mono level-change case,
+default stereo linking and initial single-stage operation. All 603 full-suite Rust tests pass, including eight new gating tests; 33
+external integration cases are explicitly skipped. The live microphone
+chain has not switched over yet. See the [design](superpowers/specs/2026-12-10-native-gating-design.md)
+and [implementation plan](superpowers/plans/2026-12-10-native-gating.md).
+
 ## All factory gate/compressor configurations and mono bypass measured
 
 The stereo and mono matrices complete 10,752 guarded native Process calls across

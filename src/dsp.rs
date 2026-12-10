@@ -2,6 +2,7 @@
 pub mod bluevoice;
 pub mod character;
 mod highpass;
+pub mod native_gating;
 pub mod native_limiter;
 use crate::error::{Error, Result};
 pub use highpass::{HighPass, HighPassConfig};
