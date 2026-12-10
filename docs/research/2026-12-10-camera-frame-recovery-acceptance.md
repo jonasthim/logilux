@@ -1,6 +1,6 @@
 # Transient camera-buffer recovery acceptance
 
-Development 0.12.1 addresses a reported StreamCam retry failure. The old message
+Published 0.12.1 addresses a reported StreamCam retry failure. The old message
 “Camera returned an invalid or damaged frame” combines three conditions: a
 driver error flag, zero payload bytes or bytes exceeding the mapped buffer.
 The user's screenshot does not identify which condition occurred. No physical
@@ -56,7 +56,10 @@ reran all 14 capture tests plus the helper case. It noted a deferred test-only
 improvement: give the helper Stop-reply loop an absolute deadline, because repeated
 valid frames could otherwise keep that particular test waiting. The parity status
 was corrected to distinguish completed local checks from pending delivery. Final
-CI/package/published-asset acceptance remain delivery gates at this checkpoint.
+hosted Rust/package gates pass, and the stable release plus all nine downloads
+match the frozen source, notes and hashes. The downloaded AppImage passes all
+22 generated desktop flows/450 commands across private X11/Wayland;
+see [published delivery](2026-12-10-0.12.1-release-acceptance.md).
 
 ## Separate live-control issue
 

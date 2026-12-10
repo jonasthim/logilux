@@ -1,4 +1,4 @@
-## Transient camera-buffer recovery in development
+## Transient camera-buffer recovery published in 0.12.1
 
 The reported StreamCam retry error maps to a guard that fatally combines flagged,
 empty and oversized buffers. Linux permits reuse of successfully dequeued
@@ -10,9 +10,14 @@ up successfully. Version 0.12.1/IPC 11 has no profile schema change. Full 612/
 headless 479 tests, strict Clippy/fmt and the final desktop rebuild pass; 33 external
 cases remain explicitly ignored. All 18 generated native flows/338 commands pass
 on private X11/Wayland, without physical writes or retained private state.
-Focused new-diff review found no Critical/Important issues. Package/download gates remain;
-physical acceptance is not claimed.
-See [focused evidence](research/2026-12-10-camera-frame-recovery-acceptance.md).
+Focused new-diff review found no Critical/Important issues. Final-head hosted Rust
+and package checks passed. Stable 0.12.1 and all nine downloads match frozen source,
+notes and hashes. The downloaded AppImage passes 22 native flows/450 commands
+across private X11/Wayland, without physical writes or retained private state.
+Main CI also passed after merging.
+Physical acceptance is not claimed.
+See [focused evidence](research/2026-12-10-camera-frame-recovery-acceptance.md) and
+[published release acceptance](research/2026-12-10-0.12.1-release-acceptance.md).
 
 Camera sliders currently edit a profile draft until Save/Apply. The user has not
 confirmed whether explicit Apply updates the image; live camera adjustment stays
