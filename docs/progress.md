@@ -1,3 +1,14 @@
+## Standalone native gate/compressor reference measured
+
+Eight further REA/Ghidra procedures establish configuration/parameter validation
+and the remaining standalone ABI. A bounded private Wine namespace then completed
+three fresh instances and 48 Process calls over generated silence, impulse and
+tone: 26,560-byte instances, 256-frame reported/measured impulse delay, finite
+output and intact guards. No host audio/device or Rust algorithm was changed.
+The default-level signals do not establish gain curves or complete equivalence;
+controlled level/parameter measurements are next. See the
+[reference evidence](research/2026-12-10-gating-compressor-reference.md).
+
 ## Native late-cancel fixture strengthened
 
 PR Rust run48456036219 recorded a second explicit preview session in the old
