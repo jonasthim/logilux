@@ -4,9 +4,9 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux Headphones](docs/images/v0.9.0/headphones-wide.png)
+![Logilux Headphones](docs/images/v0.14.0/headphones-wide.png)
 
-Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
+Headphones in development 0.14.0, using synthetic fixture data. See Downloads below.
 
 ## Available now
 
@@ -16,7 +16,7 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. Physical setter and acoustic acceptance remain open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
-- Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls.
+- Stereo playback EQ in Headphones, with draggable bands, original presets, automatic device output selection and saved-revision Start/Update/Stop controls.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
@@ -31,7 +31,7 @@ limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
-Version 0.13.1 uses IPC13; the desktop and background service must come from
+Published 0.13.1 uses IPC13; the desktop and background service must come from
 the same build. Profile and database schemas are unchanged.
 
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
@@ -63,7 +63,7 @@ remain open.
 
 Logilux 0.9.0 uses the paired native Rust helper for playback, raw microphone
 capture and the processed virtual input. All seventeen private application audio
-cases pass on current PipeWire and actual Ubuntu22.04's older stack, including
+cases pass on current PipeWire and actual Ubuntu 22.04's older stack, including
 idle processing, stable-source Restart, bounded Stop and scoped legacy recovery.
 Package CI installs and removes the app/helper pair and device policy on four
 distributions. Published files match their digests, frozen source and authored
@@ -99,6 +99,13 @@ pinned source, patch, build recipe, original dependency notices and complete
 libfuse source archive. Normal FUSE mounting remains a separate unverified path.
 Playback EQ timeout, unsupported microphone channel layouts and automatic
 headset/output association remain under repair; 0.13.1 does not resolve them.
+
+Development 0.14.0 / IPC14 retains auxiliary mono/stereo microphone and stereo
+playback layouts through native formats and route proofs. Headphones automatically
+uses its one compatible output; multiple compatible outputs offer only that
+device's alternatives. Unsupported profiles show their channel-layout reason.
+Published 0.13.1 stays IPC13 and does not include this repair. Physical headset
+acceptance and 0.14.0 delivery remain pending. [Development evidence and limits](docs/research/2026-12-10-headset-audio-routing-acceptance.md).
 
 ## Build and run
 
@@ -188,14 +195,34 @@ Live reads are snapshots of the device, not continuously synchronized values. PR
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 
+If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
+of the desktop session and sign back in. Logilux can then clear the stale FIFO.
+This applies to a microphone export left by an older build. Current microphone
+sessions use native PipeWire sources.
+
+
 On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on a
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
-clarity**. Save the profile, choose an output, then press **Start EQ**. Select
+clarity**. In development 0.14.0, the headset's compatible output is automatic;
+choose only when that device has multiple compatible outputs. Save the profile,
+then press **Start EQ**. Select
 **Logilux Headphones** as the output in the application you want to process.
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. The running profile/revision stays visible, and **Stop EQ**
 remains in the header across navigation and pending startup. Stop before choosing
-a different running owner or output. System defaults are not changed.
+a different running owner or output. System defaults are not changed. Outputs
+are associated through ALSA card metadata and the physical USB path, not their
+names. An unavailable or unsupported profile stays explicit; use a stereo output
+profile when the current channel layout is unsupported. Development association
+currently covers USB HID/ALSA devices; other transports and missing identity
+remain unavailable rather than falling back to an unrelated output.
+
+Development 0.14.0 also changes USB HID device keys to include the USB port and
+serial, preventing identical serials from merging separate units. Existing saved
+entries are retained for export but are not automatically rebound. Re-enter and
+save settings for the newly identified gear; moving it to another USB port also
+requires selecting/saving that identity. Camera keys and non-USB HID keys are
+unchanged. No compatibility migration rewrites personal profiles.
 
 **Onboard EQ** remains a separate mode for supported hardware. Read badges describe
 hardware reads; **Last hardware attempt** is historical feedback, not proof that

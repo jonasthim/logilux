@@ -1,3 +1,5 @@
+mod observation;
+pub use observation::Connections;
 pub mod centurion;
 pub mod hidpp;
 pub mod hidpp_controls;
@@ -33,23 +35,40 @@ struct CatalogModel {
     capabilities: Vec<String>,
 }
 pub fn discover(sysfs: &Path) -> Vec<Device> {
-    discover_with_video_locations(sysfs).0
+    discover_with_connections(sysfs).0
+}
+/// Discover devices and retain the same observed connection identity for audio preflight.
+pub fn discover_with_connections(sysfs: &Path) -> (Vec<Device>, Connections) {
+    let (devices, _, connections) = discover_observed(sysfs);
+    (devices, connections)
 }
 pub(crate) fn discover_with_video_locations(
     sysfs: &Path,
 ) -> (Vec<Device>, std::collections::BTreeMap<String, PathBuf>) {
+    let (devices, locations, _) = discover_observed(sysfs);
+    (devices, locations)
+}
+fn discover_observed(
+    sysfs: &Path,
+) -> (
+    Vec<Device>,
+    std::collections::BTreeMap<String, PathBuf>,
+    Connections,
+) {
     use std::{collections::BTreeMap, fs};
     let catalog: Catalog = serde_json::from_str(include_str!("../../data/device-catalog.json"))
         .expect("built-in catalogue must parse");
+    let mut connections = Connections::default();
     let entries = fs::read_dir(sysfs.join("class/hidraw"));
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();
     let mut scores: BTreeMap<String, u8> = BTreeMap::new();
     let mut hid_usb: BTreeMap<PathBuf, Vec<(Device, u8)>> = BTreeMap::new();
     for entry in entries.into_iter().flatten().flatten() {
-        let Ok(text) = fs::read_to_string(entry.path().join("device/uevent")) else {
+        let Some(observed) = observation::Hid::read(sysfs, &entry.path().join("device")) else {
             continue;
         };
-        let values: BTreeMap<&str, &str> = text
+        let values: BTreeMap<&str, &str> = observed
+            .text
             .lines()
             .filter_map(|line| line.split_once('='))
             .collect();
@@ -73,9 +92,20 @@ pub(crate) fn discover_with_video_locations(
         }
         let serial = values.get("HID_UNIQ").copied().unwrap_or("");
         let phys = values.get("HID_PHYS").copied().unwrap_or("");
-        let location = hid_location(serial, phys, &entry.path());
+        let location = observed
+            .usb_path()
+            .map(|usb| {
+                let root = fs::canonicalize(sysfs).unwrap_or_else(|_| sysfs.to_path_buf());
+                let serial: String = serial.bytes().map(|byte| format!("{byte:02x}")).collect();
+                format!(
+                    "usb-path:{serial}:{}",
+                    usb.strip_prefix(root).unwrap_or(usb).to_string_lossy()
+                )
+            })
+            .unwrap_or_else(|| hid_location(serial, phys, &entry.path()));
         let id = format!("{usb_id}:{location}");
         let path = Path::new("/dev").join(entry.file_name());
+        connections.insert(path.clone(), id.clone(), observed.clone());
         let descriptor =
             fs::read(entry.path().join("device/report_descriptor")).unwrap_or_default();
         let centurion = usb_id == "046d:0af7" && descriptor.windows(2).any(|p| p == [0x85, 0x51]);
@@ -118,7 +148,7 @@ pub(crate) fn discover_with_video_locations(
                 identity: None,
             }),
         };
-        if let Some(usb) = video::usb_parent(&entry.path().join("device")) {
+        if let Some(usb) = observed.usb_path().map(Path::to_path_buf) {
             hid_usb
                 .entry(usb)
                 .or_default()
@@ -201,7 +231,7 @@ pub(crate) fn discover_with_video_locations(
         }
         devices.insert(device.id.clone(), device);
     }
-    (devices.into_values().collect(), locations)
+    (devices.into_values().collect(), locations, connections)
 }
 
 fn hid_location(serial: &str, phys: &str, entry: &Path) -> String {

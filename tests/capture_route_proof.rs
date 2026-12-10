@@ -108,6 +108,67 @@ fn mono_stereo_and_monitor_capture_require_exact_incoming_channels() {
     }
 }
 #[test]
+fn auxiliary_capture_keeps_physical_labels_and_converts_to_existing_mono_pcm() {
+    for (map, labels, stereo) in [
+        ("aux0", vec!["AUX0"], false),
+        ("aux0,aux1", vec!["AUX0", "AUX1"], true),
+    ] {
+        let mut sources: Value = serde_json::from_slice(&inventory(false, stereo)).unwrap();
+        sources[0]["channel_map"] = json!(map);
+        let selected = SourceTarget::from_pactl(&serde_json::to_vec(&sources).unwrap(), "input")
+            .expect("valid auxiliary capture must be supported");
+        assert_eq!(selected.layout.channels(), labels.as_slice());
+        let mut rows = graph(false, stereo);
+        for row in &mut rows {
+            let props = &mut row["info"]["props"];
+            let label = match props["audio.channel"].as_str() {
+                Some("MONO" | "FL") => Some("AUX0"),
+                Some("FR") => Some("AUX1"),
+                _ => None,
+            };
+            if let Some(label) = label {
+                props["audio.channel"] = json!(label);
+            }
+        }
+        let plan = CapturePlan::from_dump(&bytes(&rows), &selected, "owned-capture", 123).unwrap();
+        let mut gate = logilux::capture::CaptureGate::new(plan.clone());
+        let pcm: Vec<u8> = if stereo {
+            vec![0.25f32, 0.75]
+        } else {
+            vec![0.5]
+        }
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+        let mut output = Vec::new();
+        assert_eq!(gate.forward(&pcm, &mut output).unwrap(), 0);
+        assert!(
+            output.is_empty(),
+            "no capture PCM before the incoming route proof"
+        );
+        rows.push(link(66, 80, 50, 58));
+        if stereo {
+            rows.push(link(67, 81, 51, 59));
+        }
+        gate.observe(&bytes(&rows)).unwrap();
+        assert_eq!(gate.forward(&pcm, &mut output).unwrap(), 1);
+        assert_eq!(output, 0.5f32.to_le_bytes());
+        let ready = plan.ready_from_dump(&bytes(&rows)).unwrap().unwrap();
+        rows.iter_mut().find(|r| r["id"] == 50).unwrap()["info"]["props"]["audio.channel"] =
+            json!("MONO");
+        assert!(
+            ready.verify_dump(&bytes(&rows)).is_err(),
+            "physical label changes invalidate readiness"
+        );
+    }
+}
+#[test]
+fn capture_inventory_rejects_a_sample_channel_count_that_disagrees_with_its_map() {
+    let mut rows: Value = serde_json::from_slice(&inventory(false, false)).unwrap();
+    rows[0]["sample_specification"] = json!("float32le 2ch 48000Hz");
+    assert!(SourceTarget::from_pactl(&serde_json::to_vec(&rows).unwrap(), "input").is_err());
+}
+#[test]
 fn foreign_capture_links_do_not_make_the_selected_source_exclusive() {
     let mut rows = graph(false, false);
     let plan =

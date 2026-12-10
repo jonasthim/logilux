@@ -70,6 +70,7 @@ fn target() -> OutputTarget {
         name: "speakers".into(),
         index: 59,
         serial: 59,
+        layout: logilux::audio_layout::ChannelLayout::Stereo,
     }
 }
 fn pinned_plan(rows: &[Value]) -> RoutePlan {
@@ -97,6 +98,31 @@ fn readiness_requires_both_active_links_and_actual_channel_endpoints() {
     let ready = plan.ready_from_dump(&bytes(&rows)).unwrap().unwrap();
     assert_eq!(ready.link_ids(), [67, 68]);
     ready.verify_dump(&bytes(&rows)).unwrap();
+}
+#[test]
+fn auxiliary_playback_uses_exact_auxiliary_ports_and_keeps_channel_order() {
+    let inventory = json!([{"name":"speakers","index":59,"channel_map":"aux0,aux1","properties":{"object.serial":"59","media.class":"Audio/Sink"}}]);
+    let target =
+        OutputTarget::from_pactl(&serde_json::to_vec(&inventory).unwrap(), "speakers").unwrap();
+    let mut rows = active();
+    for row in &mut rows {
+        let props = &mut row["info"]["props"];
+        let channel = match props["audio.channel"].as_str() {
+            Some("FL") => Some("AUX0"),
+            Some("FR") => Some("AUX1"),
+            _ => None,
+        };
+        if let Some(channel) = channel {
+            props["audio.channel"] = json!(channel);
+        }
+    }
+    let plan = RoutePlan::from_dump(&bytes(&rows), &target, "owned-playback", 123)
+        .expect("auxiliary physical channels must be routable");
+    assert_eq!(plan.port_pairs(), [(58, 47), (59, 51)]);
+    let ready = plan.ready_from_dump(&bytes(&rows)).unwrap().unwrap();
+    rows.iter_mut().find(|r| r["id"] == 47).unwrap()["info"]["props"]["audio.channel"] =
+        json!("FL");
+    assert!(ready.verify_dump(&bytes(&rows)).is_err());
 }
 #[test]
 fn stale_numeric_ids_cannot_admit_swapped_channels() {

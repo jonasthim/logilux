@@ -1,4 +1,20 @@
 use logilux::audio::parse_sinks;
+#[test]
+fn output_inventory_retains_an_actionable_unsupported_layout_error() {
+    let mut rows = serde_json::json!([{"name":"headset","mute":false,"volume":{"aux0":{"value_percent":"70%"}},"channel_map":"aux0,aux1,aux2","sample_specification":"float32le 3ch 48000Hz"}]);
+    let sinks = parse_sinks(&serde_json::to_vec(&rows).unwrap()).unwrap();
+    let encoded = serde_json::to_value(&sinks[0]).unwrap();
+    assert!(
+        encoded["playback_error"]
+            .as_str()
+            .expect("unsupported physical output needs a visible reason")
+            .contains("aux0,aux1,aux2")
+    );
+    rows[0]["channel_map"] = serde_json::json!("front-left,front-right");
+    rows[0]["sample_specification"] = serde_json::json!("float32le 2ch 48000Hz");
+    let sinks = parse_sinks(&serde_json::to_vec(&rows).unwrap()).unwrap();
+    assert!(serde_json::to_value(&sinks[0]).unwrap()["playback_error"].is_null());
+}
 
 #[test]
 fn microphone_inventory_distinguishes_monitors_and_our_virtual_source() {

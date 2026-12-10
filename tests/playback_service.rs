@@ -16,9 +16,13 @@ use std::{
     },
     thread::JoinHandle,
 };
+#[path = "support/associated_audio.rs"]
+mod associated_audio;
+use associated_audio::{DEVICE_ID, Platform};
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 struct RunningService {
     state: tempfile::TempDir,
+    platform: Option<Platform>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -28,17 +32,37 @@ impl RunningService {
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .unwrap();
-        let server =
-            Service::bind_with_audio_helper(state.path(), env!("CARGO_BIN_EXE_logilux-audio"))
-                .unwrap();
+        let platform =
+            (std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref() == Ok("1")).then(Platform::new);
+        let server = match &platform {
+            Some(platform) => Service::bind_with_platform(
+                state.path(),
+                env!("CARGO_BIN_EXE_logilux-audio"),
+                env!("CARGO_BIN_EXE_logilux"),
+                platform.sysfs(),
+            )
+            .unwrap(),
+            None => {
+                Service::bind_with_audio_helper(state.path(), env!("CARGO_BIN_EXE_logilux-audio"))
+                    .unwrap()
+            }
+        };
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let worker = std::thread::spawn(move || server.run_until(flag).unwrap());
         Self {
             state,
+            platform,
             stop,
             worker: Some(worker),
         }
+    }
+    fn output(&self) -> &str {
+        &self
+            .platform
+            .as_ref()
+            .expect("private associated output")
+            .sink
     }
     fn client(&self) -> Client {
         Client::new(self.state.path())
@@ -113,6 +137,38 @@ fn update(client: &Client, profile: &Profile, device: &str) -> Result<Response, 
     })
 }
 #[test]
+#[ignore = "requires tests/private_audio.py; owned synthetic output only"]
+fn a_disconnected_device_cannot_start_eq_or_allocate_an_export() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let server = RunningService::start();
+    let client = server.client();
+    let profile = save(&client, Profile::new("Missing hardware").unwrap());
+    assert!(
+        start(&client, &profile, "not-connected", server.output()).is_err(),
+        "the service must enforce selected-device ownership before starting a route"
+    );
+    let status = snapshot(&client).playback;
+    assert_eq!(status.phase, "Stopped");
+    assert!(status.owner.is_none() && status.output.is_empty());
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; owned synthetic outputs only"]
+fn a_connected_device_rejects_an_unassociated_output_before_allocating_audio() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let server = RunningService::start();
+    let client = server.client();
+    let profile = save(&client, Profile::new("Own headset").unwrap());
+    assert!(start(&client, &profile, DEVICE_ID, "logilux_qa_baseline").is_err());
+    let status = snapshot(&client).playback;
+    assert_eq!(status.phase, "Stopped");
+    assert!(status.owner.is_none() && status.output.is_empty());
+    let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    assert_eq!(active.target.as_ref().unwrap().name, server.output());
+    playback(client.request(Request::StopPlaybackEq).unwrap());
+}
+#[test]
 fn stale_and_deleted_profiles_reject_before_start_or_update_allocates_audio() {
     let _serial = SERIAL.lock().unwrap();
     let server = RunningService::start();
@@ -172,13 +228,13 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
     let client = server.client();
     let mut a = Profile::new("Playback owner").unwrap();
     a.devices
-        .insert("headset".into(), DeviceSettings::default());
+        .insert(DEVICE_ID.into(), DeviceSettings::default());
     let mut a = save(&client, a);
     let mut b = Profile::new("Other profile").unwrap();
     b.devices
-        .insert("headset".into(), DeviceSettings::default());
-    let b = save(&client, b);
-    let active = playback(start(&client, &a, "headset", "logilux_qa_baseline").unwrap());
+        .insert(DEVICE_ID.into(), DeviceSettings::default());
+    let mut b = save(&client, b);
+    let active = playback(start(&client, &a, DEVICE_ID, server.output()).unwrap());
     let output = active.output;
     assert_eq!(active.owner.unwrap().revision, a.revision);
     assert_eq!(active.gains, [0.; 10]);
@@ -194,31 +250,31 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
         .request(Request::StartMicrophone {
             source: "logilux_qa_baseline.monitor".into(),
             profile_id: b.id,
-            device_id: "headset".into(),
+            device_id: DEVICE_ID.into(),
         })
         .unwrap();
     let initial_mic = progressing_microphone(&client, 0);
     let mic = initial_mic.output;
     assert!(!mic.is_empty());
     let previous = a.clone();
-    a.devices.get_mut("headset").unwrap().eq[4] = 6.;
+    a.devices.get_mut(DEVICE_ID).unwrap().eq[4] = 6.;
     a = save(&client, a);
     let before = snapshot(&client);
     assert_eq!(before.playback.owner.unwrap().revision, previous.revision);
     assert_eq!(before.playback.gains, [0.; 10]);
     assert!(
-        update(&client, &previous, "headset")
+        update(&client, &previous, DEVICE_ID)
             .unwrap_err()
             .to_string()
             .contains("changed elsewhere")
     );
-    assert!(update(&client, &b, "headset").is_err());
+    assert!(update(&client, &b, DEVICE_ID).is_err());
     assert!(update(&client, &a, "another-device").is_err());
     let unchanged = snapshot(&client);
     assert_eq!(unchanged.playback.output, output);
     assert_eq!(unchanged.playback.gains, [0.; 10]);
     assert_eq!(unchanged.voice.output, mic);
-    let updated = playback(update(&client, &a, "headset").unwrap());
+    let updated = playback(update(&client, &a, DEVICE_ID).unwrap());
     assert_eq!(updated.output, output);
     assert_eq!(updated.owner.unwrap().revision, a.revision);
     assert_eq!(updated.gains[4], 6.);
@@ -234,27 +290,31 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
             .iter()
             .any(|sink| sink.name == output)
     );
-    assert!(start(&client, &a, "headset", "logilux_qa_baseline").is_err());
-    assert!(update(&client, &a, "headset").is_err());
-    // An absent saved device entry intentionally means the profile's default Flat.
-    let flat = playback(start(&client, &b, "default-flat", "logilux_qa_baseline").unwrap());
+    assert!(start(&client, &a, DEVICE_ID, server.output()).is_err());
+    assert!(update(&client, &a, DEVICE_ID).is_err());
+    // A connected device with no saved entry intentionally uses default Flat.
+    b.devices.remove(DEVICE_ID);
+    b = save(&client, b);
+    let flat = playback(start(&client, &b, DEVICE_ID, server.output()).unwrap());
     assert_eq!(flat.gains, [0.; 10]);
     assert_eq!(snapshot(&client).voice.output, mic);
     let retry = flat.output;
-    assert!(start(&client, &b, "default-flat", "absent-sink").is_err());
+    assert!(start(&client, &b, DEVICE_ID, "absent-sink").is_err());
     assert_eq!(snapshot(&client).playback.output, retry);
     playback(client.request(Request::StopPlaybackEq).unwrap());
-    assert!(start(&client, &b, "default-flat", "absent-sink").is_err());
-    let failed = snapshot(&client);
-    assert_eq!(failed.playback.phase, "Failed");
-    assert!(failed.playback.error.is_some());
-    assert_eq!(failed.playback.owner.as_ref().unwrap().profile_id, b.id);
-    assert_eq!(failed.playback.owner.as_ref().unwrap().revision, b.revision);
-    assert_eq!(failed.voice.output, mic);
+    let before_missing = serde_json::to_value(snapshot(&client).playback).unwrap();
+    assert!(start(&client, &b, DEVICE_ID, "absent-sink").is_err());
+    let unchanged = snapshot(&client);
+    assert_eq!(
+        serde_json::to_value(unchanged.playback).unwrap(),
+        before_missing,
+        "prevalidation rejection must not create failed-start recovery ownership"
+    );
+    assert_eq!(unchanged.voice.output, mic);
     let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(stopped.phase, "Stopped");
     assert!(stopped.error.is_none());
-    let restarted = playback(start(&client, &b, "default-flat", "logilux_qa_baseline").unwrap());
+    let restarted = playback(start(&client, &b, DEVICE_ID, server.output()).unwrap());
     assert_eq!(restarted.phase, "Running");
     assert_ne!(restarted.output, retry);
     assert_eq!(snapshot(&client).voice.output, mic);
@@ -290,11 +350,22 @@ struct Daemon {
     state: std::path::PathBuf,
 }
 impl Daemon {
-    fn spawn(state: &std::path::Path) -> Self {
-        let child = std::process::Command::new(env!("CARGO_BIN_EXE_logilux"))
-            .arg("daemon")
-            .arg("--state-dir")
-            .arg(state)
+    fn command(state: &std::path::Path, sysfs: &std::path::Path) -> std::process::Command {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--ignored",
+                "--exact",
+                "embedded_audio_service_entry",
+                "--nocapture",
+            ])
+            .env("LOGILUX_QA_EMBEDDED_SERVICE", "1")
+            .env("LOGILUX_QA_SERVICE_STATE", state)
+            .env("LOGILUX_QA_SERVICE_SYSFS", sysfs);
+        command
+    }
+    fn spawn(state: &std::path::Path, sysfs: &std::path::Path) -> Self {
+        let child = Self::command(state, sysfs)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -332,6 +403,126 @@ impl Drop for Daemon {
         let _ = logilux::playback::recover_orphans(&self.state);
     }
 }
+// The wrapper changes only this child's private server and fake sysfs.
+fn preflight_daemon(state: &std::path::Path, platform: &Platform, mode: &str) -> Daemon {
+    let bin = state.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let original = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&original)
+        .map(|p| p.join("pactl"))
+        .find(|p| p.is_file())
+        .unwrap();
+    let wrapper = bin.join("pactl");
+    fs::write(
+        &wrapper,
+        r#"#!/bin/sh
+if [ -e "$LOGILUX_QA_ARMED" ]; then
+  if [ "$1" = --format=json ] && [ "$2" = list ] && [ "$3" = sinks ]; then
+    rm "$LOGILUX_QA_ARMED"
+    if [ "$LOGILUX_QA_PREFLIGHT" = replace ]; then
+      printf 'HID_ID=0003:0000046D:00000AF7\nHID_UNIQ=replacement\n' > "$LOGILUX_QA_HID_EVENT"
+    else
+      sleep 1.7
+    fi
+  fi
+fi
+if [ "$1" = load-module ] && [ "$2" = module-pipe-sink ]; then
+  printf 'allocation attempted\n' >> "$LOGILUX_QA_ALLOCATION"
+  if [ "$LOGILUX_QA_PREFLIGHT" = deadline ]; then sleep 60; fi
+fi
+exec "$LOGILUX_REAL_PACTL" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut path = vec![bin];
+    path.extend(std::env::split_paths(&original));
+    let child = Daemon::command(state, platform.sysfs())
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .env("LOGILUX_REAL_PACTL", real)
+        .env("LOGILUX_QA_PREFLIGHT", mode)
+        .env("LOGILUX_QA_ARMED", state.join("armed"))
+        .env("LOGILUX_QA_ALLOCATION", state.join("allocated"))
+        .env(
+            "LOGILUX_QA_HID_EVENT",
+            platform
+                .sysfs()
+                .join("devices/usb-test/1-1/1-1:1.0/hid-device/uevent"),
+        )
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    Daemon {
+        child,
+        state: state.into(),
+    }
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; private discovery interleaving only"]
+fn replacement_during_audio_inventory_cannot_receive_the_old_profile() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    for request_snapshot in [true, false] {
+        let state = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let platform = Platform::new();
+        let mut daemon = preflight_daemon(state.path(), &platform, "replace");
+        let client = Client::new(state.path());
+        daemon.ready(&client);
+        let profile = save(&client, Profile::new("Reconnect").unwrap());
+        fs::write(state.path().join("armed"), []).unwrap();
+        if request_snapshot {
+            let snap = snapshot(&client);
+            let sink = snap
+                .audio
+                .iter()
+                .find(|row| row.name == platform.sink)
+                .unwrap();
+            assert_eq!(
+                sink.device_id, None,
+                "snapshot must reject an identity changed during pactl"
+            );
+        } else {
+            assert!(start(&client, &profile, DEVICE_ID, &platform.sink).is_err());
+            assert!(
+                !state.path().join("allocated").exists(),
+                "Start reached export allocation for a replacement"
+            );
+            assert_eq!(snapshot(&client).playback.phase, "Stopped");
+        }
+    }
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; stalls only an owned daemon command"]
+fn service_preflight_and_worker_share_the_original_five_second_deadline() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let state = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let platform = Platform::new();
+    let mut daemon = preflight_daemon(state.path(), &platform, "deadline");
+    let client = Client::new(state.path());
+    daemon.ready(&client);
+    let profile = save(&client, Profile::new("One deadline").unwrap());
+    fs::write(state.path().join("armed"), []).unwrap();
+    let began = std::time::Instant::now();
+    assert!(start(&client, &profile, DEVICE_ID, &platform.sink).is_err());
+    let elapsed = began.elapsed();
+    assert!(
+        state.path().join("allocated").exists(),
+        "must reach the stalled worker after preflight"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_millis(5300),
+        "preflight added a second startup budget: {elapsed:?}"
+    );
+}
 #[test]
 #[ignore = "requires tests/private_audio.py; fault tools affect only the owned daemon"]
 fn failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microphone() {
@@ -341,6 +532,7 @@ fn failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microp
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .unwrap();
+    let platform = Platform::new();
     let bin = state.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let fault = state.path().join("fault-active");
@@ -370,9 +562,16 @@ exec "$LOGILUX_REAL_PACTL" "$@"
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
     let mut path = vec![bin];
     path.extend(std::env::split_paths(&original));
-    let child = std::process::Command::new(env!("CARGO_BIN_EXE_logilux"))
-        .args(["daemon", "--state-dir"])
-        .arg(state.path())
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "embedded_audio_service_entry",
+            "--nocapture",
+        ])
+        .env("LOGILUX_QA_EMBEDDED_SERVICE", "1")
+        .env("LOGILUX_QA_SERVICE_STATE", state.path())
+        .env("LOGILUX_QA_SERVICE_SYSFS", platform.sysfs_path())
         .env("PATH", std::env::join_paths(path).unwrap())
         .env("LOGILUX_REAL_PACTL", real)
         .env("LOGILUX_FAULT_ACTIVE", &fault)
@@ -390,18 +589,18 @@ exec "$LOGILUX_REAL_PACTL" "$@"
     let mut profile = Profile::new("Retry cleanup").unwrap();
     profile
         .devices
-        .insert("headset".into(), DeviceSettings::default());
+        .insert(DEVICE_ID.into(), DeviceSettings::default());
     let profile = save(&client, profile);
     client
         .request(Request::StartMicrophone {
             source: "logilux_qa_baseline.monitor".into(),
             profile_id: profile.id,
-            device_id: "headset".into(),
+            device_id: DEVICE_ID.into(),
         })
         .unwrap();
     let initial_mic = progressing_microphone(&client, 0);
     let mic = initial_mic.output;
-    assert!(start(&client, &profile, "headset", "logilux_qa_baseline").is_err());
+    assert!(start(&client, &profile, DEVICE_ID, &platform.sink).is_err());
     let leftovers = || {
         fs::read_dir(state.path())
             .unwrap()
@@ -452,12 +651,12 @@ fn private_daemon_restart_recovers_playback_export_and_keeps_saved_profile() {
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .unwrap();
-    let mut daemon = Daemon::spawn(state.path());
+    let platform = Platform::new();
+    let mut daemon = Daemon::spawn(state.path(), platform.sysfs());
     let client = Client::new(state.path());
     daemon.ready(&client);
     let profile = save(&client, Profile::new("Saved crash owner").unwrap());
-    let output =
-        playback(start(&client, &profile, "software", "logilux_qa_baseline").unwrap()).output;
+    let output = playback(start(&client, &profile, DEVICE_ID, &platform.sink).unwrap()).output;
     assert!(client.request(Request::ShutdownIfIdle).is_err());
     daemon.child.kill().unwrap();
     daemon.child.wait().unwrap();
@@ -469,10 +668,7 @@ fn private_daemon_restart_recovers_playback_export_and_keeps_saved_profile() {
     );
     // Preserve the actual crash leftovers; replacing this child handle must not
     // invoke the cleanup guard before the new daemon has recovered them.
-    daemon.child = std::process::Command::new(env!("CARGO_BIN_EXE_logilux"))
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(state.path())
+    daemon.child = Daemon::command(state.path(), platform.sysfs())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -503,7 +699,7 @@ fn private_daemon_restart_recovers_playback_export_and_keeps_saved_profile() {
             .extension()
             .is_some_and(|ext| ext == "fifo" || ext == "owner")
     }));
-    let retry = playback(start(&client, &profile, "software", "logilux_qa_baseline").unwrap());
+    let retry = playback(start(&client, &profile, DEVICE_ID, &platform.sink).unwrap());
     assert_eq!(retry.phase, "Running");
     assert_ne!(retry.output, output);
     playback(client.request(Request::StopPlaybackEq).unwrap());
@@ -516,4 +712,24 @@ fn private_daemon_restart_recovers_playback_export_and_keeps_saved_profile() {
         assert!(std::time::Instant::now() < end);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+}
+
+#[test]
+#[ignore = "owned child entry used only by the fault-injection parent"]
+fn embedded_audio_service_entry() {
+    if std::env::var("LOGILUX_QA_EMBEDDED_SERVICE").as_deref() != Ok("1") {
+        return;
+    }
+    assert_private_audio();
+    let state = std::path::PathBuf::from(std::env::var_os("LOGILUX_QA_SERVICE_STATE").unwrap());
+    let sysfs = std::path::PathBuf::from(std::env::var_os("LOGILUX_QA_SERVICE_SYSFS").unwrap());
+    Service::bind_with_platform(
+        &state,
+        env!("CARGO_BIN_EXE_logilux-audio"),
+        env!("CARGO_BIN_EXE_logilux"),
+        &sysfs,
+    )
+    .unwrap()
+    .run_until(Arc::new(AtomicBool::new(false)))
+    .unwrap();
 }

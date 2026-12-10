@@ -5,7 +5,7 @@ Unlike native_ui's layout screenshots, no resize assertion uses XConfigure.
 """
 import ctypes,json,os,re,shutil,socket,subprocess,tempfile,threading,time
 from pathlib import Path
-from Xlib import display as xd,X
+from Xlib import display as xd, error as xe, X
 from native_session import NativeSession
 ROOT=Path(__file__).resolve().parents[1]
 BACKEND=os.environ.get('LOGILUX_UI_BACKEND','x11')
@@ -40,14 +40,17 @@ try:
  xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
  native_display=x11.XOpenDisplay(session.display.encode());assert native_display
 
- def find_window(parent):
-  for window in parent.query_tree().children:
+ client_list=connection.intern_atom('_NET_CLIENT_LIST')
+ def mapped_client():
+  managed=root.get_full_property(client_list,X.AnyPropertyType)
+  if managed is None:return None
+  for xid in managed.value:
+   candidate=connection.create_resource_object('window',int(xid))
    try:
-    name=window.get_wm_name() or ''
-    if ('Logilux' in name if BACKEND=='x11' else 'Weston' in name):return window
-    found=find_window(window)
-    if found:return found
-   except Exception:continue
+    if candidate.get_wm_name()=='Logilux' and candidate.get_attributes().map_state==X.IsViewable:
+     return candidate
+   except xe.BadWindow:
+    continue
   return None
  until=time.monotonic()+10
  while True:
@@ -55,13 +58,10 @@ try:
   if BACKEND=='wayland':
    visible=[w for w in root.query_tree().children if w.get_attributes().map_state==X.IsViewable]
    window=max(visible,key=lambda w:w.get_geometry().width*w.get_geometry().height,default=None)
-  else:window=find_window(root)
+  else:window=mapped_client()
   if window:break
-  assert time.monotonic()<until,'No managed client/compositor window'
+  assert time.monotonic()<until,'No visible managed client/compositor window'
   time.sleep(.025)
- until=time.monotonic()+5
- while window.get_attributes().map_state!=X.IsViewable:
-  session.ensure_alive(app);assert time.monotonic()<until,'Client window never mapped';time.sleep(.025)
  # This places the initial test client only. All later dimension changes use
  # XTest pointer events, including the minimum-size and maximize checks.
  if BACKEND=='x11':window.configure(x=80,y=80)

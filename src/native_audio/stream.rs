@@ -21,7 +21,7 @@ use std::{
 struct Properties(*mut pw::pw_properties);
 #[derive(Clone, Copy)]
 enum Role {
-    Playback,
+    Playback(logilux::audio_layout::ChannelLayout),
     Capture(logilux::capture::SourceLayout),
     Source,
 }
@@ -116,7 +116,7 @@ impl Native {
         Self::new_stream(
             &spec.name,
             Some((&spec.target.name, spec.target.serial)),
-            Role::Playback,
+            Role::Playback(spec.target.layout.require_stereo()?),
             false,
         )
     }
@@ -142,7 +142,7 @@ impl Native {
         let layout = match role {
             Role::Capture(layout) => layout,
             Role::Source => logilux::capture::SourceLayout::Mono,
-            Role::Playback => logilux::capture::SourceLayout::Stereo,
+            Role::Playback(layout) => layout,
         };
         let parent = unsafe { libc::getppid() };
         if parent <= 1
@@ -260,14 +260,15 @@ impl Native {
         let mut info: spa::spa_audio_info_raw = unsafe { std::mem::zeroed() };
         info.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         info.rate = 48000;
-        if layout == logilux::capture::SourceLayout::Mono {
-            info.channels = 1;
-            info.position[0] = spa::SPA_AUDIO_CHANNEL_MONO;
-        } else {
-            info.channels = 2;
-            info.position[0] = spa::SPA_AUDIO_CHANNEL_FL;
-            info.position[1] = spa::SPA_AUDIO_CHANNEL_FR;
-        }
+        use logilux::audio_layout::ChannelLayout;
+        let positions: &[u32] = match layout {
+            ChannelLayout::Mono => &[spa::SPA_AUDIO_CHANNEL_MONO],
+            ChannelLayout::Stereo => &[spa::SPA_AUDIO_CHANNEL_FL, spa::SPA_AUDIO_CHANNEL_FR],
+            ChannelLayout::AuxMono => &[spa::SPA_AUDIO_CHANNEL_AUX0],
+            ChannelLayout::AuxStereo => &[spa::SPA_AUDIO_CHANNEL_AUX0, spa::SPA_AUDIO_CHANNEL_AUX1],
+        };
+        info.channels = positions.len() as u32;
+        info.position[..positions.len()].copy_from_slice(positions);
         let mut storage = [0u64; 128];
         let mut builder: spa::spa_pod_builder = unsafe { std::mem::zeroed() };
         unsafe {

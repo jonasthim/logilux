@@ -94,7 +94,13 @@ impl Graph {
         }
         Ok(row)
     }
-    fn stereo_ports(&self, node: Identity, output: bool) -> Result<[Identity; 2]> {
+    fn stereo_ports(
+        &self,
+        node: Identity,
+        output: bool,
+        layout: crate::audio_layout::ChannelLayout,
+    ) -> Result<[Identity; 2]> {
+        layout.require_stereo()?;
         let mut channels = [None; 2];
         for row in self
             .rows
@@ -108,12 +114,15 @@ impl Graph {
             if row["info"]["direction"].as_str() != Some(if output { "output" } else { "input" }) {
                 return Err(invalid("Native audio port directions disagree"));
             }
-            let channel = match props(row)["audio.channel"].as_str() {
-                Some("FL") => 0,
-                Some("FR") => 1,
-                _ if !output => continue,
-                _ => return Err(invalid("Playback stream has an unexpected output channel")),
-            };
+            let channel = props(row)["audio.channel"]
+                .as_str()
+                .and_then(|label| {
+                    layout
+                        .channels()
+                        .iter()
+                        .position(|expected| *expected == label)
+                })
+                .ok_or_else(|| invalid("Playback route has an unexpected channel"))?;
             if channels[channel].replace(identity(row)?).is_some() {
                 return Err(invalid("Native audio channel is ambiguous"));
             }
@@ -167,11 +176,11 @@ impl RoutePlan {
             source,
             sink,
             client: identity(client)?,
-            outputs: graph.stereo_ports(source, true)?,
-            inputs: graph.stereo_ports(sink, false)?,
+            outputs: graph.stereo_ports(source, true, target.layout)?,
+            inputs: graph.stereo_ports(sink, false, target.layout)?,
         })
     }
-    /// Ordered FL then FR. These IDs are requests, never readiness evidence.
+    /// Ordered by the selected physical layout. IDs are requests, never readiness evidence.
     pub fn port_pairs(&self) -> [(u32, u32); 2] {
         [
             (self.outputs[0].id, self.inputs[0].id),

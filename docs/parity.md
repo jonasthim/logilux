@@ -5,7 +5,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
 | Audio stack compatibility | Published 0.9.0; generated audio on two stacks, packages on four distributions | Native playback, capture and virtual microphone are integrated; live publication adapts to forced server quanta within 64KiB. Ten helper and seventeen application cases pass on current PipeWire and Ubuntu 22.04, including measured PCM, stable Restart, failure/Stop and exact legacy recovery. Corrected package CI and public-file verification pass; the published app/helper bytes equal the accepted packaged pair. Physical acceptance remains open. [Audio evidence](research/2026-12-09-native-voice-source-integration-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
-| Headphones / playback EQ | Published 0.9.0; independent Rust processing | Playback/Onboard modes, fixed-frequency draggable graph, shared original presets, explicit output and saved-revision Start/Update/Stop. Eight App/layout tests and 85-command X11/Wayland lifecycle flows verify persistence, failures/retry and Stop during startup; separate mode flows have no mutations. All four public-AppImage flows pass. Physical output and complete vendor DSP equivalence remain open. [UI acceptance](research/2026-12-09-headphones-ui-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
+| Headphones / playback EQ | Published 0.9.0; development 0.14.0 corrects association | Playback/Onboard modes, fixed-frequency draggable graph, shared original presets, explicit output and saved-revision Start/Update/Stop. Eight App/layout tests and 85-command X11/Wayland lifecycle flows verify persistence, failures/retry and Stop during startup; separate mode flows have no mutations. All four public-AppImage flows pass. Physical output and complete vendor DSP equivalence remain open. [UI acceptance](research/2026-12-09-headphones-ui-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
 | Native Linux desktop | Implemented; system clipboard verified on X11 and private Weston Wayland | Rust egui/eframe; actual native Wayland protocol/frame/render, UTF-8 copy/paste and external profile import verified through an isolated compositor. KWin/GNOME/GPU acceptance remains separate; see the [reference baseline](research/2026-12-08-wayland-acceptance.md) |
 | Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
 | Device discovery | Implemented | Independent sysfs HID/USB-video discovery and physical composite deduplication; synthetic video-only BRIO046d:086b, location-plus-serial IDs and duplicate-serial hot-plug stability; pre-0.8.3 camera IDs change; actual PRO X2/StreamCam detected, BRIO Gear discovery confirmed on CachyOS after restarting a replaced daemon; camera controls/capture acceptance pending |
@@ -65,9 +65,56 @@ held slider drags. Two failing Rust regressions become green; the held-drag nati
 UI-scope review pass. Final hosted CI/package, publication and actual released-AppImage checks pass. The [focused report](research/2026-12-10-camera-footer-stability.md)
 separates the user-confirmed StreamCam result from this UI correction.
 
-The current PRO X2 user report includes playback timeout and microphone layout
+The PRO X2 report on published 0.13.1 includes playback timeout and microphone layout
 rejection. Generated auxiliary mono/stereo endpoints reproduce these errors;
 physical headset metadata and acceptance remain unconfirmed. Automatic headset
-output association and the hardware-Apply software-microphone wording still need
-correction. Onboard EQ readback mismatch remains explicit. See the
+output association and the hardware-Apply software-microphone wording require
+correction in that published build; development 0.14.0 below addresses them. Onboard EQ readback mismatch remains explicit. See the
 [0.13.1 limits](research/2026-12-10-0.13.1-release-acceptance.md).
+
+Development 0.14.0 / IPC14 adds exact AUX0/AUX0-AUX1 capture and AUX0-AUX1
+playback mapping. Six semantic regressions and nine private native helper cases
+cover parsing, route proofs, measured PCM and cleanup. Full698/headless523,
+strict Clippy/fmt and all29 private audio lifecycle cases pass for the initial
+layout correction. The reviewed correction passes 712 full/532 headless
+(43 ignored), six native flows/258 commands and 34 functional audio cases on
+both PipeWire 0.3.48 and 1.6.2 using identical clients. Automatic compatible-output
+association and service-side owner/identity checks are implemented. Physical
+acceptance and final hosted/package/delivery checks remain pending. The single
+review correction pass also verifies reconnect rejection, duplicate-serial USB
+keys, the shared startup deadline and nonempty named CI execution. Previous
+USB HID profile entries remain retained but require settings to be re-entered
+under the new serial/port key; no migration or automatic rebinding is performed.
+[Audio routing acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+Development 0.14.0 hardware Apply reports attempted hardware operations without
+the blanket software-microphone/spatial unavailability message. Software effects
+retain explicit Microphone Start/Restart/Stop. Spatial audio is still unfinished
+and onboard-EQ readback mismatch remains explicit. No physical or vendor-parity
+status is promoted by the synthetic routing results.
+
+0.14.0 packaging remains held after the private Pulse service disappeared during
+the newer-stack voice tests. The earlier 34-case passes document individual
+successful runs. Repeatable newer-stack acceptance is still open.
+[Hosted package check](https://github.com/jonasthim/logilux/actions/runs/48614633188).
+
+The legacy microphone teardown test now checks the private Pulse service after
+both retained exports are removed. The Giant voice test measures from audible
+input onset. Both changes concern synthetic verification. Physical microphone
+acceptance remains open.
+[Audio test evidence](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+Native capture QA now checks a client-owned source across MONO, FL/FR, AUX0
+and AUX0/AUX1 layouts. Pipe-source recovery remains a separate required case.
+Stock Arch PipeWire 1.6.12 passed the preceding 34-case comparison. Physical
+headset acceptance remains open. [Results](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+On a Pulse server reporting PipeWire 1.6.2, live legacy microphone exports
+are retained until session logout. Inactive FIFO cleanup and current native
+microphone processing remain available. On the other tested stacks, recovery
+unloads positively identified legacy modules. [Acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+The 0.14.0 packaging gate exercises the optimized app and audio helper.
+One supplemental Ubuntu 26.04 reset-to-flat measurement missed the expected
+level. Three focused checks and a full subsequent run passed.
+[Recorded levels and limits](research/2026-12-10-headset-audio-routing-acceptance.md).

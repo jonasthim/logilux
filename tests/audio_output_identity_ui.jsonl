@@ -1,0 +1,37 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"assert_text","contains":["Headphones","Headset output (fixture)"],"absent":["Choose output"]}
+{"action":"assert_ops","sequence":[],"counts":{"StartPlaybackEq":0}}
+{"action":"fixture","values":{"audio":[{"name":"qa_output","description":"Headset output (fixture)","volume":65,"muted":false,"device_id":"qa-headset"},{"name":"unsupported","description":"Unsupported multichannel","volume":60,"muted":false,"device_id":"qa-headset","playback_error":"Audio channel layout aux0,aux1,aux2 is unsupported"}]}}
+{"action":"assert_text","contains":["Headset output (fixture)"],"absent":["Choose output"]}
+{"action":"fixture","values":{"audio":[{"name":"foreign","description":"Unrelated speakers","volume":60,"muted":false,"device_id":"qa-other-headset"}]}}
+{"action":"assert_text","contains":["No associated audio output"]}
+{"action":"click","x":740,"y":756}
+{"action":"assert_ops","sequence":[],"counts":{"StartPlaybackEq":0}}
+{"action":"fixture","values":{"audio":[{"name":"own-digital","description":"Own digital","volume":60,"muted":false,"device_id":"qa-headset"},{"name":"own-analog","description":"Own analog","volume":60,"muted":false,"device_id":"qa-headset"},{"name":"foreign","description":"Unrelated speakers","volume":60,"muted":false,"device_id":"qa-other-headset"}]}}
+{"action":"assert_text","contains":["Choose output"]}
+{"action":"click_text","text":"Choose output"}
+{"action":"assert_text","contains":["Own digital","Own analog"],"absent":["Unrelated speakers"]}
+{"action":"click_text","text":"Own analog"}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","target":"own-analog","revision":1}
+{"action":"fixture","values":{"audio":[{"name":"replacement","description":"Replacement output","volume":60,"muted":false,"device_id":"qa-headset"}]}}
+{"action":"assert_text","contains":["own-analog","unavailable"],"absent":["Replacement output"]}
+{"action":"capture","path":"pinned-output-unavailable.png"}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"fixture","values":{"audio":[{"name":"own-digital","description":"Own digital","volume":60,"muted":false,"device_id":"qa-headset"}]}}
+{"action":"assert_text","contains":["Own digital"],"absent":["Choose output"]}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","target":"own-digital","revision":1}
+{"action":"capture","path":"automatic-output-wide.png"}
+{"action":"resize","width":940,"height":640}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"automatic-output-small.png"}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"fixture","values":{"audio":[]}}
+{"action":"assert_text","contains":["No associated audio output"]}
+{"action":"assert_ops","sequence":["StartPlaybackEq","StopPlaybackEq","StartPlaybackEq","StopPlaybackEq"],"counts":{"StartPlaybackEq":2,"StopPlaybackEq":2,"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"StartMicrophone":0}}
+{"action":"fixture","values":{"audio":[{"name":"unsupported","description":"Unsupported multichannel","volume":60,"muted":false,"device_id":"qa-headset","playback_error":"Audio channel layout aux0,aux1,aux2 is unsupported"}]}}
+{"action":"assert_text","contains":["Audio channel layout","unsupported"]}
+{"action":"quit"}

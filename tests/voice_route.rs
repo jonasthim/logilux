@@ -136,7 +136,7 @@ fn source_absent(name: &str) {
 }
 
 struct Resources {
-    module: String,
+    module: Option<String>,
     children: Vec<std::process::Child>,
 }
 struct Server {
@@ -184,7 +184,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
         "sink_properties=priority.session=0",
     ]);
     let _null = Resources {
-        module,
+        module: Some(module),
         children: vec![],
     };
     let t = tempfile::Builder::new()
@@ -298,7 +298,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
         "sink_properties=priority.session=0",
     ]);
     let _null = Resources {
-        module,
+        module: Some(module),
         children: vec![],
     };
     let t = tempfile::Builder::new()
@@ -358,9 +358,11 @@ impl Drop for Resources {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let _ = Command::new("pactl")
-            .args(["unload-module", &self.module])
-            .output();
+        if let Some(module) = &self.module {
+            let _ = Command::new("pactl")
+                .args(["unload-module", module])
+                .output();
+        }
     }
 }
 #[test]
@@ -384,7 +386,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             "sink_properties=priority.session=0",
         ]);
         let mut resources = Resources {
-            module,
+            module: Some(module),
             children: vec![],
         };
         let t = tempfile::Builder::new()
@@ -444,7 +446,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
         });
         let receive = std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            reader.take(48000 * 4).read_to_end(&mut bytes).unwrap();
+            reader.take(2 * 48000 * 4).read_to_end(&mut bytes).unwrap();
             bytes
         });
         let deadline = Instant::now() + Duration::from_secs(8);
@@ -464,7 +466,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
         assert!(live.frames > 0, "{live:?}");
         assert!(finished.error.is_none(), "{finished:?}");
         assert!(
-            bytes.len() >= 48000 * 4,
+            bytes.len() == 2 * 48000 * 4,
             "Only {} captured bytes",
             bytes.len()
         );
@@ -475,11 +477,13 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
-        assert!(
-            samples.iter().any(|v| v.abs() > 0.01),
-            "No synthetic audio reached exported microphone"
-        );
-        let steady = &samples[samples.len() - 24000..];
+        let onset = samples
+            .iter()
+            .position(|v| v.abs() > 0.01)
+            .expect("No synthetic audio reached exported microphone");
+        let steady = samples
+            .get(onset + 24000..onset + 48000)
+            .expect("Less than one second of microphone audio after onset");
         let magnitude = |hz: f64| {
             let (real, imag) = steady
                 .iter()
@@ -498,16 +502,16 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             expected_magnitude > 0.003,
             "{character:?}: missing {expected_hz}Hz in actual virtual microphone ({expected_magnitude})"
         );
+        let original = magnitude(1000.);
+        println!(
+            "Actual virtual route {character:?}: onset={onset} samples, {expected_hz:.2}Hz magnitude={expected_magnitude:.5}, original1000Hz={original:.5}"
+        );
         if character == logilux::dsp::character::CharacterVoice::Giant {
             assert!(
-                expected_magnitude > magnitude(1000.) * 4.,
-                "unshifted input dominates the virtual microphone"
+                expected_magnitude > original * 4.,
+                "Expected shifted tone to dominate: {expected_magnitude:.5} at {expected_hz}Hz, {original:.5} at 1000Hz"
             );
         }
-        println!(
-            "Actual virtual route {character:?}: {expected_hz:.2}Hz magnitude={expected_magnitude:.5}, original1000Hz={:.5}",
-            magnitude(1000.)
-        );
         assert!(
             !logilux::audio::sources()
                 .unwrap()
@@ -568,7 +572,7 @@ fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
             let _ = writer.write_all(&data);
         }));
         resources.push(Resources {
-            module,
+            module: Some(module),
             children: vec![play],
         });
         names.push(format!("{name}.monitor"));
@@ -714,7 +718,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         "sink_properties=priority.session=0",
     ]);
     let _null = Resources {
-        module,
+        module: Some(module),
         children: vec![],
     };
     let t = tempfile::Builder::new()
@@ -1020,12 +1024,16 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir_in(root.path())
         .unwrap();
-    let create = |state: &std::path::Path, prefix: &str, description: &str| {
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        let name = format!("{prefix}{id}");
+    let marker = |state: &std::path::Path, id: &str| {
         let fifo = state.join(format!("microphone-{id}.fifo"));
         let c = CString::new(fifo.as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        fifo
+    };
+    let create = |state: &std::path::Path, prefix: &str, description: &str| {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("{prefix}{id}");
+        let fifo = marker(state, &id);
         let args = [
             format!("file=\"{}\"", fifo.display()),
             format!("source_name={name}"),
@@ -1048,18 +1056,47 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
             name,
             fifo,
             Resources {
-                module,
+                module: Some(module),
                 children: vec![],
             },
         )
     };
-    let (other_name, other_fifo, _other) =
+    let info: serde_json::Value = serde_json::from_str(&pactl(&["--format=json", "info"])).unwrap();
+    if info["server_name"] == "PulseAudio (on PipeWire 1.6.2)" {
+        // Model a stale FIFO after logout, then a genuinely active old export.
+        let inactive = marker(other.path(), &uuid::Uuid::new_v4().simple().to_string());
+        logilux::voice::recover_orphans(other.path()).unwrap();
+        assert!(!inactive.exists());
+        let state = root.keep();
+        let (source, fifo, mut guard) = create(&state, "logilux_microphone_", "Logilux Microphone");
+        // The entire runtime belongs to the outer private session. Leave the
+        // live export and its FIFO together until that session shuts down.
+        let module = guard.module.take().unwrap();
+        let default = pactl(&["get-default-source"]);
+        let error = logilux::voice::recover_orphans(&state).unwrap_err();
+        assert!(error.to_string().contains("sign out"), "{error}");
+        assert!(fifo.exists());
+        assert!(
+            pactl(&["list", "short", "modules"])
+                .lines()
+                .any(|row| row.split('\t').next() == Some(module.as_str()))
+        );
+        assert!(
+            logilux::audio::sources()
+                .unwrap()
+                .iter()
+                .any(|s| s.name == source)
+        );
+        assert_eq!(pactl(&["get-default-source"]), default);
+        return;
+    }
+    let (other_name, other_fifo, other_export) =
         create(other.path(), "logilux_microphone_", "Logilux Microphone");
     for (prefix, description) in [
         ("logilux_microphone_", "Logilux Microphone"),
         ("ghub_linux_microphone_", "G HUB Linux Microphone"),
     ] {
-        let (name, fifo, _owned) = create(root.path(), prefix, description);
+        let (name, fifo, mut owned) = create(root.path(), prefix, description);
         let modules = pactl(&["list", "short", "modules"]);
         println!("actual legacy module inventory: {modules}");
         let end = Instant::now() + Duration::from_secs(2);
@@ -1072,6 +1109,8 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
             std::thread::sleep(Duration::from_millis(5));
         }
         logilux::voice::recover_orphans(root.path()).unwrap();
+        // Recovery confirmed removal. The fixture no longer owns that module ID.
+        owned.module = None;
         assert!(
             !logilux::audio::sources()
                 .unwrap()
@@ -1088,7 +1127,7 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
                 .any(|s| s.name == other_name)
         );
     }
-    let (name, fifo, _changed) = create(
+    let (name, fifo, changed_export) = create(
         root.path(),
         "logilux_microphone_",
         "Manually changed export",
@@ -1102,6 +1141,12 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
             .any(|s| s.name == name)
     );
     assert!(other_fifo.exists());
+    drop(changed_export);
+    source_absent(&name);
+    drop(other_export);
+    source_absent(&other_name);
+    // The Pulse interface must remain usable by the next microphone operation.
+    assert!(!pactl(&["get-default-source"]).is_empty());
 }
 #[test]
 #[ignore = "requires tests/private_audio.py; pauses only its verified owned Pulse server"]

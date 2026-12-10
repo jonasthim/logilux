@@ -44,6 +44,7 @@ pub struct Service {
     playback_job: Option<crate::playback::PlaybackJob>,
     last_playback_status: crate::playback::PlaybackStatus,
     audio_helper: PathBuf,
+    sysfs: PathBuf,
     previews: crate::camera::preview::PreviewSessions,
     camera_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     camera_controls: crate::camera::control_helper::ControlHelpers,
@@ -90,6 +91,19 @@ impl Service {
         audio_helper: impl Into<PathBuf>,
         camera_helper: impl AsRef<Path>,
     ) -> Result<Self> {
+        Self::bind_with_platform(state, audio_helper, camera_helper, Path::new("/sys"))
+    }
+    /// Alternate platform roots support embedded services without changing IPC
+    /// or the desktop's native /sys backend.
+    pub fn bind_with_platform(
+        state: &Path,
+        audio_helper: impl Into<PathBuf>,
+        camera_helper: impl AsRef<Path>,
+        sysfs: &Path,
+    ) -> Result<Self> {
+        let sysfs = fs::canonicalize(sysfs)?;
+        let camera_sysfs = sysfs.clone();
+        let control_sysfs = sysfs.clone();
         if state.exists() {
             let metadata = fs::symlink_metadata(state)?;
             if !metadata.is_dir()
@@ -148,12 +162,13 @@ impl Service {
         Ok(Self {
             listener,
             audio_helper: audio_helper.into(),
+            sysfs,
             previews: crate::camera::preview::PreviewSessions::new(camera_helper.as_ref())?,
-            camera_inventory: Box::new(|| crate::devices::discover(Path::new("/sys"))),
+            camera_inventory: Box::new(move || crate::devices::discover(&camera_sysfs)),
             camera_controls: crate::camera::control_helper::ControlHelpers::new(
                 camera_helper.as_ref(),
             )?,
-            control_inventory: Box::new(|| crate::devices::discover(Path::new("/sys"))),
+            control_inventory: Box::new(move || crate::devices::discover(&control_sysfs)),
             shutdown_requested: false,
             store,
             state_dir: state.into(),
@@ -333,15 +348,15 @@ impl Service {
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
         }
-        let audio = match crate::audio::sinks() {
+        let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        let mut devices = self.device_registry.devices(&physical);
+        let audio = match crate::audio::sinks_for_devices(&self.sysfs, &devices, &connections) {
             Ok(a) => a,
             Err(e) => {
                 diagnostics.push(e.to_string());
                 vec![]
             }
         };
-        let physical = crate::devices::discover(Path::new("/sys"));
-        let mut devices = self.device_registry.devices(&physical);
         let audio_sources = match crate::audio::sources() {
             Ok(sources) => sources,
             Err(error) => {
@@ -521,7 +536,7 @@ impl Service {
                 let settings = profile.devices.get(&device_id).ok_or_else(|| {
                     Error::Protocol("No saved configuration for this device".into())
                 })?;
-                let devices = crate::devices::discover(Path::new("/sys"));
+                let devices = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 let mut report = crate::devices::ApplyReport {
                     device_id: device_id.clone(),
@@ -559,7 +574,6 @@ impl Service {
                             Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
                         }
                     }
-                    report.unavailable.push("Microphone effects and spatial audio are not yet connected to this device.".into());
                     if let Ok(state) = headset.state() {
                         self.headset_states.insert(device_id, state);
                     }
@@ -598,7 +612,7 @@ impl Service {
             }
             Request::SetAudioVolume { sink, percent } => crate::audio::set_volume(&sink, percent)?,
             Request::AutomaticReadDevice { device_id, .. } => {
-                let physical = crate::devices::discover(Path::new("/sys"));
+                let physical = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
                 if device.kind == "CAMERA" {
                     return self.dispatch(Request::CameraControls { device_id });
@@ -616,7 +630,7 @@ impl Service {
                 ));
             }
             Request::ProbeDevice { device_id } => {
-                let devices = crate::devices::discover(Path::new("/sys"));
+                let devices = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 if device.usb_id != "046d:0af7" {
                     let entries = crate::devices::registry::probe(&device)?;
@@ -634,7 +648,7 @@ impl Service {
                 return Ok(Response::HeadsetState { device_id, state });
             }
             Request::SetHostControl { device_id, enabled } => {
-                let physical = crate::devices::discover(Path::new("/sys"));
+                let physical = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
                 let mut client = crate::devices::registry::open_verified(&device)?;
                 client.set_host_mode(enabled)?;
@@ -775,6 +789,7 @@ impl Service {
                 device_id,
                 expected_revision,
             } => {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 let (gains, owner) =
                     self.playback_settings(profile_id, &device_id, expected_revision)?;
                 self.playback_status();
@@ -783,12 +798,47 @@ impl Service {
                         "Stop the running playback EQ first".into(),
                     ));
                 }
-                let job = match crate::playback::PlaybackJob::start_with_helper(
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let devices = self.device_registry.devices(&physical);
+                if devices
+                    .iter()
+                    .filter(|device| {
+                        device.id == device_id
+                            && matches!(device.kind.as_str(), "HEADSET" | "SPEAKER")
+                    })
+                    .count()
+                    != 1
+                {
+                    return Err(Error::Unavailable(
+                        "Selected headset or speaker is disconnected or ambiguous".into(),
+                    ));
+                }
+                let preflight_end = (std::time::Instant::now() + std::time::Duration::from_secs(2))
+                    .min(deadline - std::time::Duration::from_millis(1100));
+                let inventory =
+                    crate::audio::pactl_until(&["--format=json", "list", "sinks"], preflight_end)?;
+                let target = crate::playback::target::OutputTarget::from_pactl(&inventory, &sink)?;
+                let rows: Vec<serde_json::Value> = serde_json::from_slice(&inventory)?;
+                let selected = rows
+                    .iter()
+                    .find(|row| row["name"].as_str() == Some(sink.as_str()))
+                    .ok_or_else(|| {
+                        Error::Unavailable("Selected audio output disappeared".into())
+                    })?;
+                if crate::audio_device::sink_owner(&self.sysfs, &devices, &connections, selected)
+                    .as_deref()
+                    != Some(device_id.as_str())
+                {
+                    return Err(Error::Unavailable("This audio output is not associated with the selected device; refresh its audio profile".into()));
+                }
+                let job = match crate::playback::PlaybackJob::start_with_target_until(
                     &self.state_dir,
-                    &sink,
+                    target,
                     gains,
                     owner.clone(),
                     &self.audio_helper,
+                    deadline,
                 ) {
                     Ok(job) => job,
                     Err(error) => {

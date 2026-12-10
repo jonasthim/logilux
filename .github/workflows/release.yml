@@ -11,6 +11,11 @@ name: Release packages
       - 'scripts/*packages*'
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
+      - 'tests/private_audio.py'
+      - 'tests/test_private_audio.py'
+      - 'tests/compiled_audio.py'
+      - 'tests/test_compiled_audio.py'
+      - 'tests/containers/audio-*'
       - 'tests/*appimage*'
       - 'tests/fixtures/appimage-runtime/**'
       - 'tests/device_access*'
@@ -105,6 +110,7 @@ jobs:
           python3 tests/release_packaging.py
           python3 tests/device_access_install.py
           python3 -m unittest discover -s tests -p test_private_audio.py
+          python3 -m unittest discover -s tests -p test_compiled_audio.py
       - name: Retain successful build cache before package checks
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -129,13 +135,35 @@ jobs:
             -v "$PWD/target/private-audio-ci:/qa" -w /source logilux-audio-qa bash -c '
               set -e
               audio_tests=(--test native_capture_helper --test native_playback_helper --test native_source_helper --test playback_route --test playback_service --test voice_route)
-              cargo test --locked --offline --no-default-features "${audio_tests[@]}" --no-run
+              cargo test --locked --offline --no-default-features "${audio_tests[@]}" --no-run --message-format=json > /qa/compiled.jsonl
+              # The fixtures launch binaries from the Cargo integration-test paths.
+              # Replace those two entries with the exact files used by the packager.
+              for binary in logilux logilux-audio; do
+                cp --remove-destination "/source/target/release/$binary" "/qa/build/debug/$binary"
+                cmp "/source/target/release/$binary" "/qa/build/debug/$binary"
+              done
               set +e
-              python3 tests/private_audio.py --out /qa/results -- cargo test --locked --offline --no-default-features "${audio_tests[@]}" -- --ignored --test-threads=1 --nocapture
+              python3 tests/private_audio.py --out /qa/results -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /qa/results/compiled-inputs.json
               audio_status=$?
               cat /qa/results/tests.log
               exit "$audio_status"
             '
+      - name: Verify the identical compiled audio clients on Ubuntu and Arch
+        run: |
+          for stack in ubuntu26 arch; do
+            docker build -t "logilux-audio-$stack-qa" - < "tests/containers/audio-$stack.Containerfile"
+            mkdir -p "target/private-audio-$stack-ci"
+            docker run --rm --network=none \
+              -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
+              -v "$PWD:/source:ro" -v "$PWD/target/private-audio-ci:/qa:ro" \
+              -v "$PWD/target/private-audio-$stack-ci:/results" -w /source "logilux-audio-$stack-qa" bash -c '
+                set +e
+                python3 tests/private_audio.py --out /results/tests -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/tests/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
+                audio_status=$?
+                cat /results/tests/tests.log
+                exit "$audio_status"
+              '
+          done
       - name: Package Debian, RPM, portable archive and AUR recipe
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -206,6 +234,8 @@ jobs:
           path: |
             dist/release/
             target/private-audio-ci/results/
+            target/private-audio-ubuntu26-ci/
+            target/private-audio-arch-ci/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

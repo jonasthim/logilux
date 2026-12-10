@@ -166,49 +166,118 @@ impl App {
             .map(|p| format!("Saved revision {} · EQ stopped", p.revision))
             .unwrap_or_else(|| "Save a profile first".into())
     }
-    pub(super) fn playback_output_controls(&mut self, ui: &mut egui::Ui) {
-        let active = &self.editor.snapshot.playback;
-        let running_target = if matches!(active.phase.as_str(), "Running" | "Stopping") {
-            active.target.as_ref().map(|t| t.name.as_str())
-        } else {
-            None
-        };
-        let selected = running_target.unwrap_or(&self.playback_ui.target);
-        let text = self
+    fn playback_output_for_device(
+        &self,
+        device_id: &str,
+    ) -> std::result::Result<&crate::audio::AudioSink, String> {
+        let outputs: Vec<_> = self
             .editor
             .snapshot
             .audio
             .iter()
-            .find(|sink| sink.name == selected)
-            .map(|sink| sink.description.as_str())
-            .unwrap_or(if selected.is_empty() {
-                "Choose output"
-            } else {
-                selected
+            .filter(|sink| {
+                sink.device_id.as_deref() == Some(device_id)
+                    && sink.playback_error.is_none()
+                    && !sink.name.starts_with("logilux_headphones_")
             })
-            .to_owned();
+            .collect();
+        match outputs.as_slice() {
+            []=>Err(self.editor.snapshot.audio.iter().filter(|sink|sink.device_id.as_deref()==Some(device_id))
+                .find_map(|sink|sink.playback_error.clone()).unwrap_or_else(||
+                "No audio output is associated with this device. Check its audio profile or reconnect it.".into())),
+            [only]=>Ok(*only),
+            _=>outputs.into_iter().find(|sink|sink.name==self.playback_ui.target)
+                .ok_or_else(||"Choose between this device's audio outputs.".into()),
+        }
+    }
+    pub(super) fn playback_output_controls(&mut self, ui: &mut egui::Ui) {
+        let device_id = self.editor.selected_device.clone().unwrap_or_default();
+        let outputs: Vec<_> = self
+            .editor
+            .snapshot
+            .audio
+            .iter()
+            .filter(|sink| {
+                sink.device_id.as_deref() == Some(device_id.as_str())
+                    && sink.playback_error.is_none()
+                    && !sink.name.starts_with("logilux_headphones_")
+            })
+            .cloned()
+            .collect();
+        let active = &self.editor.snapshot.playback;
+        let same_owner = active
+            .owner
+            .as_ref()
+            .is_some_and(|owner| owner.device_id == device_id);
+        let running_target =
+            if same_owner && matches!(active.phase.as_str(), "Running" | "Stopping") {
+                active.target.as_ref().map(|target| target.name.as_str())
+            } else {
+                None
+            };
+        let selection = self.playback_output_for_device(&device_id);
+        let selected =
+            running_target.or_else(|| selection.as_ref().ok().map(|sink| sink.name.as_str()));
+        let text = outputs
+            .iter()
+            .find(|sink| Some(sink.name.as_str()) == selected)
+            .map(|sink| sink.description.clone())
+            .unwrap_or_else(|| "Choose output".into());
+        let unavailable = selection.as_ref().err().cloned();
         ui.label(label("OUTPUT"));
-        ui.add_enabled_ui(!self.playback_stop_visible(), |ui| {
-            egui::ComboBox::from_id_salt("playback-output")
-                .width(ui.available_width().min(360.))
-                .truncate()
-                .selected_text(text)
-                .show_ui(ui, |ui| {
-                    for sink in self
-                        .editor
-                        .snapshot
-                        .audio
-                        .iter()
-                        .filter(|sink| !sink.name.starts_with("logilux_headphones_"))
-                    {
-                        ui.selectable_value(
-                            &mut self.playback_ui.target,
-                            sink.name.clone(),
-                            &sink.description,
-                        );
-                    }
-                });
-        });
+        if let Some(target) = running_target {
+            let pinned = outputs
+                .iter()
+                .find(|sink| sink.name == target)
+                .map(|sink| sink.description.clone())
+                .unwrap_or_else(|| format!("{target} · unavailable"));
+            ui.add_sized(
+                [ui.available_width().min(360.), 32.],
+                egui::Label::new(pinned).truncate(),
+            );
+        } else {
+            match outputs.as_slice() {
+                [] => {
+                    let reason = unavailable
+                        .as_deref()
+                        .filter(|reason| reason.contains("channel layout"))
+                        .unwrap_or("No associated audio output");
+                    ui.label(RichText::new(reason).small().color(MUTED));
+                }
+                [only] => {
+                    ui.add_sized(
+                        [ui.available_width().min(360.), 32.],
+                        egui::Label::new(&only.description).truncate(),
+                    );
+                }
+                _ => {
+                    ui.add_enabled_ui(!self.playback_stop_visible(), |ui| {
+                        egui::ComboBox::from_id_salt(("playback-output", &device_id))
+                            .width(ui.available_width().min(360.))
+                            .truncate()
+                            .selected_text(text)
+                            .show_ui(ui, |ui| {
+                                for sink in &outputs {
+                                    ui.selectable_value(
+                                        &mut self.playback_ui.target,
+                                        sink.name.clone(),
+                                        &sink.description,
+                                    );
+                                }
+                            });
+                    });
+                }
+            }
+        }
+        if !same_owner && matches!(active.phase.as_str(), "Running" | "Stopping") {
+            ui.label(
+                RichText::new(
+                    "EQ is running for another device. Stop it before starting this one.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        }
         ui.label(RichText::new(self.playback_summary()).small().color(MUTED));
         if let Some(error) =
             self.playback_ui
@@ -297,16 +366,8 @@ impl App {
         if active.error.is_some() || active.phase == "Stopping" {
             return Err("Stop EQ to finish cleanup before starting again.".into());
         }
-        if !self.editor.snapshot.audio.iter().any(|sink| {
-            sink.name == self.playback_ui.target && !sink.name.starts_with("logilux_headphones_")
-        }) {
-            return Err("Choose an available physical output for EQ.".into());
-        }
-        Ok(Pending::Start {
-            sink: self.playback_ui.target.clone(),
-            owner,
-            gains,
-        })
+        let sink = self.playback_output_for_device(&device.id)?.name.clone();
+        Ok(Pending::Start { sink, owner, gains })
     }
     fn queue_playback(&mut self, pending: Pending) {
         if self.tx.send(pending.request()).is_ok() {
@@ -434,10 +495,80 @@ mod tests {
             description: "Fixture output".into(),
             volume: 60,
             muted: false,
+            device_id: Some("headset".into()),
+            playback_error: None,
         });
         a.playback_ui.target = "physical-output".into();
         a.connected = true;
         (a, requests, events, state)
+    }
+    fn associated(name: &str, device: &str) -> crate::audio::AudioSink {
+        serde_json::from_value(serde_json::json!({"name":name,"description":name,"volume":60,"muted":false,"device_id":device})).unwrap()
+    }
+    #[test]
+    fn a_unique_headset_output_is_automatic_even_before_rendering_the_picker() {
+        let (mut a, _, _, _state) = app();
+        a.playback_ui.target.clear();
+        a.editor.snapshot.audio = vec![
+            associated("other-output", "other-headset"),
+            associated("own-output", "headset"),
+        ];
+        match a
+            .playback_intent()
+            .expect("unique own output must not require manual selection")
+        {
+            Pending::Start { sink, .. } => assert_eq!(sink, "own-output"),
+            _ => panic!("expected a start intent"),
+        }
+    }
+    #[test]
+    fn a_headset_never_starts_on_another_devices_named_output() {
+        let (mut a, requests, _, _state) = app();
+        a.editor.snapshot.audio = vec![associated("physical-output", "other-headset")];
+        a.request_playback_eq();
+        assert!(
+            requests.try_recv().is_err(),
+            "wrong-owner output must not reach the service"
+        );
+    }
+    #[test]
+    fn multiple_same_headset_outputs_require_an_explicit_matching_choice() {
+        let (mut a, _, _, _state) = app();
+        a.editor.snapshot.audio = vec![
+            associated("first", "headset"),
+            associated("second", "headset"),
+            associated("foreign", "other-headset"),
+        ];
+        a.playback_ui.target.clear();
+        assert!(a.playback_intent().is_err());
+        a.playback_ui.target = "foreign".into();
+        assert!(a.playback_intent().is_err());
+        a.playback_ui.target = "second".into();
+        match a.playback_intent().unwrap() {
+            Pending::Start { sink, .. } => assert_eq!(sink, "second"),
+            _ => panic!("start"),
+        }
+    }
+    #[test]
+    fn unsupported_outputs_do_not_hide_a_unique_usable_output_or_reach_start() {
+        let (mut a, _, _, _state) = app();
+        let unsupported=serde_json::from_value(serde_json::json!({"name":"multichannel","description":"Headset multichannel","volume":60,"muted":false,"device_id":"headset","playback_error":"Audio channel layout aux0,aux1,aux2 is unsupported"})).unwrap();
+        a.playback_ui.target.clear();
+        a.editor.snapshot.audio = vec![unsupported, associated("stereo", "headset")];
+        match a
+            .playback_intent()
+            .expect("only a usable output is a valid choice")
+        {
+            Pending::Start { sink, .. } => assert_eq!(sink, "stereo"),
+            _ => panic!("start"),
+        }
+        a.editor.snapshot.audio.pop();
+        assert!(
+            a.playback_intent()
+                .err()
+                .unwrap()
+                .contains("Audio channel layout")
+        );
     }
     fn status(a: &App, revision: u64, gains: [f32; 10]) -> PlaybackStatus {
         PlaybackStatus {
@@ -452,6 +583,7 @@ mod tests {
                 name: "physical-output".into(),
                 index: 4,
                 serial: 91,
+                layout: crate::audio_layout::ChannelLayout::Stereo,
             }),
             gains,
             ..Default::default()
@@ -465,6 +597,48 @@ mod tests {
             })
             .unwrap();
         a.receive();
+    }
+    #[test]
+    fn running_and_stopping_output_labels_do_not_follow_a_replacement() {
+        fn texts(shape: &egui::epaint::Shape, output: &mut Vec<String>) {
+            match shape {
+                egui::epaint::Shape::Text(t) => output.push(t.galley.job.text.clone()),
+                egui::epaint::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        texts(shape, output);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (mut a, _, _, _state) = app();
+        for phase in ["Running", "Stopping"] {
+            a.editor.snapshot.playback = status(&a, 1, [0.; 10]);
+            a.editor.snapshot.playback.phase = phase.into();
+            for outputs in [vec![], vec![associated("replacement-output", "headset")]] {
+                a.editor.snapshot.audio = outputs;
+                let ctx = egui::Context::default();
+                let mut frame = ctx.run_ui(Default::default(), |ui| a.playback_output_controls(ui));
+                frame.textures_delta.clear();
+                let mut labels = Vec::new();
+                for shape in &frame.shapes {
+                    texts(&shape.shape, &mut labels);
+                }
+                assert!(
+                    labels
+                        .iter()
+                        .any(|label| label.contains("physical-output")
+                            && label.contains("unavailable")),
+                    "lost pinned output: {labels:?}"
+                );
+                assert!(
+                    !labels
+                        .iter()
+                        .any(|label| label.contains("replacement-output")),
+                    "label followed a replacement: {labels:?}"
+                );
+            }
+        }
     }
     #[test]
     fn playback_uses_only_saved_revision_and_waits_for_matching_acknowledgement() {
@@ -609,6 +783,8 @@ mod tests {
     #[test]
     fn playback_rejects_missing_output_feedback_microphones_and_other_running_owner() {
         let (mut a, requests, _, _state) = app();
+        let own_output = a.editor.snapshot.audio[0].clone();
+        a.editor.snapshot.audio.clear();
         a.playback_ui.target.clear();
         a.request_playback_eq();
         assert!(requests.try_recv().is_err());
@@ -618,9 +794,12 @@ mod tests {
             description: String::new(),
             volume: 60,
             muted: false,
+            device_id: Some("headset".into()),
+            playback_error: None,
         });
         a.request_playback_eq();
         assert!(requests.try_recv().is_err());
+        a.editor.snapshot.audio.push(own_output);
         a.playback_ui.target = "physical-output".into();
         a.editor.snapshot.devices[0].kind = "MICROPHONE".into();
         a.request_playback_eq();

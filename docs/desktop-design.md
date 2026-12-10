@@ -129,7 +129,10 @@ and disables capture/restart until an available input is chosen explicitly.
 [Input switch at minimum size](images/v0.8.1/input-changed-940.png) and
 [unavailable selection](images/v0.8.1/input-unavailable.png) use synthetic sources.
 Confirmed Stop replaces older restart/error feedback with its own status; cleanup
-failures remain errors.
+failures remain errors. If PipeWire 1.6.2 still hosts a legacy microphone, the
+service reports that it retained the export and advises signing out and back in.
+Current native microphone sessions use the existing Start, Restart and Stop
+controls.
 
 ## Event-driven attachment refresh (0.8.4)
 
@@ -371,3 +374,41 @@ private X11/Wayland, including minimum-size controls.
 The actual published 0.13.1 AppImage passes the core and footer flows on both
 private backends (four flows / 82 commands), independently of the source-build
 images above. See [published acceptance](research/2026-12-10-0.13.1-release-acceptance.md).
+
+Development 0.14.0's audio transport accepts bounded auxiliary layouts without
+changing the Headphones/Microphone controls or effects. The selected physical
+layout stays pinned through native formats and route verification; unsupported
+layouts provide an early device-profile diagnostic. A unique compatible output
+belonging to the selected headset is read-only and automatic. A picker appears
+only for multiple compatible outputs belonging to it; unknown association and
+unsupported layouts do not fall back to another device. Service Start repeats
+ownership validation and retains the exact target identity into the worker.
+Global Stop and the original running owner remain intact across navigation. [Evidence](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+![Synthetic Headphones with an automatic associated output](images/v0.14.0/headphones-wide.png)
+
+![Synthetic Headphones at minimum size](images/v0.14.0/headphones-small.png)
+
+![Synthetic unsupported output diagnostic](images/v0.14.0/headphones-unsupported.png)
+
+These development 0.14.0 captures use fabricated devices/settings and private
+IPC. The six native flows / 258 commands pass on X11 and Weston Wayland, including
+unique/multiple/missing/unsupported output selection and saved-revision EQ/Stop.
+No user image, hardware state or physical audio is used.
+
+
+While EQ is Running or Stopping, the output label remains attached to its pinned
+target. If that target disappears, its name is marked unavailable; a replacement
+output cannot appear as the running destination. Stopped selection still chooses
+the only compatible output automatically or asks among multiple own outputs.
+USB HID discovery keys include serial and port. Discovery retains transient HID
+and USB directory identity with the same observed uevent; audio preflight rejects
+an endpoint whose identity changed while audio inventory was collected. These
+observations are neither profile data nor IPC fields.
+
+
+![Synthetic pinned output after it disappears](images/v0.14.0/headphones-pinned-unavailable.png)
+
+The synthetic Running snapshot above represents the interval before the next
+worker status arrives. It identifies the original target as unavailable and
+keeps Stop visible; the live worker independently detects replacement and stops.

@@ -62,6 +62,8 @@ pub struct AudioSink {
     pub description: String,
     pub volume: u8,
     pub muted: bool,
+    pub device_id: Option<String>,
+    pub playback_error: Option<String>,
 }
 pub fn parse_sinks(json: &[u8]) -> Result<Vec<AudioSink>> {
     let data: serde_json::Value = serde_json::from_slice(json)?;
@@ -108,12 +110,30 @@ pub fn parse_sinks(json: &[u8]) -> Result<Vec<AudioSink>> {
                 description,
                 volume: average.min(100) as u8,
                 muted,
+                device_id: None,
+                playback_error: crate::audio_layout::ChannelLayout::from_inventory(row)
+                    .and_then(crate::audio_layout::ChannelLayout::require_stereo)
+                    .err()
+                    .map(|error| error.to_string()),
             })
         })
         .collect()
 }
 pub fn sinks() -> Result<Vec<AudioSink>> {
     parse_sinks(&pactl(&["--format=json", "list", "sinks"])?)
+}
+pub fn sinks_for_devices(
+    sysfs: &std::path::Path,
+    devices: &[crate::devices::Device],
+    connections: &crate::devices::Connections,
+) -> Result<Vec<AudioSink>> {
+    let bytes = pactl(&["--format=json", "list", "sinks"])?;
+    let mut sinks = parse_sinks(&bytes)?;
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&bytes)?;
+    for (sink, row) in sinks.iter_mut().zip(rows.iter()) {
+        sink.device_id = crate::audio_device::sink_owner(sysfs, devices, connections, row);
+    }
+    Ok(sinks)
 }
 pub fn set_volume(sink: &str, percent: u8) -> Result<()> {
     if percent > 100 {
@@ -124,6 +144,16 @@ pub fn set_volume(sink: &str, percent: u8) -> Result<()> {
     }
     pactl(&["set-sink-volume", sink, &format!("{percent}%")])?;
     Ok(())
+}
+/// A service Start passes its original deadline, including device preflight.
+pub(crate) fn pactl_until(args: &[&str], deadline: std::time::Instant) -> Result<Vec<u8>> {
+    let mut command = std::process::Command::new("pactl");
+    command.args(args);
+    crate::playback::process::output(
+        command,
+        deadline,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
 }
 pub(crate) fn pactl(args: &[&str]) -> Result<Vec<u8>> {
     use std::{

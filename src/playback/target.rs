@@ -8,6 +8,7 @@ pub struct OutputTarget {
     pub name: String,
     pub index: u32,
     pub serial: u64,
+    pub layout: crate::audio_layout::ChannelLayout,
 }
 fn invalid(message: &str) -> Error {
     Error::Unavailable(message.into())
@@ -73,6 +74,8 @@ impl OutputTarget {
                     name: name.into(),
                     index: id,
                     serial,
+                    layout: crate::audio_layout::ChannelLayout::from_inventory(&row)?
+                        .require_stereo()?,
                 });
             }
         }

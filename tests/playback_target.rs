@@ -1,7 +1,7 @@
 use logilux::playback::target::OutputTarget;
 use serde_json::{Value, json};
 fn sink(name: &str, index: u32, serial: &str) -> Value {
-    json!({"name":name,"index":index,"description":"Test output","properties":{"object.serial":serial,"node.name":name,"media.class":"Audio/Sink"}})
+    json!({"name":name,"index":index,"description":"Test output","channel_map":"front-left,front-right","properties":{"object.serial":serial,"node.name":name,"media.class":"Audio/Sink"}})
 }
 fn clients() -> Vec<u8> {
     inventory(
@@ -26,6 +26,44 @@ fn exact_sink_is_pinned_to_serial_and_never_uses_default_or_a_name_only_fallback
         .unwrap()
         .remove("object.serial");
     assert!(OutputTarget::from_pactl(&inventory(json!([broken])), "headset").is_err());
+}
+#[test]
+fn output_target_preserves_auxiliary_layout_and_rejects_in_place_map_changes() {
+    let mut row = sink("headset", 4, "84");
+    row["channel_map"] = json!("aux0,aux1");
+    let target = OutputTarget::from_pactl(&inventory(json!([row.clone()])), "headset").unwrap();
+    assert_eq!(
+        serde_json::to_value(&target).unwrap()["layout"],
+        "AuxStereo"
+    );
+    row["channel_map"] = json!("front-left,front-right");
+    assert!(target.require_current(&inventory(json!([row]))).is_err());
+}
+#[test]
+fn unsupported_playback_layouts_fail_before_native_startup_with_the_map() {
+    for map in [
+        "mono",
+        "aux0",
+        "aux1,aux0",
+        "front-left,front-right,rear-left,rear-right",
+        "",
+    ] {
+        let mut row = sink("headset", 4, "84");
+        row["channel_map"] = json!(map);
+        let error = OutputTarget::from_pactl(&inventory(json!([row])), "headset")
+            .expect_err("unsupported layouts must fail before spawning a helper")
+            .to_string();
+        assert!(
+            error.contains("channel layout") && error.contains(map),
+            "{error}"
+        );
+    }
+}
+#[test]
+fn output_inventory_rejects_a_sample_channel_count_that_disagrees_with_its_map() {
+    let mut row = sink("headset", 4, "84");
+    row["sample_specification"] = json!("float32le 8ch 48000Hz");
+    assert!(OutputTarget::from_pactl(&inventory(json!([row])), "headset").is_err());
 }
 #[test]
 fn duplicate_name_or_serial_and_invalid_indexes_are_rejected() {

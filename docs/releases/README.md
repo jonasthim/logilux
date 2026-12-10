@@ -127,7 +127,7 @@ availability in the daemon's private AppImage extraction after the client exits.
 Those checks supplement actual audio-route tests; a version response does not
 establish routing compatibility.
 
-Package CI also builds the guarded Ubuntu22.04 audio image, compiles its six
+Package CI also builds the guarded Ubuntu 22.04 audio image, compiles its six
 integration targets before timing checks, and executes generated-signal capture,
 playback, source and application/service cases without network or device mounts.
 This includes live microphone buffering at forced1024/2048/4096-frame quanta.
@@ -214,3 +214,23 @@ Camera acceptance includes the stationary held-drag footer case on X11/Wayland,
 with exact Apply-region stability and no intermediate Ctrl+S save. Record the
 user-confirmed StreamCam 0.13.0 live edit/Discard separately from automated and
 other-device physical acceptance.
+
+The native audio gate compiles six integration tests on Ubuntu 22.04. It places
+the optimized app and audio helper from the packaging build at the paths those
+tests launch and checks both files byte for byte. Ubuntu 22.04, Ubuntu 26.04
+and Arch run the same six tests and two executables. Each private session must
+pass all 34 functional cases, report zero hardware devices and retain its audio
+defaults. The guarded daemon child runs as part of its parent case.
+
+The Ubuntu 26.04 and Arch runs each pass the baseline `compiled-inputs.json`
+to `--compare-receipt`. A changed app, helper or test hash fails the check.
+Failure artifacts retain logs for the stacks that ran.
+`python3 -m unittest discover -s tests -p test_compiled_audio.py` checks that
+empty binaries, unrelated tests and incomplete runs fail.
+See the [audio acceptance results](../research/2026-12-10-headset-audio-routing-acceptance.md).
+
+A server
+reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
+a stale marker without a live module. The retained test export belongs to the
+outer private server until it shuts down. The other tested server versions
+must unload the exact owned modules and preserve unrelated exports.

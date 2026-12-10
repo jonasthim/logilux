@@ -5,6 +5,6 @@
 {"action":"capture","path":"onboard-small.png"}
 {"action":"assert_text","contains":["Headphones","ONBOARD EQUALIZER","Include when applying","Hardware read verified"]}
 {"action":"click","x":378,"y":127}
-{"action":"assert_text","contains":["PLAYBACK EQUALIZER","Choose output"]}
+{"action":"assert_text","contains":["PLAYBACK EQUALIZER","Headset output (fixture)"]}
 {"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"StartPlaybackEq":0,"UpdatePlaybackEq":0,"StopPlaybackEq":0,"StartMicrophone":0}}
 {"action":"quit"}

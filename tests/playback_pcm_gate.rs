@@ -62,6 +62,7 @@ fn waiting_gate() -> PcmGate {
                 name: "sink".into(),
                 index: 22,
                 serial: 22,
+                layout: logilux::audio_layout::ChannelLayout::Stereo,
             },
             "stream",
             123,

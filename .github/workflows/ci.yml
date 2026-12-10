@@ -52,6 +52,7 @@ jobs:
           python3 tests/device_access_install.py
           python3 tests/release_packaging.py
           python3 -m unittest discover -s tests -p test_private_audio.py
+          python3 -m unittest discover -s tests -p test_compiled_audio.py
       - name: Run headless tests
         run: cargo +stable test --locked --no-default-features
       - name: Compare optimized DSP output against fixtures

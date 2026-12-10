@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Run the same compiled native/app audio tests on a second private runtime stack."""
+import argparse
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+
+# Explicit functional contract: no guarded child entry and no zero-test successes.
+EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stereo_as_raw_mono',
+                           'capture_sources_keep_channel_mapping_and_stop_on_source_replacement',
+                           'auxiliary_capture_keeps_pcm_and_stops_on_source_replacement',
+                           'capture_backpressure_is_bounded_and_does_not_leave_a_live_stream',
+                           'missing_capture_source_never_emits_readiness_or_pcm'],
+ 'native_playback_helper': ['helper_proves_route_transfers_stereo_and_stops_on_same_name_target_replacement',
+                            'auxiliary_playback_proves_stereo_pcm_and_stops_on_target_replacement',
+                            'helper_drains_complete_eof_and_rejects_a_truncated_stereo_frame',
+                            'missing_target_never_announces_ready_and_has_a_bounded_failure'],
+ 'native_source_helper': ['source_drains_without_recorders_and_survives_attach_detach',
+                          'idle_source_eof_is_bounded_and_bad_samples_fail_closed',
+                          'source_keeps_live_pcm_with_large_and_changed_server_quanta'],
+ 'playback_route': ['a_prevalidated_target_is_not_resolved_again_by_name_after_replacement',
+                    'processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence',
+                    'target_replacement_stops_job_without_falling_back_to_an_alternate',
+                    'blocked_audio_server_keeps_recovery_records_without_delaying_worker_stop',
+                    'startup_faults_share_one_deadline_and_preserve_unconfirmed_cleanup',
+                    'process_crash_stops_playback_and_next_start_recovers_only_its_state',
+                    'blocked_playback_child_is_reaped_without_stranding_export'],
+ 'playback_service': ['a_disconnected_device_cannot_start_eq_or_allocate_an_export',
+                      'a_connected_device_rejects_an_unassociated_output_before_allocating_audio',
+                      'private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner',
+                      'replacement_during_audio_inventory_cannot_receive_the_old_profile',
+                      'service_preflight_and_worker_share_the_original_five_second_deadline',
+                      'failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microphone',
+                      'private_daemon_restart_recovers_playback_export_and_keeps_saved_profile'],
+ 'voice_route': ['daemon_crash_kills_capture_and_restart_cleans_owned_export',
+                 'deleting_the_processing_profile_stops_capture_even_when_another_is_active',
+                 'synthetic_pcm_reaches_processed_microphone_and_stop_removes_it',
+                 'restart_keeps_one_consumer_and_rejects_bad_replacements',
+                 'service_restart_tracks_saved_profile_and_preserves_output_on_rejection',
+                 'native_source_loss_fails_the_job_and_backpressure_stop_reaps_both_helpers',
+                 'legacy_export_recovery_does_not_depend_on_optional_source_properties',
+                 'blocked_control_server_keeps_voice_stop_bounded_and_removes_native_source']}
+SUITES = tuple(EXPECTED)
+
+def compare_inputs(inputs, reference):
+    assert inputs == reference["inputs"], "Audio stacks did not execute identical compiled inputs"
+
+def validate_summary(output, expected):
+    summaries = re.findall(r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;", output)
+    assert len(summaries) == 1, ("Missing or ambiguous test summary", summaries)
+    assert tuple(map(int, summaries[0])) == (expected, 0, 0), ("Incomplete audio acceptance", summaries)
+
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--artifacts', type=Path, required=True)
+    parser.add_argument('--receipt', type=Path, required=True)
+    parser.add_argument('--build-root', type=Path, default=Path('/build'))
+    parser.add_argument('--compare-receipt', type=Path, help='Require identical old-stack inputs before execution')
+    args = parser.parse_args()
+    assert os.environ.get('LOGILUX_PRIVATE_AUDIO') == '1', 'Use tests/private_audio.py'
+    assert os.environ.get('XDG_RUNTIME_DIR', '').startswith('/tmp/logilux-audio-qa-')
+    binaries = {}
+    for line in args.artifacts.read_text().splitlines():
+        row = json.loads(line)
+        target = row.get('target', {})
+        name = target.get('name')
+        if row.get('reason') != 'compiler-artifact' or target.get('kind') != ['test'] or name not in SUITES:
+            continue
+        assert name not in binaries, ('Duplicate compiled test', name)
+        path = Path(row['executable'])
+        # Cargo's artifact JSON is authoritative; supported toolchains place tests
+        # in debug/deps or debug/build/<package>/<hash>/out. Keep either inside
+        # this selected build root, then require the exact functional inventory.
+        assert path.is_absolute() and path.resolve().is_relative_to(args.build_root.resolve() / 'debug'), ('Test executable outside selected build', str(path))
+        assert path.is_file() and not path.is_symlink() and os.access(path, os.X_OK)
+        binaries[name] = path
+    assert set(binaries) == set(SUITES), ('Missing compiled tests', set(SUITES) - set(binaries))
+    inputs = {name: {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+              for name, path in binaries.items()}
+    for name in ('logilux', 'logilux-audio'):
+        path = args.build_root / 'debug' / name
+        assert path.is_file() and not path.is_symlink()
+        inputs[name] = {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+    if args.compare_receipt:
+        compare_inputs(inputs, json.loads(args.compare_receipt.read_text()))
+    results = []
+    args.receipt.parent.mkdir(parents=True, exist_ok=True)
+    for name in SUITES:
+        command = [str(binaries[name]), '--ignored', '--skip', 'embedded_audio_service_entry']
+        listing = subprocess.run(command + ['--list', '--format', 'terse'], capture_output=True, text=True, check=True)
+        names = [line.removesuffix(': test') for line in listing.stdout.splitlines() if line.endswith(': test')]
+        assert len(names) == len(set(names)) and set(names) == set(EXPECTED[name]), ('Incorrect functional test inventory', name, names)
+        result = subprocess.run(command + ['--test-threads=1', '--nocapture', '--format', 'pretty'], capture_output=True, text=True)
+        print(result.stdout, end='', flush=True)
+        print(result.stderr, end='', flush=True)
+        row = {'suite': name, 'exit_code': result.returncode, 'expected': len(names), 'tests': sorted(names), 'passed': 0}
+        results.append(row)
+        if result.returncode == 0:
+            validate_summary(result.stdout, len(names))
+            row['passed'] = len(names)
+        args.receipt.write_text(json.dumps({'inputs': inputs, 'results': results}, indent=2) + '\n')
+        print(json.dumps(results[-1]), flush=True)
+    assert all(row['exit_code'] == 0 and row['passed'] == row['expected'] for row in results), 'Compiled audio suite failed'
+
+
+if __name__ == '__main__':
+    main()

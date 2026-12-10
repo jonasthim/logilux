@@ -1,8 +1,25 @@
 """Fail-closed configuration boundaries for owned audio QA servers."""
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
-from private_audio import wireplumber_configuration
+from unittest.mock import Mock
+from private_audio import session_outcome, wireplumber_configuration
+
+
+class SessionOutcome(unittest.TestCase):
+    def test_records_unavailable_defaults_and_exited_server(self):
+        query = Mock(side_effect=subprocess.CalledProcessError(1, ["pactl", "get-default-sink"]))
+        outcome = session_outcome(query, ["sink", "source"], {"pulse": Mock(poll=lambda: -11)})
+        self.assertIsNone(outcome["defaults_unchanged"])
+        self.assertIn("get-default-sink", outcome["defaults_error"])
+        self.assertEqual(outcome["server_exit_codes"], {"pulse": -11})
+
+    def test_distinguishes_changed_defaults_from_unavailable_defaults(self):
+        query = Mock(side_effect=["sink", "new-source"])
+        outcome = session_outcome(query, ["sink", "source"], {"pulse": Mock(poll=lambda: None)})
+        self.assertIs(outcome["defaults_unchanged"], False)
+        self.assertIsNone(outcome["defaults_error"])
 
 
 class Configuration(unittest.TestCase):

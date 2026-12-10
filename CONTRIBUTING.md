@@ -153,7 +153,10 @@ cargo test --locked --no-default-features --test playback_links --test playback_
 ```
 
 The [capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
-checks incoming ownership and bounded mono PCM. The
+checks incoming ownership and bounded mono PCM. Development 0.14.0 also covers
+AUX0/AUX0-AUX1 capture and AUX0-AUX1 playback using generated private endpoints;
+physical labels stay explicit through inventory, SPA formats and graph proofs.
+See the [routing evidence and remaining gates](docs/research/2026-12-10-headset-audio-routing-acceptance.md). The
 [native source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
 adds independent producer admission and a bounded current-audio queue. VoiceJob
 now uses both helpers; [application acceptance](docs/research/2026-12-09-native-voice-source-integration-acceptance.md)
@@ -169,7 +172,7 @@ The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
 These guards are integrated into the native helper used by application playback. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
 
-For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
+For routing changes, install `pipewire`, `pw-loopback`, `pipewire-pulse`, `wireplumber`, `pactl`,
 `pacat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
 monitors disabled, rather than your desktop's audio session:
 
@@ -186,7 +189,7 @@ python3 tests/private_audio.py --out target/private-playback-service -- cargo te
 
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
-integration targets in the guarded Ubuntu22.04 container, after compilation and
+integration targets in the guarded Ubuntu 22.04 container, after compilation and
 without device mounts/network, so these opt-in cases remain enforced.
 
 The helper creates a private runtime, session bus and PipeWire/Pulse/WirePlumber
@@ -199,7 +202,7 @@ Three pure configuration-guard tests run in CI with
 profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
 unset so older pulse servers do not append a second runtime subdirectory.
 
-For Ubuntu22.04, use the
+For Ubuntu 22.04, use the
 [isolated audio image](tests/containers/audio-ubuntu22.Containerfile). Legacy Lua
 setup requires `LOGILUX_QA_ISOLATED_CONTAINER=1`, a container marker and no mounted
 audio/camera devices. Run containers with network disabled and no device mounts.
@@ -380,6 +383,10 @@ LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-
 
 ## Actual window resize verification
 
+On X11 the fixture waits for the visible Logilux client in Openbox’s managed
+window list before sending pointer input. Its seven interaction checks run on
+both X11 and Wayland.
+
 Install Openbox with the native QA dependencies. The following starts only owned
 Xvfb/Openbox or Weston desktop sessions; it never sends input to your desktop:
 
@@ -460,3 +467,47 @@ LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/camera_live_acceptan
 Use separate output roots and a matching Cargo/IPC fixture. No physical camera
 is needed. The native held-drag case complements the rendered minimum-width
 geometry and saved-revision/connection tests; it does not replace them.
+
+### Current audio runtime against the same compiled clients
+
+Release CI first builds the six opt-in audio targets once in Ubuntu 22, recording
+Cargo's `--message-format=json` artifacts. Inside `tests/private_audio.py`,
+`tests/compiled_audio.py --artifacts FILE --build-root BUILD_ROOT --receipt FILE`
+runs only those known test executables and records their hashes plus the matching
+app/helper. The guarded service child entry is invoked by its parent, not counted
+as an independent functional case.
+
+The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
+then runs the identical clients read-only with hardware monitors disabled. Both
+stacks must pass 34 functional cases with unchanged defaults and zero hardware
+devices; compare `compiled-inputs.json` before claiming the same-input result.
+The [release workflow](.github/workflows/release.yml) records the exact mounts
+and commands. Never substitute host audio or install QA packages on the host.
+
+
+The compiled audio driver requires the explicit functional test names and a
+successful nonzero execution count for each suite. Its guarded daemon child is
+excluded from that count. `python3 -m unittest discover -s tests -p test_compiled_audio.py`
+checks empty/unrelated binaries and incomplete runs are rejected. The current
+runtime invocation must supply `--compare-receipt` pointing to the baseline
+`compiled-inputs.json`; differing app, helper or test hashes fail the gate before
+execution. Receipts for Ubuntu 22.04, Ubuntu 26.04 and Arch and all suite logs are required.
+
+Cargo's artifact JSON supplies executable locations under the selected build
+root's `debug` tree. Both `debug/deps` and the hosted toolchain's per-package
+`debug/build/.../out` layout are accepted; locations outside that root fail.
+
+After the test command runs, the private harness writes `receipt.json` before
+teardown. Inspect `server_exit_codes` for each owned service (null means still
+running), `timed_out` for the test deadline, and `defaults_error` if the final
+default-device query failed. In that case `defaults_unchanged` is null. An
+exited server, a timeout or an unreadable default fails the check.
+Pull requests changing the private server harness or its unit tests trigger the
+release package check so reviewers can inspect the resulting audio receipts.
+
+
+The release check runs the same 34 cases on an Arch runtime as well. A server
+reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
+a stale marker without a live module. The retained test export belongs to the
+outer private server until it shuts down. The other tested server versions
+must unload the exact owned modules and preserve unrelated exports.

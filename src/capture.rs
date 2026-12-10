@@ -15,22 +15,7 @@ fn invalid(s: &str) -> Error {
 fn name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control)
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SourceLayout {
-    Mono,
-    Stereo,
-}
-impl SourceLayout {
-    pub fn channels(self) -> &'static [&'static str] {
-        match self {
-            Self::Mono => &["MONO"],
-            Self::Stereo => &["FL", "FR"],
-        }
-    }
-    pub fn frame_bytes(self) -> usize {
-        self.channels().len() * 4
-    }
-}
+pub use crate::audio_layout::ChannelLayout as SourceLayout;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceTarget {
@@ -97,11 +82,7 @@ impl SourceTarget {
             {
                 return Err(invalid("Capture monitor identity is inconsistent"));
             }
-            let layout = match row["channel_map"].as_str() {
-                Some("mono") => SourceLayout::Mono,
-                Some("front-left,front-right") => SourceLayout::Stereo,
-                _ => return Err(invalid("Capture channel layout is not yet supported")),
-            };
+            let layout = SourceLayout::from_inventory(&row)?;
             result = Some(Self {
                 source: source.into(),
                 node: node.into(),

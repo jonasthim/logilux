@@ -73,6 +73,32 @@ fn start_job(
 ) -> logilux::error::Result<PlaybackJob> {
     PlaybackJob::start_with_helper(root, selected, gains, owner, &helper_path())
 }
+#[test]
+#[ignore = "requires tests/private_audio.py; owned synthetic output only"]
+fn a_prevalidated_target_is_not_resolved_again_by_name_after_replacement() {
+    let root = private_root();
+    let mut stale = logilux::playback::target::OutputTarget::from_pactl(
+        &pactl(&["--format=json", "list", "sinks"]),
+        "logilux_qa_baseline",
+    )
+    .unwrap();
+    stale.serial += 1000000;
+    let result =
+        PlaybackJob::start_with_target(root.path(), stale, [0.; 10], owner(), &helper_path());
+    match result {
+        Err(error) => assert!(error.to_string().contains("replaced"), "{error}"),
+        Ok(mut job) => {
+            assert!(job.stop().error.is_none());
+            panic!("a name lookup discarded the prevalidated target identity");
+        }
+    }
+    assert!(
+        !audio::sinks()
+            .unwrap()
+            .iter()
+            .any(|sink| sink.name.starts_with("logilux_headphones_"))
+    );
+}
 fn state(root: &Path, name: &str) -> std::path::PathBuf {
     let path = root.join(name);
     fs::create_dir(&path).unwrap();
