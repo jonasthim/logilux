@@ -11,6 +11,25 @@ from unittest.mock import patch
 from native_session import NativeSession
 
 class FailedSession(unittest.TestCase):
+    def test_app_tmp_is_private_to_each_session_not_an_inherited_shared_cache(self):
+        with tempfile.TemporaryDirectory(prefix='logilux-session-tmp-') as name:
+            root=Path(name);shared=root/'shared';shared.mkdir()
+            sessions=[]
+            try:
+                with patch.dict(os.environ,{'TMPDIR':str(shared)}):
+                    for index in range(2):
+                        state=root/str(index);state.mkdir(mode=0o700)
+                        session=NativeSession(state,state,'x11');sessions.append(session)
+                        session.start()
+                for session in sessions:
+                    actual=Path(session.app_env['TMPDIR'])
+                    self.assertEqual(actual,session.state/'tmp')
+                    self.assertTrue(actual.is_dir())
+                    self.assertEqual(actual.stat().st_mode&0o777,0o700)
+                self.assertNotEqual(sessions[0].app_env['TMPDIR'],sessions[1].app_env['TMPDIR'])
+            finally:
+                for session in sessions:session.close()
+
     def test_cleanup_kills_owned_children_even_after_the_launcher_exits(self):
         for exited in (True,False):
             with self.subTest(launcher_already_exited=exited):

@@ -1,3 +1,17 @@
+## 0.10.0 published; downloaded verification and QA follow-up
+
+PR16 is merged and its feature branch removed. Release workflow48447898153
+published all nine assets from3ddf749. API digests, the checksum manifest, authored
+notes,467 source files, AUR hash/hook and AppImage/portable executables match.
+Downloaded preview passes18 native flows with isolated temporary directories.
+The later main CI exposed a manual-retry fixture racing automatic retries; a
+separate QA branch makes that precondition explicit without changing app bytes.
+Parallel fallback launches also exposed a shared AppImage extraction collision;
+per-session QA TMPDIR fixes test isolation, while runtime concurrency remains a
+1.0 item. The QA follow-up passes10 unit cases and all18 downloaded flows with334
+processed commands; CI gates its integration. See
+[publication acceptance](research/2026-12-10-0.10.0-release-acceptance.md).
+
 ## Corrected preview candidate built and exercised
 
 The review-corrected d95a993 candidate builds on Ubuntu22.04 with a statically

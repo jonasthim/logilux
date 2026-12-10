@@ -121,7 +121,7 @@ def serve():
     if op=='StartCameraPreview':preview.increment('cancelled_replies')
     else:errors.append(str(e))
    except Exception as e:errors.append(str(e))
-session=app=log=None;completed=False
+session=app=log=None;completed=False;commands_processed=0
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
 def cleanup():
  release_reply.set()
@@ -133,7 +133,7 @@ def cleanup():
  if session is not None:session.close()
  if log is not None:log.close()
  shutil.rmtree(state)
- (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed and not errors,'preview':preview.snapshot()},indent=2))
+ (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed and not errors,'commands_processed':commands_processed,'preview':preview.snapshot()},indent=2))
  if completed:assert not errors,errors
 try:
  listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
@@ -238,6 +238,7 @@ try:
  last_text_target=None
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
+  commands_processed+=1
   if action=='quit':break
   session.ensure_alive(app)
   if action=='assert_backend':session.assert_backend(app,qa/'ui-fixture.log',command['backend']);continue
@@ -285,7 +286,13 @@ try:
    assert float(result.stderr.strip().split()[0])>1000,('Preview did not change',result.stderr)
    continue
   if action=='assert_auto_reads':
-   automatic=[r['data']['device_id'] for r in request_details if r['op']=='AutomaticReadDevice']
+   wait=float(command.get('timeout',0));assert 0<=wait<=30
+   until=time.monotonic()+wait
+   while True:
+    automatic=[r['data']['device_id'] for r in request_details if r['op']=='AutomaticReadDevice']
+    valid=all(automatic.count(k)==v for k,v in command.get('counts',{}).items()) and all(automatic.count(k)>=v for k,v in command.get('minimum',{}).items())
+    if valid or time.monotonic()>=until:break
+    time.sleep(.025)
    for device_id,count in command.get('counts',{}).items():assert automatic.count(device_id)==count,(device_id,count,automatic)
    for device_id,count in command.get('minimum',{}).items():assert automatic.count(device_id)>=count,(device_id,count,automatic)
    assert all(r['data']['connection_epoch']>0 for r in request_details if r['op']=='AutomaticReadDevice')

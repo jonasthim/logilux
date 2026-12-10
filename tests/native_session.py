@@ -82,9 +82,9 @@ class NativeSession:
             env.update(DISPLAY=self.display, XDG_RUNTIME_DIR=str(self.state),
                        XDG_SESSION_TYPE='x11', LIBGL_ALWAYS_SOFTWARE='1')
             for key, folder in (('XDG_CONFIG_HOME', 'config'), ('XDG_CACHE_HOME', 'cache'),
-                                ('XDG_DATA_HOME', 'data')):
+                                ('XDG_DATA_HOME', 'data'), ('TMPDIR', 'tmp')):
                 path = self.state / folder
-                path.mkdir(exist_ok=True)
+                path.mkdir(mode=0o700,exist_ok=True)
                 env[key] = str(path)
             self.app_env = env.copy()
             if self.desktop and self.backend=='x11':

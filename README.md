@@ -17,7 +17,7 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls.
-- Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop in the current development build.
+- Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
@@ -48,21 +48,24 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[0.9.0](https://github.com/jonasthim/logilux/releases/tag/v0.9.0) brings playback
-EQ into Headphones and uses paired native audio helpers for playback, capture
-and the processed microphone. Its
-[published-artifact acceptance](docs/research/2026-12-09-0.9.0-release-acceptance.md)
-records the tested boundaries and remaining limits.
+[0.10.0](https://github.com/jonasthim/logilux/releases/tag/v0.10.0) adds explicit
+webcam preview alongside independently scrollable image controls, keeping video
+and Stop visible at the minimum window size. Its
+[published-artifact acceptance](docs/research/2026-12-10-0.10.0-release-acceptance.md)
+records checks of the actual downloads, post-merge QA findings and remaining limits.
 
 GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
 Debian, RPM, AppImage, portable archives and an AUR recipe with release notes
 and SHA256 checksums. Packages require glibc 2.35 or newer and desktop graphics
 libraries. AUR recipe downloads are available even before an AUR account is
 configured. See [release automation](docs/releases/README.md) for publishing.
+Concurrent extract-and-run AppImage launches have an observed shared-temporary
+directory limitation; the acceptance record distinguishes that from isolated
+desktop verification.
 
 ## Build and run
 
-Rust 1.95 or newer, a C compiler and Linux desktop graphics libraries are required. Dependencies are pinned in Cargo.lock. Ubuntu build dependencies are listed in the [CI workflow](.github/workflows/ci.yml).
+Rust 1.95 or newer, a C compiler, CMake, NASM and Linux desktop graphics libraries are required. Dependencies are pinned in Cargo.lock. Ubuntu build dependencies are listed in the [CI workflow](.github/workflows/ci.yml).
 
 ```sh
 cargo build --release --locked --all-features
@@ -211,7 +214,7 @@ can make manual controls inactive: change the automatic mode, save/apply, then r
 
 ![Generated webcam preview](docs/images/v0.10.0/camera-preview-wide.png)
 
-The current 0.10.0 development build uses a native V4L2 capture helper and
+The 0.10.0 release uses a native V4L2 capture helper and
 authenticated service sessions with bounded MJPEG/YUYV decoding, cancellation and
 process limits. JPEG decoding warnings are reported as preview errors. The
 vendored codec is linked into the app; no separate JPEG runtime needs installing.
