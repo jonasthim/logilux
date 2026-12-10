@@ -61,6 +61,8 @@ impl App {
                 "The saved copy could not be confirmed. Your original edits remain open.".into(),
                 true,
             ));
+        } else if self.camera_live.owns_profile(pending.source.id) {
+            self.notice=Some(("Copy saved. Camera preview changes remain with this editor; restore or apply them before switching.".into(),true));
         } else if self.editor.draft.as_ref() == Some(&pending.source) {
             self.editor.select_profile(profile.id);
             self.notice = Some((

@@ -95,9 +95,16 @@ pub(super) fn validate_device_response(
             Some(Request::CameraControls { device_id }),
             Response::CameraControls {
                 device_id: returned,
-                ..
+                connection,
+                controls,
             },
-        ) => device_id == returned && known(device_id).is_some_and(|d| d.kind == "CAMERA"),
+        ) => {
+            device_id == returned
+                && !connection.is_empty()
+                && connection.len() <= 1024
+                && crate::camera::control_helper::valid_metadata(controls)
+                && known(device_id).is_some_and(|d| d.kind == "CAMERA")
+        }
         (
             Some(Request::ProbeDevice { device_id }),
             Response::HeadsetState {
@@ -179,6 +186,7 @@ mod camera_tests {
             ..Default::default()
         };
         let command = ControlCommand {
+            connection: "fixture-connection-1".into(),
             device_id: "camera".into(),
             intent: Uuid::from_u128(42),
             id: 123,
@@ -189,6 +197,18 @@ mod camera_tests {
             command: command.clone(),
             outcome: Adjustment::Verified {
                 previous: 10,
+                before: vec![CameraControl {
+                    id: 123,
+                    name: "Brightness".into(),
+                    kind: 1,
+                    minimum: 0,
+                    maximum: 100,
+                    step: 5,
+                    default: 10,
+                    current: Some(10),
+                    flags: 0,
+                    menu: Default::default(),
+                }],
                 controls: vec![CameraControl {
                     id: 123,
                     name: "Brightness".into(),

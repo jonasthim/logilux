@@ -1,10 +1,50 @@
 # Live camera control development acceptance
 
 This development work is separate from preview frame recovery in published
-0.12.1. Development 0.13.0/IPC12 now connects the control core, owned helper,
-service IPC and desktop. Native generated-video acceptance is in progress; this
-is not a physical camera acceptance claim. Checkpoints below record intermediate
+0.12.1. Development 0.13.0/IPC13 connects the control core, owned helper,
+service IPC and desktop. The single branch review and its correction pass are
+recorded below. Final generated desktop and published-package checks remain
+delivery gates; this is not a physical camera acceptance claim. Checkpoints below record intermediate
 states rather than describing the final delivery.
+
+## Review correction pass
+
+One whole-branch review identified five Important issues. The correction pass
+binds queued writes to the connection generation returned by a hardware read,
+drains pending topology before mutation, and verifies the retained node/USB
+identity before and after native IO. Equal model, port and control value do not
+substitute for the observed connection. The USB identity includes enumeration
+and filesystem lifetime data; it is not a guarantee against undetectable kernel
+or external changes between individual queries.
+
+Read and write operations now share the owned helper manager, its two-second
+absolute command/reply/exit deadline, one-second cleanup allowance and busy
+ownership until reaping. CameraControls cannot block the ordinary service thread
+on driver IO. Exit first observed after the deadline is uncertain, even if the
+child exited successfully. Read replies carry validated metadata and connection
+identity; old-generation replies cannot authorize new writes.
+
+Verified mode changes return the native pre-write metadata snapshot. Undo retains
+readable dependent manual baselines from that snapshot, not an earlier GUI cache,
+and restores mode before those values. An uncertain mode write whose dependent
+baseline is unknown remains an explicit incomplete restoration; it cannot report
+success by restoring only the selected mode. This conservative case offers Keep
+editing or an explicit leave-camera-changes decision.
+
+History is scoped to the source profile. Save-and-switch, edited-copy creation,
+delete, duplicate acknowledgement and external profile removal preserve or resolve
+owned preview history before changing the editor. Delete follows a successful
+restore acknowledgement. Exact Save retires submitted display overrides even for
+verified no-ops; newer gestures remain intact.
+
+Every behavioral correction has an observed failing regression followed by a
+passing check. These include native versus cached baseline, mode-only Discard,
+Save grouping, unresolved dependent values, profile isolation, late exit, queued
+topology, reconnect binding, bounded reads and deferred deletion. Consecutive
+verified history compression is deferred: very long sessions may require more
+restore operations. No second review or claim of physical/vendor parity follows
+from these tests. The release must still pass exact-head hosted packaging and
+actual downloaded AppImage checks.
 
 ## Reversible desktop controller
 
@@ -30,9 +70,30 @@ restoration completion by connection epoch. Native QA exposed a nonempty integer
 menu decode failure in tagged control replies; the full generated camera menu
 roundtrip reproduced it before the decoder correction. No host camera was opened.
 
-## Desktop checkpoint verification
+## Verification after review corrections
 
-Current all-feature tests pass: **667 passed, 0 failed, 35 ignored**. Headless:
+Full all-feature checks pass **690 passed, 0 failed, 35 ignored**; headless checks
+pass **517 passed, 0 failed, 35 ignored**. Strict all-target/all-feature Clippy,
+formatting and the all-feature app/helper build pass. Installer staging passes
+three checks and release packaging passes four. All 12 final live-control flows pass on both private X11 and Wayland displays:
+24 flows / 374 commands, including mode-only restoration of exposure 10 after
+automatic mode changes it to 25, and missed-notification reconnect with zero
+writes by the old connection intent. Both compact BRIO read flows pass 14 commands
+each, retaining the two-read/zero-Apply assertions and visible controls/preview.
+All reports have no fixture errors, no physical writes, removed private state and
+zero retained preview sessions. Updated screenshots use this matching IPC13 build.
+All nine existing preview flows also pass on each backend (18 flows / 338
+commands). Combined final source acceptance is **42 flows / 712 commands**, plus
+the two BRIO read flows / 28 commands. The first combined Wayland shell session
+reported termination after its last case had already produced a completed clean
+report; a standalone final visibility rerun exits successfully with all 18 commands.
+The X11 combined chain exits successfully. No report is accepted without its
+complete command count and cleanup assertions. Exact-head hosted/package and
+actual-download checks remain delivery gates.
+
+## Desktop checkpoint verification (before review corrections)
+
+At the pre-review checkpoint, all-feature tests pass: **667 passed, 0 failed, 35 ignored**. Headless:
 **508 passed, 0 failed, 35 ignored**. Strict all-target/all-feature Clippy and
 formatting pass. The 26 focused desktop camera cases include existing preview
 routing plus the new live controller, rendering-value/default-order and App
@@ -66,7 +127,7 @@ project's disposable incremental cache was cleared. The final full/headless runs
 above pass, including that CLI case. QA now uses a separate copy of the complete
 app/helper pair so a later headless build cannot overwrite the GUI test executable.
 
-## Single adjustment core
+## Single adjustment core (historical checkpoint)
 
 A new Rust control operation queries fresh metadata before attempting a write.
 Unavailable controls or invalid values are rejected before a set call. Once set
@@ -78,8 +139,8 @@ flags for the later UI controller.
 The native adapter owns the file returned by existing physical-node verification.
 Query, set and readback use that same retained file; none reopens the earlier path.
 Path-based control reads retain their existing API, and saved-profile Apply is
-unchanged. This blocking driver adapter is intended only for the next bounded
-control helper, never the desktop thread.
+unchanged at this checkpoint. The final adapter runs only in the bounded
+control helper, never the desktop or ordinary service thread.
 
 Eleven new tests first fail with assertion failures against a no-op interface
 scaffold. After implementation those eleven and all five existing control tests
@@ -121,7 +182,7 @@ fresh service/child inventory validation, service activity/RPC wiring and versio
 bump remain to implement. Desktop coalescing and live sliders are still unwired.
 No 0.12.1 asset or released behavior includes this development helper.
 
-## Reversible-preview backend (development 0.13.0 / IPC12)
+## Reversible-preview backend (historical IPC12 checkpoint)
 
 The user confirms repeated StreamCam preview and explicit saved Apply work after
 the 0.12.1 update advice, then requests immediate preview with Discard restoring

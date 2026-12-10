@@ -324,7 +324,14 @@ leave camera changes when restoration fails. It keeps Stop preview available.
 Restoration checks the last previewed value, preserves detected external changes,
 and never sends an old connection's queued writes to a reconnected device. A crash
 or power loss cannot guarantee restoration; the camera may retain its last value.
-This interaction belongs to development 0.13.0, not published 0.12.1.
+Automatic-mode changes preserve fresh manual baselines, including values never
+edited directly. Save clears only its submitted display overrides; newer gestures
+stay visible. Preview history belongs to its source profile: copy, delete and
+switch cannot silently abandon it. An uncertain mode write with an unknown
+dependent baseline reports incomplete restoration and requires an explicit leave
+choice. Reads and writes use a bounded owned helper, and writes bind to the
+connection observed by the read. This interaction uses IPC13 in development
+0.13.0; published 0.12.1 is unchanged.
 [Design](superpowers/specs/2026-12-10-camera-live-controls-design.md).
 
 ![Generated camera image after a live slider edit](images/v0.13.0/camera-live-preview.png)

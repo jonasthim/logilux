@@ -579,14 +579,20 @@ impl Service {
                 }));
             }
             Request::CameraControls { device_id } => {
-                let devices = crate::devices::discover(Path::new("/sys"));
-                let device = devices
-                    .iter()
-                    .find(|d| d.id == device_id && d.kind == "CAMERA")
+                let devices = (self.control_inventory)();
+                let mut matching = devices.iter().filter(|d| d.id == device_id);
+                let device = matching
+                    .next()
                     .ok_or_else(|| Error::Unavailable("Camera is disconnected".into()))?;
-                let controls = crate::camera::controls(&crate::camera::find_node(device)?)?;
+                if device.kind != "CAMERA" || matching.next().is_some() {
+                    return Err(Error::Unavailable(
+                        "Camera identity is unavailable or ambiguous".into(),
+                    ));
+                }
+                let (connection, controls) = self.camera_controls.read(&device_id)?;
                 return Ok(Response::CameraControls {
                     device_id,
+                    connection,
                     controls,
                 });
             }

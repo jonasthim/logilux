@@ -295,21 +295,34 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
                     | Request::SetCameraControl(_)
+                    | Request::ApplyDevice { .. }
             )
         );
-        let mut result = request(pending.clone().unwrap_or(Request::Snapshot));
+        let mutation = matches!(
+            &pending,
+            Some(Request::SetCameraControl(_) | Request::ApplyDevice { .. })
+        );
+        let queued_change = mutation && {
+            let drained = hotplug.drain();
+            drained || !hotplug.topology.empty()
+        };
+        let mut result = if queued_change {
+            Err("Device topology changed before this adjustment; refresh controls before continuing.".into())
+        } else {
+            request(pending.clone().unwrap_or(Request::Snapshot))
+        };
         let changed = device_bound && {
             let drained = hotplug.drain();
             drained || !hotplug.topology.empty()
         };
-        if changed {
+        if queued_change || changed {
             // Reject conservatively even for a simultaneous change on another
             // interface: no observation from before queued hotplug becomes fresh.
             if !hotplug.publish(&out) {
                 return false;
             }
-            result = Err(if matches!(&pending, Some(Request::SetCameraControl(_))) {
-                "Device topology changed during this camera adjustment; refresh controls before continuing."
+            result = Err(if mutation {
+                "Device topology changed before or during this adjustment; refresh controls before continuing."
             } else {
                 "Device topology changed during this read; refreshing inventory before retry."
             }.into());
@@ -505,6 +518,53 @@ mod tests {
         assert!(calls.iter().all(|r| matches!(r, Request::Snapshot)));
     }
     #[test]
+    fn queued_hotplug_prevents_camera_mutation_from_being_forwarded() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let operation = Request::SetCameraControl(crate::camera::control_helper::ControlCommand {
+            connection: "fixture-connection-1".into(),
+            device_id: "fixture".into(),
+            intent: uuid::Uuid::new_v4(),
+            id: 123,
+            value: 30,
+            expected_current: 10,
+        });
+        tx.send(operation).unwrap();
+        trigger.send(&[1]).unwrap();
+        let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = writes.clone();
+        let join = std::thread::spawn(move || {
+            run_worker(
+                rx,
+                wake,
+                Some(FakeMonitor(monitor)),
+                out,
+                Duration::from_secs(60),
+                move |request| {
+                    if matches!(request, Request::SetCameraControl(_)) {
+                        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    Ok(Response::Snapshot(Box::default()))
+                },
+                || {},
+            )
+        });
+        events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let changed = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let reply = events.recv_timeout(Duration::from_secs(1)).unwrap();
+        drop(tx);
+        join.join().unwrap();
+        assert_eq!(
+            writes.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "old queued intent reached the device service"
+        );
+        assert!(matches!(changed, Event::DevicesChanged(_)));
+        assert!(matches!(reply, Event::Reply { result: Err(_), .. }));
+    }
+    #[test]
     fn hotplug_during_blocked_getter_invalidates_before_rejecting_its_old_reply() {
         blocked_device_operation_is_fenced(Request::ProbeDevice {
             device_id: "fixture".into(),
@@ -514,6 +574,7 @@ mod tests {
     fn hotplug_during_camera_adjustment_invalidates_before_its_reply() {
         blocked_device_operation_is_fenced(Request::SetCameraControl(
             crate::camera::control_helper::ControlCommand {
+                connection: "fixture-connection-1".into(),
                 device_id: "fixture".into(),
                 intent: uuid::Uuid::from_u128(42),
                 id: 123,

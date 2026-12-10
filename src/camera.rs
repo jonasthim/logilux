@@ -320,7 +320,7 @@ fn opened_node_is_current(file: &File, path: &Path) -> Result<bool> {
         == (current.dev(), current.ino(), current.rdev()))
 }
 /// Return the validated open file description, never reopen a resolved path.
-fn open_capture(device: &Device) -> Result<File> {
+fn open_capture_node(device: &Device) -> Result<(PathBuf, File)> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let (path, file) = select_capture_in(device, Path::new("/sys"), Path::new("/dev"), |path| {
         let file = OpenOptions::new()
@@ -368,7 +368,64 @@ fn open_capture(device: &Device) -> Result<File> {
             "Camera node identity changed while opening".into(),
         ));
     }
-    Ok(file)
+    Ok((path, file))
+}
+fn open_capture(device: &Device) -> Result<File> {
+    open_capture_node(device).map(|(_, file)| file)
+}
+fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    if !opened_node_is_current(file, path)? {
+        return Err(Error::Unavailable("Camera node was replaced".into()));
+    }
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::Unavailable("Camera node name is missing".into()))?;
+    let interface = sysfs.join("class/video4linux").join(name).join("device");
+    let usb = crate::devices::video::usb_parent(&interface)
+        .ok_or_else(|| Error::Unavailable("Camera USB connection is missing".into()))?;
+    let before = fs::metadata(&usb)?;
+    let bus = fs::read_to_string(usb.join("busnum"))?
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| Error::Unavailable("Camera USB bus is invalid".into()))?;
+    let number = fs::read_to_string(usb.join("devnum"))?
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| Error::Unavailable("Camera USB enumeration is invalid".into()))?;
+    let after = fs::metadata(&usb)?;
+    let stamp = |m: &fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
+    if stamp(&before) != stamp(&after)
+        || crate::devices::video::usb_parent(&interface).as_ref() != Some(&usb)
+        || !opened_node_is_current(file, path)?
+    {
+        return Err(Error::Unavailable(
+            "Camera connection changed while checking identity".into(),
+        ));
+    }
+    let node = file.metadata()?;
+    Ok(format!(
+        "{}:{}:{}:{bus}:{number}:{}:{}:{}:{}",
+        node.dev(),
+        node.ino(),
+        node.rdev(),
+        after.dev(),
+        after.ino(),
+        after.ctime(),
+        after.ctime_nsec()
+    ))
+}
+/// Run only in an owned deadline-bounded child; never on the service thread.
+pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
+    let (path, file) = open_capture_node(device)?;
+    let connection = connection_in(&file, &path, Path::new("/sys"))?;
+    let controls = controls_on_file(&file)?;
+    if connection_in(&file, &path, Path::new("/sys"))? != connection {
+        return Err(Error::Unavailable(
+            "Camera connection changed while reading controls".into(),
+        ));
+    }
+    Ok((connection, controls))
 }
 pub fn set_control(path: &Path, id: u32, value: i32) -> Result<()> {
     let live = controls(path)?;
@@ -429,6 +486,28 @@ pub fn apply(device: &Device, desired: &BTreeMap<u32, i32>) -> Result<ApplyRepor
 #[cfg(test)]
 mod node_identity_tests {
     use super::*;
+    #[test]
+    fn connection_proof_changes_when_same_port_usb_device_is_reenumerated() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "SAME-SERIAL", &["video4"]);
+        let usb = t.path().join("devices/usb5/5-2");
+        fs::write(usb.join("busnum"), "5").unwrap();
+        fs::write(usb.join("devnum"), "10").unwrap();
+        let dev = t.path().join("dev");
+        fs::create_dir(&dev).unwrap();
+        let path = dev.join("video4");
+        fs::write(&path, "fixture").unwrap();
+        let file = File::open(&path).unwrap();
+        let id = crate::devices::discover(t.path()).remove(0).id;
+        let first = connection_in(&file, &path, t.path()).unwrap();
+        fs::write(usb.join("devnum"), "11").unwrap();
+        let second = connection_in(&file, &path, t.path()).unwrap();
+        assert_eq!(crate::devices::discover(t.path()).remove(0).id, id);
+        assert_ne!(
+            first, second,
+            "stable catalogue identity must not authorize an old connection's write"
+        );
+    }
     #[test]
     fn replacing_a_node_with_the_same_device_number_does_not_replace_the_open_file() {
         let t = tempfile::tempdir().unwrap();

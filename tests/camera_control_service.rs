@@ -38,6 +38,7 @@ fn camera(kind: &str) -> Device {
 }
 fn command() -> ControlCommand {
     ControlCommand {
+        connection: "fixture-connection-1".into(),
         device_id: "generated-camera".into(),
         intent: Uuid::from_u128(42),
         id: 123,
@@ -248,5 +249,40 @@ fn pending_control_prevents_idle_service_replacement() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    assert!(service.request(Request::ShutdownIfIdle).is_ok());
+}
+
+#[test]
+fn camera_read_uses_owned_backend_instead_of_service_driver_io() {
+    let count = Arc::new(AtomicUsize::new(0));
+    let service = Running::new(|| vec![camera("CAMERA")], factory("normal", count.clone()));
+    let response = service
+        .request(Request::CameraControls {
+            device_id: "generated-camera".into(),
+        })
+        .unwrap();
+    assert!(
+        matches!(response,Response::CameraControls{controls,..} if controls[0].current==Some(10))
+    );
+    assert_eq!(count.load(Ordering::Acquire), 1);
+}
+#[test]
+fn stalled_recovery_read_leaves_service_info_and_shutdown_responsive() {
+    let service = Running::new(
+        || vec![camera("CAMERA")],
+        factory("stall", Arc::new(AtomicUsize::new(0))),
+    );
+    let start = std::time::Instant::now();
+    assert!(
+        service
+            .request(Request::CameraControls {
+                device_id: "generated-camera".into()
+            })
+            .is_err()
+    );
+    assert!(start.elapsed() < std::time::Duration::from_millis(3500));
+    assert!(
+        matches!(service.request(Request::ServiceInfo).unwrap(),Response::ServiceInfo(info) if info.idle())
+    );
     assert!(service.request(Request::ShutdownIfIdle).is_ok());
 }

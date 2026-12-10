@@ -31,7 +31,7 @@ limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
-Published 0.12.1 uses IPC11. Development 0.13.0 uses IPC12; the desktop and
+Published 0.12.1 uses IPC11. Development 0.13.0 uses IPC13; the desktop and
 background service must come from the same build.
 
 Published 0.12.1 edits camera profile preferences: use **Save profile**, then
@@ -43,7 +43,10 @@ changed externally, the draft stays open with a restoration error and an explici
 choice to leave camera changes. A failed or uncertain write requires refreshing
 controls before further changes. These checks do not provide an atomic lock
 against other camera applications. Preview Start/Stop remains independent, and
-editing requires a profile. [Live-control evidence and limits](docs/research/2026-12-10-camera-live-controls-acceptance.md).
+editing requires a profile. Automatic-mode changes also retain their freshly read
+manual values for Discard. If an uncertain mode write leaves a baseline unknown,
+restoration reports the unresolved value and offers an explicit leave choice.
+[Live-control evidence and limits](docs/research/2026-12-10-camera-live-controls-acceptance.md).
 
 Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
 of ending on the first such buffer; see
@@ -241,7 +244,10 @@ disconnecting the selected device, minimizing with the title-bar button or closi
 the window stops preview. A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
 **Retry preview**. HDR and stabilization remain unfinished. Automatic camera modes
-can make manual controls inactive: change the automatic mode, save/apply, then read again.
+can make manual controls inactive. In development 0.13.0,
+turn the automatic mode off and its confirmed readback unlocks manual controls;
+Save/Apply is not needed for this preview. Published 0.12.1 requires changing the
+mode, saving/applying it and reading controls again.
 
 ![Generated webcam preview](docs/images/v0.10.0/camera-preview-wide.png)
 

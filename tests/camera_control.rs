@@ -250,3 +250,83 @@ fn successful_preview_returns_actual_previous_value() {
     assert!(matches!(outcome, Adjustment::Verified { previous: 20, .. }));
     assert_eq!(driver.events, ["query", "set:123:30", "read:123", "query"]);
 }
+
+#[test]
+fn verified_mode_change_carries_fresh_prewrite_manual_baseline() {
+    let mut driver = Driver::new();
+    let mut mode = brightness();
+    mode.id = 124;
+    mode.name = "Auto".into();
+    mode.kind = 2;
+    mode.maximum = 1;
+    mode.step = 1;
+    mode.current = Some(0);
+    driver.controls.push(mode);
+    let mut after = driver.controls.clone();
+    after[0].current = Some(25);
+    after[0].flags = 0x10;
+    after[1].current = Some(1);
+    driver.refreshed = Some(after);
+    driver.value = 1;
+    let Adjustment::Verified {
+        before, controls, ..
+    } = adjust(&mut driver, 124, 1)
+    else {
+        panic!("mode adjustment")
+    };
+    assert_eq!(before[0].current, Some(10));
+    assert!(before[0].writable());
+    assert_eq!(controls[0].current, Some(25));
+    assert!(!controls[0].writable());
+}
+
+#[test]
+fn old_connection_cannot_write_even_when_device_id_and_value_are_unchanged() {
+    let mut driver = Driver::new();
+    let result = logilux::camera::control::adjust_connected(
+        &mut driver,
+        "same-port:enumeration-10",
+        "same-port:enumeration-11",
+        123,
+        30,
+        10,
+    );
+    assert!(matches!(result, Adjustment::Rejected { .. }));
+    assert!(
+        driver.events.is_empty(),
+        "stale connection reached driver IO"
+    );
+}
+
+#[test]
+fn connection_change_after_write_never_verifies_the_replacement_camera() {
+    struct Connected {
+        driver: Driver,
+        generations: std::collections::VecDeque<String>,
+    }
+    impl ControlIo for Connected {
+        fn controls(&mut self) -> Result<Vec<CameraControl>> {
+            self.driver.controls()
+        }
+        fn set(&mut self, id: u32, value: i32) -> Result<()> {
+            self.driver.set(id, value)
+        }
+        fn current(&mut self, id: u32) -> Result<i32> {
+            self.driver.current(id)
+        }
+        fn connection(&mut self) -> Result<String> {
+            Ok(self.generations.pop_front().unwrap())
+        }
+    }
+    let mut driver = Connected {
+        driver: Driver::new(),
+        generations: ["enumeration-10".into(), "enumeration-11".into()].into(),
+    };
+    let outcome =
+        logilux::camera::control::adjust_bound(&mut driver, "enumeration-10", 123, 30, 10);
+    assert!(matches!(outcome, Adjustment::Uncertain { .. }));
+    assert_eq!(
+        driver.driver.events,
+        ["query", "set:123:30", "read:123", "query"]
+    );
+}

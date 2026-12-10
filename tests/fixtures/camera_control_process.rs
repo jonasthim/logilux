@@ -35,7 +35,11 @@ fn main() {
     if mode == "mismatch" {
         command = command.replace("generated-camera", "wrong-camera");
     }
-    let mut outcome = r#"{"status":"verified","previous":10,"controls":[{"id":123,"name":"Brightness","kind":1,"minimum":0,"maximum":100,"step":5,"default":10,"current":30,"flags":0,"menu":{}}]}"#.to_owned();
+    if !command.contains("\"id\":") {
+        println!("{{\"command\":{},\"outcome\":{{\"status\":\"verified\",\"connection\":\"fixture-connection-1\",\"controls\":[{{\"id\":123,\"name\":\"Brightness\",\"kind\":1,\"minimum\":0,\"maximum\":100,\"step\":5,\"default\":10,\"current\":10,\"flags\":0,\"menu\":{{}}}}]}}}}",command.trim());
+        return;
+    }
+    let mut outcome = r#"{"status":"verified","previous":10,"before":[{"id":123,"name":"Brightness","kind":1,"minimum":0,"maximum":100,"step":5,"default":10,"current":10,"flags":0,"menu":{}}],"controls":[{"id":123,"name":"Brightness","kind":1,"minimum":0,"maximum":100,"step":5,"default":10,"current":30,"flags":0,"menu":{}}]}"#.to_owned();
     if mode == "bad-baseline" {
         outcome = outcome.replace("\"previous\":10", "\"previous\":35");
     }

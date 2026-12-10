@@ -2,7 +2,7 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','close']
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
@@ -79,6 +79,21 @@ elif args.case=='late':
   {'action':'click_text','text':'Save profile','region':[300,700,980,100]},
   {'action':'assert_camera_value','id':'9963776','minimum':150},
   {'action':'assert_ops','sequence':['SetCameraControl','SetCameraControl','SaveProfile'],'counts':{'SaveProfile':1,'ApplyDevice':0}},*stop]
+elif args.case=='mode-baseline':
+ commands += [{'action':'move','x':1140,'y':570},{'action':'scroll','count':6},
+  {'action':'assert_camera_hardware','id':10094850,'value':10},
+  {'action':'click_text','text':'Manual Mode'},{'action':'click_text','text':'Aperture Priority Mode'},
+  {'action':'assert_camera_hardware','id':10094849,'value':3},
+  {'action':'assert_camera_hardware','id':10094850,'value':25},discard,
+  {'action':'assert_camera_hardware','id':10094849,'value':1},
+  {'action':'assert_camera_hardware','id':10094850,'value':10},
+  {'action':'assert_camera_writes','count':3},*stop]
+elif args.case=='missed-reconnect':
+ commands += [{'action':'hold','ops':['SetCameraControl']},dict(drag,hold_before_drag=.3),
+  {'action':'camera_reconnect'},{'action':'release'},original,
+  {'action':'assert_camera_writes','count':0},
+  {'action':'assert_text','contains':['connection changed','Retry camera read']},
+  {'action':'click_text','text':'Retry camera read'},drag,hardware,discard,original,*stop]
 elif args.case=='close':
  commands += [drag,hardware,{'action':'chrome','button':'close'},
   {'action':'assert_text','contains':['Unsaved changes','Discard and close']},

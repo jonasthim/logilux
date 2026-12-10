@@ -952,8 +952,7 @@ impl App {
                     )
                     .clicked()
                 {
-                    self.camera_live
-                        .begin_restore(camera_live::AfterRestore::Close);
+                    self.begin_camera_restore(camera_live::AfterRestore::Close);
                 }
             });
         });
@@ -1471,6 +1470,7 @@ mod tests {
     }
     fn camera_reply(id: &str) -> Response {
         Response::CameraControls {
+            connection: "fixture-connection-1".into(),
             device_id: id.into(),
             controls: vec![crate::camera::CameraControl {
                 id: 0x00980900,
@@ -2055,6 +2055,7 @@ mod tests {
         a.receive();
         a.readings.observe(
             &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
                 device_id: camera.id.clone(),
                 controls: vec![],
             },

@@ -151,6 +151,12 @@ pub fn run(state: PathBuf) -> Result<()> {
 }
 impl App {
     fn send(&mut self, request: Request) {
+        if let Request::DeleteProfile { id } = &request
+            && self.camera_live.owns_profile(*id)
+        {
+            self.begin_camera_restore(camera_live::AfterRestore::Delete(*id));
+            return;
+        }
         let starting = matches!(
             &request,
             Request::StartMicrophone { .. } | Request::RestartMicrophone { .. }
@@ -220,8 +226,7 @@ impl App {
     }
     pub(super) fn discard_profile(&mut self) {
         if self.pending == 0 || self.camera_live.busy() {
-            self.camera_live
-                .begin_restore(camera_live::AfterRestore::Discard);
+            self.begin_camera_restore(camera_live::AfterRestore::Discard);
             if self.camera_live.take_finished().is_some() {
                 self.editor.discard();
             }
@@ -494,6 +499,12 @@ impl App {
                             } else if let Some(Request::DeleteProfile { id }) = &request {
                                 self.editor.acknowledge_delete(*id, snapshot);
                             } else {
+                                if self.editor.draft.as_ref().is_some_and(|p| {
+                                    self.camera_live.owns_profile(p.id)
+                                        && !snapshot.profiles.iter().any(|saved| saved.id == p.id)
+                                }) {
+                                    self.editor.dirty = true;
+                                }
                                 self.editor.reconcile(snapshot);
                             }
                             if let Some(Request::SaveMacro { definition }) = &request {
@@ -523,7 +534,15 @@ impl App {
                         Response::ProfileCreated(profile) => {
                             let message = format!("Created profile {}", profile.name);
                             if let Some(Request::DuplicateProfile { id, .. }) = &request {
+                                let keep_editor = self.camera_live.owns_profile(*id);
+                                let dirty = self.editor.dirty;
+                                if keep_editor {
+                                    self.editor.dirty = true;
+                                }
                                 self.editor.acknowledge_created(*id, profile);
+                                if keep_editor {
+                                    self.editor.dirty = dirty;
+                                }
                             }
                             self.notice = Some((message, false));
                             self.send(Request::Snapshot);
@@ -628,6 +647,7 @@ impl App {
                         Response::CameraControls {
                             device_id,
                             controls,
+                            ..
                         } => {
                             if let Some(context) = self.camera_context(&device_id) {
                                 self.camera_live.fresh_read(&context, &controls);

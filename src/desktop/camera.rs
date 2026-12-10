@@ -12,7 +12,7 @@ fn group(c: &CameraControl) -> usize {
         0
     }
 }
-fn display_value(c: &CameraControl, settings: &DeviceSettings, edited: bool) -> i32 {
+pub(super) fn display_value(c: &CameraControl, settings: &DeviceSettings, edited: bool) -> i32 {
     if edited {
         settings.camera.get(&c.id).copied().or(c.current)
     } else {

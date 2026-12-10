@@ -164,8 +164,15 @@ a working backend alone is not a complete camera-preview release.
 
 `tests/appimage_lifetime.py` checks the pinned `camera-control-helper` after the
 original AppImage client exits. It submits a fabricated missing-camera identity
-and requires an exact-command rejection, so this packaging test opens no camera.
+for both a read and a write, requiring exact-command rejections. Neither operation
+opens a camera. They share the retained executable and cleanup owner.
 Native camera-control acceptance uses `tests/camera_live_acceptance.py --backend
 x11` and `--backend wayland` against generated frames. When Rust tests also build a
 headless variant, build and copy the complete app/helper pair to a separate private
 QA directory first; keep `LOGILUX_UI_BINARY` pointed at that stable copy.
+
+For 0.13.0, downloaded-binary acceptance runs all 12 live-control and nine preview
+flows on each backend, plus saved-revision Apply and character-voice flows. Record
+all consumed command counts, zero physical writes, removed private state and no
+active preview. Hosted source/packaging checks and actual published downloads are
+separate gates; a successful earlier candidate does not validate the final SHA.

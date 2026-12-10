@@ -1,4 +1,24 @@
-## Reversible live camera desktop in development
+## Live-camera review corrections in verification
+
+Development 0.13.0 now uses IPC13 for connection-bound read/write operations.
+The single whole-branch review found five Important issues; the correction pass
+adds fresh dependent manual baselines, bounded CameraControls helpers, source-
+profile history ownership and exact-Save display cleanup. A deadline observation
+issue was also treated as Important and fixed. Each behavior has a failing then
+passing regression. Strict Clippy, formatting and the final all-feature binary build pass. Full
+all-feature tests pass 690/0/35 and headless 517/0/35 (passed/failed/ignored).
+All 24 final live desktop flows / 374 commands pass on private X11/Wayland,
+including mode-only restore and missed-notification reconnect. Both compact BRIO
+read flows pass 14 commands each. All 18 preview regressions / 338 commands also
+pass, for 42 live/preview source flows / 712 commands. Hosted/package and actual-
+download delivery remain open. Published 0.12.1
+remains frozen. [Focused evidence](research/2026-12-10-camera-live-controls-acceptance.md).
+
+Unknown dependent baselines after uncertain mode writes remain explicit restoration
+errors. Consecutive history compression is deferred; no physical camera/audio/
+service/policy was modified by these checks. This is not a 1.0 readiness claim.
+
+## Reversible live camera desktop checkpoint before review
 
 Development 0.13.0/IPC12 now sends camera gestures immediately, coalesces them,
 and restores preview history on Discard before clearing the draft or completing

@@ -35,8 +35,8 @@ Keep the existing profile requirement for editing; preview remains independent.
 Each live command includes the last observed current value. Native validation
 must reject a detected mismatch before attempting a write, and requires a readable
 baseline. Verified replies report the actual previous value. Keep successful
-changes in reverse-restoration order; compress only consecutive writes to the same
-control without crossing a Save boundary. This preserves manual/automatic mode
+changes in reverse-restoration order. Consecutive history compression is deferred
+after review; long editing sessions may require more restoration operations. This preserves manual/automatic mode
 ordering when undoing a series of edits. An uncertain command retains a potential
 restoration step from its checked expected baseline, then stops queued edits.
 Discard checks that the current value still matches the last previewed value
@@ -107,3 +107,16 @@ recovery release remains frozen at105e420f00f6ab97ea0359e60d8c51d0a603e149.
 
 Builder check camera_live_builder_check: “nothing important left”. No scope
 questions outstanding; user delegated how-it-is-built through ongoing loop.
+
+## Final review refinements
+
+IPC13 adds an observed connection token to commands and read replies. Native
+checks bind that token to the retained node and USB enumeration/lifetime before
+and after IO; queued topology is drained before forwarding mutations. Camera
+reads use the same bounded owned helper as writes, including cleanup activity.
+Verified replies carry the fresh pre-write metadata so mode-only changes retain
+dependent manual baselines. Unknown dependent values after uncertain mode writes
+remain explicit restoration failures. History is scoped to its source profile
+across copy/delete/switch; exact Save clears only submitted display overrides.
+The original interface sketches below/above are historical; the shipped Rust
+interfaces and acceptance note describe the completed implementation.

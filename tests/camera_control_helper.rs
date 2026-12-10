@@ -81,6 +81,15 @@ fn cleanup_pending_rejects_another_write() {
     ));
     assert!(start.elapsed() < Duration::from_millis(100));
     assert_eq!(spawned.load(Ordering::Acquire), 1);
+    assert!(
+        helper.read("generated-camera").is_err(),
+        "recovery read bypassed retained write cleanup"
+    );
+    assert_eq!(
+        spawned.load(Ordering::Acquire),
+        1,
+        "blocked cleanup spawned another reader"
+    );
     reveal.store(true, Ordering::Release);
     let deadline = Instant::now() + Duration::from_secs(1);
     while helper.active_count() != 0 {
@@ -107,6 +116,7 @@ use std::{
 
 fn request() -> ControlCommand {
     ControlCommand {
+        connection: "fixture-connection-1".into(),
         device_id: "generated-camera".into(),
         intent: Uuid::from_u128(42),
         id: 123,
@@ -390,6 +400,7 @@ fn camera_mode_menus_survive_verified_reply_transport() {
     let controls: Vec<CameraControl> =
         serde_json::from_str(include_str!("fixtures/ui-camera.json")).unwrap();
     let command = ControlCommand {
+        connection: "fixture-connection-1".into(),
         device_id: "generated-camera".into(),
         intent: Uuid::new_v4(),
         id: 9963776,
@@ -400,6 +411,7 @@ fn camera_mode_menus_survive_verified_reply_transport() {
         command: command.clone(),
         outcome: Adjustment::Verified {
             previous: 128,
+            before: controls.clone(),
             controls,
         },
     };
@@ -418,4 +430,64 @@ fn camera_mode_menus_survive_verified_reply_transport() {
         exposure.menu.get(&3).map(String::as_str),
         Some("Aperture Priority Mode")
     );
+}
+
+#[test]
+fn camera_reads_use_the_owned_deadline_and_exact_reply() {
+    let mut helper = manager("normal");
+    let (connection, controls) = helper.read("generated-camera").unwrap();
+    assert_eq!(connection, "fixture-connection-1");
+    assert_eq!(controls[0].current, Some(10));
+    assert_eq!(helper.active_count(), 0);
+}
+#[test]
+fn stalled_camera_read_is_bounded_and_reaped() {
+    let mut helper = manager("stall");
+    let start = Instant::now();
+    assert!(helper.read("generated-camera").is_err());
+    assert!(start.elapsed() < Duration::from_millis(3500));
+    assert_eq!(helper.active_count(), 0);
+}
+
+#[test]
+fn child_exit_first_observed_after_deadline_is_not_verified() {
+    struct LateObservation {
+        process: Box<dyn ControlProcess>,
+        delayed: bool,
+    }
+    impl ControlProcess for LateObservation {
+        fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+            if !self.delayed {
+                self.delayed = true;
+                std::thread::sleep(Duration::from_millis(2050));
+            }
+            self.process.try_wait()
+        }
+        fn kill(&mut self) -> std::io::Result<()> {
+            self.process.kill()
+        }
+        fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+            self.process.wait()
+        }
+    }
+    let binary = fixture();
+    let mut helper = ControlHelpers::with_factory(Arc::new(move || {
+        let mut command = Command::new(&binary);
+        command.arg("normal");
+        let mut child = spawn_command(command)?;
+        child.process = Box::new(LateObservation {
+            process: child.process,
+            delayed: false,
+        });
+        Ok(child)
+    }))
+    .unwrap();
+    assert!(
+        matches!(
+            helper.execute(request()).unwrap().outcome,
+            Adjustment::Uncertain { .. }
+        ),
+        "late exit observation escaped the absolute deadline"
+    );
+    assert_eq!(helper.active_count(), 0);
 }

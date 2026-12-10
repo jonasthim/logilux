@@ -37,8 +37,15 @@ helper and matching Logilux app paths. `Service::bind_with_camera_backend` accep
 an alternate Rust inventory/factory pair; inventory must be fresh on each Start,
 and the factory transfers an exclusively owned child with control/frame channels.
 Generated tests use this interface without adding production fixture flags.
+`Service::bind_with_camera_control_backend` supplies a fresh inventory and owned
+factory for both bounded control reads and writes.
 
 Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Camera video requires **Start preview** on Image; merely reading controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
+
+Live camera image edits require a selected profile and take effect before Save.
+Save keeps matching previewed settings; Discard restores tracked values. Both
+control reads and writes run through an owned bounded internal helper. Use the
+matching IPC13 desktop/service pair for development 0.13.0; schemas are unchanged.
 
 ## Test a change
 
@@ -107,6 +114,22 @@ Visibility uses a private desktop shell and actual close
 and minimize input. The Python fixture is separate from the Rust service/helper
 lifecycle tests; neither substitutes for physical camera acceptance. See the
 [UI acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md).
+
+The reversible-control tests also need no camera:
+
+```sh
+cargo test --locked --no-default-features --test camera_control --test camera_control_helper --test camera_control_service
+cargo test --locked --all-features --lib desktop::camera_live
+python3 tests/camera_live_acceptance.py --backend x11
+python3 tests/camera_live_acceptance.py --backend wayland
+```
+
+Each desktop backend runs 12 generated-video flows, including mode-only Discard
+and a reconnect with a missed notification. Control reads and writes share the
+same retained-executable, absolute-deadline and cleanup ownership tests. Never run
+the owned ignored child entry points directly. Keep a separate all-feature app/
+helper pair for GUI QA when headless builds share the Cargo target directory.
+[Evidence and limits](docs/research/2026-12-10-camera-live-controls-acceptance.md).
 
 Native transport route/PCM components can be checked without an audio server:
 

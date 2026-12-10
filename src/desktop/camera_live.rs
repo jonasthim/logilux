@@ -6,7 +6,7 @@ use crate::camera::{
 };
 use crate::model::Profile;
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -16,12 +16,14 @@ pub(super) struct Context {
     pub profile: Uuid,
     pub device: String,
     pub epoch: u64,
+    pub connection: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AfterRestore {
     Discard,
     Switch(Uuid),
     Close,
+    Delete(Uuid),
 }
 struct Queued {
     context: Context,
@@ -33,9 +35,11 @@ struct Queued {
 struct Undo {
     context: Context,
     id: u32,
-    previous: i32,
+    previous: Option<i32>,
     after: i32,
     sequence: u64,
+    commit_id: u32,
+    commit_value: i32,
     reenabled: Vec<u32>,
 }
 struct Flight {
@@ -48,6 +52,7 @@ struct Save {
     profile: Profile,
     source: Uuid,
     boundary: u64,
+    display_boundary: u64,
 }
 #[derive(Default)]
 pub(super) struct State {
@@ -55,12 +60,13 @@ pub(super) struct State {
     queue: VecDeque<Queued>,
     flight: Option<Flight>,
     history: Vec<Undo>,
-    touched: BTreeSet<(Context, u32)>,
+    touched: BTreeMap<(Context, u32), u64>,
     needs_read: BTreeSet<Context>,
-    restore: Option<AfterRestore>,
+    restore: Option<(Option<Uuid>, AfterRestore)>,
     save: Option<Save>,
     apply: Option<(Uuid, String, u64)>,
     sequence: u64,
+    edit_sequence: u64,
     pub error: Option<String>,
 }
 impl State {
@@ -74,14 +80,16 @@ impl State {
         self.restore.is_none() && !self.needs_read.contains(context)
     }
     pub fn touched(&self, context: &Context, id: u32) -> bool {
-        self.touched.contains(&(context.clone(), id))
+        self.touched.contains_key(&(context.clone(), id))
     }
     pub fn enqueue(&mut self, context: Context, id: u32, value: i32, now: Instant) {
         if self.selected.as_ref() != Some(&context) || !self.editable(&context) {
             return;
         }
         self.queue.retain(|q| q.context != context || q.id != id);
-        self.touched.insert((context.clone(), id));
+        self.edit_sequence += 1;
+        self.touched
+            .insert((context.clone(), id), self.edit_sequence);
         self.queue.push_back(Queued {
             context,
             id,
@@ -95,6 +103,21 @@ impl State {
     }
     pub fn has_history(&self) -> bool {
         !self.history.is_empty()
+    }
+    pub fn owns_profile(&self, profile: Uuid) -> bool {
+        self.history.iter().any(|u| u.context.profile == profile)
+            || self
+                .flight
+                .as_ref()
+                .is_some_and(|f| f.context.profile == profile)
+            || self.queue.iter().any(|q| q.context.profile == profile)
+    }
+    fn restore_target(&self) -> Option<&Undo> {
+        let (profile, _) = self.restore?;
+        self.history
+            .iter()
+            .rev()
+            .find(|u| profile.is_none_or(|p| u.context.profile == p))
     }
     pub fn restoring(&self) -> bool {
         self.restore.is_some()
@@ -116,11 +139,15 @@ impl State {
             if self.error.is_some() {
                 return None;
             }
-            let undo = self.history.last()?;
+            let undo = self.restore_target()?;
+            let Some(previous) = undo.previous else {
+                self.error=Some("A dependent camera baseline could not be verified. Keep editing or explicitly leave the camera changes.".into());
+                return None;
+            };
             (
                 undo.context.clone(),
                 undo.id,
-                undo.previous,
+                previous,
                 Some(undo.after),
                 true,
             )
@@ -166,6 +193,7 @@ impl State {
             return None;
         }
         let command = ControlCommand {
+            connection: context.connection.clone(),
             device_id: context.device.clone(),
             intent: Uuid::new_v4(),
             id,
@@ -193,9 +221,19 @@ impl State {
         }
         let flight = self.flight.take().expect("matched live camera command");
         match &reply.outcome {
-            Adjustment::Verified { previous, controls } => {
+            Adjustment::Verified {
+                previous,
+                controls,
+                before,
+            } => {
                 if flight.restoring {
-                    if let Some(step) = self.history.pop() {
+                    if let Some(index) = self.history.iter().rposition(|u| {
+                        u.context == flight.context
+                            && u.id == reply.command.id
+                            && u.previous == Some(reply.command.value)
+                            && u.after == reply.command.expected_current
+                    }) {
+                        let step = self.history.remove(index);
                         // Only an owned mode reversal can explain an automatic dependent
                         // value changing. A mode already restored elsewhere grants no such authority.
                         if *previous == step.after {
@@ -216,8 +254,7 @@ impl State {
                     }
                 } else if *previous != reply.command.value {
                     self.sequence += 1;
-                    let reenabled = flight
-                        .before
+                    let dependencies: Vec<_> = before
                         .iter()
                         .filter(|c| {
                             c.id != reply.command.id
@@ -226,31 +263,75 @@ impl State {
                                     .iter()
                                     .any(|after| after.id == c.id && !after.writable())
                         })
-                        .map(|c| c.id)
                         .collect();
+                    let reenabled = dependencies.iter().map(|c| c.id).collect();
+                    for baseline in dependencies {
+                        let linked = self
+                            .history
+                            .iter()
+                            .rev()
+                            .find(|u| u.context == flight.context && u.id == baseline.id)
+                            .is_some_and(|u| Some(u.after) == baseline.current);
+                        if !linked {
+                            self.history.push(Undo {
+                                context: flight.context.clone(),
+                                id: baseline.id,
+                                previous: baseline.current,
+                                after: controls
+                                    .iter()
+                                    .find(|c| c.id == baseline.id)
+                                    .and_then(|c| c.current)
+                                    .or(baseline.current)
+                                    .unwrap_or_default(),
+                                sequence: self.sequence,
+                                commit_id: reply.command.id,
+                                commit_value: reply.command.value,
+                                reenabled: Vec::new(),
+                            });
+                        }
+                    }
                     self.history.push(Undo {
                         context: flight.context.clone(),
                         id: reply.command.id,
-                        previous: *previous,
+                        previous: Some(*previous),
                         after: reply.command.value,
                         sequence: self.sequence,
+                        commit_id: reply.command.id,
+                        commit_value: reply.command.value,
                         reenabled,
                     });
                 }
                 Some((flight.context, controls.clone()))
             }
-            Adjustment::Rejected { message } | Adjustment::Uncertain { message } => {
+            Adjustment::Rejected { message } | Adjustment::Uncertain { message, .. } => {
                 if matches!(reply.outcome, Adjustment::Uncertain { .. })
                     && !flight.restoring
                     && reply.command.expected_current != reply.command.value
                 {
                     self.sequence += 1;
+                    if flight.before.iter().any(|c| {
+                        c.id == reply.command.id
+                            && (matches!(c.kind, 2 | 3 | 9) || c.flags & 8 != 0)
+                    }) {
+                        self.history.push(Undo {
+                            context: flight.context.clone(),
+                            id: reply.command.id,
+                            previous: None,
+                            after: reply.command.value,
+                            sequence: self.sequence,
+                            commit_id: reply.command.id,
+                            commit_value: reply.command.value,
+                            reenabled: Vec::new(),
+                        });
+                    }
                     self.history.push(Undo {
                         context: flight.context.clone(),
                         id: reply.command.id,
-                        previous: reply.command.expected_current,
+                        previous: Some(reply.command.expected_current),
                         after: reply.command.value,
                         sequence: self.sequence,
+                        commit_id: reply.command.id,
+                        commit_value: reply.command.value,
                         reenabled: Vec::new(),
                     });
                 }
@@ -271,33 +352,37 @@ impl State {
         self.complete(&ControlReply {
             command: command.clone(),
             outcome: Adjustment::Uncertain {
+                before: None,
                 message: message.into(),
             },
         })
     }
-    pub fn begin_restore(&mut self, action: AfterRestore) {
+    pub fn begin_restore_for(&mut self, profile: Option<Uuid>, action: AfterRestore) {
         self.queue.clear();
-        self.restore = Some(action);
+        self.restore = Some((profile, action));
         self.error = None;
     }
     pub fn cancel_restore(&mut self) {
         self.restore = None;
     }
     pub fn abandon_restore(&mut self) {
-        if self.flight.is_none() {
-            self.history.clear();
-            self.needs_read.clear();
+        if self.flight.is_none()
+            && let Some((profile, _)) = self.restore
+        {
+            self.history
+                .retain(|u| profile.is_some_and(|p| u.context.profile != p));
+            self.needs_read
+                .retain(|c| profile.is_some_and(|p| c.profile != p));
             self.error = None;
         }
     }
     pub fn take_finished(&mut self) -> Option<AfterRestore> {
-        if self.flight.is_none() && self.history.is_empty() {
-            let action = self.restore.take();
-            if action.is_some() {
-                self.touched.clear();
-                self.error = None;
-            }
-            action
+        let (profile, action) = self.restore?;
+        if self.flight.is_none() && self.error.is_none() && self.restore_target().is_none() {
+            self.restore = None;
+            self.touched
+                .retain(|(context, _), _| profile.is_some_and(|p| context.profile != p));
+            Some(action)
         } else {
             None
         }
@@ -318,7 +403,7 @@ impl State {
             self.history.retain(|u| {
                 u.context.profile != profile || u.context.device != device || u.sequence > boundary
             });
-            self.touched.retain(|(context, id)| {
+            self.touched.retain(|(context, id), _| {
                 context.profile != profile
                     || context.device != device
                     || self
@@ -338,6 +423,7 @@ impl State {
                 profile: profile.clone(),
                 source,
                 boundary: self.sequence,
+                display_boundary: self.edit_sequence,
             });
         }
     }
@@ -361,42 +447,53 @@ impl State {
                     .rev()
                     .find(|last| {
                         last.context == u.context
-                            && last.id == u.id
+                            && last.commit_id == u.commit_id
                             && last.sequence <= save.boundary
                     })
                     .is_some_and(|last| {
                         profile
                             .devices
                             .get(&u.context.device)
-                            .and_then(|d| d.camera.get(&u.id))
-                            == Some(&last.after)
+                            .and_then(|d| d.camera.get(&last.commit_id))
+                            == Some(&last.commit_value)
                     })
             })
-            .map(|u| (u.context.clone(), u.id))
+            .map(|u| (u.context.clone(), u.commit_id))
             .collect();
         self.history.retain(|u| {
-            u.sequence > save.boundary || !committed.contains(&(u.context.clone(), u.id))
+            u.sequence > save.boundary || !committed.contains(&(u.context.clone(), u.commit_id))
         });
-        self.touched.retain(|key| {
-            !committed.contains(key)
-                || self
-                    .history
-                    .iter()
-                    .any(|u| (&u.context, u.id) == (&key.0, key.1))
-                || self
-                    .queue
-                    .iter()
-                    .any(|q| (&q.context, q.id) == (&key.0, key.1))
+        self.touched.retain(|(context, id), generation| {
+            context.profile != save.source
+                || *generation > save.display_boundary
+                || !profile
+                    .devices
+                    .get(&context.device)
+                    .is_some_and(|settings| settings.camera.contains_key(id))
         });
     }
 }
 
 impl super::App {
+    pub(super) fn begin_camera_restore(&mut self, action: AfterRestore) {
+        let profile = match action {
+            AfterRestore::Close => None,
+            AfterRestore::Delete(id) => Some(id),
+            _ => {
+                let Some(profile) = self.editor.draft.as_ref() else {
+                    return;
+                };
+                Some(profile.id)
+            }
+        };
+        self.camera_live.begin_restore_for(profile, action);
+    }
     pub(super) fn camera_context(&self, device: &str) -> Option<Context> {
         Some(Context {
             profile: self.editor.draft.as_ref()?.id,
             device: device.into(),
             epoch: self.readings.connection_epoch(device)?,
+            connection: self.readings.camera_connections.get(device)?.clone(),
         })
     }
     pub(super) fn queue_camera_change(&mut self, device: &str, id: u32, value: i32, now: Instant) {
@@ -432,6 +529,8 @@ impl super::App {
     pub(super) fn camera_control_reply(&mut self, reply: &ControlReply) {
         if self.camera_live.flight.as_ref().is_some_and(|flight| {
             self.readings.connection_epoch(&flight.context.device) != Some(flight.context.epoch)
+                || self.readings.camera_connections.get(&flight.context.device)
+                    != Some(&flight.context.connection)
         }) {
             let message = "The camera connection changed before the change was confirmed. Your draft and restoration history are kept.";
             self.camera_live.failed(&reply.command, message);
@@ -443,6 +542,7 @@ impl super::App {
             if self.readings.connection_epoch(&context.device) == Some(context.epoch) {
                 self.readings.observe(
                     &crate::protocol::Response::CameraControls {
+                        connection: context.connection,
                         device_id: context.device,
                         controls,
                     },
@@ -467,6 +567,8 @@ impl super::App {
             let devices = &self.editor.snapshot.devices;
             if let Some(command) = self.camera_live.next(now, |context| {
                 (readings.connection_epoch(&context.device) == Some(context.epoch)
+                    && readings.camera_connections.get(&context.device)
+                        == Some(&context.connection)
                     && devices
                         .iter()
                         .filter(|d| d.id == context.device && d.kind == "CAMERA")
@@ -489,6 +591,9 @@ impl super::App {
                         self.notice=Some(("Camera restored, but the destination profile was removed. Your draft is kept.".into(),true));
                     }
                 }
+                AfterRestore::Delete(id) => {
+                    self.send(crate::protocol::Request::DeleteProfile { id })
+                }
                 AfterRestore::Close => {
                     self.editor.dirty = false;
                     self.macro_dirty = false;
@@ -505,7 +610,8 @@ impl super::App {
         use super::{egui, widgets};
         egui::Modal::new(egui::Id::unique("restore_camera_changes")).show(ctx,|ui| {
             ui.set_width((ctx.content_rect().width()-96.).min(540.));
-            ui.heading("Restore camera before discarding");
+            let action=self.camera_live.restore.map(|(_,action)|action);
+            ui.heading(match action {Some(AfterRestore::Delete(_))=>"Restore camera before deleting profile",Some(AfterRestore::Close)=>"Restore camera before closing",Some(AfterRestore::Switch(_))=>"Restore camera before switching profiles",_=>"Restore camera before discarding"});
             ui.label("Previous camera values are restored in reverse order. Profile edits stay open until restoration completes.");
             if matches!(self.preview.client.phase(),crate::camera::preview_client::Phase::Starting|crate::camera::preview_client::Phase::Live) && ui.button("Stop preview").clicked() { self.preview.stop(); }
             if let Some(error)=self.camera_live.error.clone() {
@@ -519,7 +625,7 @@ impl super::App {
                             // Read completes before next dispatch; stale epochs remain fenced.
                             self.camera_live.error=None;
                     }
-                    if ui.add_enabled(self.pending==0,egui::Button::new("Leave camera changes and discard")).clicked() { self.camera_live.abandon_restore(); }
+                    if ui.add_enabled(self.pending==0,egui::Button::new(match action {Some(AfterRestore::Delete(_))=>"Leave camera changes and delete profile",Some(AfterRestore::Close)=>"Leave camera changes and close",Some(AfterRestore::Switch(_))=>"Leave camera changes and switch",_=>"Leave camera changes and discard"})).clicked() { self.camera_live.abandon_restore(); }
                 });
             } else { ui.horizontal(|ui| {ui.spinner();ui.label("Restoring camera…");}); }
             if ui.add(widgets::primary("Keep editing")).clicked() {
@@ -537,6 +643,7 @@ mod tests {
             profile: Uuid::new_v4(),
             device: "camera".into(),
             epoch: 1,
+            connection: "fixture-connection-1".into(),
         }
     }
     pub(super) fn controls(value: i32) -> Vec<CameraControl> {
@@ -568,6 +675,20 @@ mod tests {
         s.complete(&ControlReply {
             command: command.clone(),
             outcome: Adjustment::Verified {
+                before: s
+                    .flight
+                    .as_ref()
+                    .unwrap()
+                    .before
+                    .iter()
+                    .cloned()
+                    .map(|mut c| {
+                        if c.id == command.id {
+                            c.current = Some(previous);
+                        }
+                        c
+                    })
+                    .collect(),
                 previous,
                 controls: metadata,
             },
@@ -607,7 +728,7 @@ mod tests {
         s.select(Some(c.clone()));
         s.enqueue(c.clone(), 1, 20, now);
         let a = ready(&mut s, &c, 10, now);
-        s.begin_restore(AfterRestore::Close);
+        s.begin_restore_for(None, AfterRestore::Close);
         assert_eq!(s.take_finished(), None);
         verified(&mut s, &a, 10, controls(20));
         let undo = ready(&mut s, &c, 20, now);
@@ -633,7 +754,7 @@ mod tests {
             s.next(now + Duration::from_secs(1), |_| Some(controls(20)))
                 .is_none()
         );
-        s.begin_restore(AfterRestore::Discard);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
         assert_eq!(ready(&mut s, &c, 20, now).value, 10);
     }
     #[test]
@@ -647,6 +768,7 @@ mod tests {
         s.complete(&ControlReply {
             command: a,
             outcome: Adjustment::Uncertain {
+                before: None,
                 message: "timeout".into(),
             },
         });
@@ -662,7 +784,7 @@ mod tests {
             s.next(now + Duration::from_secs(1), |_| Some(controls(20)))
                 .is_none()
         );
-        s.begin_restore(AfterRestore::Discard);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
         let undo = ready(&mut s, &c, 20, now);
         assert_eq!(undo.value, 10);
     }
@@ -675,7 +797,7 @@ mod tests {
         s.enqueue(c.clone(), 1, 20, now);
         let a = ready(&mut s, &c, 10, now);
         verified(&mut s, &a, 10, controls(20));
-        s.begin_restore(AfterRestore::Switch(Uuid::new_v4()));
+        s.begin_restore_for(Some(c.profile), AfterRestore::Switch(Uuid::new_v4()));
         assert!(s.next(now + Duration::from_secs(1), |_| None).is_none());
         assert!(s.error.is_some());
         assert!(s.has_history());
@@ -690,7 +812,7 @@ mod tests {
         s.enqueue(c.clone(), 1, 20, now);
         let a = ready(&mut s, &c, 10, now);
         verified(&mut s, &a, 10, controls(20));
-        s.begin_restore(AfterRestore::Discard);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
         let undo = ready(&mut s, &c, 20, now);
         s.complete(&ControlReply {
             command: undo,
@@ -717,11 +839,40 @@ mod tests {
         s.enqueue(c.clone(), 1, 20, now);
         let a = ready(&mut s, &c, 10, now);
         verified(&mut s, &a, 10, controls(20));
-        s.begin_restore(AfterRestore::Discard);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
         let undo = ready(&mut s, &c, 10, now);
         assert_eq!(undo.expected_current, 20);
         verified(&mut s, &undo, 10, controls(10));
         assert_eq!(s.take_finished(), Some(AfterRestore::Discard));
+    }
+    #[test]
+    fn command_carries_the_exact_observed_hardware_connection() {
+        let mut c = context();
+        c.connection = "observed-enumeration-42".into();
+        let mut s = State::default();
+        let now = Instant::now();
+        s.select(Some(c.clone()));
+        s.enqueue(c.clone(), 1, 20, now);
+        assert_eq!(
+            ready(&mut s, &c, 10, now).connection,
+            "observed-enumeration-42"
+        );
+    }
+    #[test]
+    fn new_connection_same_device_and_epoch_does_not_inherit_pending_intent() {
+        let c = context();
+        let mut s = State::default();
+        let now = Instant::now();
+        s.select(Some(c.clone()));
+        s.enqueue(c.clone(), 1, 20, now);
+        let mut next = c.clone();
+        next.connection = "new-enumeration".into();
+        s.select(Some(next));
+        assert!(
+            s.next(now + Duration::from_secs(1), |_| Some(controls(10)))
+                .is_none()
+        );
+        assert!(!s.busy());
     }
     #[test]
     fn profile_or_connection_change_retires_queued_writes() {
@@ -784,7 +935,7 @@ mod tests {
         let b = ready(&mut s, &c, 20, now);
         verified(&mut s, &b, 20, controls(30));
         s.save_confirmed(&p);
-        s.begin_restore(AfterRestore::Discard);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
         let undo = ready(&mut s, &c, 30, now);
         assert_eq!(undo.value, 20);
         verified(&mut s, &undo, 30, controls(20));
@@ -803,6 +954,170 @@ mod tests {
         s.save_started(&p, Some(c.profile));
         s.save_confirmed(&p);
         assert!(s.has_history());
+    }
+    fn dependency_scene() -> (
+        Context,
+        State,
+        Instant,
+        Vec<CameraControl>,
+        Vec<CameraControl>,
+    ) {
+        let c = context();
+        let mut state = State::default();
+        state.select(Some(c.clone()));
+        let mut before = controls(10);
+        let mut mode = before[0].clone();
+        mode.id = 2;
+        mode.kind = 2;
+        mode.maximum = 1;
+        mode.default = 0;
+        mode.current = Some(0);
+        before.push(mode);
+        let mut automatic = before.clone();
+        automatic[0].current = Some(25);
+        automatic[0].flags = 0x10;
+        automatic[1].current = Some(1);
+        (c, state, Instant::now(), before, automatic)
+    }
+    #[test]
+    fn review_regression_mode_dependency_uses_native_baseline_instead_of_cached_value() {
+        let (c, mut s, now, before, automatic) = dependency_scene();
+        s.enqueue(c.clone(), 2, 1, now);
+        let command = s
+            .next(now + Duration::from_secs(1), |_| Some(before.clone()))
+            .unwrap();
+        let mut native_before = before.clone();
+        native_before[0].current = Some(12);
+        s.complete(&ControlReply {
+            command: command.clone(),
+            outcome: Adjustment::Verified {
+                previous: 0,
+                before: native_before,
+                controls: automatic.clone(),
+            },
+        });
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
+        let undo = s
+            .next(now + Duration::from_secs(1), |_| Some(automatic.clone()))
+            .unwrap();
+        let mut manual = before.clone();
+        manual[0].current = Some(25);
+        verified(&mut s, &undo, 1, manual.clone());
+        let undo_manual = s
+            .next(now + Duration::from_secs(1), |_| Some(manual.clone()))
+            .unwrap();
+        assert_eq!(undo_manual.value, 12);
+    }
+    #[test]
+    fn review_regression_saving_mode_commits_its_generated_dependent_undo() {
+        let (c, mut s, now, before, automatic) = dependency_scene();
+        s.enqueue(c.clone(), 2, 1, now);
+        let command = s
+            .next(now + Duration::from_secs(1), |_| Some(before.clone()))
+            .unwrap();
+        verified(&mut s, &command, 0, automatic);
+        let mut p = Profile::new("Mode").unwrap();
+        p.id = c.profile;
+        p.devices.entry(c.device).or_default().camera.insert(2, 1);
+        s.save_started(&p, Some(p.id));
+        s.save_confirmed(&p);
+        assert!(!s.has_history());
+    }
+    #[test]
+    fn review_regression_uncertain_mode_cannot_claim_all_dependent_values_restored() {
+        let (c, mut s, now, before, automatic) = dependency_scene();
+        s.enqueue(c.clone(), 2, 1, now);
+        let command = s
+            .next(now + Duration::from_secs(1), |_| Some(before.clone()))
+            .unwrap();
+        s.failed(&command, "reply lost");
+        s.fresh_read(&c, &automatic);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
+        let undo = s
+            .next(now + Duration::from_secs(1), |_| Some(automatic.clone()))
+            .unwrap();
+        let mut manual = before;
+        manual[0].current = Some(25);
+        verified(&mut s, &undo, 1, manual.clone());
+        assert_eq!(s.take_finished(), None);
+        assert!(
+            s.next(now + Duration::from_secs(1), |_| Some(manual.clone()))
+                .is_none()
+        );
+        assert!(s.error.is_some());
+    }
+    #[test]
+    fn review_regression_discard_only_consumes_the_selected_profiles_history() {
+        let a = context();
+        let mut b = a.clone();
+        b.profile = Uuid::new_v4();
+        let mut s = State::default();
+        let now = Instant::now();
+        s.select(Some(a.clone()));
+        s.enqueue(a.clone(), 1, 20, now);
+        let first = ready(&mut s, &a, 10, now);
+        verified(&mut s, &first, 10, controls(20));
+        s.select(Some(b.clone()));
+        s.enqueue(b.clone(), 1, 30, now);
+        let second = ready(&mut s, &b, 20, now);
+        verified(&mut s, &second, 20, controls(30));
+        s.begin_restore_for(Some(b.profile), AfterRestore::Discard);
+        let undo = ready(&mut s, &b, 30, now);
+        assert_eq!(undo.value, 20);
+        verified(&mut s, &undo, 30, controls(20));
+        assert_eq!(s.take_finished(), Some(AfterRestore::Discard));
+        assert!(s.has_history());
+        s.select(Some(a.clone()));
+        s.begin_restore_for(Some(a.profile), AfterRestore::Discard);
+        assert_eq!(ready(&mut s, &a, 20, now).value, 10);
+    }
+    #[test]
+    fn mode_toggle_alone_restores_the_original_manual_baseline() {
+        let c = context();
+        let mut s = State::default();
+        let now = Instant::now();
+        s.select(Some(c.clone()));
+        let mut before = controls(10);
+        let mut mode = before[0].clone();
+        mode.id = 2;
+        mode.kind = 2;
+        mode.maximum = 1;
+        mode.current = Some(0);
+        before.push(mode);
+        s.enqueue(c.clone(), 2, 1, now);
+        let command = s
+            .next(now + Duration::from_secs(1), |_| Some(before.clone()))
+            .unwrap();
+        let mut automatic = before.clone();
+        automatic[0].current = Some(25);
+        automatic[0].flags = 0x10;
+        automatic[1].current = Some(1);
+        verified(&mut s, &command, 0, automatic.clone());
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
+        let undo_mode = s
+            .next(now + Duration::from_secs(1), |_| Some(automatic.clone()))
+            .unwrap();
+        let mut manual = before.clone();
+        manual[0].current = Some(25);
+        verified(&mut s, &undo_mode, 1, manual.clone());
+        assert_eq!(
+            s.take_finished(),
+            None,
+            "mode rollback left its automatic exposure behind"
+        );
+        let undo_manual = s
+            .next(now + Duration::from_secs(1), |_| Some(manual.clone()))
+            .unwrap();
+        assert_eq!(
+            (
+                undo_manual.id,
+                undo_manual.value,
+                undo_manual.expected_current
+            ),
+            (1, 10, 25)
+        );
+        verified(&mut s, &undo_manual, 25, before);
+        assert_eq!(s.take_finished(), Some(AfterRestore::Discard));
     }
     #[test]
     fn automatic_mode_restoration_rebases_only_reenabled_manual_controls() {
@@ -834,7 +1149,7 @@ mod tests {
         automatic[0].flags = 0x10;
         automatic[1].current = Some(1);
         verified(&mut s, &b, 0, automatic.clone());
-        s.begin_restore(AfterRestore::Discard);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
         let undo_mode = s
             .next(now + Duration::from_secs(1), |_| Some(automatic.clone()))
             .unwrap();
@@ -899,6 +1214,7 @@ mod integration_tests {
         );
         app.readings.observe(
             &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
                 device_id: "camera".into(),
                 controls: super::tests::controls(10),
             },
@@ -938,6 +1254,7 @@ mod integration_tests {
                 result: Ok(Response::CameraControl(ControlReply {
                     command,
                     outcome: Adjustment::Verified {
+                        before: super::tests::controls(previous),
                         previous,
                         controls: super::tests::controls(value),
                     },
@@ -945,6 +1262,185 @@ mod integration_tests {
             })
             .unwrap();
         app.receive();
+    }
+    fn saved(
+        app: &mut App,
+        rx: &mpsc::Receiver<Request>,
+        events: &mpsc::Sender<worker::Event>,
+    ) -> Profile {
+        let Request::SaveProfile {
+            profile,
+            expected_revision,
+        } = rx.try_recv().unwrap()
+        else {
+            panic!("save")
+        };
+        let mut snapshot = app.editor.snapshot.clone();
+        let mut saved = profile.clone();
+        saved.revision += 1;
+        snapshot.profiles.retain(|p| p.id != saved.id);
+        snapshot.profiles.push(saved);
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::SaveProfile {
+                    profile: profile.clone(),
+                    expected_revision,
+                }),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        profile
+    }
+    fn preview_then_stage(
+        app: &mut App,
+        rx: &mpsc::Receiver<Request>,
+        events: &mpsc::Sender<worker::Event>,
+        now: Instant,
+    ) {
+        edit(app, now);
+        app.drive_camera_live(
+            &eframe::egui::Context::default(),
+            now + Duration::from_secs(1),
+        );
+        reply(app, events, command(rx), 10);
+        app.editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .devices
+            .get_mut("camera")
+            .unwrap()
+            .camera
+            .insert(1, 30);
+        app.editor.dirty = true;
+    }
+    #[test]
+    fn save_and_switch_keeps_source_editor_until_unmatched_preview_is_resolved() {
+        let (mut app, rx, events, _root) = fixture();
+        let now = Instant::now();
+        let other = Profile::new("Other").unwrap();
+        let target = other.id;
+        app.editor.snapshot.profiles.push(other);
+        preview_then_stage(&mut app, &rx, &events, now);
+        let source = app.editor.draft.as_ref().unwrap().id;
+        app.queue_camera_change("camera", 1, 30, now);
+        app.page = Page::Profiles;
+        app.drive_camera_live(&eframe::egui::Context::default(), now);
+        app.switch_profile(target);
+        app.resolve_profile_switch(profile_switch::Choice::Save);
+        saved(&mut app, &rx, &events);
+        assert_eq!(app.editor.draft.as_ref().unwrap().id, source);
+        assert!(app.camera_live.has_history());
+        assert!(app.profile_switch.as_ref().unwrap().error.is_some());
+    }
+    #[test]
+    fn delete_profile_waits_for_its_camera_restoration() {
+        let (mut app, rx, events, _root) = fixture();
+        let now = Instant::now();
+        preview_then_stage(&mut app, &rx, &events, now);
+        let id = app.editor.draft.as_ref().unwrap().id;
+        app.send(Request::DeleteProfile { id });
+        assert!(rx.try_recv().is_err());
+        assert!(app.camera_live.restoring());
+        let ctx = eframe::egui::Context::default();
+        app.drive_camera_live(&ctx, now + Duration::from_secs(2));
+        let undo = command(&rx);
+        assert_eq!(undo.value, 10);
+        reply(&mut app, &events, undo, 20);
+        app.drive_camera_live(&ctx, now + Duration::from_secs(3));
+        assert!(matches!(rx.try_recv().unwrap(),Request::DeleteProfile{id:deleted} if deleted==id));
+    }
+    #[test]
+    fn edited_copy_cannot_move_unmatched_preview_into_the_copy_editor() {
+        let (mut app, rx, events, _root) = fixture();
+        let now = Instant::now();
+        preview_then_stage(&mut app, &rx, &events, now);
+        let id = app.editor.draft.as_ref().unwrap().id;
+        app.save_edited_copy();
+        saved(&mut app, &rx, &events);
+        assert_eq!(app.editor.draft.as_ref().unwrap().id, id);
+        assert!(app.camera_live.has_history());
+    }
+    #[test]
+    fn external_profile_removal_keeps_the_editor_that_owns_camera_preview() {
+        let (mut app, rx, events, _root) = fixture();
+        let now = Instant::now();
+        preview_then_stage(&mut app, &rx, &events, now);
+        let id = app.editor.draft.as_ref().unwrap().id;
+        app.editor.dirty = false;
+        let mut snapshot = app.editor.snapshot.clone();
+        let other = Profile::new("Other").unwrap();
+        snapshot.profiles = vec![other.clone()];
+        snapshot.selected = Some(other.id);
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::Snapshot),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        assert_eq!(app.editor.draft.as_ref().unwrap().id, id);
+    }
+    #[test]
+    fn saving_noop_preview_retires_old_display_override_after_refresh() {
+        let (mut app, rx, events, _root) = fixture();
+        let ctx = eframe::egui::Context::default();
+        let now = Instant::now();
+        app.editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .devices
+            .entry("camera".into())
+            .or_default()
+            .camera
+            .insert(1, 10);
+        app.editor.dirty = true;
+        app.queue_camera_change("camera", 1, 10, now);
+        app.drive_camera_live(&ctx, now + Duration::from_secs(1));
+        reply(&mut app, &events, command(&rx), 10);
+        app.save();
+        let Request::SaveProfile {
+            profile,
+            expected_revision,
+        } = rx.try_recv().unwrap()
+        else {
+            panic!("save")
+        };
+        let mut snapshot = app.editor.snapshot.clone();
+        let mut saved = profile.clone();
+        saved.revision += 1;
+        snapshot.profiles = vec![saved];
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::SaveProfile {
+                    profile,
+                    expected_revision,
+                }),
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        app.readings.observe(
+            &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
+                device_id: "camera".into(),
+                controls: super::tests::controls(25),
+            },
+            std::time::SystemTime::now(),
+        );
+        let context = app.camera_context("camera").unwrap();
+        let settings = &app.editor.draft.as_ref().unwrap().devices["camera"];
+        let control = &app.readings.cameras["camera"][0];
+        assert_eq!(
+            super::super::camera::display_value(
+                control,
+                settings,
+                app.camera_live.touched(&context, 1)
+            ),
+            25
+        );
     }
     #[test]
     fn discard_clears_draft_overlay_even_when_camera_write_is_a_noop() {
@@ -979,6 +1475,31 @@ mod integration_tests {
             !app.camera_live
                 .touched(&app.camera_context("camera").unwrap(), 1)
         );
+    }
+    #[test]
+    fn verified_write_keeps_its_observed_connection_in_the_hardware_cache() {
+        let (mut app, rx, events, _root) = fixture();
+        app.readings.observe(
+            &Response::CameraControls {
+                device_id: "camera".into(),
+                connection: "observed-enumeration-42".into(),
+                controls: super::tests::controls(10),
+            },
+            std::time::SystemTime::now(),
+        );
+        let epoch = app.readings.connection_epoch("camera");
+        let now = Instant::now();
+        edit(&mut app, now);
+        app.drive_camera_live(
+            &eframe::egui::Context::default(),
+            now + Duration::from_secs(1),
+        );
+        reply(&mut app, &events, command(&rx), 10);
+        assert_eq!(
+            app.readings.camera_connections["camera"],
+            "observed-enumeration-42"
+        );
+        assert_eq!(app.readings.connection_epoch("camera"), epoch);
     }
     #[test]
     fn discard_does_not_clear_draft_before_hardware_restoration_ack() {
@@ -1028,7 +1549,7 @@ mod integration_tests {
         edit(&mut app, now);
         app.drive_camera_live(&ctx, now + Duration::from_secs(1));
         let forward = command(&rx);
-        app.camera_live.begin_restore(AfterRestore::Close);
+        app.begin_camera_restore(AfterRestore::Close);
         assert!(app.editor.dirty);
         reply(&mut app, &events, forward, 10);
         app.drive_camera_live(&ctx, now + Duration::from_secs(2));
