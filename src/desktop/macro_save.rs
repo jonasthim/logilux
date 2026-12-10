@@ -266,7 +266,7 @@ mod tests {
         let (mut a, requests, _events, _t) = app();
         a.editor.draft = Some(Profile::new("Already saved").unwrap());
         a.editor.dirty = false;
-        a.save();
+        a.save(&eframe::egui::Context::default());
         assert!(requests.try_recv().is_err());
     }
     #[test]

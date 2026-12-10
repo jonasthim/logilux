@@ -433,8 +433,8 @@ actual launch/lifetime harness or normal-FUSE acceptance. Never substitute the
 unreleased custom runtime into an earlier release's frozen acceptance artifacts.
 
 
-Development 0.13.1 changes runtime packaging while retaining the 0.13.0 Rust
-camera/audio behavior, IPC13 and saved schemas. The daemon supervisor and privileged
+Development 0.13.1 changes runtime packaging and stabilizes the live-camera
+footer while retaining camera/audio protocols, IPC13 and saved schemas. The daemon supervisor and privileged
 setup wrapper remain required with the per-launch runtime. Build/test a complete
 matching app/helper pair; never mix the frozen 0.13.0 binaries with a 0.13.1 fixture.
 
@@ -444,3 +444,19 @@ source archive in `packaging/appimage-runtime-library-sources`, with its origina
 licenses. Its SHA256 must match the pinned dependency script/source record.
 Together with the supplied runtime source and patches it supports rebuilding and
 relinking; notice-only copies are not accepted by package staging tests.
+
+
+The camera footer regression holds the actual pointer down after live readback
+settles, checks Ctrl+S does not save an intermediate value, releases and saves
+once, then checks a later Discard. It compares the actual Apply pixel region
+across pending/settled states. With a matching GUI/helper build and the private
+native dependencies configured:
+
+```sh
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/camera_live_acceptance.py --backend x11 --cases footer --out-root target/camera-footer-x11
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/camera_live_acceptance.py --backend wayland --cases footer --out-root target/camera-footer-wayland
+```
+
+Use separate output roots and a matching Cargo/IPC fixture. No physical camera
+is needed. The native held-drag case complements the rendered minimum-width
+geometry and saved-revision/connection tests; it does not replace them.

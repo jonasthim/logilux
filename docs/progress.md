@@ -1,3 +1,23 @@
+## Camera footer stability after StreamCam physical confirmation
+
+The user reports both immediate slider changes and Discard restoration work on
+StreamCam 0.13.0, then reports Apply blinks while dragging. Actual published-byte
+private QA reproduces Save state flashing and two-pixel Apply movement. Two
+semantic Rust regressions fail before the scoped interaction/layout correction
+and pass afterward; 175 desktop tests pass. Native old-image regression also
+fails at the intended geometry assertion with clean private cleanup. Full 692 /
+headless 517 checks, strict Clippy and formatting pass. The held-drag native case
+passes 24 commands on each backend after correcting a Wayland screenshot pointer
+mutation in the fixture. All 26 camera flows / 428 commands now pass, and the
+one fresh UI-scope review finds no Critical/Important or actionable Minor issues.
+Final hosted CI/package and publication/download gates remain pending.
+
+Runtime PR26 separately passes its final Rust/package runs and merges as
+7727c9696389e3aa2e641189eeac4787adaeacde; feature branches are removed. Publication
+of still-unreleased 0.13.1 waits for the footer correction, with accurate authored
+notes. No second runtime review or rewrite of published 0.13.0 assets/notes.
+See [focused evidence](research/2026-12-10-camera-footer-stability.md).
+
 ## Runtime review fixes before package delivery
 
 The single runtime review catches an explicit RPM manifest that omits 14 staged

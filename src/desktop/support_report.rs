@@ -84,11 +84,11 @@ mod tests {
     fn preview_and_export_dialogs_block_background_save_shortcuts() {
         let (mut a, rx, _, _t) = app();
         a.open_support_report();
-        a.save();
+        a.save(&eframe::egui::Context::default());
         assert!(rx.try_recv().is_err());
         a.support_report = None;
         a.json_open = true;
-        a.save();
+        a.save(&eframe::egui::Context::default());
         assert!(rx.try_recv().is_err());
     }
 }

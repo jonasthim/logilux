@@ -232,14 +232,19 @@ impl App {
             }
         }
     }
-    fn save(&mut self) {
-        if !self.editor.dirty
-            || self.camera_live.busy()
-            || self.pending > 0
-            || self.copy_save.is_some()
-            || self.modal_open()
-            || self.palette_open
-        {
+    fn can_save_profile(&self, ctx: &egui::Context) -> bool {
+        self.editor.dirty
+            && !self.camera_live.busy()
+            && self.pending == 0
+            && self.copy_save.is_none()
+            && !self.modal_open()
+            && !self.palette_open
+            && !(self.page == Page::Device
+                && self.tab == DeviceTab::Image
+                && ctx.dragged_id().is_some())
+    }
+    fn save(&mut self, ctx: &egui::Context) {
+        if !self.can_save_profile(ctx) {
             return;
         }
         if let Some(profile) = self.editor.draft.clone() {
@@ -763,7 +768,7 @@ impl eframe::App for App {
             if self.page == Page::Macros {
                 self.save_macro();
             } else {
-                self.save();
+                self.save(ui.ctx());
             }
         }
         if !self.modal_open()

@@ -336,7 +336,7 @@ self.page=Page::Catalogue;
                         .add_enabled(self.pending == 0, super::widgets::primary("Save profile"))
                         .clicked()
                     {
-                        self.save();
+                        self.save(ui.ctx());
                     }
                     if ui
                         .add_enabled(self.pending == 0, egui::Button::new("Discard draft"))

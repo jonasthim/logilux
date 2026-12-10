@@ -252,7 +252,7 @@ mod tests {
         let (mut a, rx, _, _t) = app();
         a.save_edited_copy();
         let _copy = request(&rx);
-        a.save();
+        a.save(&eframe::egui::Context::default());
         assert!(rx.try_recv().is_err());
     }
     #[test]
@@ -269,7 +269,7 @@ mod tests {
             .insert("headset".into(), settings);
         let before = a.editor.draft.clone();
         a.editor.snapshot.voice.phase = "Processing".into();
-        a.save();
+        a.save(&eframe::egui::Context::default());
         let Request::SaveProfile { profile, .. } = requests.try_recv().unwrap() else {
             panic!("save")
         };
@@ -290,7 +290,7 @@ mod tests {
     fn discard_during_profile_save_cannot_restore_an_old_base_for_later_edits() {
         for edit_before_ack in [false, true] {
             let (mut a, requests, events, _t) = app();
-            a.save();
+            a.save(&eframe::egui::Context::default());
             let Request::SaveProfile { profile, .. } = requests.try_recv().unwrap() else {
                 panic!("profile save")
             };
@@ -309,7 +309,7 @@ mod tests {
                 a.editor.draft.as_mut().unwrap().application = Some("/synthetic/game".into());
                 a.editor.dirty = true;
             }
-            a.save();
+            a.save(&eframe::egui::Context::default());
             let Request::SaveProfile { profile, .. } = requests.try_recv().unwrap() else {
                 panic!("next save")
             };

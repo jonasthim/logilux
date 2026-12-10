@@ -492,7 +492,7 @@ mod tests {
     fn ordinary_save_confirmation_completes_the_requested_switch_once() {
         let (mut app, requests, events, _dir, target) = fixture();
         edit(&mut app);
-        app.save();
+        app.save(&eframe::egui::Context::default());
         let profile = submitted(&requests);
         app.switch_profile(target);
         assert!(app.profile_switch.is_some());
@@ -505,7 +505,7 @@ mod tests {
     fn ordinary_save_with_newer_edits_keeps_the_switch_choice_open() {
         let (mut app, requests, events, _dir, target) = fixture();
         edit(&mut app);
-        app.save();
+        app.save(&eframe::egui::Context::default());
         let profile = submitted(&requests);
         app.editor.draft.as_mut().unwrap().name = "Even newer edits".into();
         app.switch_profile(target);
@@ -520,7 +520,7 @@ mod tests {
     fn ordinary_pending_save_blocks_discarding_the_source_for_a_switch() {
         let (mut app, requests, _events, _dir, target) = fixture();
         edit(&mut app);
-        app.save();
+        app.save(&eframe::egui::Context::default());
         let profile = submitted(&requests);
         app.switch_profile(target);
         app.resolve_profile_switch(Choice::Discard);

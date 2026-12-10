@@ -773,14 +773,14 @@ impl App {
                                         self.restart_voice();
                                     }
                                 } else {
-                                    if widgets::action(
-                                        ui,
-                                        self.editor.dirty && self.pending == 0 && !self.camera_live.busy(),
-                                        "1  Save profile",
-                                    )
-                                    .clicked()
-                                    {
-                                        self.save();
+                                    let save = if self.page == Page::Device && self.tab == DeviceTab::Image {
+                                        // A fixed style keeps Apply stationary as live replies settle.
+                                        ui.add_enabled(self.can_save_profile(ui.ctx()), widgets::primary("1  Save profile"))
+                                    } else {
+                                        widgets::action(ui, self.editor.dirty && self.pending == 0 && !self.camera_live.busy(), "1  Save profile")
+                                    };
+                                    if save.clicked() {
+                                        self.save(ui.ctx());
                                     }
                                     if playback {
                                         let intent = self.playback_intent();
@@ -993,6 +993,71 @@ mod tests {
         app.editor.snapshot.voice.phase = "Processing".into();
         (app, requests, events, t)
     }
+    #[test]
+    fn camera_footer_apply_text_stays_fixed_when_preview_pending_changes() {
+        let (mut app, _, _, _root) = app();
+        app.page = Page::Device;
+        app.tab = DeviceTab::Image;
+        app.editor.dirty = true;
+        app.editor.snapshot.devices = vec![crate::devices::Device {
+            id: "headset".into(),
+            model_id: "generated-camera".into(),
+            name: "Generated camera".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:0893".into(),
+            hid_path: None,
+            capabilities: vec![],
+            status: "Synthetic".into(),
+            battery: None,
+            hidpp: None,
+        }];
+        fn text(shape: &egui::epaint::Shape) -> Option<egui::Rect> {
+            match shape {
+                egui::epaint::Shape::Text(t) if t.galley.job.text == "2  Apply to device" => {
+                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                egui::epaint::Shape::Vec(shapes) => shapes.iter().find_map(text),
+                _ => None,
+            }
+        }
+        for size in [egui::vec2(1280., 800.), egui::vec2(940., 640.)] {
+            let ctx = egui::Context::default();
+            configure(&ctx);
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let mut positions = Vec::new();
+            for pending in [1, 0, 1, 0] {
+                app.pending = pending;
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        egui::Panel::left("camera-footer-test-sidebar")
+                            .exact_size(300.)
+                            .show(ui, |_| {});
+                        app.device_footer(ui);
+                    },
+                );
+                output.textures_delta.clear();
+                let bounds = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| text(&s.shape))
+                    .expect("visible Apply label");
+                assert!(
+                    screen.contains_rect(bounds),
+                    "Apply label left the viewport: {bounds:?}"
+                );
+                positions.push(bounds);
+            }
+            assert!(
+                positions.windows(2).all(|p| p[0] == p[1]),
+                "Apply moved as live preview replies settled at {size:?}: {positions:?}"
+            );
+        }
+    }
+
     #[test]
     fn factory_voice_navigation_leaves_character_for_the_preset_list() {
         let (mut a, requests, _, _t) = app();
@@ -1245,7 +1310,7 @@ mod tests {
         a.editor.draft = Some(p.clone());
         a.editor.dirty = true;
         a.editor.selected_device = Some("camera".into());
-        a.save();
+        a.save(&eframe::egui::Context::default());
         let request = requests.recv().unwrap();
         let mut snapshot = a.editor.snapshot.clone();
         let mut saved = p.clone();
@@ -1439,7 +1504,7 @@ mod tests {
             .voice
             .bypass = true;
         app.editor.dirty = true;
-        app.save();
+        app.save(&eframe::egui::Context::default());
         let request = requests.recv().unwrap();
         let Request::SaveProfile { profile, .. } = &request else {
             panic!("Save must only save the profile")

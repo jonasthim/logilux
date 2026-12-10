@@ -1222,6 +1222,32 @@ mod integration_tests {
         );
         (app, requests, events, root)
     }
+    #[test]
+    fn camera_footer_save_waits_for_a_held_drag_even_after_readback_settles() {
+        let (mut app, rx, events, _root) = fixture();
+        let ctx = eframe::egui::Context::default();
+        let now = Instant::now();
+        edit(&mut app, now);
+        app.drive_camera_live(&ctx, now + Duration::from_secs(1));
+        reply(&mut app, &events, command(&rx), 10);
+        assert!(!app.camera_live.busy());
+        assert_eq!(app.pending, 0);
+        ctx.set_dragged_id(eframe::egui::Id::unique("held-camera-slider"));
+        app.save(&ctx);
+        assert!(
+            rx.try_recv().is_err(),
+            "a stationary held drag committed an intermediate camera value"
+        );
+        ctx.stop_dragging();
+        app.save(&ctx);
+        let profile = saved(&mut app, &rx, &events);
+        assert_eq!(profile.devices["camera"].camera[&1], 20);
+        assert!(
+            rx.try_recv().is_err(),
+            "save must remain a single operation"
+        );
+    }
+
     fn edit(app: &mut App, now: Instant) {
         app.editor
             .draft
@@ -1400,7 +1426,7 @@ mod integration_tests {
         app.queue_camera_change("camera", 1, 10, now);
         app.drive_camera_live(&ctx, now + Duration::from_secs(1));
         reply(&mut app, &events, command(&rx), 10);
-        app.save();
+        app.save(&eframe::egui::Context::default());
         let Request::SaveProfile {
             profile,
             expected_revision,
@@ -1646,7 +1672,7 @@ mod integration_tests {
                     .insert(1, 20);
                 app.editor.dirty = true;
             }
-            app.save();
+            app.save(&eframe::egui::Context::default());
             let Request::SaveProfile {
                 profile,
                 expected_revision,
@@ -1682,7 +1708,7 @@ mod integration_tests {
         let ctx = eframe::egui::Context::default();
         let now = Instant::now();
         edit(&mut app, now);
-        app.save();
+        app.save(&eframe::egui::Context::default());
         assert!(rx.try_recv().is_err());
         app.drive_camera_live(&ctx, now + Duration::from_secs(1));
         let first = command(&rx);

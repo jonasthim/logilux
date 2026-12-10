@@ -46,6 +46,9 @@ editing requires a profile. Automatic-mode changes also retain their freshly rea
 manual values for Discard. If an uncertain mode write leaves a baseline unknown,
 restoration reports the unresolved value and offers an explicit leave choice.
 [Live-control evidence and limits](docs/research/2026-12-10-camera-live-controls-acceptance.md).
+The user confirms live slider changes and Discard restoration on a StreamCam
+with 0.13.0; this is a scoped physical-device report, not complete camera parity.
+[Report and footer correction](docs/research/2026-12-10-camera-footer-stability.md).
 
 Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
 of ending on the first such buffer; see
@@ -99,8 +102,10 @@ private roots. It retains existing daemon/helper/admin lifetimes and stages the
 pinned source, patch, build recipe and original dependency notices. Runtime
 provenance checks reject changed code/inputs and official-binary identities on
 the custom record. [Candidate evidence and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md)
-are separate from published 0.13.0; rebuilt-package CI, review and delivery remain
-open. IPC stays 13 and saved schemas are unchanged.
+are separate from published 0.13.0; final rebuilt-package CI and delivery remain
+open. The pending camera-footer correction also keeps Save disabled during a
+held control drag and fixes Apply moving as live replies settle. IPC stays 13
+and saved schemas are unchanged.
 
 ## Build and run
 
