@@ -25,7 +25,15 @@ on private X11 and Weston/Pixman Wayland. Each sends one ApplyDevice with saved
 revision1, consumes the matching synthetic result, reports zero physical writes,
 and removes its private state. Logs/reports are under
 `target/apply-revision-native-{x11,wayland}`. CI runs both flows and retains failure
-diagnostics. Review and final CI/package/integration gates remain open.
+diagnostics. The single independent whole-branch review of40640f3 found no
+actionable findings. Final CI/package/integration gates remain open.
+
+Review scope decisions: physical hardware/vendor equivalence, complete adapter
+unsupported-field reporting, and serial I/O/Stop deadlines remain explicit1.0
+items because this change does not implement or prove them. The preceding preview
+and installer features retain their own acceptance records; this review does not
+re-review them. Final CI/package publication must be observed separately rather
+than inferred from local results.
 
 No UI layout changed. Existing partial/unsupported-field coverage, physical
 readback, serial operation deadlines and the rest of1.0 remain separate gates.

@@ -11,7 +11,8 @@ Full595/headless462 tests, strict Clippy/fmt and two native six-command Apply
 flows pass;33 integration cases are explicitly ignored in each Rust suite. See
 [acceptance evidence](research/2026-12-10-apply-revision-acceptance.md) and the
 [implementation plan](superpowers/plans/2026-12-10-apply-saved-revision.md).
-Review and final CI/package/integration remain open.
+The single independent review of40640f3 found no actionable findings; final
+CI/package/integration remain open.
 This does not establish physical acceptance or complete unsupported-field coverage.
 
 ## 0.10.0 published; downloaded verification and QA follow-up
