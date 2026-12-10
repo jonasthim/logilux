@@ -7,3 +7,8 @@ LICENSE -whitespace
 assets/fonts/OFL.txt -whitespace
 
 assets/fonts/*-OFL.txt -whitespace
+
+# Unified patch context includes leading spaces, including blank context lines.
+# Preserve the pinned upstream patch bytes; C/build checks validate their effect.
+packaging/appimage-runtime/runtime.patch -whitespace
+packaging/appimage-runtime/upstream/patches/libfuse/mount.c.diff -whitespace

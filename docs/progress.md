@@ -1,3 +1,20 @@
+## Private per-launch AppImage runtime candidate verified
+
+An actual 0.12.0 held-writer test first reproduces peer exit 126/Text file busy; two
+idle helpers also share one extraction. The pinned original source is preserved
+with seven verified Git blob/SHA256 identities. A separate patch creates unique
+private roots and corrects nftw's zero-descriptor no-op and callback error return.
+The first rootless builder fails on libfuse's mknod installer; library-only build
+options correct the build without privileges. A later cleanup-denial fixture
+exposes false success and passes after callback correction.
+
+The rebuilt actual candidate passes three held-writer interleavings, four cold/four warm
+parallel help, two retained-helper lifetimes and 11 boundary fixtures. State stays
+private, outside/symlink targets survive and no camera/audio/device work runs.
+Private FUSE mounting is denied, so normal FUSE remains unverified. The current
+release path/downloads are unchanged; integration and final delivery gates remain.
+See [candidate acceptance](research/2026-12-10-appimage-extraction-acceptance.md).
+
 ## 0.13.0 published and asset bytes verified
 
 PR24 merges as 005a9d6 after final-head Rust runs 48551959806/48551943751 and

@@ -1,0 +1,96 @@
+# Private AppImage extraction candidate acceptance
+
+This is an **unreleased runtime candidate**, not a changed 0.12.0 download. The
+normal release fetch/build path still uses the official runtime; integration,
+package/release CI, independent review and published-asset acceptance remain.
+
+## Source and build
+
+Seven original files under `packaging/appimage-runtime/upstream` match the Git
+blobs at AppImage/type2-runtime `fedfad51acc2860b2916a1eef32ba4a500ff31ef`.
+`upstream.json` records those blob identities and SHA256 hashes. The MIT notice
+is retained; `runtime.patch` is separate from unchanged original source.
+
+The patch gives each fallback invocation a unique mode 0700 mkdtemp directory,
+retires its owned partial extraction after extraction/fork failure and preserves
+NO_CLEANUP. Recursive cleanup uses a nonzero nftw descriptor budget and returns
+failure when its callbacks cannot remove entries. It does not change the FUSE
+launch branch or add signal forwarding/SIGKILL cache collection.
+
+The private rootless builder uses pinned Alpine 3.21 image digest
+`2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117`, upstream
+verified libfuse 3.15.0/squashfuse 0.5.2 archives, Clang 19.1.4 and musl 1.2.5-r12.
+`runtime-build.json` records all installed package versions, exact builder image,
+original/source/patch hashes and the resulting runtime digest. The corrected
+candidate's runtime SHA256 is
+`a1bc48d9f12d8e38fccaa6b0da55990da8cf738c566bd5fd3c4db33cff7f2ae6`.
+Two builds with this cached builder produce identical raw runtime bytes. In the
+observed packed image, appimagetool changes only its 16-byte `.digest_md5` section;
+release integration must account for that mutation when checking the embedded
+runtime against its build digest.
+
+The first builder failed because libfuse's utility installer tried mknod inside
+the rootless build. Upstream's library-only utils/examples/tests options avoid
+that install step; no extra privileges or devices were granted. Original
+dependency scripts remain unchanged on disk; the recorded Containerfile applies
+the library-only configuration and bounded compile jobs to its private copy.
+
+## Observed failures before correction
+
+The reusable actual-image harness first fails against the published 0.12.0 AppImage:
+an observed O_RDWR partial executable held by one launcher makes a peer exit 126
+with Text file busy. The first launcher resumes and exits 0. A separate idle-helper
+test starts two helpers but observes only one shared extraction root.
+
+The original libc probe explains retained directories: musl 1.2.5-r12 nftw with
+descriptor limit 0 returns success without callbacks or deletion. Limit 32 visits
+and removes the same owned tree. This establishes that cleanup boundary; it does
+not retroactively establish the earlier failed deletion-overlap hypothesis.
+
+After the ownership/descriptor correction, a deliberate unwritable-root fixture
+still returns 0 while files remain. The upstream callback returns false/zero on
+removal errors, which means continue/success to nftw. Returning nonzero propagates
+the error; the corrected actual fixture returns 127. The harness tests agreement
+between observed removal and exit status, allowing a future successful cleanup
+repair without pinning an implementation detail.
+
+## Rebuilt actual-image verification
+
+The product candidate packs the unchanged published 0.12.0 app/helper payload with
+the corrected runtime, using digest-verified official appimagetool. Repacking the
+private extracted AppDir initially failed because upstream extraction created
+mode 0700 directories; only the private candidate copy is normalized to 0755 for
+packaging. Frozen published files and extracted originals are unchanged.
+
+`tests/appimage_runtime.py` passes against that rebuilt candidate:
+
+- Three observed held-writer interleavings: all peers execute help successfully;
+  owned extraction is removed afterward and the outside sentinel is preserved.
+- Four cold and four warm concurrent help launches: all succeed without warnings,
+  leave no extraction and create no user state.
+- Two idle helpers receive distinct private roots. After peer exit, the first
+  app and paired audio helper remain usable. Stop-before-Hello acknowledges and
+  cleanup removes only owned roots; a symlink's outside target is preserved.
+- Eleven fixture checks: exact spaced/Unicode arguments and original identities,
+  portable home/config, relative ARGV0, nonzero exit, upstream child-signal result,
+  explicit NO_CLEANUP retention, failed exec, invalid extraction, missing TMPDIR,
+  actual fork failure under a child-only process limit and reported cleanup failure.
+
+No camera Hello is sent, so the camera factory never runs. No audio stream,
+device configuration, user profile or host service is opened/changed. Fork limits
+apply only to the fixture child, not the shell or any existing process.
+
+Receipts/logs are under `target/appimage-runtime-{red-012,helper-red-012-diagnostic,fixture-red-final,green-final}`
+and `target/appimage-runtime-build-cleanup-errors`; the libc probe is under
+`target/appimage-runtime-libc-probe`. Earlier failing build and candidate records
+are retained separately. The [design](../superpowers/specs/2026-12-10-appimage-extraction-design.md)
+and [plan](../superpowers/plans/2026-12-10-appimage-extraction.md) define remaining delivery gates.
+
+## FUSE boundary
+
+Private user/mount namespace attempts cannot validate normal FUSE here. Host-root
+helper ownership is unmapped in the first probe; a trusted helper copied only
+inside the ephemeral namespace passes that check but mounting returns EPERM.
+Neither attempt opens the app through FUSE. No host mount, helper installation
+or privilege change was attempted. Normal FUSE desktop acceptance remains open;
+the fallback checks above do not establish it. Full 1.0 readiness is unchanged.

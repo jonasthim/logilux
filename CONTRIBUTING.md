@@ -49,6 +49,20 @@ matching IPC13 desktop/service pair for 0.13.0; schemas are unchanged.
 
 ## Test a change
 
+The unreleased AppImage ownership work has a private runtime builder. For local
+rootless Podman (or omit the variable to use Docker):
+
+```sh
+CONTAINER_ENGINE=podman scripts/build-appimage-runtime.sh target/runtime-dev
+```
+
+It verifies pinned original source, builds in a disposable container and writes
+`runtime` plus `runtime-build.json`; it installs no host dependencies. The release
+fetch path is not yet connected to this candidate. Actual-image and small launcher
+fixture checks live in [the runtime acceptance harness](tests/appimage_runtime.py)
+and [fixture builder](tests/build_appimage_runtime_fixture.py). Run acceptance as
+an ordinary user. See [verified cases and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md).
+
 Run the tests for the path you changed. CI uses the following commands. High-pass and default limiter fixtures require captured bit equality; [gate/compressor fixtures](tests/fixtures/gating/README.md) document the exact selected cases and bounded Warm numerical difference. These Rust tests use synthetic PCM and need no vendor DLL or physical microphone.
 
 ```sh

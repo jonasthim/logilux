@@ -94,6 +94,10 @@ Concurrent extract-and-run AppImage launches have an observed shared-temporary
 directory limitation; the acceptance record distinguishes that from isolated
 desktop verification.
 
+An unreleased private runtime candidate now passes controlled concurrent-launch
+and cleanup checks. [Candidate evidence and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md)
+are separate from the published downloads; release integration is still pending.
+
 ## Build and run
 
 Rust 1.95 or newer, a C compiler, CMake, NASM and Linux desktop graphics libraries are required. Dependencies are pinned in Cargo.lock. Ubuntu build dependencies are listed in the [CI workflow](.github/workflows/ci.yml).

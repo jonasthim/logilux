@@ -1,0 +1,35 @@
+{
+  "repository": "https://github.com/AppImage/type2-runtime",
+  "commit": "fedfad51acc2860b2916a1eef32ba4a500ff31ef",
+  "license": "MIT",
+  "files": {
+    "LICENSE": {
+      "git_blob_sha": "a9fd00b042f392357a84fd81b7789976a53f5b4e",
+      "sha256": "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1"
+    },
+    "patches/libfuse/mount.c.diff": {
+      "git_blob_sha": "e3a698150ac90049277e9bb583249e6f85123383",
+      "sha256": "1c7fd9e26717545a476b226b083a9f9d05676c180edbd71a04bbd8a73599dc44"
+    },
+    "scripts/common/install-dependencies.sh": {
+      "git_blob_sha": "9716cb896da561ef6fa0a9c89287cd87d06cee6e",
+      "sha256": "e666c28019cb64a2c6c69d6e2a56db7fba024a2c92eb9489bfe4a3ea20a985a5"
+    },
+    "src/runtime/Makefile": {
+      "git_blob_sha": "9fd4165eff6c307befedd6a6cb5e0227cee6ff95",
+      "sha256": "71fd92c0e6c7c10ef5a932f5007e4dc61403ed471330e5841782b4233131b053"
+    },
+    "src/runtime/data_sections.ld": {
+      "git_blob_sha": "0c0ae5043287def9609226c712945beb8985e46c",
+      "sha256": "3d62a1eaa49c62569927a668d1c62d4b6ebf94a14db9b39ef99ea3d14cd79ab2"
+    },
+    "src/runtime/runtime.c": {
+      "git_blob_sha": "a073f60d5f3f49cbe2e04635f73335a82d0ab737",
+      "sha256": "e90a7685e1e11cd422bbc9cc0032c975ef9ca998e3c3708050c1c5134286f618"
+    },
+    "src/runtime/version": {
+      "git_blob_sha": "317189b4a900bf5f676f9789b98832a40aec1a54",
+      "sha256": "d08f674771d2bc9714b77845b7d221cbd1767969ed754521178d56bf46a32655"
+    }
+  }
+}
