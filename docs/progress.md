@@ -1626,3 +1626,14 @@ Logilux retained an active old export. The same check removed a stale FIFO.
 The UI reports the session logout needed only when a live legacy export remains.
 Ten legacy ownership and recovery unit tests passed. Release CI now includes
 stock Arch alongside both Ubuntu stacks, using identical app/helper/test hashes.
+
+The same corrected binaries passed all 34 private audio tests on each of the
+three stock stacks. The headless suite also found `ETXTBSY` in the camera
+upgrade fixture. The test now copies the original executable in its own process
+so parallel fixture children cannot inherit a writable descriptor for it. It
+still replaces the installed path with a different regular file and requires
+the selected executable to handle the request.
+
+The corrected camera fixture passed all 13 active preview cases. Final local
+Rust verification passed 713 full and 533 headless tests, with 43 opt-in cases
+in each run. Strict Clippy, formatting and the GUI build passed.

@@ -785,7 +785,16 @@ fn native_factory_keeps_the_selected_executable_after_path_replacement() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     let app = root.path().join("logilux");
-    fs::copy(env!("CARGO_BIN_EXE_logilux"), &app).unwrap();
+    // Other tests fork children concurrently. Keep the writable executable
+    // descriptor in a separate process until the copy is complete.
+    assert!(
+        Command::new("cp")
+            .args(["--", env!("CARGO_BIN_EXE_logilux")])
+            .arg(&app)
+            .status()
+            .unwrap()
+            .success()
+    );
     let mut m = PreviewSessions::new(&app).unwrap();
     fs::rename(&app, root.path().join("original-logilux")).unwrap();
     fs::write(&app, "#!/bin/sh\nexit 29\n").unwrap();

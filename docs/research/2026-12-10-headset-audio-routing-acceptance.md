@@ -269,3 +269,9 @@ continued presence in both inventories, the preserved FIFO and default source.
 The outer private session owns this export until teardown. Ubuntu 22.04 and
 the updated Arch stack still exercise live unload and ownership checks. Release
 CI runs the same six test executables on all three distributions.
+
+At ca8fad0, all 34 functional cases passed on each of stock Ubuntu 22.04
+(PipeWire 0.3.48), stock Ubuntu 26.04 (1.6.2) and Arch (1.6.12). The six test
+executables and two application binaries had identical hashes across all three
+runs. Each session reported zero hardware devices, unchanged defaults and all
+four owned services still running before teardown.

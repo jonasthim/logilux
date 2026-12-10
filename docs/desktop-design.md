@@ -129,7 +129,10 @@ and disables capture/restart until an available input is chosen explicitly.
 [Input switch at minimum size](images/v0.8.1/input-changed-940.png) and
 [unavailable selection](images/v0.8.1/input-unavailable.png) use synthetic sources.
 Confirmed Stop replaces older restart/error feedback with its own status; cleanup
-failures remain errors.
+failures remain errors. If PipeWire 1.6.2 still hosts a legacy microphone, the
+service reports that it retained the export and advises signing out and back in.
+Current native microphone sessions use the existing Start, Restart and Stop
+controls.
 
 ## Event-driven attachment refresh (0.8.4)
 
