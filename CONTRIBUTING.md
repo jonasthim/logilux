@@ -367,3 +367,15 @@ session daemon unprivileged. `python3 tests/device_access_install.py` and
 Rust policy tests use temporary filesystems. Do not trigger host udev or load
 modules for synthetic QA. Full package activation/removal checks belong in the
 disposable containers used by `scripts/validate-packages.sh`.
+
+For the camera preview-control backend, run these generated/no-device checks:
+
+```sh
+cargo test --locked --all-features --test camera_control --test camera_control_helper --test camera_control_service
+```
+
+The helper tests compile an owned Rust fixture with `RUSTC` (or `rustc` on PATH).
+Their subprocess entry points are ignored in ordinary discovery and are invoked
+by their owning tests. They do not open physical cameras. Full/headless suites
+and strict Clippy/fmt remain required; source/IPC changes must be matched by the
+native fixture and packaged app/helper versions.

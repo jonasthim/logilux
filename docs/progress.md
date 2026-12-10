@@ -1,3 +1,28 @@
+## Reversible camera-preview backend connected in development
+
+Development 0.13.0/IPC12 connects fresh camera identity checks to a retained-app
+control helper with bounded transport, exact command/readback matching and owned
+cleanup. Expected-current checks and previous-value replies support the requested
+restoration on Discard. Fifteen core cases, eight owned/native-no-device helper
+cases, five private service cases and desktop reply/hotplug guards pass with
+strict Clippy/fmt. Full suites remain the backend completion check; the desktop
+interaction and its synthetic screenshots are not implemented yet.
+
+The user reports repeated StreamCam preview and explicit Apply now work; this is
+one-device user acceptance, not broad physical verification. The new requirement
+is live preview with Discard restoring camera values. See
+[backend evidence](research/2026-12-10-camera-live-controls-acceptance.md).
+
+## Owned live-control helper component in development
+
+A separate worker now retains the control helper executable, owns one child and
+uses a shared two-second command/reply/exit deadline with bounded cleanup. Five
+generated process cases pass after observed negative controls; full 628/headless
+495 checks, strict Clippy/fmt pass, with 35 ignored (including two owned harness
+entry points). Service/native-child/UI integration remains unfinished, and this
+is not part of published 0.12.1. No physical camera was opened. See
+[component evidence](research/2026-12-10-camera-live-controls-acceptance.md).
+
 ## Live camera control core in development
 
 The single-adjustment core now distinguishes rejection before a write from an

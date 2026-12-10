@@ -307,3 +307,10 @@ private X11/Wayland, including all nine preview flows on each. Frame recovery ad
 no layout changes; existing synthetic preview screenshots still describe the
 interface. [Published acceptance](research/2026-12-10-0.12.1-release-acceptance.md)
 distinguishes these checks from physical camera/compositor acceptance.
+
+Development 0.13.0 has a checked per-control backend, but the desktop interaction
+is still being implemented. The user-selected contract is immediate preview,
+Save retaining settings, and Discard restoring prior camera values. Keep restoration
+progress/failure visible and preserve newer edits across late replies. This planned
+interaction does not describe the published 0.12.1 UI; new synthetic screenshots
+will accompany the actual UI change. [Design](superpowers/specs/2026-12-10-camera-live-controls-design.md).

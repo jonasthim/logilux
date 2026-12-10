@@ -528,6 +528,7 @@ impl App {
                         // Only the dedicated preview controller may subscribe.
                         // An unexpected ordinary-queue descriptor expires unused.
                         Response::CameraPreviewSession(_) => {}
+                        Response::CameraControl(_) => {}
                         Response::Message(message) => {
                             self.notice = Some((message, false));
                             self.send(Request::Snapshot);

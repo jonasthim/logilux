@@ -83,7 +83,7 @@ impl ControlIo for Driver {
 #[test]
 fn one_io_owns_query_set_readback() {
     let mut driver = Driver::new();
-    let Adjustment::Verified { controls } = adjust(&mut driver, 123, 30) else {
+    let Adjustment::Verified { controls, .. } = adjust(&mut driver, 123, 30) else {
         panic!("valid adjustment was not verified")
     };
     assert_eq!(controls[0].current, Some(30));
@@ -203,9 +203,50 @@ fn successful_adjustment_refreshes_automatic_flags() {
     updated.current = Some(30);
     updated.flags = 16;
     driver.refreshed = Some(vec![updated]);
-    let Adjustment::Verified { controls } = adjust(&mut driver, 123, 30) else {
+    let Adjustment::Verified { controls, .. } = adjust(&mut driver, 123, 30) else {
         panic!("readback should be verified")
     };
     assert_eq!(controls[0].current, Some(30));
     assert!(!controls[0].writable());
+}
+
+#[test]
+fn preview_baseline_mismatch_does_not_write() {
+    let mut driver = Driver::new();
+    driver.controls[0].current = Some(20);
+    assert!(matches!(
+        logilux::camera::control::adjust_if_current(&mut driver, 123, 30, 10),
+        Adjustment::Rejected { .. }
+    ));
+    assert_eq!(driver.events, ["query"]);
+}
+
+#[test]
+fn unknown_preview_baseline_does_not_write() {
+    let mut driver = Driver::new();
+    driver.controls[0].current = None;
+    assert!(matches!(
+        logilux::camera::control::adjust_if_current(&mut driver, 123, 30, 10),
+        Adjustment::Rejected { .. }
+    ));
+    assert_eq!(driver.events, ["query"]);
+}
+
+#[test]
+fn already_restored_value_does_not_write_even_if_control_is_inactive() {
+    let mut driver = Driver::new();
+    driver.controls[0].flags = 16;
+    driver.value = 10;
+    let outcome = logilux::camera::control::adjust_if_current(&mut driver, 123, 10, 30);
+    assert!(matches!(outcome, Adjustment::Verified { previous: 10, .. }));
+    assert_eq!(driver.events, ["query"]);
+}
+
+#[test]
+fn successful_preview_returns_actual_previous_value() {
+    let mut driver = Driver::new();
+    driver.controls[0].current = Some(20);
+    let outcome = logilux::camera::control::adjust_if_current(&mut driver, 123, 30, 20);
+    assert!(matches!(outcome, Adjustment::Verified { previous: 20, .. }));
+    assert_eq!(driver.events, ["query", "set:123:30", "read:123", "query"]);
 }

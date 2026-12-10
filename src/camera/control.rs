@@ -14,12 +14,27 @@ pub trait ControlIo {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Adjustment {
-    Verified { controls: Vec<CameraControl> },
-    Rejected { message: String },
-    Uncertain { message: String },
+    Verified {
+        previous: i32,
+        controls: Vec<CameraControl>,
+    },
+    Rejected {
+        message: String,
+    },
+    Uncertain {
+        message: String,
+    },
 }
 
 pub fn adjust(io: &mut impl ControlIo, id: u32, value: i32) -> Adjustment {
+    adjust_checked(io, id, value, None)
+}
+fn adjust_checked(
+    io: &mut impl ControlIo,
+    id: u32,
+    value: i32,
+    expected: Option<i32>,
+) -> Adjustment {
     let controls = match io.controls() {
         Ok(controls) => controls,
         Err(error) => {
@@ -33,6 +48,20 @@ pub fn adjust(io: &mut impl ControlIo, id: u32, value: i32) -> Adjustment {
             message: "Camera no longer exposes this control".into(),
         };
     };
+    let Some(previous) = control.current else {
+        return Adjustment::Rejected {
+            message: "Camera cannot provide the current value for reversible preview".into(),
+        };
+    };
+    if previous == value {
+        return Adjustment::Verified { previous, controls };
+    }
+    if expected.is_some_and(|expected| previous != expected) {
+        return Adjustment::Rejected {
+            message: "Camera value changed since preview; refresh controls before trying again"
+                .into(),
+        };
+    }
     if let Err(error) = control.validate_value(value) {
         return Adjustment::Rejected {
             message: error.to_string(),
@@ -72,14 +101,23 @@ pub fn adjust(io: &mut impl ControlIo, id: u32, value: i32) -> Adjustment {
             message: "Camera control changed or became unreadable after adjustment".into(),
         };
     }
-    Adjustment::Verified { controls }
+    Adjustment::Verified { previous, controls }
+}
+
+pub fn adjust_if_current(
+    io: &mut impl ControlIo,
+    id: u32,
+    value: i32,
+    expected: i32,
+) -> Adjustment {
+    adjust_checked(io, id, value, Some(expected))
 }
 
 /// Driver operations may block. The application must call this in its owned,
 /// deadline-bounded control child, never directly from the desktop thread.
-pub fn adjust_device(device: &Device, id: u32, value: i32) -> Adjustment {
+pub fn adjust_device(device: &Device, id: u32, value: i32, expected: i32) -> Adjustment {
     match open_capture(device) {
-        Ok(file) => adjust(&mut NativeControlIo(file), id, value),
+        Ok(file) => adjust_if_current(&mut NativeControlIo(file), id, value, expected),
         Err(error) => Adjustment::Rejected {
             message: error.to_string(),
         },

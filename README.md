@@ -31,13 +31,15 @@ limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
-The app and background service use IPC11 and must come from the same build.
+Published 0.12.1 uses IPC11. Development 0.13.0 uses IPC12; the desktop and
+background service must come from the same build.
 
 On a camera's Image page, controls currently edit profile preferences. Use
 **Save profile**, then **Apply to device** to update the hardware. Preview
 Start/Stop is separate. Live camera adjustment remains in development; its
-[validated control core](docs/research/2026-12-10-camera-live-controls-acceptance.md)
-is not yet connected to the desktop.
+[validated control backend](docs/research/2026-12-10-camera-live-controls-acceptance.md)
+checks live values and owns bounded helper processes. Desktop preview/Discard
+integration is still in development and is not included in 0.12.1.
 
 Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
 of ending on the first such buffer; see

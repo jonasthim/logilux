@@ -3,7 +3,9 @@
 User requirement: changing Image values should change the actual camera picture,
 without Save/Apply as a prerequisite. This is separate from preview frame recovery.
 Existing Rust controls query and validate native V4L2 values; current desktop edits
-only a profile draft. No physical camera consent or measurements were obtained.
+only a profile draft. The user now reports that repeated StreamCam preview starts
+and explicit saved Apply work after the 0.12.1 update. This is a user report on one
+camera; no agent-operated camera measurement or access was authorized.
 
 Approach: explicit typed per-control request/reply, service fresh inventory and
 verified retained camera FD; driver work in an owned deadline-bounded child using
@@ -24,14 +26,31 @@ runs independently. No unbounded pipe readers or unreaped subprocesses.
 
 Desktop: slider/toggle/menu changes edit the draft and enqueue live control intents.
 Readback proves hardware only for the exact target/control/value/epoch; it never
-marks the full profile revision applied. Save persists draft preferences. Existing
-Discard remains profile-draft discard: label it “Discard profile edits” on Image,
-with permanent concise text “Adjustments affect the camera now. Save keeps them
-in this profile; discarding profile edits does not restore the camera.” Hardware
-rollback is outside this change, since saved values need not equal the original
-hardware state and automatic modes make full restoration unreliable. Keep the
-existing profile requirement for editing; preview remains independent. These are
-builder calls within the user's delegated implementation scope.
+marks the full profile revision applied. The user's explicit follow-up requires
+**Discard to restore the camera**, superseding the earlier draft-only-discard
+builder choice. Save persists the profile and commits the previewed changes only
+after the exact save acknowledgement; a rejected save retains restoration history.
+Keep the existing profile requirement for editing; preview remains independent.
+
+Each live command includes the last observed current value. Native validation
+must reject a detected mismatch before attempting a write, and requires a readable
+baseline. Verified replies report the actual previous value. Keep successful
+changes in reverse-restoration order; compress only consecutive writes to the same
+control without crossing a Save boundary. This preserves manual/automatic mode
+ordering when undoing a series of edits. An uncertain command retains a potential
+restoration step from its checked expected baseline, then stops queued edits.
+Discard checks that the current value still matches the last previewed value
+before restoring its predecessor; a value already at the predecessor is a verified
+no-op. Detected external changes are preserved and reported. These query/set checks
+are not an atomic system-wide camera lock.
+
+Discard is asynchronous and clears profile edits only after restoration finishes.
+Do not silently close/switch profiles while a restoration is pending. A disconnected
+or changed connection cannot receive old restoration commands; report unrestorable
+changes explicitly rather than claiming success. Never replay a failed uncertain
+write automatically. Show “Previewing changes” and the existing Discard/Save actions,
+with clear restoring/failure state. Saving or an explicit successful Apply commits
+only the matching preview history; newer edits arriving during Save stay pending.
 
 Use current values only updates the draft, without sending writes. Use defaults
 updates the draft and deliberately enqueues values only for controls writable in

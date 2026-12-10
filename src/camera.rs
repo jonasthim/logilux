@@ -1,5 +1,6 @@
 pub mod capture;
 pub mod control;
+pub mod control_helper;
 pub mod decode;
 pub mod frame;
 pub mod helper;

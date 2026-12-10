@@ -288,16 +288,17 @@ fn run_worker<M: DeviceMonitor>(
     let send = |pending: Option<Request>,
                 request: &mut dyn FnMut(Request) -> Result<Response, Failure>,
                 hotplug: &mut HotplugState<M>| {
-        let getter = matches!(
+        let device_bound = matches!(
             &pending,
             Some(
                 Request::ProbeDevice { .. }
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
+                    | Request::SetCameraControl(_)
             )
         );
         let mut result = request(pending.clone().unwrap_or(Request::Snapshot));
-        let changed = getter && {
+        let changed = device_bound && {
             let drained = hotplug.drain();
             drained || !hotplug.topology.empty()
         };
@@ -307,10 +308,11 @@ fn run_worker<M: DeviceMonitor>(
             if !hotplug.publish(&out) {
                 return false;
             }
-            result = Err(
+            result = Err(if matches!(&pending, Some(Request::SetCameraControl(_))) {
+                "Device topology changed during this camera adjustment; refresh controls before continuing."
+            } else {
                 "Device topology changed during this read; refreshing inventory before retry."
-                    .into(),
-            );
+            }.into());
         }
         let alive = out
             .send(Event::Reply {
@@ -504,6 +506,23 @@ mod tests {
     }
     #[test]
     fn hotplug_during_blocked_getter_invalidates_before_rejecting_its_old_reply() {
+        blocked_device_operation_is_fenced(Request::ProbeDevice {
+            device_id: "fixture".into(),
+        });
+    }
+    #[test]
+    fn hotplug_during_camera_adjustment_invalidates_before_its_reply() {
+        blocked_device_operation_is_fenced(Request::SetCameraControl(
+            crate::camera::control_helper::ControlCommand {
+                device_id: "fixture".into(),
+                intent: uuid::Uuid::from_u128(42),
+                id: 123,
+                value: 30,
+                expected_current: 10,
+            },
+        ));
+    }
+    fn blocked_device_operation_is_fenced(operation: Request) {
         let (tx, rx, wake) = request_channel().unwrap();
         let (monitor, trigger) = UnixDatagram::pair().unwrap();
         monitor.set_nonblocking(true).unwrap();
@@ -518,7 +537,10 @@ mod tests {
                 out,
                 Duration::from_secs(60),
                 move |request| {
-                    if matches!(request, Request::ProbeDevice { .. }) {
+                    if matches!(
+                        request,
+                        Request::ProbeDevice { .. } | Request::SetCameraControl(_)
+                    ) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();
                         Ok(Response::Message("obsolete unit reading".into()))
@@ -530,10 +552,7 @@ mod tests {
             )
         });
         events.recv_timeout(Duration::from_secs(1)).unwrap();
-        tx.send(Request::ProbeDevice {
-            device_id: "fixture".into(),
-        })
-        .unwrap();
+        tx.send(operation).unwrap();
         entered.recv_timeout(Duration::from_secs(1)).unwrap();
         trigger.send(&[1]).unwrap();
         release.send(()).unwrap();

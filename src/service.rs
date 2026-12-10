@@ -46,9 +46,24 @@ pub struct Service {
     audio_helper: PathBuf,
     previews: crate::camera::preview::PreviewSessions,
     camera_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
+    camera_controls: crate::camera::control_helper::ControlHelpers,
+    control_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     shutdown_requested: bool,
 }
 impl Service {
+    /// Alternate control backends provide fresh inventory and owned children.
+    pub fn bind_with_camera_control_backend(
+        state: &Path,
+        audio_helper: impl Into<PathBuf>,
+        inventory: impl Fn() -> Vec<crate::devices::Device> + Send + 'static,
+        factory: Arc<dyn crate::camera::control_helper::ControlSourceFactory>,
+    ) -> Result<Self> {
+        let mut service = Self::bind_with_audio_helper(state, audio_helper)?;
+        service.control_inventory = Box::new(inventory);
+        service.camera_controls =
+            crate::camera::control_helper::ControlHelpers::with_factory(factory)?;
+        Ok(service)
+    }
     pub fn bind(state: &Path) -> Result<Self> {
         Self::bind_with_audio_helper(state, crate::playback::audio_helper_path()?)
     }
@@ -133,8 +148,12 @@ impl Service {
         Ok(Self {
             listener,
             audio_helper: audio_helper.into(),
-            previews: crate::camera::preview::PreviewSessions::new(camera_helper)?,
+            previews: crate::camera::preview::PreviewSessions::new(camera_helper.as_ref())?,
             camera_inventory: Box::new(|| crate::devices::discover(Path::new("/sys"))),
+            camera_controls: crate::camera::control_helper::ControlHelpers::new(
+                camera_helper.as_ref(),
+            )?,
+            control_inventory: Box::new(|| crate::devices::discover(Path::new("/sys"))),
             shutdown_requested: false,
             store,
             state_dir: state.into(),
@@ -366,6 +385,7 @@ impl Service {
             build_version: BUILD_VERSION.into(),
             protocol_version: VERSION,
             preview_active: self.previews.active_count() != 0,
+            camera_control_active: self.camera_controls.active_count() != 0,
             voice_active: self
                 .voice_job
                 .as_ref()
@@ -382,15 +402,31 @@ impl Service {
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         match request {
+            Request::SetCameraControl(command) => {
+                let devices = (self.control_inventory)();
+                let mut matching = devices.iter().filter(|d| d.id == command.device_id);
+                let device = matching
+                    .next()
+                    .ok_or_else(|| Error::Unavailable("Selected camera is disconnected".into()))?;
+                if device.kind != "CAMERA" || matching.next().is_some() {
+                    return Err(Error::Unavailable(
+                        "Selected camera identity is unavailable or ambiguous".into(),
+                    ));
+                }
+                return Ok(Response::CameraControl(
+                    self.camera_controls.execute(command)?,
+                ));
+            }
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro or a camera preview reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, camera preview or camera adjustment reserved. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.camera_controls.shutdown()?;
                 self.previews.stop_all(Duration::from_secs(1))?;
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Device service stopped".into()));
@@ -873,6 +909,7 @@ impl Service {
 }
 impl Drop for Service {
     fn drop(&mut self) {
+        let _ = self.camera_controls.shutdown();
         // Keep the service lock until every preview owner is actually reaped.
         self.previews.shutdown();
         self.stop_playback();
