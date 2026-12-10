@@ -7,7 +7,7 @@ JSON-lines commands arrive on stdin; capture paths are relative to target/native
 import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,csv,io,shutil
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
-from native_text import find_text
+from native_text import find_text, find_sparse_text
 from native_session import NativeSession
 from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
@@ -436,6 +436,9 @@ try:
     scale=1
     tsv=subprocess.check_output(['tesseract',str(qa/'click-target.png'),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
     rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
+   if not found and not crop and not command.get('accent'):
+    scale=1
+    found=find_sparse_text(qa/'click-target.png',command['text'],ignore_case=command.get('ignore_case',False))
    if not found and not crop:
     for region in accent_regions(qa/'click-target.png'):
      candidate_x,candidate_y,width,height=region

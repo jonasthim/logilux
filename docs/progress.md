@@ -1,3 +1,14 @@
+## Hosted camera-menu test correction
+
+Final source head b69e3f3 passes package CI and all Rust/desktop gates through
+preview, plus all X11 live flows. Wayland mode selection fails in OCR despite the
+captured menu visibly containing Manual Mode. The same generated image reproduces
+the miss; sparse OCR finds the exact menu item. A failing then passing preserved
+image test adds that harness fallback, retaining exact hardware/cleanup assertions.
+Both affected flows pass on both private backends (four flows / 66 commands);
+new exact-head hosted checks are pending. No camera
+implementation or published 0.12.1 behavior changes in this correction.
+
 ## Live-camera review corrections in verification
 
 Development 0.13.0 now uses IPC13 for connection-bound read/write operations.

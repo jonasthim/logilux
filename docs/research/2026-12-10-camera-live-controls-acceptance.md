@@ -91,6 +91,21 @@ The X11 combined chain exits successfully. No report is accepted without its
 complete command count and cleanup assertions. Exact-head hosted/package and
 actual-download checks remain delivery gates.
 
+## Hosted menu OCR correction
+
+Exact-head package run 48547002951 passes, including clean-distro installation
+and pinned AppImage read/write helper lifetime. Rust run 48547002982 passes every
+prior step and all 12 X11 live flows, then fails to locate Manual Mode in the
+Wayland mode flow. Its generated screenshot shows the menu open and the target
+visible. Full-page OCR misses the text; sparse-text segmentation finds the exact
+item in that same image. This is a harness failure, not evidence of a camera
+write failure. A preserved [generated fixture](../../tests/fixtures/ui-camera-mode-menu.README.md)
+first fails its exact-target assertion, then passes with the sparse-text fallback.
+The fallback keeps exact matching and menu coordinates; hardware and cleanup
+assertions remain intact. Both affected flows pass on both private backends (four flows / 66 commands),
+with no errors, physical writes or retained private state/preview. New exact-head
+hosted CI must pass before delivery. The earlier failed run is not reported as green.
+
 ## Desktop checkpoint verification (before review corrections)
 
 At the pre-review checkpoint, all-feature tests pass: **667 passed, 0 failed, 35 ignored**. Headless:
