@@ -221,6 +221,24 @@ mod tests {
         producer.write_all(&[0; 8]).unwrap();
         assert_eq!(pump.tick(&mut input, &mut output, &stop).unwrap().frames, 0);
         drop(consumer);
+        // Other parallel tests may be between fork and exec. CLOEXEC does not
+        // retire their inherited peer until exec, so establish actual closure.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let mut state = libc::pollfd {
+                fd: output.as_raw_fd(),
+                events: libc::POLLOUT,
+                revents: 0,
+            };
+            // SAFETY: this test owns the live output socket throughout the poll.
+            let rc = unsafe { libc::poll(&mut state, 1, 1) };
+            assert!(rc >= 0);
+            if state.revents & (libc::POLLHUP | libc::POLLERR) != 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "Output peer was not closed");
+            std::thread::yield_now();
+        }
         assert!(pump.tick(&mut input, &mut output, &stop).is_err());
     }
 }

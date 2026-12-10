@@ -8,11 +8,16 @@ Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the sys
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libudev-dev libpipewire-0.3-dev libclang-dev libgl-dev libwayland-dev \
+sudo apt-get install build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev libclang-dev libgl-dev libwayland-dev \
   libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --locked --all-features
 ```
+
+CMake and NASM build the pinned vendored libjpeg-turbo decoder with SIMD. Default
+builds link it statically; official CI sets `TURBOJPEG_SOURCE=vendor` and
+`TURBOJPEG_STATIC=1` explicitly. Installed packages require no additional JPEG
+runtime library. Camera decoding remains inside the isolated capture helper.
 
 In a desktop session, use a temporary private directory to keep development profiles and the service socket separate from your installed copy. Run both commands as your normal user. The second command stops the background service after you close the window.
 
@@ -26,9 +31,14 @@ The build produces `logilux` and the matching `logilux-audio` in the same output
 directory. Keep them together when installing or moving the build. Library
 embedders can pass an explicit helper path to `PlaybackJob::start_with_helper`, `VoiceJob::start_with_helper`
 and `Service::bind_with_audio_helper`; the desktop resolves its actual executable's
-sibling, without searching PATH.
+sibling, without searching PATH. Camera capture uses the internal helper in the
+app binary. Embedders use `Service::bind_with_helpers` to supply both the audio
+helper and matching Logilux app paths. `Service::bind_with_camera_backend` accepts
+an alternate Rust inventory/factory pair; inventory must be fresh on each Start,
+and the factory transfers an exclusively owned child with control/frame channels.
+Generated tests use this interface without adding production fixture flags.
 
-Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Reading camera controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
+Opening the GUI starts the service. Capturing microphone audio requires choosing an input and pressing **Start microphone**. Camera video requires **Start preview** on Image; merely reading controls does not capture video. Saving a profile and applying its settings to hardware are separate actions.
 
 ## Test a change
 
@@ -40,6 +50,51 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 cargo test --release --locked --test highpass --test native_limiter
 ```
+
+Camera packet and generated-image decoder checks run without opening hardware:
+
+```sh
+cargo test --locked --no-default-features --test camera_frame --test camera_decode --test camera_capture --test camera_helper --test camera_preview --test camera_preview_client
+cargo test --locked --no-default-features --lib camera::
+cargo test --locked --no-default-features --lib service::tests::preview_rpc
+```
+
+These are component/lifecycle checks, owned generated-child tests and a C ABI
+comparison against installed userspace Linux headers. The helper suite runs
+normally; its ignored `helper_child` entry is invoked only by its parent tests
+with private descriptors. Do not run that entry directly. Resource limits apply
+only inside those children, never the test runner. Physical capture and
+desktop preview acceptance remain separate. The session suite also owns its
+ignored producer entry and exercises actual abstract sockets/child reaping;
+the service test uses a private socket and an owned sleeping child while a
+separate ordinary backend request is demonstrably blocked. See the [capture core evidence](docs/research/2026-12-09-camera-capture-core-acceptance.md),
+[helper acceptance](docs/research/2026-12-09-camera-helper-acceptance.md) and
+[service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
+
+After building the release GUI, exercise preview with generated moving RGB on
+private displays (requires the native QA dependencies listed below, including
+Openbox and Weston). These commands open no physical camera and change no user
+audio routing or profiles:
+
+```sh
+cargo build --release --locked --all-features
+python3 tests/webcam_preview_acceptance.py --backend x11
+python3 tests/webcam_preview_acceptance.py --backend wayland
+```
+
+Each backend runs nine cases: core, compact-controls, recovery, late-reply,
+navigation-only and close-only late replies, no-profile, unread/empty-controls
+and visibility. `--cases core recovery` selects cases during development.
+Results, logs and synthetic images stay under `target/webcam-preview-ui-*`.
+Use `--out-root target/packaged-preview` to keep packaged-binary evidence separate.
+Core compares actual rendered generated-color regions and changing pixels at
+1280×800 and 940×640. Exact session/open/cleanup/Stop counts and zero unrelated
+writes are asserted. Compact-controls explicitly saves a synthetic Zoom edit,
+checking a full slider drag, moving pixels and visible Stop at minimum size.
+Visibility uses a private desktop shell and actual close
+and minimize input. The Python fixture is separate from the Rust service/helper
+lifecycle tests; neither substitutes for physical camera acceptance. See the
+[UI acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md).
 
 Native transport route/PCM components can be checked without an audio server:
 

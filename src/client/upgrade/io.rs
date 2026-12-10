@@ -12,6 +12,7 @@ use std::{
         },
     },
     path::Path,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +111,31 @@ pub fn remaining(deadline: Instant) -> Result<Duration> {
     }
 }
 pub fn connect(path: &Path, deadline: Instant) -> Result<(UnixStream, Peer)> {
+    connect_inner(path, deadline, None)
+}
+pub(crate) fn connect_cancellable(
+    path: &Path,
+    deadline: Instant,
+    cancel: &AtomicBool,
+) -> Result<(UnixStream, Peer)> {
+    connect_inner(path, deadline, Some(cancel))
+}
+fn connect_inner(
+    path: &Path,
+    deadline: Instant,
+    cancel: Option<&AtomicBool>,
+) -> Result<(UnixStream, Peer)> {
+    let check = || -> Result<()> {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "Camera preview cancelled",
+            )
+            .into());
+        }
+        Ok(())
+    };
+    check()?;
     let before = owned_socket(path)?;
     let bytes = path.as_os_str().as_bytes();
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
@@ -123,6 +149,7 @@ pub fn connect(path: &Path, deadline: Instant) -> Result<(UnixStream, Peer)> {
         *out = *byte as libc::c_char;
     }
     let stream = loop {
+        check()?;
         remaining(deadline)?;
         // SAFETY: socket returns a new owned fd or -1; the sockaddr has a valid
         // initialized AF_UNIX address and the exact bounded pathname length.
@@ -156,6 +183,7 @@ pub fn connect(path: &Path, deadline: Instant) -> Result<(UnixStream, Peer)> {
         }
         return Err(error.into());
     };
+    check()?;
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(remaining(deadline)?))?;
     stream.set_write_timeout(Some(remaining(deadline)?))?;

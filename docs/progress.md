@@ -1,3 +1,174 @@
+## Corrected preview candidate built and exercised
+
+The review-corrected d95a993 candidate builds on Ubuntu22.04 with a statically
+linked JPEG codec and the existing glibc2.35/2.34 app/helper baseline. All28
+optimized DSP and10 optimized headless character cases pass. The portable archive
+matches466 tracked source files and both frozen executables. Its actual AppImage
+passes all nine preview flows on both private native backends with18 completed
+results and zero physical writes. The full Ubuntu22.04/24.04, Fedora and Arch
+install/removal/setup matrix exits0, including both Ubuntu AppImage lifetimes
+and the container-only administrator path. PR16 is a draft while final CI and
+delivery gates remain open. See the [corrected candidate record](research/2026-12-10-camera-preview-corrected-delivery.md).
+
+## Compact preview remains visible during camera edits
+
+At 940×640, Image now keeps a compact video/action card above an independent
+control scroll pane. The profile save dock stays present before the first edit,
+so dragging does not shift the controls. The original native regression loses
+Stop after scrolling to Zoom; the corrected 32-command flow passes on private
+X11 and Wayland with moving pixels before and during the edit, a full Zoom drag
+saved in the synthetic profile, three opens/cleanups and minimum-size Retry.
+Updated screenshots contain only generated video and synthetic state. Full
+Rust tests pass 589 cases; headless remains 460 with unchanged backend source,
+each with33 intentionally ignored entries. Strict Clippy and packaging/installer
+contracts pass. All nine native preview flows pass on both backends with18
+completed results, removed private state and zero physical writes. Corrected
+package/CI/publication gates remain open; this does not establish physical support
+or 1.0 readiness.
+See the [correction evidence](research/2026-12-10-camera-preview-review-corrections.md).
+
+## Native preview negotiation and restoration corrected
+
+New scripted kernel-boundary regressions reproduce lost capture configuration,
+unsupported optional ioctl rejection and rejection after an unusable preferred
+mode. Cleanup now restores the pre-negotiation format and readable adjustable
+interval after buffer release, retaining restoration failures for retry. Mode
+selection has a 16-attempt ranked bound and preserves fatal driver errors.
+Extended color fields require both advertised capability and returned validity
+magic; otherwise base colorspace defaults apply. These are synthetic native-path
+checks, separate from physical driver acceptance. Compact preview interaction
+and final corrected-candidate validation remain open. See the
+[correction evidence](research/2026-12-10-camera-preview-review-corrections.md).
+
+## Preview navigation race corrected
+
+Preview subscription now waits until a UI navigation transaction has reconciled
+the selected view. The behavioral regression rejects a late Hello during that
+transaction; all nine client tests pass. Navigation-only and dirty-close-only
+generated-video flows pass on private X11 and Wayland displays with zero camera
+opens, without a preceding Stop click. Four Important preview review findings
+remain open, alongside corrected-candidate delivery and physical acceptance.
+See the [correction evidence](research/2026-12-10-camera-preview-review-corrections.md).
+
+## Explicit native webcam preview implemented
+
+The 0.10.0 development desktop now has Start/Stop/Retry preview on Image,
+independent of profiles and successful control reads. A dedicated cancellable
+client authenticates the RPC and frame peer, validates session identity, keeps
+only the latest complete RGB frame and updates an egui texture. Navigation,
+disconnect, close/minimize intent and reported hidden viewports retire it without
+saving drafts or changing microphone state. Wide controls scroll beside preview;
+the minimum-size layout keeps preview and header read/retry actions reachable.
+
+Seven Unix client tests and four App tests cover cancellation, late replies,
+latest-only delivery, failure/retry, startup/stall/Stop bounds, missing cleanup
+acknowledgment, selection and ordinary editor state. Six generated native flows
+pass on each of X11 and Weston/Pixman, including changing pixels at both sizes,
+unread/empty controls, no profile, Stop before the first frame, disconnect and
+actual close/minimize. Full Rust572/headless444, strict Clippy and formatting
+pass. CI retains explicit preview acceptance and failure artifacts. Current
+synthetic screenshots, workflows and evidence are updated in the same change.
+The existing read/BRIO/save/character/microphone flows and both 221-command page
+matrices pass on X11 and Wayland; staged-source packaging and installer contracts pass.
+Physical capture and final delivery remain open; this is not full vendor parity
+or 1.0 readiness. See [desktop acceptance](research/2026-12-10-camera-preview-ui-acceptance.md).
+
+The Ubuntu22.04-compatible local candidate also passes all twelve packaged
+AppImage preview flows and a new retained-descriptor Stop-before-Hello lifetime
+check. All 28 optimized DSP cases pass; app/audio-helper ELF requirements remain
+glibc2.35/2.34. Authored 0.10.0 release notes are prepared. The four-distribution
+installation/setup/removal matrix and ten optimized headless character cases pass.
+The fresh review now holds the candidate for fixes to late-start navigation,
+helper parent-death startup, truncated JPEG rejection, format restoration,
+mode negotiation, extended color metadata and compact preview/control interaction.
+JPEG scan/first-frame and pre-exec owner-death regressions now pass with their
+component corrections. Five other product findings remain to fix. Corrected
+candidate checks, exact-head CI and published-byte acceptance remain open;
+see the [local delivery checkpoint](research/2026-12-10-camera-preview-delivery-acceptance.md).
+
+## Camera preview leases and service ownership implemented
+
+Development source is now 0.10.0/IPC10 with schema5 unchanged. Start resolves fresh
+camera inventory and returns a bounded authenticated Unix lease; a matching
+subscriber is required before helper creation. Reserved previews prevent idle
+replacement. Dedicated workers own cancellation, complete-frame forwarding,
+graceful cleanup, forced termination and confirmed reaping independently of the
+ordinary service queue. Pending owners retain their camera and service lock.
+
+Twelve owned child/socket tests pass, including the actual Service process
+crash with generated pixels and subreaper-confirmed helper death. Real service
+RPC tests confirm Stop while a separate ordinary backend is demonstrably blocked,
+fresh inventory and reserved-work shutdown protection. The startup-cancellation
+handoff first reproduced Error instead of Stopped and is corrected. These are
+synthetic/Linux process boundaries; no camera was opened. Desktop preview and
+physical driver acceptance remain unfinished. The native factory pins its app
+executable; a path-replacement regression first executed the replacement, then
+passed after FD-based execution preserved the selected build across upgrades.
+Final full 561/headless 437, strict Clippy/fmt, four packaging contracts and
+three installer checks pass. The crash proof now isolates the signal path with
+an owned paused producer; its earlier unreproduced status failure and diagnostic
+boundaries are recorded in the acceptance note.
+[Service acceptance](research/2026-12-09-camera-preview-service-acceptance.md).
+
+## Camera capture helper verified in owned generated processes
+
+The internal Rust child now enforces Hello before opening, bounded packet IO,
+startup/live deadlines and independent Stop/EOF cancellation. It caps address
+space, preserves tighter limits, disables core dumps and dies when its parent or
+creator thread exits. Fourteen generated-child tests pass, including the actual
+binary's stdin/stdout dispatch without HOME. Stop during partial initialization
+first reproduced an Error and now confirms Stopped after successful cleanup;
+cleanup failures remain errors. Interrupted frame bodies receive no appended
+terminal packet.
+
+Full 545/headless 421, strict Clippy and formatting pass. No camera was opened.
+Task1's native backend/helper is complete; service leases, forced termination
+and reaping of blocked driver calls, and desktop preview remain unfinished.
+[Helper acceptance](research/2026-12-09-camera-helper-acceptance.md).
+
+## Video-node reuse now fails before capture
+
+A synthetic reassignment during probing kept the selected camera present through
+its metadata node. The original resolver incorrectly accepted the reassigned
+video node. Selection now rechecks that node's USB parent, and native opening
+also compares the pinned file's filesystem device/inode/device number with the
+current node. The replacement-object fixture and reassignment regression pass;
+full 531/headless 407, strict Clippy and formatting pass. No camera was opened.
+[Corrective evidence](research/2026-12-09-camera-capture-core-acceptance.md#corrective-node-reuse-check).
+The isolated helper/resource limits, service leases and GUI remain unfinished.
+
+## Native V4L2 capture core and cleanup verified at scripted boundaries
+
+The capture engine and MMAP adapter are implemented with a pinned opened FD,
+validated negotiated formats, bounded mappings and dequeued-only reads. Eight
+scripted lifecycle cases pass; cancellation during decode and cleanup without
+buffer ownership first reproduced errors and are corrected. Cleanup retains
+failed resources for retry and stops queues even after failed startup. C header
+checks match Rust layouts and fourteen ioctl values. No camera was opened.
+
+Full 529/headless 405 and strict Clippy/fmt pass. The first full run exposed a
+parallel-process socket-closure assumption in a playback fixture. Controlled
+fork/exec evidence confirms the peer can survive until exec; the fixture now
+waits for kernel-observed closure before the same transfer assertion. No product
+audio change or test retry/serialization was added.
+[Capture core acceptance](research/2026-12-09-camera-capture-core-acceptance.md).
+The isolated helper/resource limits, service leases and GUI preview remain open.
+
+## Webcam decoder verified with generated JPEG and YUYV frames
+
+Seven decoder cases pass after RED: BT.601/709 full/limited color goldens,
+padding, malformed input/layouts, RGB/grayscale JPEGs, negotiated dimensions,
+bounds and aspect-preserving downscaling. A one-row oversized stride initially
+passed and is now rejected. Deliberately disabling horizontal blending fails
+the alternating-pixel resampling test; exact restoration passes. Full 515 and
+headless 391 tests, strict Clippy/fmt and 28 optimized DSP cases pass.
+
+The pinned image JPEG feature is active; regenerated dependency notices remain
+unchanged. Its allocation setting is not a strict memory cap, so own buffers
+are checked and the planned capture-helper process limit remains required.
+Native MMAP/helper, service leases and GUI preview are still unfinished. No
+physical camera was opened. [Decoder acceptance](research/2026-12-09-camera-decode-acceptance.md).
+
 ## Published 0.9.0 verified; full 1.0 work continues
 
 PR #14 merged at c66f200 after corrected Rust/package CI. The stable release
@@ -31,6 +202,20 @@ audio targets after compilation. All27 guarded helper/application cases pass on 
 live-window wiring reproduces the failure before exact restoration. Corrected
 binaries still require package rebuild acceptance; the prior local candidate is not
 promotable. [Evidence](research/2026-12-09-native-voice-source-integration-acceptance.md#corrective-live-buffer-boundary-check-before-merge).
+
+## Webcam preview resumed: bounded packet contract verified
+
+The preserved preview branch is rebased onto the frozen 0.9.0 source. Five
+packet-contract tests first fail with the missing module, then pass after
+restoring the codec and declaration. Header/session/direction, RGB dimensions,
+sequence, truncation and bounded error validation precede payload admission.
+Full 508/headless 384, strict Clippy and formatting pass. No camera was opened.
+[Packet acceptance](research/2026-12-09-camera-frame-contract.md).
+
+The preview target is now 0.10.0/IPC10, with the version/service change deferred
+together until its contract is implemented. Decode, native MMAP/helper, service
+leases and desktop preview remain unfinished; the full task stays in progress.
+The old source and unrelated documentation changes remain preserved in the stash.
 
 ## Whole-branch review completed; stale status statements corrected
 

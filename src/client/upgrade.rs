@@ -45,7 +45,7 @@ impl Inspection {
                 (false, format!("A newer Logilux service ({}) is running. Reopen the newer installed app; this window cannot downgrade it.",info.build_version)),
             Kind::Modern(info) if compare_version(&info.build_version,BUILD_VERSION).is_none() =>
                 (false,"The service build is unknown. Reopen the installed app; this window cannot safely replace it.".into()),
-            Kind::Modern(info) => (true, if !info.idle() { "The older service is processing microphone audio, playback EQ or a macro. Restart service to stop that work and finish upgrading." } else { "The older service is idle and needs upgrading." }.into()),
+            Kind::Modern(info) => (true, if !info.idle() { "The older service has microphone audio, playback EQ, a macro or a camera preview reserved. Restart service to stop that work and finish upgrading." } else { "The older service is idle and needs upgrading." }.into()),
             Kind::Legacy {activity,..} => (true,format!("The older service has {activity}. Restart service to stop any microphone or macro work and finish upgrading.")),
         };
         UpgradeNotice {
@@ -601,6 +601,7 @@ mod tests {
                         voice_active: false,
                         macro_active: false,
                         playback_active: false,
+                        preview_active: false,
                     })),
                 };
                 stream

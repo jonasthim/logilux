@@ -12,6 +12,8 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      TURBOJPEG_SOURCE: vendor
+      TURBOJPEG_STATIC: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -19,7 +21,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev libpipewire-0.3-dev libclang-dev \
+          sudo apt-get install -y --no-install-recommends build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev libclang-dev \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-0 libx11-xcb1 \
             python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri \
@@ -131,12 +133,19 @@ jobs:
           python3 tests/brio_camera_ui.py
           LOGILUX_UI_OUT="$PWD/target/brio-camera-ui" python3 tests/native_ui.py < target/brio-camera-ui/commands.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/brio-camera-wayland-ui" python3 tests/native_ui.py < target/brio-camera-ui/commands.jsonl
+      - name: Exercise generated webcam preview and owned cleanup on both desktops
+        run: |
+          python3 tests/webcam_preview_acceptance.py --backend x11
+          python3 tests/webcam_preview_acceptance.py --backend wayland
       - name: Retain native GUI diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: native-profile-switch-diagnostics
           path: |
+            target/webcam-preview-ui-*/*.png
+            target/webcam-preview-ui-*/*.log
+            target/webcam-preview-ui-*/*.json
             target/device-access-status-*/*.png
             target/device-access-status-*/*.log
             target/device-access-status-*/*result.json

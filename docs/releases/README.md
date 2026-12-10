@@ -56,7 +56,9 @@ recipe artifact for review and local `makepkg -si` installation.
 ## Local verification
 
 Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils, `rsvg-convert`, `file`, a C
-compiler and the Rust build prerequisites are needed. Package installation checks
+compiler, CMake, NASM and the Rust build prerequisites are needed. Official builds
+set `TURBOJPEG_SOURCE=vendor` and `TURBOJPEG_STATIC=1`; the pinned codec is built
+into the executable, without a new shared JPEG runtime dependency. Package installation checks
 require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 
 ```sh
@@ -80,6 +82,31 @@ executables. The app resolves the installed sibling directly, and playback
 requires its package-version/protocol acknowledgement before reporting Running.
 User installation also copies/removes both and rejects a missing helper before
 replacing an existing app.
+
+Camera preview uses an internal mode of `logilux`, rather than a third packaged
+executable. The native factory pins the running app before an upgrade can replace
+its old path. Its service-owned child must execute that same installed/extracted
+app after the desktop client exits. Preview delivery must verify this lifetime
+alongside the audio sibling, using a private Stop-before-Hello exchange that
+opens no camera, plus generated preview UI flows. Run
+`python3 tests/webcam_preview_acceptance.py --backend x11` and the corresponding
+`--backend wayland` against the matching build. `LOGILUX_UI_BINARY` selects the
+candidate AppImage; use `APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
+Use `--out-root target/packaged-preview` to retain separate source/package results.
+Keep fixture build/IPC defaults matched to the candidate source. The flows verify
+all nine cases, including actual moving pixels while dragging/saving a lower
+synthetic camera control at minimum size with Stop still visible. Start/Stop,
+retry, navigation/close-only late cancellation and owned
+cleanup without opening hardware. Physical camera acceptance is
+recorded separately.
+
+The AppImage lifetime check inspects the actual daemon's retained app descriptor
+after the initial client exits, then executes that pinned file with a valid
+Stop-before-Hello exchange. It requires the exact Stopped packet and zero exit
+status, without opening a camera. Together with the audio sibling check, this
+guards the daemon's private extraction lifetime, rather than only testing that
+the initial AppImage launches. Run it as an ordinary user under a retained
+container shell: PID1 cannot act as the helper owner in this parent-death proof.
 
 The native helper uses the system PipeWire client library and its matching SPA
 plugins. Native runtime dependencies include the distribution's PipeWire library;

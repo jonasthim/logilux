@@ -82,33 +82,84 @@ impl App {
     pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Image");
+            let read_action = if self.readings.cameras.contains_key(&d.id) {
+                "Refresh controls"
+            } else {
+                "Retry camera read"
+            };
             if ui
-                .add_enabled(self.pending == 0, egui::Button::new("Refresh controls"))
+                .add_enabled(self.pending == 0, egui::Button::new(read_action))
                 .clicked()
             {
                 self.read_device(d);
             }
         });
-        widgets::badge(
-            ui,
-            presentation::feature_support(
-                d,
-                presentation::Feature::Image,
-                &self.readings,
-                &self.editor.snapshot,
-            ),
-        );
+        if ui.available_width() < 850.
+            && let Some(controls) = self.readings.cameras.get(&d.id)
+        {
+            ui.label(
+                RichText::new(format!("{} controls read", controls.len()))
+                    .small()
+                    .color(MUTED),
+            );
+        }
+        let eligible = self.camera_preview_device(ui.ctx()).as_deref() == Some(&d.id);
+        ui.add_space(12.);
+        if ui.available_width() >= 850. {
+            let controls_height = ui.available_height();
+            ui.columns(2, |columns| {
+                self.preview.show(&mut columns[0], d, eligible, false);
+                egui::ScrollArea::vertical()
+                    .id_salt(("camera-controls", &d.id))
+                    .max_height(controls_height)
+                    .auto_shrink([false, false])
+                    .show(&mut columns[1], |ui| self.camera_hardware_controls(ui, d));
+            });
+        } else {
+            self.preview.show(ui, d, eligible, true);
+            ui.add_space(12.);
+            egui::ScrollArea::vertical()
+                .id_salt(("camera-controls", &d.id))
+                .max_height(ui.available_height().max(1.))
+                .auto_shrink([false, false])
+                .show(ui, |ui| self.camera_hardware_controls(ui, d));
+        }
+    }
+    fn camera_hardware_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
+        ui.horizontal(|ui| {
+            widgets::badge(
+                ui,
+                presentation::feature_support(
+                    d,
+                    presentation::Feature::Image,
+                    &self.readings,
+                    &self.editor.snapshot,
+                ),
+            );
+        });
         let Some(controls) = self.readings.cameras.get(&d.id).cloned() else {
             ui.add_space(24.);
-            card().show(ui,|ui|{
-ui.set_min_height(200.);
-ui.label(title(if self.readings.status(&d.id).is_some_and(|s|s.starts_with("Reading")){"Reading camera controls…"}else{"Camera controls unavailable"},18.));
-ui.label("Logilux reads the camera's controls automatically. Refresh controls to retry. Reading does not capture video.");
-if widgets::action(ui,self.pending==0,"Retry camera read").clicked(){
-self.read_device(d);
-}
-}
-);
+            card().show(ui, |ui| {
+                ui.set_min_height(90.);
+                ui.label(title(
+                    if self
+                        .readings
+                        .status(&d.id)
+                        .is_some_and(|s| s.starts_with("Reading"))
+                    {
+                        "Reading camera controls…"
+                    } else {
+                        "Camera controls unavailable"
+                    },
+                    18.,
+                ));
+                ui.label(
+                    "Controls are read automatically. Use Retry camera read above to try again.",
+                );
+                if widgets::action(ui, self.pending == 0, "Retry camera read").clicked() {
+                    self.read_device(d);
+                }
+            });
             return;
         };
         ui.label(
@@ -188,18 +239,6 @@ self.read_device(d);
             }
         }
         ui.label(RichText::new("Automatic controls unlock after you turn the automatic mode off, save, apply and read again. Reading never captures video.").small().color(MUTED));
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Preview · HDR · stabilization");
-            widgets::badge(
-                ui,
-                presentation::feature_support(
-                    d,
-                    presentation::Feature::Preview,
-                    &self.readings,
-                    &self.editor.snapshot,
-                ),
-            );
-        });
         if changed {
             self.editor.draft = Some(profile);
             self.editor.dirty = true;

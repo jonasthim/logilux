@@ -8,6 +8,7 @@ impl App {
         rx: Receiver<worker::Event>,
     ) -> Self {
         let preferences = presentation::Preferences::load(&state).unwrap_or_default();
+        let preview = camera_preview::State::new(&state);
         Self {
             editor: EditorState::default(),
             page: Page::Devices,
@@ -35,6 +36,7 @@ impl App {
             audio_selection: String::new(),
             audio_volume: 0,
             playback_ui: Default::default(),
+            preview,
             headphone_mode: Default::default(),
             microphone_selection: String::new(),
             presets_voice: true,
@@ -197,7 +199,12 @@ impl App {
             }
         }
     }
+    pub(super) fn request_minimize(&mut self, ctx: &egui::Context) {
+        self.preview.stop();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+    }
     pub(super) fn request_close(&mut self, ctx: &egui::Context) {
+        self.preview.stop();
         if self.profile_switch.is_some() {
             return;
         }
@@ -294,8 +301,7 @@ impl App {
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 3.;
                         if small_icon(ui, Icon::Minimize, "Minimize window").clicked() {
-                            ui.ctx()
-                                .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                            self.request_minimize(ui.ctx());
                         }
                         if small_icon(ui, Icon::Maximize, "Maximize or restore window").clicked() {
                             let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
@@ -651,6 +657,10 @@ impl App {
             return self.editor.dirty || self.microphone_restart_needed();
         }
         if self.playback_page() {
+            return true;
+        }
+        // Keep camera controls stationary when a drag first makes the draft dirty.
+        if self.tab == DeviceTab::Image {
             return true;
         }
         if self.tab == DeviceTab::Assignments {

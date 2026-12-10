@@ -147,7 +147,7 @@ described below.
 
 Before showing gear or profile creation, an unavailable or mismatched service
 shows a connecting/upgrade state. Older idle services upgrade automatically.
-Microphone processing, playback EQ, macros or unknown work require an explicit
+Microphone processing, playback EQ, macros, reserved camera previews or unknown work require an explicit
 Restart action explaining that it stops processing; the action targets the peer inspected by this window. Newer services
 are preserved. Device-read failures from a reachable service do not mark it
 unavailable, and version recovery never replays a failed settings write.
@@ -156,9 +156,47 @@ unavailable, and version recovery never replays a failed settings write.
 
 ![Synthetic matching service after Restart](images/v0.9.0/service-upgrade-complete.png)
 
-These images use private fake inventory, not user devices or profiles. The current
-IPC9 fixture starts as a published0.8.4/IPC8 peer and verifies the explicit
-restart on private X11 and Weston Wayland.
+These images record the 0.9.0 flow with private fake inventory, not user devices
+or profiles. The current fixture follows the source IPC version (10 in 0.10.0)
+and starts as a published0.8.4/IPC8 peer; newer-only activity fields are omitted
+for that older peer. Native X11/Wayland verification is rerun for final preview
+integration. The current camera controller is described below.
+
+## Camera preview (0.10.0 development)
+
+Image places a preview card beside independently scrollable camera controls on
+wide windows. At 940×640, a compact card pairs preview identity/actions with a
+128px letterboxed stage above an independent control scroll pane. Start/Stop,
+video and the header's Retry camera read stay visible while scrolling to lower
+camera controls. With a profile selected, Image keeps the save dock present so
+the first edit does not shift a slider during a drag.
+The card appears even without a profile, successful control read or any returned
+controls. Ordinary settings operations do not queue preview Start/Stop.
+
+Start begins one owned session. Starting and Live expose Stop; Stopping disables
+another Start until the worker has joined. Off/Error exposes Start/Retry. Each
+new attempt uses a new UUID and generation. Only a complete validated latest RGB
+frame reaches an egui texture; errors, Stop and navigation clear it. Subscription
+waits until a route/snapshot change and its preview reconciliation finish, so a
+delayed response cannot start capture midway through navigation. Device name
+and Off/Starting/Live/Stopping/Unavailable identify what is being shown. HDR and
+stabilization keep a separate Not built badge.
+
+The selected camera must actually remain in the snapshot; the disconnected
+device display fallback cannot retain capture. Leaving Image, disconnect, close
+intent and the custom minimize button stop preview without saving/discarding a
+draft or changing microphone state. Logic also reconciles reported viewport
+visibility while hidden. External compositor visibility reporting varies; this
+does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
+close dialog keeps the draft and leaves preview Off until explicitly started.
+
+![Synthetic moving preview at wide size](images/v0.10.0/camera-preview-wide.png)
+
+![Synthetic preview while editing a lower control at minimum size](images/v0.10.0/camera-preview-940.png)
+
+These images contain generated video and synthetic devices/profiles. They are
+not camera captures. [UI acceptance](research/2026-12-10-camera-preview-ui-acceptance.md)
+records native input, changing pixels, recovery and cleanup boundaries.
 
 ## Headphones (0.9 candidate)
 

@@ -9,6 +9,7 @@ from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
 from native_text import find_text
 from native_session import NativeSession
+from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
 ctypes.CDLL("libXtst.so.6");ctypes.CDLL("libX11.so.6")
@@ -17,6 +18,9 @@ root=Path(__file__).resolve().parents[1]
 import re
 build_version=re.search(r'^version = "([0-9.]+)"', (root/'Cargo.toml').read_text(), re.M)[1]
 protocol_version=int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (root/'src/protocol.rs').read_text(), re.M)[1])
+# Explicit reference overrides belong only to this private QA server.
+build_version=os.environ.get('LOGILUX_UI_FIXTURE_VERSION',build_version)
+protocol_version=int(os.environ.get('LOGILUX_UI_FIXTURE_IPC',protocol_version))
 qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False}],'macro_status':None}
@@ -39,6 +43,9 @@ if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],sel
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
+preview=PreviewFixture(stop,errors)
+if os.environ.get("QA_MODE")=="preview_unread":fail_ops.update(["AutomaticReadDevice","CameraControls"])
+if os.environ.get("QA_MODE")=="preview_no_profile":snapshot.update(profiles=[],selected=None)
 expected_imports=[]
 request_details=[]
 if os.environ.get('QA_MODE')=='automatic':
@@ -60,12 +67,16 @@ def serve():
      message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':message}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
-    elif op=='ServiceInfo':result={'ServiceInfo':{'build_version':service_build,'protocol_version':(8 if service_build=='0.8.4' else protocol_version),'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False,'playback_active':snapshot.get('playback',{}).get('phase','') in ('Running','Stopping')}}
+    elif op=='ServiceInfo':
+     info={'build_version':service_build,'protocol_version':(8 if service_build=='0.8.4' else protocol_version),'voice_active':snapshot['voice']['phase'] not in ('','Stopped'),'macro_active':False}
+     if service_build!='0.8.4':info.update(playback_active=snapshot.get('playback',{}).get('phase','') in ('Running','Stopping'),preview_active=preview.snapshot()['active']>0)
+     result={'ServiceInfo':info}
     elif op=='Shutdown' and os.environ.get('QA_MODE')=='service_upgrade':
      # Simulate another matching session winning the post-shutdown launch race.
      # Keep the entire fixture synthetic; the spawned candidate sees this valid
      # current peer and never binds or inventories physical devices.
      service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
+    elif op=='StartCameraPreview':result={'CameraPreviewSession':preview.start(req['request']['data'],snapshot['devices'])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='AutomaticReadDevice':
      target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
@@ -106,6 +117,9 @@ def serve():
     elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+   except (BrokenPipeError,ConnectionResetError) as e:
+    if op=='StartCameraPreview':preview.increment('cancelled_replies')
+    else:errors.append(str(e))
    except Exception as e:errors.append(str(e))
 session=app=log=None;completed=False
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
@@ -114,15 +128,17 @@ def cleanup():
  if app is not None:NativeSession.stop_process(app)
  stop.set()
  if thread is not None and thread.ident is not None:thread.join(timeout=2)
+ preview.close()
  if listener is not None:listener.close()
  if session is not None:session.close()
  if log is not None:log.close()
  shutil.rmtree(state)
- (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed},indent=2))
+ (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed and not errors,'preview':preview.snapshot()},indent=2))
+ if completed:assert not errors,errors
 try:
  listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
  thread=threading.Thread(target=serve,daemon=True);thread.start()
- session=NativeSession(qa,state,backend);session.start();env=session.app_env
+ session=NativeSession(qa,state,backend,desktop=os.environ.get("LOGILUX_UI_DESKTOP")=="1");session.start();env=session.app_env
  log=(qa/'ui-fixture.log').open('w')
  app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log,start_new_session=True)
  from Xlib import display as xd,X,XK
@@ -143,6 +159,9 @@ try:
    xtest.fake_input(xc,X.KeyPress,code);xtest.fake_input(xc,X.KeyRelease,code)
    if shift:xtest.fake_input(xc,X.KeyRelease,xc.keysym_to_keycode(XK.string_to_keysym('Shift_L')))
   xc.sync()
+ def motion(x,y):
+  origin=xc.screen().root.translate_coords(w,0,0)
+  xtst.XTestFakeMotionEvent(display,0,origin.x+int(x),origin.y+int(y),0)
  def read_text(path,region=None):
   # Tesseract 4 misreads light text on dark pills; normalize contrast and scale.
   normalized=qa/'ocr-input.png'
@@ -152,6 +171,22 @@ try:
    crop=['-crop',f'{width}x{height}+{x}+{y}','+repage']
   subprocess.run([shutil.which('magick') or 'convert',str(path),*crop,'-colorspace','Gray','-negate','-resize','200%',str(normalized)],check=True)
   return subprocess.check_output(['tesseract',str(normalized),'stdout',*(['--psm','7'] if region is not None else [])],stderr=subprocess.DEVNULL,text=True).casefold()
+ def accent_regions(path,logo=False):
+  # Whole-page OCR merges dark text into lime button borders. Locate the actual
+  # painted buttons, then read the same pixels as individual lines; never invent
+  # text or click a coordinate without an exact OCR match.
+  result=subprocess.check_output([shutil.which('magick') or 'convert',str(path),'-alpha','off','-fuzz','2%','-fill','white','-opaque','#D2F65A','-fill','black','+opaque','white','-threshold','99%','-depth','8','-define','connected-components:verbose=true','-connected-components','8','null:'],text=True)
+  regions=[]
+  for line in result.splitlines():
+   match=re.match(r'\s*\d+:\s+(\d+)x(\d+)\+(\d+)\+(\d+) ',line)
+   if match and any(color in line for color in ('srgb(255,255,255)','gray(255)','gray(100%)')):
+    width,height,x,y=map(int,match.groups())
+    if ((19<=width<=24 and 19<=height<=24) if logo else (width>=60 and 18<=height<=64)):
+     regions.append([max(0,x-4),max(0,y-4),width+8,height+8])
+     # Rounded borders can make PSM7 discard the whole line (Retry preview).
+     # Read the actual interior too, retaining exact text and coordinate offsets.
+     if not logo and height>=26:regions.append([x+4,y+4,width-8,height-8])
+  return regions
  def clipboard_text():
   if backend=='wayland':return session.clipboard_text()
   import select
@@ -175,20 +210,32 @@ try:
   if backend=='wayland':
    xtst.XTestFakeMotionEvent(display,0,2,2,0);x11.XFlush(display);time.sleep(.1)
   subprocess.run(['import','-display',session.display,'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
+ def find_app_window(parent):
+  for window in parent.query_tree().children:
+   try:
+    if window.get_wm_name()=='Logilux':return window
+    found=find_app_window(window)
+    if found:return found
+   except Exception:continue
+  return None
  session.wait_client(app,qa/'ui-fixture.log')
  deadline=time.monotonic()+15;w=None
  while time.monotonic()<deadline:
   assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
   visible=[window for window in xc.screen().root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
   if backend=='wayland':w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
-  else:w=next((window for window in visible if window.get_wm_name()=='Logilux'),None)
-  if w is not None:break
-  time.sleep(.1)
+  else:w=find_app_window(xc.screen().root)
+  if w is not None and w.get_attributes().map_state==X.IsViewable:break
+  w=None;time.sleep(.1)
  assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
- w.configure(x=0,y=0,width=1280,height=800);w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
+ # In desktop Wayland mode this X window is the compositor, not the client.
+ # Keep its 1600x1000 output so a normally positioned 1280x800 app fits inside it.
+ if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
+ w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
+ last_text_target=None
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   if action=='quit':break
@@ -200,6 +247,43 @@ try:
    imported['devices']['qa-headset']['voice']['character']=command['character']
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
+  if action=='preview_fixture':
+   assert command['mode'] in ('normal','error','delay','stall');preview.mode=command['mode'];continue
+  if action=='assert_preview':
+   until=time.monotonic()+command.get('timeout',5)
+   while True:
+    stats=preview.snapshot()
+    valid=all(stats[k]==v for k,v in command.get('counts',{}).items()) and all(stats[k]>=v for k,v in command.get('minimum',{}).items())
+    if valid:break
+    assert time.monotonic()<until,(command,stats);time.sleep(.02)
+   continue
+  if action=='wait':time.sleep(command['seconds']);continue
+  if action=='chrome':
+   assert command['button'] in ('minimize','close')
+   capture('chrome-target.png')
+   if backend=='wayland':
+    geometries=re.findall(r'xdg_surface[#@]\d+\.set_window_geometry\(-?\d+,\s*-?\d+,\s*(\d+),\s*(\d+)\)',(qa/'ui-fixture.log').read_text());assert geometries
+    width,height=map(int,geometries[-1]);logos=accent_regions(qa/'chrome-target.png',logo=True);assert len(logos)==1,logos
+    left,top=logos[0][0]+4-13,logos[0][1]+4-14
+   else:left=top=0;width=w.get_geometry().width
+   motion(left+width-(102 if command['button']=='minimize' else 32),top+24)
+   xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display);time.sleep(.4);continue
+  if action=='assert_hidden':
+   if backend=='x11':assert w.get_attributes().map_state!=X.IsViewable,'Owned app did not minimize'
+   else:
+    assert '.set_minimized(' in (qa/'ui-fixture.log').read_text(),'No native Wayland minimize request'
+    capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
+   continue
+  if action=='assert_preview_pixels':
+   for name in command['paths']:
+    result=subprocess.check_output([shutil.which('magick') or 'convert',str(qa/name),'-depth','8','-format','%c','histogram:info:-'],text=True)
+    blue=sum(int(m[1]) for m in re.finditer(r'(?m)^\s*(\d+):.*#3178A5\b',result,re.I))
+    assert blue>1000,('Missing generated preview pixels',name,blue)
+   compare=[shutil.which('magick'),'compare'] if shutil.which('magick') else [shutil.which('compare')]
+   result=subprocess.run([*compare,'-metric','AE',str(qa/command['paths'][0]),str(qa/command['paths'][1]),'null:'],capture_output=True,text=True)
+   assert result.returncode in (0,1),result.stderr
+   assert float(result.stderr.strip().split()[0])>1000,('Preview did not change',result.stderr)
+   continue
   if action=='assert_auto_reads':
    automatic=[r['data']['device_id'] for r in request_details if r['op']=='AutomaticReadDevice']
    for device_id,count in command.get('counts',{}).items():assert automatic.count(device_id)==count,(device_id,count,automatic)
@@ -252,21 +336,31 @@ try:
   if action in ['assert_text','assert_capture_text']:
    if action=='assert_text':capture('assertion.png')
    actual=' '.join(read_text(qa/command.get('path','assertion.png'),command.get('region')).split())
+   if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
+    sparse=subprocess.check_output(['tesseract',str(qa/command.get('path','assertion.png')),'stdout','--psm','11'],stderr=subprocess.DEVNULL,text=True)
+    actual+=' '+' '.join(sparse.casefold().split())
+   if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
+    actual+=' '+' '.join(read_text(qa/command.get('path','assertion.png'),region) for region in accent_regions(qa/command.get('path','assertion.png')))
    for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
    for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
    continue
   if action=='click':
-   xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   motion(command['x'],command['y']);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+  elif action=='click_last_text_target':
+   # Reuse an actually OCR-located button without another slow OCR roundtrip.
+   # The caller proves the action by its resulting state and exact RPC counts.
+   assert last_text_target is not None,'No previously observed text target'
+   motion(*last_text_target);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='move':
-   xtst.XTestFakeMotionEvent(display,0,int(command['x']),int(command['y']),0);x11.XFlush(display)
+   motion(command['x'],command['y']);x11.XFlush(display)
   elif action=='drag':
    x,y=map(int,command['from']);end_x,end_y=map(int,command['to'])
    steps=int(command.get('steps',12));assert 1<=steps<=100
-   xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display);time.sleep(.1)
+   motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display);time.sleep(.1)
    for step in range(1,steps+1):
-    xtst.XTestFakeMotionEvent(display,0,round(x+(end_x-x)*step/steps),round(y+(end_y-y)*step/steps),0);x11.XFlush(display);time.sleep(.025)
+    motion(round(x+(end_x-x)*step/steps),round(y+(end_y-y)*step/steps));x11.XFlush(display);time.sleep(.025)
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
-  elif action=='click_text':
+  elif action in ('click_text','drag_from_text'):
    capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
    crop=[];offset_x=offset_y=0
    if command.get('region') is not None:
@@ -275,16 +369,31 @@ try:
    subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),*crop,'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
    tsv=subprocess.check_output(['tesseract',str(image_path),'stdout',*(['--psm','7'] if crop else []),'-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
    rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
-   if not found and not crop:
+   if command.get('accent'):found=None
+   if not found and not crop and not command.get('accent'):
     # Inversion helps dark controls but can merge light text with its border
     # (Import -> —|mport). Retain exact matching on the original rendering too.
     scale=1
     tsv=subprocess.check_output(['tesseract',str(qa/'click-target.png'),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
     rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
+   if not found and not crop:
+    for region in accent_regions(qa/'click-target.png'):
+     candidate_x,candidate_y,width,height=region
+     subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-crop',f'{width}x{height}+{candidate_x}+{candidate_y}','+repage','-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
+     tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','--psm','7','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+     rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
+     if found:scale=2;offset_x=candidate_x;offset_y=candidate_y;break
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
-   xtst.XTestFakeMotionEvent(display,0,x,y,0);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   dx,dy=command.get('offset',[0,0]);x+=int(dx);y+=int(dy)
+   last_text_target=(x,y)
+   motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
+   if action=='drag_from_text':
+    dx,dy=command['drag_by'];time.sleep(.1)
+    for step in range(1,13):
+     motion(x+round(dx*step/12),y+round(dy*step/12));x11.XFlush(display);time.sleep(.025)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])
   elif action=='scroll':
@@ -306,6 +415,10 @@ try:
    snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)
   elif action=='profile_add':
    added=copy.deepcopy(snapshot['profiles'][0]);added['id']=str(uuid.uuid4());added['name']=command['name'];snapshot['profiles'].append(added);time.sleep(2.5)
+  elif action=='assert_camera_value':
+   value=snapshot['profiles'][0]['devices']['qa-camera']['camera'][command['id']]
+   assert value>=command['minimum'],('Camera preference did not change',value)
+   if 'maximum' in command:assert value<=command['maximum'],('Camera preference exceeded expected drag',value)
   elif action=='assert_profiles':
    assert sorted(p['name'] for p in snapshot['profiles'])==sorted(command['names']),snapshot['profiles']
   elif action=='profile_name':

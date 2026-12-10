@@ -160,3 +160,23 @@ fn playback_activity_in_bootstrap_inspection_prevents_idle_classification() {
         "a playback-only service must not be eligible for automatic idle replacement"
     );
 }
+
+#[test]
+fn preview_activity_is_not_idle_and_ipc_nine_cannot_accept_new_requests() {
+    let info:ServiceInfo=serde_json::from_value(serde_json::json!({"build_version":BUILD_VERSION,"protocol_version":VERSION,"voice_active":false,"macro_active":false,"playback_active":false,"preview_active":true})).unwrap();
+    assert!(!info.idle());
+    let (t, worker) = fake_server(|wire| WireResponse {
+        service_version: Some("0.9.0".into()),
+        version: 9,
+        id: wire.id,
+        result: Ok(Response::Snapshot(Box::default())),
+    });
+    assert!(matches!(
+        Client::new(t.path()).request(Request::StartCameraPreview {
+            device_id: "generated-camera".into(),
+            session_id: uuid::Uuid::new_v4()
+        }),
+        Err(logilux::error::Error::ServiceBuild { .. })
+    ));
+    worker.join().unwrap();
+}

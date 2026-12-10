@@ -17,7 +17,7 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Stereo playback EQ in Headphones, with draggable bands, original presets, explicit output selection and saved-revision Start/Update/Stop controls.
-- StreamCam image controls using the actual V4L2 ranges and modes.
+- Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop in the current development build.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
@@ -192,10 +192,41 @@ serial cannot take over that identity during hot-plug. Moving a camera to anothe
 port changes its identity. In0.8.3, camera IDs change from earlier development
 builds: profiles remain readable, but camera preferences saved under old IDs must
 be entered and saved again for the newly identified camera. Discovery can list a camera before video-node access is available;
-**Refresh controls** retries a read and reports an error if no unique capture
+**Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
 
-Camera reads do not capture video. Preview, HDR and stabilization remain unfinished. Automatic camera modes can make manual controls inactive: change the automatic mode, save/apply, then read again.
+Camera reads do not capture video. On **Image**, press **Start preview** to check
+your framing and **Stop preview** to release capture. Preview works independently
+of profiles and control reads, including when a camera returns no controls.
+Camera controls scroll independently, keeping the image and Stop visible at
+the minimum window size. With a profile, the save bar stays in place during edits.
+Frames stay in memory; preview does not record or save images. Navigation and
+preview subscription are synchronized, so a delayed start cannot authorize
+capture during a page change. Leaving Image,
+disconnecting the selected device, minimizing with the title-bar button or closing
+the window stops preview. A reported hidden/minimized viewport also stops it;
+compositor visibility reporting varies. An error clears the old image and offers
+**Retry preview**. HDR and stabilization remain unfinished. Automatic camera modes
+can make manual controls inactive: change the automatic mode, save/apply, then read again.
+
+![Generated webcam preview](docs/images/v0.10.0/camera-preview-wide.png)
+
+The current 0.10.0 development build uses a native V4L2 capture helper and
+authenticated service sessions with bounded MJPEG/YUYV decoding, cancellation and
+process limits. JPEG decoding warnings are reported as preview errors. The
+vendored codec is linked into the app; no separate JPEG runtime needs installing.
+Negotiation tries up to 16 ranked supported modes, tolerating unsupported
+optional size/rate queries. Normal cleanup restores the previous capture format
+and any readable, adjustable frame interval after releasing buffers. Restoration
+errors are reported; forced termination, unplugging and intervals the driver
+cannot expose cannot carry that guarantee. Undefined extended color fields are
+ignored according to the V4L2 capability/validity contract.
+Merely reading controls or reserving a session never starts
+capture; the matching preview subscriber must connect first. Reserved previews
+protect the service from automatic idle replacement. Native desktop acceptance
+uses generated moving video, separate from physical camera/driver acceptance.
+See the [preview acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md)
+and [service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
 write. Discard waits while operations are pending, so it cannot restore an old
@@ -248,7 +279,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-The development source is 0.9.0 with database/profile schema 5 and IPC 9. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The development source is 0.10.0 with database/profile schema 5 and IPC 10. Normal requests and replies also identify the package version; a different or unidentified build is rejected before a profile write. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Legacy profile schemas 1–4 import; older applications refuse upgraded data rather than silently dropping new effects. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux; their data directories are not automatically moved. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
