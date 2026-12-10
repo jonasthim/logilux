@@ -1,11 +1,11 @@
 # Live camera control development acceptance
 
-This development work is separate from preview frame recovery in published
-0.12.1. Development 0.13.0/IPC13 connects the control core, owned helper,
-service IPC and desktop. The single branch review and its correction pass are
-recorded below. Final generated desktop and published-package checks remain
-delivery gates; this is not a physical camera acceptance claim. Checkpoints below record intermediate
-states rather than describing the final delivery.
+This note retains the development and review checkpoints for 0.13.0/IPC13,
+separate from preview recovery in 0.12.1. The completed publication, actual
+asset checks and downloaded native acceptance are recorded in the
+[published 0.13.0 receipt](2026-12-10-0.13.0-release-acceptance.md). Statements
+about pending delivery below describe their historical checkpoints. None is a
+physical camera or complete vendor-equivalence claim.
 
 ## Review correction pass
 

@@ -309,7 +309,7 @@ no layout changes; existing synthetic preview screenshots still describe the
 interface. [Published acceptance](research/2026-12-10-0.12.1-release-acceptance.md)
 distinguishes these checks from physical camera/compositor acceptance.
 
-Development 0.13.0 previews camera slider, toggle and menu edits immediately,
+Version 0.13.0 previews camera slider, toggle and menu edits immediately,
 coalescing gestures for 75 ms and sending one checked command at a time. Untouched
 rows show current hardware values; a newer edited value stays visible while an
 older readback updates hardware metadata. Automatic/manual flags refresh after
@@ -330,8 +330,7 @@ stay visible. Preview history belongs to its source profile: copy, delete and
 switch cannot silently abandon it. An uncertain mode write with an unknown
 dependent baseline reports incomplete restoration and requires an explicit leave
 choice. Reads and writes use a bounded owned helper, and writes bind to the
-connection observed by the read. This interaction uses IPC13 in development
-0.13.0; published 0.12.1 is unchanged.
+connection observed by the read. This published 0.13.0 interaction uses IPC13.
 [Design](superpowers/specs/2026-12-10-camera-live-controls-design.md).
 
 ![Generated camera image after a live slider edit](images/v0.13.0/camera-live-preview.png)

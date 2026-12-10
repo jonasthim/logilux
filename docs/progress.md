@@ -1,4 +1,23 @@
-## Hosted camera-menu test correction
+## 0.13.0 published and asset bytes verified
+
+PR24 merges as 005a9d6 after final-head Rust runs 48551959806/48551943751 and
+package run 48551959391 pass. Both camera feature branches are removed, with the
+runtime branch and all stashes preserved. Stable release 48556400972 passes
+build/publish and publishes nine assets; AUR registry upload skips while the
+recipe ships. Actual downloads match API/manifest hashes, frozen notes/source,
+541 exact source files/permissions and the strict 601-member portable layout.
+AppImage/portable executables match, with glibc 2.35/2.34 and static JPEG decoding.
+
+The actual downloaded AppImage passes 46 flows/830 commands on private X11 and
+Wayland, with all command counts, zero fixture errors/physical writes, removed
+private state and inactive previews verified. One Wayland attempt clicks duplicate
+instructional text instead of Retry; the refined QA targets the button and
+requires one CameraControls request. All affected cases pass. The failure is
+retained and not counted as green; published artifact bytes remain unchanged.
+Physical live-camera acceptance and the wider 1.0 roadmap remain open.
+See [published acceptance](research/2026-12-10-0.13.0-release-acceptance.md).
+
+## Hosted camera-menu test correction (historical checkpoint)
 
 Final source head b69e3f3 passes package CI and all Rust/desktop gates through
 preview, plus all X11 live flows. Wayland mode selection fails in OCR despite the
@@ -6,10 +25,11 @@ captured menu visibly containing Manual Mode. The same generated image reproduce
 the miss; sparse OCR finds the exact menu item. A failing then passing preserved
 image test adds that harness fallback, retaining exact hardware/cleanup assertions.
 Both affected flows pass on both private backends (four flows / 66 commands);
-new exact-head hosted checks are pending. No camera
-implementation or published 0.12.1 behavior changes in this correction.
+The new exact-head hosted checks subsequently pass before publication, as
+recorded above. No camera implementation or published 0.12.1 behavior changes
+in this correction.
 
-## Live-camera review corrections in verification
+## Live-camera review corrections (historical checkpoint)
 
 Development 0.13.0 now uses IPC13 for connection-bound read/write operations.
 The single whole-branch review found five Important issues; the correction pass
