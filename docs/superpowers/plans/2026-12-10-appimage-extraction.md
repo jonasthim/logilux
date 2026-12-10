@@ -71,3 +71,11 @@ actual digest/upstream source/patch/build metadata and no official binary asset 
 Builder check of the design found nothing important left. Execution remains the
 user-authorized native loop; routine build choices are recorded as implementer
 decisions, not attributed to the user.
+
+
+Delivery sequencing refinement: camera recovery 0.12.1 is already frozen and live
+camera controls 0.13.0 are independently in delivery. Choose the next unoccupied
+patch release and inherit the actual merged main IPC/schema versions when runtime
+integration is ready. Do not reuse the original 0.12.1/IPC11 plan values or alter
+any published notes/assets. Provenance/notice staging is an intermediate Task 2
+checkpoint, not completion of package/runtime CI or delivery.

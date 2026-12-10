@@ -416,3 +416,17 @@ Their subprocess entry points are ignored in ordinary discovery and are invoked
 by their owning tests. They do not open physical cameras. Full/headless suites
 and strict Clippy/fmt remain required; source/IPC changes must be matched by the
 native fixture and packaged app/helper versions.
+
+
+Runtime packaging development retains its source/patch/build recipe and dependency
+notices in installed documentation. `python3 tests/release_packaging.py` verifies
+native and generated AUR staging without installation. Actual-byte provenance is
+checked with:
+
+```sh
+python3 tests/appimage_runtime_provenance.py --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json --image path/to/actual-candidate.AppImage
+```
+
+This checks the raw build and embedded runtime prefix; it does not replace the
+actual launch/lifetime harness or normal-FUSE acceptance. Never substitute the
+unreleased custom runtime into an earlier release's frozen acceptance artifacts.

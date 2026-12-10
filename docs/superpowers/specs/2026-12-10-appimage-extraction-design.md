@@ -91,3 +91,11 @@ Package runtime notices/source recipe with the existing license material.
 The original runtime source, build/dependency audit and baseline receipts are
 retained at `.analysis/appimage-concurrency-20261210`; the published release
 record is separate from this not-yet-implemented design.
+
+
+Delivery sequencing refinement: camera recovery 0.12.1 is already frozen and live
+camera controls 0.13.0 are independently in delivery. Choose the next unoccupied
+patch release and inherit the actual merged main IPC/schema versions when runtime
+integration is ready. Do not reuse the original 0.12.1/IPC11 plan values or alter
+any published notes/assets. Provenance/notice staging is an intermediate Task 2
+checkpoint, not completion of package/runtime CI or delivery.

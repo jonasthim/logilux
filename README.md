@@ -94,6 +94,10 @@ Concurrent extract-and-run AppImage launches have an observed shared-temporary
 directory limitation; the acceptance record distinguishes that from isolated
 desktop verification.
 
+Development packaging now stages the runtime source, patch, build recipe and
+original dependency notices. Runtime provenance checks reject changed code/inputs
+and official-binary identities on the custom record. Delivery checks remain open.
+
 An unreleased private runtime candidate now passes controlled concurrent-launch
 and cleanup checks. [Candidate evidence and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md)
 are separate from the published downloads; release integration is still pending.

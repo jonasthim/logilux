@@ -98,3 +98,25 @@ DEALINGS IN THE SOFTWARE.
 The above is the version of the MIT "Expat" License used by X.org:
 
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
+
+
+## Rebuilt AppImage runtime (development)
+
+The development AppImage build uses the original MIT AppImage/type2-runtime
+source at `fedfad51acc2860b2916a1eef32ba4a500ff31ef` with a separate Logilux patch.
+Its original notice, source hashes and build recipe are preserved under
+`packaging/appimage-runtime`. Packages stage that tree under
+`/usr/share/doc/logilux/appimage-runtime`; portable archives retain the source.
+
+The runtime statically links musl, libfuse, squashfuse, Zstandard, zlib and mimalloc.
+Their original notices and license texts are preserved in
+`packaging/appimage-runtime-dependency-licenses.txt`, with original source URLs,
+archive/blob identities and notice hashes in
+`packaging/appimage-runtime-license-sources.json`. Packages install both alongside
+this file. The build record identifies actual compiler/package versions and the
+emitted runtime digest; it does not claim the official runtime binary asset ID.
+The original libfuse/squashfuse source archive URLs and hashes, library-only build
+configuration and mount patch are retained in the source/build recipe.
+
+This integration remains unreleased. Published assets are unchanged; full package
+lifecycle, runtime acceptance and final review remain delivery gates.

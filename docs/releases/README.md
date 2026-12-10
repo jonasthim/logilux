@@ -176,3 +176,12 @@ flows on each backend, plus saved-revision Apply and character-voice flows. Reco
 all consumed command counts, zero physical writes, removed private state and no
 active preview. Hosted source/packaging checks and actual published downloads are
 separate gates; a successful earlier candidate does not validate the final SHA.
+
+
+The development custom-runtime path records `kind=logilux-built-runtime`, exact
+build inputs and actual bytes, without an official runtime binary asset ID.
+`tests/appimage_runtime_provenance.py` rejects changed source/patch/runtime inputs
+and verifies the packed prefix except for its observed 16-byte digest field.
+Native/AppDir and AUR staging preserve the runtime source/recipe and dependency
+notices. Actual rebuilt-image concurrent-launch/fixture acceptance and all existing
+lifetime/admin/distro checks remain required before this integration ships.

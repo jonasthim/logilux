@@ -1,7 +1,8 @@
 # Private AppImage extraction candidate acceptance
 
 This is an **unreleased runtime candidate**, not a changed 0.12.0 download. The
-normal release fetch/build path still uses the official runtime; integration,
+development fetch path now builds the custom runtime and emits its distinct
+provenance record. The staging checkpoint below is complete; full integration,
 package/release CI, independent review and published-asset acceptance remain.
 
 ## Source and build
@@ -94,3 +95,27 @@ inside the ephemeral namespace passes that check but mounting returns EPERM.
 Neither attempt opens the app through FUSE. No host mount, helper installation
 or privilege change was attempted. Normal FUSE desktop acceptance remains open;
 the fallback checks above do not establish it. Full 1.0 readiness is unchanged.
+
+## Task 2 provenance and notice staging checkpoint
+
+Nine tests use the actual built raw runtime and packed candidate. Changed raw
+bytes, embedded code or other reserved sections, source/patch hashes, upstream
+identity and official binary asset IDs are rejected. Only the observed 16-byte
+`.digest_md5` field may differ in the packed prefix. Its location is obtained
+from the actual ELF and checked independently with readelf in the tests.
+
+Native/AppDir and generated AUR staging now retain the original runtime source,
+MIT notice, patch, manifest and build recipe plus full musl/libfuse/squashfuse/
+Zstandard/zlib/mimalloc notices. Source URLs and hashes are preserved in
+[the notice source record](../../packaging/appimage-runtime-license-sources.json).
+All eight notice texts match their original-byte SHA256 values. A failing package
+assertion for missing source/notice material passes after staging changes; all
+five packaging and three installer checks pass without host installation.
+
+The development fetch entry point keeps the official appimagetool asset record,
+invokes the builder and validates actual output bytes before creating a distinct
+custom runtime record. This does not yet complete Task 2. Package CI must run the
+actual rebuilt AppImage ownership/fixture harness and existing daemon/helper/
+admin/distro checks. Version/IPC selection must follow the independently delivered
+camera branch; old published notes/tags/assets remain immutable. Normal FUSE,
+whole-branch review and published-download acceptance remain open.

@@ -1,3 +1,21 @@
+## Runtime provenance and notice staging checkpoint
+
+The restored Task 2 provenance component passes nine checks against actual raw
+and packed runtime bytes. It rejects changed code, patch/source hashes and an
+official asset identity on the custom runtime; only the observed 16-byte packing
+digest field is normalized. New package staging first fails for missing runtime
+source/license material, then passes after native and generated AUR installation
+include the pinned source/patch/build tree and full dependency notices. Five
+packaging checks pass, including exact hashes of all eight retained original
+notice texts; three installer staging checks pass. No host installation occurs.
+
+The development fetch path invokes the verified runtime builder and emits the
+custom build record. Whole-package runtime/lifetime/admin CI, version selection,
+final review and delivery remain open. Published downloads are unchanged; the
+camera 0.13.0 branch is separately awaiting its final hosted gates. Do not use
+this custom runtime to package the earlier camera release. Existing source and
+schema/IPC versions will be taken from merged main before runtime delivery.
+
 ## Private per-launch AppImage runtime candidate verified
 
 An actual 0.12.0 held-writer test first reproduces peer exit 126/Text file busy; two
