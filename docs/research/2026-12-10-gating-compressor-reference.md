@@ -88,3 +88,7 @@ evidenced parameter changes separately. Map numerical fields to reference
 controls before assigning names. Derive and verify the transfer/state behavior
 before changing original Rust code; preset agreement or this ABI measurement
 cannot establish complete Blue VO!CE or spatial-audio equivalence.
+
+The [controlled-level follow-up](2026-12-10-gating-levels-and-quiet-release.md)
+records those further captures and an original Rust model matching the default
+quiet-release case only. The application algorithm remains unchanged.

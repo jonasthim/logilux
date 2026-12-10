@@ -1,3 +1,13 @@
+## Controlled levels and an exact quiet-release prototype
+
+The pinned native component completed 384 guarded Process calls over longer
+quiet, level-step and stereo-asymmetric signals, capturing exact input/output
+words without changing native defaults. Twelve further REA/Ghidra observations
+establish chunk/coefficient/smoothing boundaries. An original Rust prototype
+matches all 65,536 default quiet-case words; wrong-alignment controls fail.
+Opening, general detection and compression are not yet modeled, and no app DSP
+code changed. See [measurements and scope](research/2026-12-10-gating-levels-and-quiet-release.md).
+
 ## Standalone native gate/compressor reference measured
 
 Eight further REA/Ghidra procedures establish configuration/parameter validation
