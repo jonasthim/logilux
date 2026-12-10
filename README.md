@@ -35,7 +35,9 @@ The app and background service use IPC11 and must come from the same build.
 
 On a camera's Image page, controls currently edit profile preferences. Use
 **Save profile**, then **Apply to device** to update the hardware. Preview
-Start/Stop is separate. Live camera adjustment remains in development.
+Start/Stop is separate. Live camera adjustment remains in development; its
+[validated control core](docs/research/2026-12-10-camera-live-controls-acceptance.md)
+is not yet connected to the desktop.
 
 Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
 of ending on the first such buffer; see

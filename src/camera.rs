@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod control;
 pub mod decode;
 pub mod frame;
 pub mod helper;
@@ -139,13 +140,16 @@ fn current(file: &File, id: u32) -> Result<i32> {
 }
 pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
     let file = open(path, false)?;
+    controls_on_file(&file)
+}
+fn controls_on_file(file: &File) -> Result<Vec<CameraControl>> {
     let mut result = Vec::new();
     let mut previous = 0;
     for _ in 0..512 {
         // SAFETY: zero is a valid initial representation for this integer/byte-array ABI.
         let mut q: QueryControl = unsafe { std::mem::zeroed() };
         q.id = previous | 0x80000000;
-        if let Err(e) = ioctl(&file, QUERY_CONTROL, &mut q) {
+        if let Err(e) = ioctl(file, QUERY_CONTROL, &mut q) {
             if e.raw_os_error() == Some(libc::EINVAL) {
                 return Ok(result);
             }
@@ -172,7 +176,7 @@ pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
                     name: [0; 32],
                     reserved: 0,
                 };
-                match ioctl(&file, QUERY_MENU, &mut m) {
+                match ioctl(file, QUERY_MENU, &mut m) {
                     Ok(()) => {
                         let label = if q.kind == 9 {
                             i64::from_ne_bytes(m.name[..8].try_into().expect("eight bytes"))
@@ -195,7 +199,7 @@ pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
             maximum: q.maximum,
             step: q.step,
             default: q.default,
-            current: current(&file, q.id).ok(),
+            current: current(file, q.id).ok(),
             flags: q.flags,
             menu,
         });
