@@ -1,4 +1,4 @@
-# Native levels and a quiet-release Rust model
+# Native gate/compressor levels and Rust model comparisons
 
 This follows the [standalone native reference](2026-12-10-gating-compressor-reference.md).
 The application DSP is unchanged. The results below verify captured boundaries of original Rust prototypes. They
@@ -82,16 +82,17 @@ opening/closing, overload compression and stereo-asymmetric signals in this fixe
 initial configuration. The third smoothing-helper observation is
 `ev_6722cf2a16cb6bb556f194104465182780f77dd4b9e0103b1d9659815ffceb07`.
 
-Factory preset parameter changes, bypasses, live parameter updates and other
-rates/configurations remain to be verified. No prototype is integrated into the
-application DSP. The next step is to compare those remaining cases against native
-captures before integrating original Rust code.
+A subsequent [factory-preset comparison](2026-12-10-gating-factory-preset.md)
+measures one nondefault configuration and traces a numerical-helper difference.
+Other factory configurations, bypasses, live parameter updates and other rates
+remain to be verified. No prototype is integrated into the application DSP.
 
 ## Retained provenance
 
-Research remains ignored under `.analysis/rea-gating-levels-20261210`; the two
+Research remains ignored under `.analysis/rea-gating-levels-20261210`; the three
 static traces are under `.analysis/rea-gating-math-20261210` and
-`.analysis/rea-gating-math2-20261210`. Their owned sessions closed normally. No
+`.analysis/rea-gating-math2-20261210` and `.analysis/rea-gating-math3-20261210`.
+Their owned sessions closed normally. No
 vendor binary or decompiled implementation is distributed.
 
 | Artifact | SHA256 |

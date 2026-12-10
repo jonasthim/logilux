@@ -1,3 +1,14 @@
+## Native factory preset measured; numerical difference isolated
+
+The Warm and Vintage gate/compressor parameters pass 384 guarded native Process
+calls on the same exact input PCM as the default experiment. An original
+parameterized Rust model matches two cases exactly; the third differs in 150
+words by at most 1.4901161 × 10⁻⁸. A separate 4,004-call native scalar experiment
+finds five one-step logarithm differences. A diagnostic-only substitution removes
+all output differences; no lookup or model is integrated into the application.
+Other configurations, toggles, updates and rates remain open. See
+[the preset measurement and numerical boundary](research/2026-12-10-gating-factory-preset.md).
+
 ## 0.11.0 published and actual downloads verified
 
 PR18 merged as05e5db2 after final-head Rust/package gates passed; main Rust passed
