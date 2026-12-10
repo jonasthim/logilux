@@ -197,3 +197,10 @@ the generated fixture images above. The existing pinned-helper lifetime and
 administrator/setup checks remain. Keep a fresh fixture output directory; its
 builder rejects an existing path. The lifecycle harness uses private state and
 Stop-before-Hello, so it opens no camera or audio stream.
+
+
+Changes confined to `tests/*appimage*` or `tests/fixtures/appimage-runtime/**`
+trigger package acceptance. Native RPM tests build/query a real package from
+inert staged binaries and require every staged file in its payload; the explicit
+RPM manifest must include both runtime documentation trees and notice files.
+This check complements actual-product installation/removal, not replaces it.

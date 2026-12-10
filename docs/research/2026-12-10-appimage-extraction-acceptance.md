@@ -147,3 +147,27 @@ The original LGPL/GPL notices remain inside it. The runtime C source, mount patc
 build recipe and archive are available together for rebuilding/relinking. This
 source payload is outside the runtime build-input directory; the compiled raw
 runtime and its already verified build inputs do not change.
+
+
+## Whole-branch review and correction pass
+
+One independent whole-runtime review finds the RPM's explicit manifest omits 14
+new staged source/recipe/notice/archive files. An actual private native-package
+regression builds Debian successfully, then fails RPM with those installed-but-
+unpackaged files. After explicitly owning both runtime documentation trees and
+the notice files, the real RPM builds and its queried payload contains every
+staged regular file. Six packaging tests complete in the private ordinary-user
+container, with the separate Arch makepkg case skipped there; native/AUR staging
+and makepkg metadata checks are also available on the host as documented.
+
+The first ordinary-user container run emits RPM database warnings because its
+default database location is on the read-only source mount; package generation
+and package-file querying still exit successfully. No database is installed on
+the host, and no staged-file or artifact assertion is bypassed. The actual-product
+release CI remains required. This fixture uses inert app/helper payloads; it is
+not a newly built 0.13.1 AppImage acceptance claim.
+
+The new runtime tests and fixture tree now trigger the package workflow on PRs.
+Stale contributor fetch-path wording is corrected. Fresh 0.13.1 product/package
+CI, published assets and normal FUSE acceptance remain distinct open gates. The
+single review and its correction pass do not reopen delivered camera/audio code.

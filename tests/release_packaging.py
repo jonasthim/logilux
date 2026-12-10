@@ -97,6 +97,22 @@ class Packaging(unittest.TestCase):
 
             self.assertEqual((aur_stage / 'usr/bin/logilux-audio').read_bytes(), helper.read_bytes())
 
+    @unittest.skipUnless(all(shutil.which(tool) for tool in ('rpmbuild','rpm','dpkg-deb')),
+                         'native package tools unavailable; release CI installs them')
+    def test_native_rpm_owns_the_complete_staged_payload(self):
+        with tempfile.TemporaryDirectory(prefix='logilux-rpm-payload-') as name:
+            tmp=Path(name)
+            binary=tmp/'logilux';helper=tmp/'logilux-audio'
+            for path in (binary,helper):
+                path.write_text('#!/bin/sh\nprintf "fixture\\n"\n');path.chmod(0o755)
+            stage=tmp/'stage';out=tmp/'out';out.mkdir()
+            release.stage_native(ROOT,binary,stage)
+            release.native_packages(stage,out,VERSION,tmp)
+            packages=list(out.glob('*.rpm'));self.assertEqual(len(packages),1)
+            actual=set(subprocess.check_output(['rpm','-qpl',str(packages[0])],text=True).splitlines())
+            expected={'/'+str(path.relative_to(stage)) for path in stage.rglob('*') if path.is_file()}
+            self.assertFalse(expected-actual,'staged files absent from actual RPM: '+str(sorted(expected-actual)))
+
     def test_layout_and_archive_include_licenses_and_matching_source(self):
         with tempfile.TemporaryDirectory(prefix='logilux package ') as tmp:
             tmp = Path(tmp)

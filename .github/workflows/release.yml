@@ -11,6 +11,8 @@ name: Release packages
       - 'scripts/*packages*'
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
+      - 'tests/*appimage*'
+      - 'tests/fixtures/appimage-runtime/**'
       - 'tests/device_access*'
       - 'tests/fixtures/namespace_adminexec.c'
       - 'scripts/install-user.sh'

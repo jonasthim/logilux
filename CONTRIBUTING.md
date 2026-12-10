@@ -58,7 +58,8 @@ CONTAINER_ENGINE=podman scripts/build-appimage-runtime.sh target/runtime-dev
 
 It verifies pinned original source, builds in a disposable container and writes
 `runtime` plus `runtime-build.json`; it installs no host dependencies. The release
-fetch path is not yet connected to this candidate. Actual-image and small launcher
+fetch path invokes this builder and records the verified custom runtime.
+Actual-image and small launcher
 fixture checks live in [the runtime acceptance harness](tests/appimage_runtime.py)
 and [fixture builder](tests/build_appimage_runtime_fixture.py). Run acceptance as
 an ordinary user. See [verified cases and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md).

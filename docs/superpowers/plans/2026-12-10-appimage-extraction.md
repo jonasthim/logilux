@@ -60,12 +60,12 @@ at existing locations. The official appimagetool record retains verified API
 identity. The runtime record explicitly carries kind=logilux-built-runtime,
 actual digest/upstream source/patch/build metadata and no official binary asset ID.
 
-- [ ] Add provenance rejection checks using actual built bytes: modified runtime, source/patch hash or an official-binary identity on the custom record must fail. Confirm failure before connecting verified runtime metadata.
-- [ ] Integrate the builder into the existing fetch/build path, preserve tool-download digest validation, and stage runtime source/license/build notices with existing package notices.
+- [x] Add provenance rejection checks using actual built bytes: modified runtime, source/patch hash or an official-binary identity on the custom record must fail. Confirm failure before connecting verified runtime metadata.
+- [x] Integrate the builder into the existing fetch/build path, preserve tool-download digest validation, and stage runtime source/license/build notices with existing package notices.
 - [ ] Run Task1 harness against the actual rebuilt package in Ubuntu package CI. Keep lifetime/pinned-helper, user-unit upgrade, admin authentication/cancellation and distro install/remove checks; do not replace them with a synthetic metadata-only pass.
-- [ ] Bump to 0.13.1 without schema/IPC change and update README/parity/progress/contributor/release documentation and authored new notes. Do not edit 0.12.0 notes or assets.
+- [x] Bump to 0.13.1 without schema/IPC change and update README/parity/progress/contributor/release documentation and authored new notes. Do not edit 0.12.0 notes or assets.
 - [ ] Run relevant packaging/provenance checks, actionlint and private native desktop acceptance; inspect final Rust/package CI. No unrelated DSP changes/tests.
-- [ ] Obtain one independent whole-branch review, address actionable findings and rerun affected checks. Verify docs describe the emitted runtime and remaining limits.
+- [x] Obtain one independent whole-branch review, address actionable findings and rerun affected checks. Verify docs describe the emitted runtime and remaining limits.
 - [ ] Merge after final gates, verify main and remove both feature-branch copies while preserving stashes/WIP. Publish via Actions, verify actual downloaded assets/provenance/native flows and update the release receipt. Keep the full 1.0 goal active.
 
 Builder check of the design found nothing important left. Execution remains the

@@ -212,6 +212,10 @@ if command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || :;
 %license /usr/share/doc/logilux/LICENSE
 %doc /usr/share/doc/logilux/THIRD_PARTY_NOTICES.md
 %doc /usr/share/doc/logilux/dependency-licenses.txt
+%doc /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
+%doc /usr/share/doc/logilux/AppImage-runtime-license-sources.json
+%doc /usr/share/doc/logilux/appimage-runtime
+%doc /usr/share/doc/logilux/appimage-runtime-library-sources
 %license /usr/share/doc/logilux/*OFL.txt
 /usr/lib/systemd/user/logilux.service
 ''')

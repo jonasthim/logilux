@@ -1,3 +1,17 @@
+## Runtime review fixes before package delivery
+
+The single runtime review catches an explicit RPM manifest that omits 14 staged
+source/notice/archive files. Actual private RPM production first fails with those
+unpackaged paths; adding ownership for both documentation trees and notice files
+makes the RPM build and complete-payload query pass. Six packaging cases complete
+in the private ordinary-user container, with one environment-gated Arch case
+skipped there. This uses inert binaries; the real 0.13.1 product CI is still a gate.
+
+Runtime acceptance-test/fixture changes now trigger the package workflow; stale
+fetch-path prose is corrected. The camera receipt's preservation wording is
+clarified as project policy, without claiming GitHub-enforced immutable releases.
+No delivered asset, source tag or release note changes. No second runtime review.
+
 ## Runtime packaging targets 0.13.1 on the delivered camera base
 
 The runtime work is rebased onto the 0.13.0 receipt/QA branch without changing
