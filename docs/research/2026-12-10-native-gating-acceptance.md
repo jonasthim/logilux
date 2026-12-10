@@ -83,7 +83,9 @@ One independent whole-branch review of `c562ee7` found no Critical or Important
 issues and independently verified all 23 fixture hashes and 57 referenced source
 hashes. Its count/peak-history wording minor is corrected. Stronger detector-history
 continuation coverage after an invalid read is deferred as a test-only minor;
-the current code validates before either detector runs. Final-head CI, merge and
-published-asset acceptance remain delivery gates. Live native parameter/bypass transitions, other sample rates,
+the current code validates before either detector runs. Package CI at `8cc3f6a`
+then exposed an OCR whitespace assertion mismatch; the [tested fixture correction](2026-12-10-package-ui-text-acceptance.md)
+retains exact visible-label selection and cleanup-control checks. Final-head CI,
+merge and published-asset acceptance remain delivery gates. Live native parameter/bypass transitions, other sample rates,
 additional parameter boundaries, full voice-chain equivalence and physical
 speech acceptance remain open. This component improvement does not close 1.0.

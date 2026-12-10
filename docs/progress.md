@@ -1,3 +1,13 @@
+## Package smoke assertion corrected against actual CI packages
+
+The 0.12.0 package run fails because OCR returns Signalcleanup while a literal
+assertion requires Signal cleanup. The fixture now selects that visible label
+with the existing exact, whitespace-tolerant target matcher, then retains both
+cleanup-control assertions. Native X11/Wayland five-command flows and the actual
+CI-built Debian/AppImage Ubuntu 22.04 installation/removal/policy/lifetime block
+pass. Both Rust CI runs at the old head pass; final-head package/CI gates remain
+required. No product Rust changed. See [retained failure and correction](research/2026-12-10-package-ui-text-acceptance.md).
+
 ## Measured gate/compressor connected to the existing microphone chain
 
 The existing voice pipeline now uses the measured core through its mono adapter.
