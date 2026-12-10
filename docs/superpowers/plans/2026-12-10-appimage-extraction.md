@@ -62,11 +62,11 @@ actual digest/upstream source/patch/build metadata and no official binary asset 
 
 - [x] Add provenance rejection checks using actual built bytes: modified runtime, source/patch hash or an official-binary identity on the custom record must fail. Confirm failure before connecting verified runtime metadata.
 - [x] Integrate the builder into the existing fetch/build path, preserve tool-download digest validation, and stage runtime source/license/build notices with existing package notices.
-- [ ] Run Task1 harness against the actual rebuilt package in Ubuntu package CI. Keep lifetime/pinned-helper, user-unit upgrade, admin authentication/cancellation and distro install/remove checks; do not replace them with a synthetic metadata-only pass.
+- [x] Run Task1 harness against the actual rebuilt package in Ubuntu package CI. Keep lifetime/pinned-helper, user-unit upgrade, admin authentication/cancellation and distro install/remove checks; do not replace them with a synthetic metadata-only pass.
 - [x] Bump to 0.13.1 without schema/IPC change and update README/parity/progress/contributor/release documentation and authored new notes. Do not edit 0.12.0 notes or assets.
-- [ ] Run relevant packaging/provenance checks, actionlint and private native desktop acceptance; inspect final Rust/package CI. No unrelated DSP changes/tests.
+- [x] Run relevant packaging/provenance checks, actionlint and private native desktop acceptance; inspect final Rust/package CI. No unrelated DSP changes/tests.
 - [x] Obtain one independent whole-branch review, address actionable findings and rerun affected checks. Verify docs describe the emitted runtime and remaining limits.
-- [ ] Merge after final gates, verify main and remove both feature-branch copies while preserving stashes/WIP. Publish via Actions, verify actual downloaded assets/provenance/native flows and update the release receipt. Keep the full 1.0 goal active.
+- [x] Merge after final gates, verify main and remove both feature-branch copies while preserving stashes/WIP. Publish via Actions, verify actual downloaded assets/provenance/native flows and update the release receipt. Keep the full 1.0 goal active.
 
 Builder check of the design found nothing important left. Execution remains the
 user-authorized native loop; routine build choices are recorded as implementer
@@ -84,3 +84,7 @@ Version selection after camera delivery: 0.13.0 is frozen at 005a9d6 and its
 actual downloads are verified. No v0.13.1 tag exists at selection time. This
 runtime iteration therefore targets 0.13.1, inheriting IPC13 and unchanged saved
 schemas from the camera delivery. The earlier 0.12.1/IPC11 sketch is superseded.
+
+Delivery completes at stable source 46b380e / release 0.13.1. Final four-distro
+CI, actual downloads/runtime provenance, four native core/footer flows and the
+ordinary-user runtime harness pass. The [published receipt](../../research/2026-12-10-0.13.1-release-acceptance.md) preserves normal FUSE and physical/full-1.0 limits. The broader 1.0 objective remains unfinished.

@@ -31,7 +31,7 @@ limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
-Version 0.13.0 uses IPC13; the desktop and background service must come from
+Version 0.13.1 uses IPC13; the desktop and background service must come from
 the same build. Profile and database schemas are unchanged.
 
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
@@ -81,31 +81,24 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[0.13.0](https://github.com/jonasthim/logilux/releases/tag/v0.13.0) adds immediate
-camera-control preview with readback and Discard restoration. Save keeps matching
-previewed settings; mode changes preserve dependent manual baselines. Existing
-frame recovery, measured microphone processing and saved-revision hardware Apply
-remain. [Published-artifact acceptance](docs/research/2026-12-10-0.13.0-release-acceptance.md)
-records exact downloads and remaining physical/runtime limits.
+[0.13.1](https://github.com/jonasthim/logilux/releases/tag/v0.13.1) fixes concurrent
+AppImage fallback launches and stabilizes Save/Apply while camera sliders are
+held. Immediate camera preview, readback and Discard restoration remain.
+[Published-artifact acceptance](docs/research/2026-12-10-0.13.1-release-acceptance.md)
+records all nine actual downloads, source/runtime provenance and private native
+X11/Wayland checks. IPC stays 13 and saved schemas are unchanged.
 
 GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
 Debian, RPM, AppImage, portable archives and an AUR recipe with release notes
 and SHA256 checksums. Packages require glibc 2.35 or newer and desktop graphics
-libraries. AUR recipe downloads are available even before an AUR account is
-configured. See [release automation](docs/releases/README.md) for publishing.
-Concurrent extract-and-run AppImage launches have an observed shared-temporary
-directory limitation; the acceptance record distinguishes that from isolated
-desktop verification.
+libraries. AUR recipe delivery is separate from registry publication; the 0.13.1
+registry upload is not configured. See [release automation](docs/releases/README.md).
 
-Development 0.13.1 replaces the shared fallback extraction cache with independent
-private roots. It retains existing daemon/helper/admin lifetimes and stages the
-pinned source, patch, build recipe and original dependency notices. Runtime
-provenance checks reject changed code/inputs and official-binary identities on
-the custom record. [Candidate evidence and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md)
-are separate from published 0.13.0; final rebuilt-package CI and delivery remain
-open. The pending camera-footer correction also keeps Save disabled during a
-held control drag and fixes Apply moving as live replies settle. IPC stays 13
-and saved schemas are unchanged.
+AppImage extract-and-run launches use independent private roots and retain the
+pinned source, patch, build recipe, original dependency notices and complete
+libfuse source archive. Normal FUSE mounting remains a separate unverified path.
+Playback EQ timeout, unsupported microphone channel layouts and automatic
+headset/output association remain under repair; 0.13.1 does not resolve them.
 
 ## Build and run
 

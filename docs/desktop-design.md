@@ -344,7 +344,7 @@ physical camera state is included.
 ![Live camera controls with Stop accessible at minimum size](images/v0.13.0/camera-live-compact.png)
 
 
-Development 0.13.1 stabilizes the live-camera footer. Save keeps a constant
+Published 0.13.1 stabilizes the live-camera footer. Save keeps a constant
 button size and stays disabled while an Image control is being dragged or its
 live writes are queued/in flight; releasing and confirming the write enables
 Save once. Ctrl+S uses the same condition. Apply stays at a fixed position,
@@ -357,7 +357,7 @@ defect. [Reproduction and verification](research/2026-12-10-camera-footer-stabil
 
 ![Synthetic camera footer after release enables Save](images/v0.13.1/camera-footer-released.png)
 
-These 0.13.1 development captures use generated frames and private synthetic
+These 0.13.1 source-build captures use generated frames and private synthetic
 settings. Apply has the same position in both states; Save changes availability
 once the drag and live writes finish. No user camera image is included.
 
@@ -367,3 +367,7 @@ once the drag and live writes finish. No user camera image is included.
 Wide and minimum-width rendered checks keep Apply inside the viewport with fixed
 bounds across live pending/idle states. All 26 native camera flows pass across
 private X11/Wayland, including minimum-size controls.
+
+The actual published 0.13.1 AppImage passes the core and footer flows on both
+private backends (four flows / 82 commands), independently of the source-build
+images above. See [published acceptance](research/2026-12-10-0.13.1-release-acceptance.md).

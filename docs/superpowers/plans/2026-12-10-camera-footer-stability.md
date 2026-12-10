@@ -36,7 +36,7 @@
 - [x] Implement the minimal scoped save gate and dimensionally stable footer controls; run the regression green. Save clicks after release must still produce exactly one confirmed revision; Ctrl+S while dragging must produce none.
 - [x] Add/run a native held-drag case with generated video on X11 and Wayland, including queued/settled captures, release/save, subsequent edit and Discard. Check unchanged Apply guards and minimum-size layout.
 - [x] Run affected Rust/desktop tests, formatting/Clippy and relevant existing camera Save/Discard/error cases; update user-facing docs and synthetic screenshots. Record the separate 0.13.0 StreamCam user confirmation accurately.
-- [ ] Obtain one fresh UI-scope review, correct actionable findings with regressions, inspect final CI/package gates, merge and clean branches. Publish final 0.13.1 through Actions and verify actual downloads/runtime/core desktop behavior; document remaining full-1.0 boundaries.
+- [x] Obtain one fresh UI-scope review, correct actionable findings with regressions, inspect final CI/package gates, merge and clean branches. Publish final 0.13.1 through Actions and verify actual downloads/runtime/core desktop behavior; document remaining full-1.0 boundaries.
 
 
 One fresh UI-scope review of 7727c96..88b6a0b finds no Critical/Important or
@@ -44,3 +44,7 @@ actionable Minor findings. Root verification resolves its container-local
 build-log path, repeats the read-only formatting check and authenticates the
 old-image probe input. Other declined scope stays explicit in the acceptance
 record. No second UI/runtime review. Final hosted and delivery gates remain.
+
+Delivery completes through stable workflow 48589839209 and all nine actual
+downloads. The released image passes four core/footer flows / 82 commands plus
+runtime ownership/boundary checks. The [release receipt](../../research/2026-12-10-0.13.1-release-acceptance.md) records remaining physical/audio/full-1.0 limits.

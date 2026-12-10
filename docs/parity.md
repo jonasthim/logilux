@@ -15,7 +15,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Profile import/export | Implemented, including offline draft recovery | Local draft-copy JSON uses fresh identity and the 1MiB import bound; saved exports remain distinct. Schema5 JSON (legacy1/2/3/4 accepted), database 5 rejects old writers, identity preserved, duplicate IDs rejected, 1MiB individual and 8MiB aggregate capacity |
 | Application profiles / persistent override | Partial | Global override and duplication implemented from focused vendor action comparison; foreground detection/automatic selection unfinished |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
-| PRO X2 sidetone / sleep | Implemented, setters unverified on hardware | Version-aware read/modify/write with parameter readback; actual getter values observed; no setting changes sent during QA |
+| PRO X2 sidetone / sleep | Implemented; scoped user readback success | Version-aware read/modify/write with parameter readback; actual getter values observed. User Apply report confirms both readbacks; broader physical/acoustic acceptance remains open and automated QA sends no physical writes |
 | PRO X2 five-band onboard EQ | Getter verified; reported Apply readback mismatch | Actual getter descriptors;253-byte payload/5-frame goldens match pinned public sources. User-reported EQ Apply mismatch remains; subsequent getter differs from saved Flat. No repeated setter/flash write/acoustic equivalence claim |
 | Other headset adapters | Partial | Generic HID++2 battery/lighting where advertised; other headset controls and physical acceptance remain |
 | StreamCam image controls | Implemented; scoped user physical confirmation | Native V4L2; 17 actual controls read; kernel ranges/menu holes/inactive flags respected. User reports 0.12.1 preview/Apply work and confirms immediate slider changes plus Discard restoration on 0.13.0. Other controls, driver conditions and agent-operated physical acceptance remain open. [Scoped report](research/2026-12-10-camera-footer-stability.md) |
@@ -44,7 +44,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Firmware update / pairing | Unfinished | No flashing or pairing commands; validation/recovery workflows needed |
 | Lua / SDK / integrations | Unfinished | Public desktop boundary and UI surface identified; Rust runtime/SDK integration needed |
 | Community / login / downloads | Unfinished | Local JSON sharing works; cloud auth/protocols/content integration unfinished |
-| AppImage fallback extraction | Development 0.13.1 integration; actual rebuilt-image checks pass on Ubuntu 22.04/24.04 | Pinned source/patch/private builder; three observed writer overlaps, cold/warm concurrent help, separate held-helper roots and 11 boundary fixtures pass on both Ubuntu baselines. Owned cleanup, explicit failure reporting, nine actual-byte provenance regressions and native/AUR source/license staging are verified. Fedora and Arch container documentation exclusions are accounted for; actual RPM and generated AUR package install/verify/remove pass privately. One independent review and its correction pass are complete. Final CI/publication/download acceptance and normal FUSE remain open. [Evidence](research/2026-12-10-appimage-extraction-acceptance.md) |
+| AppImage fallback extraction | Published 0.13.1; actual released-image checks pass | Pinned source/patch/private builder; three observed writer overlaps, cold/warm concurrent help, separate held-helper roots and 11 boundary fixtures pass on both Ubuntu baselines. Owned cleanup, explicit failure reporting, nine actual-byte provenance regressions and native/AUR source/license staging are verified. Fedora and Arch container documentation exclusions are accounted for; actual RPM and generated AUR package install/verify/remove pass privately. One independent review and its correction pass are complete. Final CI/publication and all nine actual downloads pass; the released image repeats runtime ownership checks and four native camera/footer flows. Normal FUSE remains open. [Published acceptance](research/2026-12-10-0.13.1-release-acceptance.md), [implementation evidence](research/2026-12-10-appimage-extraction-acceptance.md) |
 | Linux packaging | Implemented | GitHub Actions builds x86_64 Debian/RPM/AppImage/portable archives and an AUR recipe on Ubuntu 22.04 (glibc 2.35). Clean install/GUI/removal checks on Ubuntu 22.04/24.04, Fedora and Arch. Authored notes/checksums/provenance; AUR registry upload requires account/key configuration. Native hooks install/activate device policy; startup remains opt-in |
 
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
@@ -59,8 +59,15 @@ Published0.8.4 artifact, package and native interaction evidence is recorded in
 Published 0.9.0 downloads, frozen source, packaged audio and native interaction
 evidence are recorded in [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md).
 
-Development 0.13.1 also corrects the camera footer flashing/movement during
+Published 0.13.1 also corrects the camera footer flashing/movement during
 held slider drags. Two failing Rust regressions become green; the held-drag native case passes
 24 commands on each backend. All 26 camera flows / 428 commands and the one
-UI-scope review pass. Final hosted CI/package and delivery remain pending. The [focused report](research/2026-12-10-camera-footer-stability.md)
+UI-scope review pass. Final hosted CI/package, publication and actual released-AppImage checks pass. The [focused report](research/2026-12-10-camera-footer-stability.md)
 separates the user-confirmed StreamCam result from this UI correction.
+
+The current PRO X2 user report includes playback timeout and microphone layout
+rejection. Generated auxiliary mono/stereo endpoints reproduce these errors;
+physical headset metadata and acceptance remain unconfirmed. Automatic headset
+output association and the hardware-Apply software-microphone wording still need
+correction. Onboard EQ readback mismatch remains explicit. See the
+[0.13.1 limits](research/2026-12-10-0.13.1-release-acceptance.md).
