@@ -1,5 +1,5 @@
 //! Native capture acceptance uses only the owned private generated-tone graph.
-use logilux::capture::SourceTarget;
+use logilux::capture::{SourceLayout, SourceTarget};
 use std::{
     fs,
     io::Read,
@@ -36,108 +36,85 @@ fn private_root() -> tempfile::TempDir {
     assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
     tempfile::tempdir_in(runtime).unwrap()
 }
-struct Module(Option<String>);
-impl Drop for Module {
-    fn drop(&mut self) {
-        if let Some(id) = self.0.take() {
-            pactl(&["unload-module", &id]);
-        }
-    }
-}
-struct Feed {
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    worker: Option<std::thread::JoinHandle<()>>,
-}
-impl Drop for Feed {
-    fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Release);
-        if let Some(w) = self.worker.take() {
-            w.join().unwrap();
-        }
-    }
-}
-fn pipe_source(root: &std::path::Path, stereo: bool) -> (Module, Feed) {
-    pipe_source_layout(root, stereo, false)
-}
-fn pipe_source_layout(root: &std::path::Path, stereo: bool, auxiliary: bool) -> (Module, Feed) {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
-    let path = root.join("input.fifo");
-    let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
-    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-    let mut file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(&path)
+// A client-owned PipeWire source models unplug by exiting. Pulse only carries
+// generated audio to its paired sink, as it would for a regular playback app.
+fn loopback_source(layout: SourceLayout, previous: Option<u64>) -> (Children, SourceTarget) {
+    let source = Command::new("pw-loopback")
+        .args([
+            "-c",
+            &layout.channels().len().to_string(),
+            "-m",
+            &format!("[ {} ]", layout.channels().join(", ")),
+            "--capture-props",
+            "media.class=Audio/Sink node.name=logilux_qa_capture_feed priority.session=0 node.always-process=true node.want-driver=true",
+            "--playback-props",
+            "media.class=Audio/Source node.name=logilux_qa_capture_source priority.session=0 node.always-process=true node.want-driver=true",
+        ])
+        .stdin(Stdio::null())
+        .spawn()
         .unwrap();
-    let id = String::from_utf8(pactl(&[
-        "load-module",
-        "module-pipe-source",
-        &format!("file={}", path.display()),
-        "source_name=logilux_qa_capture_source",
-        "format=float32le",
-        "rate=48000",
-        if stereo { "channels=2" } else { "channels=1" },
-        match (stereo, auxiliary) {
-            (false, false) => "channel_map=mono",
-            (true, false) => "channel_map=front-left,front-right",
-            (false, true) => "channel_map=aux0",
-            (true, true) => "channel_map=aux0,aux1",
-        },
-    ]))
-    .unwrap();
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flag = stop.clone();
-    let worker = std::thread::spawn(move || {
-        let mut index = 0u64;
-        let started = Instant::now();
-        while !flag.load(std::sync::atomic::Ordering::Acquire) {
-            let bytes: Vec<u8> = (index..index + 256)
-                .flat_map(|i| {
-                    let a = (0.1 * (std::f64::consts::TAU * 500. * i as f64 / 48000.).sin()) as f32;
-                    if stereo {
-                        [
-                            a,
-                            (0.04 * (std::f64::consts::TAU * 2000. * i as f64 / 48000.).sin())
-                                as f32,
-                        ]
-                        .into_iter()
-                        .flat_map(f32::to_le_bytes)
-                        .collect::<Vec<_>>()
-                    } else {
-                        a.to_le_bytes().to_vec()
-                    }
-                })
-                .collect();
-            let mut offset = 0;
-            while offset < bytes.len() && !flag.load(std::sync::atomic::Ordering::Acquire) {
-                match file.write(&bytes[offset..]) {
-                    Ok(n) => offset += n,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(1))
-                    }
-                    Err(e) => panic!("{e}"),
-                }
-            }
-            index += 256;
-            // A source has a sample clock. An unpaced writer overruns the
-            // pipe-tunnel ring and repeatedly resynchronizes instead of
-            // representing a real-time microphone's continuous tone.
-            let due = started + Duration::from_secs_f64(index as f64 / 48000.);
-            while Instant::now() < due && !flag.load(std::sync::atomic::Ordering::Acquire) {
-                std::thread::sleep(
-                    Duration::from_millis(1).min(due.saturating_duration_since(Instant::now())),
-                );
-            }
+    let mut children = Children(vec![source]);
+    let end = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Ok(target) = SourceTarget::from_pactl(
+            &pactl(&["--format=json", "list", "sources"]),
+            "logilux_qa_capture_source",
+        ) && Some(target.serial) != previous
+        {
+            assert_eq!(target.layout, layout);
+            assert!(!target.monitor);
+            return (children, target);
         }
-    });
-    (
-        Module(Some(id.trim().into())),
-        Feed {
-            stop,
-            worker: Some(worker),
-        },
-    )
+        assert!(
+            children.0[0].try_wait().unwrap().is_none(),
+            "test source exited"
+        );
+        assert!(
+            Instant::now() < end,
+            "new {layout:?} source did not register"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn generated_source(root: &std::path::Path, layout: SourceLayout) -> (Children, SourceTarget) {
+    let (mut children, target) = loopback_source(layout, None);
+    let channels = layout.channels().len();
+    // At 48 kHz, 96 frames contain one 500 Hz cycle and four 2000 Hz cycles.
+    let mut cycle = Vec::new();
+    for frame in 0..96 {
+        let phase = std::f64::consts::TAU * f64::from(frame) / 96.;
+        cycle.extend_from_slice(&((0.1 * phase.sin()) as f32).to_le_bytes());
+        if channels == 2 {
+            cycle.extend_from_slice(&((0.04 * (phase * 4.).sin()) as f32).to_le_bytes());
+        }
+    }
+    let file = root.join("source-tones.raw");
+    fs::write(&file, cycle.repeat(4000)).unwrap();
+    let channel_map = match layout {
+        SourceLayout::Mono => "mono",
+        SourceLayout::Stereo => "front-left,front-right",
+        SourceLayout::AuxMono => "aux0",
+        SourceLayout::AuxStereo => "aux0,aux1",
+    };
+    let player = Command::new("pacat")
+        .args([
+            "--playback",
+            "--raw",
+            "--rate=48000",
+            "--format=float32le",
+            "--no-remix",
+            "--no-remap",
+            &format!("--channels={channels}"),
+            &format!("--channel-map={channel_map}"),
+            "--device=logilux_qa_capture_feed",
+        ])
+        .arg(file)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    children.0.insert(0, player);
+    (children, target)
 }
 fn start_capture(
     target: &SourceTarget,
@@ -348,12 +325,13 @@ fn auxiliary_capture_keeps_pcm_and_stops_on_source_replacement() {
 fn capture_source_layouts(auxiliary: bool) {
     for stereo in [false, true] {
         let root = private_root();
-        let (mut module, _feed) = pipe_source_layout(root.path(), stereo, auxiliary);
-        let target = SourceTarget::from_pactl(
-            &pactl(&["--format=json", "list", "sources"]),
-            "logilux_qa_capture_source",
-        )
-        .unwrap();
+        let layout = match (stereo, auxiliary) {
+            (false, false) => SourceLayout::Mono,
+            (true, false) => SourceLayout::Stereo,
+            (false, true) => SourceLayout::AuxMono,
+            (true, true) => SourceLayout::AuxStereo,
+        };
+        let (source, target) = generated_source(root.path(), layout);
         let errors = root.path().join("helper-errors");
         let (mut children, mut reader) = start_capture(&target, &errors);
         let recorder = Command::new("parec")
@@ -422,23 +400,8 @@ fn capture_source_layouts(auxiliary: bool) {
             "shared source recorder ended"
         );
         println!("Native source stereo={stereo} mono L500={left:.5} R2000={right:.5}");
-        pactl(&["unload-module", &module.0.take().unwrap()]);
-        let replacement = String::from_utf8(pactl(&[
-            "load-module",
-            "module-pipe-source",
-            &format!("file={}", root.path().join("input.fifo").display()),
-            "source_name=logilux_qa_capture_source",
-            "format=float32le",
-            "rate=48000",
-            if stereo { "channels=2" } else { "channels=1" },
-            if stereo {
-                "channel_map=front-left,front-right"
-            } else {
-                "channel_map=mono"
-            },
-        ]))
-        .unwrap();
-        module.0 = Some(replacement.trim().into());
+        drop(source);
+        let (_replacement, _) = loopback_source(layout, Some(target.serial));
         let end = Instant::now() + Duration::from_secs(1);
         loop {
             let mut discarded = Vec::new();
@@ -462,12 +425,7 @@ fn capture_source_layouts(auxiliary: bool) {
 #[ignore = "requires tests/private_audio.py; owned pipe backpressure only"]
 fn capture_backpressure_is_bounded_and_does_not_leave_a_live_stream() {
     let root = private_root();
-    let (_module, _feed) = pipe_source(root.path(), false);
-    let target = SourceTarget::from_pactl(
-        &pactl(&["--format=json", "list", "sources"]),
-        "logilux_qa_capture_source",
-    )
-    .unwrap();
+    let (_source, target) = generated_source(root.path(), SourceLayout::Mono);
     let errors = root.path().join("helper-errors");
     let (mut children, _reader) = start_capture(&target, &errors);
     let end = Instant::now() + Duration::from_secs(2);

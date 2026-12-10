@@ -172,7 +172,7 @@ The recorded-graph replay is opt-in and needs a supplied private generated-tone
 capture; see the [component acceptance](docs/research/2026-12-09-playback-route-proof.md).
 These guards are integrated into the native helper used by application playback. See [helper acceptance](docs/research/2026-12-09-native-playback-helper-acceptance.md).
 
-For routing changes, install `pipewire`, `pipewire-pulse`, `wireplumber`, `pactl`,
+For routing changes, install `pipewire`, `pw-loopback`, `pipewire-pulse`, `wireplumber`, `pactl`,
 `pacat`, `parec` and `dbus-daemon`. Run opt-in tests against owned servers with hardware
 monitors disabled, rather than your desktop's audio session:
 
@@ -382,6 +382,10 @@ LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-
 ```
 
 ## Actual window resize verification
+
+On X11 the fixture waits for the visible Logilux client in Openbox’s managed
+window list before sending pointer input. Its seven interaction checks run on
+both X11 and Wayland.
 
 Install Openbox with the native QA dependencies. The following starts only owned
 Xvfb/Openbox or Weston desktop sessions; it never sends input to your desktop:

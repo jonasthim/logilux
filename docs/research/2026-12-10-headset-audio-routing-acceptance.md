@@ -231,3 +231,23 @@ The revised check records two seconds, finds the first sample above the
 existing audibility threshold, allows half a second for settling, then tests
 the next half-second. It still requires a complete recording, finite bounded
 samples, the expected tone magnitude and the same 4:1 shifted/original ratio.
+
+### Capture fixtures and runtime comparison
+
+At 13361e9, identical binaries passed all 34 functional cases on stock Arch
+PipeWire 1.6.12 / WirePlumber 0.5.21. Stock Ubuntu 26.04 lost its Pulse service
+during generated capture in a local run on the same binaries. In a separate
+private image we rebuilt the Ubuntu 1.6.2 pipe-tunnel module with the upstream
+stable teardown correction. All 34 cases passed there with unchanged defaults.
+This comparison does not establish a general fix on stock Ubuntu. The hosted
+run on the unmodified Ubuntu stack also passed both audio stages on this commit.
+[Upstream stable correction](https://github.com/PipeWire/pipewire/commit/1c68a78bfd712c572c3ca299c475adb4d711a5bf)
+and [hosted job](https://github.com/jonasthim/logilux/actions/runs/48650126269).
+
+Capture acceptance now uses a client-owned pw-loopback source, fed by a
+regular playback client on the same graph clock. It verifies the advertised
+layout, non-monitor identity, concurrent recorder, generated mono/stereo tones,
+and rejection of a replacement with the same name and layout but a new serial.
+Stopping the fixture models unplugging the source. The separate legacy test
+continues to create and recover real Pulse pipe-source modules. Both stock
+Ubuntu environments retain all six suites and the same 34 required cases.

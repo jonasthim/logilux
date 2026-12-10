@@ -1608,3 +1608,15 @@ baseline Giant voice failure led to measuring the same half-second interval
 relative to the captured tone's onset. The frequency and amplitude requirements
 remain intact. Release and physical headset verification remain open.
 [Audio test evidence](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+## Capture and resize acceptance
+
+The private capture fixture now uses a native PipeWire source for device
+replacement. The legacy recovery case still uses its original Pulse module.
+The stock Arch comparison and the Ubuntu module comparison are recorded in
+[audio acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+The X11 resize fixture previously accepted a titled window before Openbox
+mapped it. It now selects the visible Logilux client from the managed list.
+All seven pointer and window-state checks passed on each of private X11 and
+Wayland, including minimum size, maximizing, restoring and closing.
