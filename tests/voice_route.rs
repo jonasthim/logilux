@@ -1024,12 +1024,16 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir_in(root.path())
         .unwrap();
-    let create = |state: &std::path::Path, prefix: &str, description: &str| {
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        let name = format!("{prefix}{id}");
+    let marker = |state: &std::path::Path, id: &str| {
         let fifo = state.join(format!("microphone-{id}.fifo"));
         let c = CString::new(fifo.as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        fifo
+    };
+    let create = |state: &std::path::Path, prefix: &str, description: &str| {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("{prefix}{id}");
+        let fifo = marker(state, &id);
         let args = [
             format!("file=\"{}\"", fifo.display()),
             format!("source_name={name}"),
@@ -1057,6 +1061,35 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
             },
         )
     };
+    let info: serde_json::Value = serde_json::from_str(&pactl(&["--format=json", "info"])).unwrap();
+    if info["server_name"] == "PulseAudio (on PipeWire 1.6.2)" {
+        // Model a stale FIFO after logout, then a genuinely active old export.
+        let inactive = marker(other.path(), &uuid::Uuid::new_v4().simple().to_string());
+        logilux::voice::recover_orphans(other.path()).unwrap();
+        assert!(!inactive.exists());
+        let state = root.keep();
+        let (source, fifo, mut guard) = create(&state, "logilux_microphone_", "Logilux Microphone");
+        // The entire runtime belongs to the outer private session. Leave the
+        // live export and its FIFO together until that session shuts down.
+        let module = guard.module.take().unwrap();
+        let default = pactl(&["get-default-source"]);
+        let error = logilux::voice::recover_orphans(&state).unwrap_err();
+        assert!(error.to_string().contains("sign out"), "{error}");
+        assert!(fifo.exists());
+        assert!(
+            pactl(&["list", "short", "modules"])
+                .lines()
+                .any(|row| row.split('\t').next() == Some(module.as_str()))
+        );
+        assert!(
+            logilux::audio::sources()
+                .unwrap()
+                .iter()
+                .any(|s| s.name == source)
+        );
+        assert_eq!(pactl(&["get-default-source"]), default);
+        return;
+    }
     let (other_name, other_fifo, other_export) =
         create(other.path(), "logilux_microphone_", "Logilux Microphone");
     for (prefix, description) in [

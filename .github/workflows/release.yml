@@ -142,20 +142,22 @@ jobs:
               cat /qa/results/tests.log
               exit "$audio_status"
             '
-      - name: Verify the identical compiled audio pair on the current stack
+      - name: Verify the identical compiled audio clients on Ubuntu and Arch
         run: |
-          docker build -t logilux-audio-current-qa - < tests/containers/audio-ubuntu26.Containerfile
-          mkdir -p target/private-audio-current-ci
-          docker run --rm --network=none \
-            -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
-            -v "$PWD:/source:ro" -v "$PWD/target/private-audio-ci:/qa:ro" \
-            -v "$PWD/target/private-audio-current-ci:/results" -w /source logilux-audio-current-qa bash -c '
-              set +e
-              python3 tests/private_audio.py --out /results/tests -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/tests/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
-              audio_status=$?
-              cat /results/tests/tests.log
-              exit "$audio_status"
-            '
+          for stack in ubuntu26 arch; do
+            docker build -t "logilux-audio-$stack-qa" - < "tests/containers/audio-$stack.Containerfile"
+            mkdir -p "target/private-audio-$stack-ci"
+            docker run --rm --network=none \
+              -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
+              -v "$PWD:/source:ro" -v "$PWD/target/private-audio-ci:/qa:ro" \
+              -v "$PWD/target/private-audio-$stack-ci:/results" -w /source "logilux-audio-$stack-qa" bash -c '
+                set +e
+                python3 tests/private_audio.py --out /results/tests -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/tests/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
+                audio_status=$?
+                cat /results/tests/tests.log
+                exit "$audio_status"
+              '
+          done
       - name: Package Debian, RPM, portable archive and AUR recipe
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -226,7 +228,8 @@ jobs:
           path: |
             dist/release/
             target/private-audio-ci/results/
-            target/private-audio-current-ci/
+            target/private-audio-ubuntu26-ci/
+            target/private-audio-arch-ci/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

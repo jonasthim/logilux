@@ -195,6 +195,12 @@ Live reads are snapshots of the device, not continuously synchronized values. PR
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 
+If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
+of the desktop session and sign back in. Logilux can then clear the stale FIFO.
+This applies to a microphone export left by an older build. Current microphone
+sessions use native PipeWire sources.
+
+
 On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on a
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
 clarity**. In development 0.14.0, the headset's compatible output is automatic;

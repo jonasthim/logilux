@@ -108,3 +108,8 @@ Native capture QA now checks a client-owned source across MONO, FL/FR, AUX0
 and AUX0/AUX1 layouts. Pipe-source recovery remains a separate required case.
 Stock Arch PipeWire 1.6.12 passed the preceding 34-case comparison. Physical
 headset acceptance remains open. [Results](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+On a Pulse server reporting PipeWire 1.6.2, live legacy microphone exports
+are retained until session logout. Inactive FIFO cleanup and current native
+microphone processing remain available. On the other tested stacks, recovery
+unloads positively identified legacy modules. [Acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).

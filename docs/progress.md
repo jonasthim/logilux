@@ -1620,3 +1620,9 @@ The X11 resize fixture previously accepted a titled window before Openbox
 mapped it. It now selects the visible Logilux client from the managed list.
 All seven pointer and window-state checks passed on each of private X11 and
 Wayland, including minimum size, maximizing, restoring and closing.
+
+The 1.6.2 server remained reachable in the isolated legacy recovery check after
+Logilux retained an active old export. The same check removed a stale FIFO.
+The UI reports the session logout needed only when a live legacy export remains.
+Ten legacy ownership and recovery unit tests passed. Release CI now includes
+stock Arch alongside both Ubuntu stacks, using identical app/helper/test hashes.

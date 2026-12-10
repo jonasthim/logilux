@@ -251,3 +251,21 @@ and rejection of a replacement with the same name and layout but a new serial.
 Stopping the fixture models unplugging the source. The separate legacy test
 continues to create and recover real Pulse pipe-source modules. Both stock
 Ubuntu environments retain all six suites and the same 34 required cases.
+
+### Live legacy exports on PipeWire 1.6.2
+
+The native capture fixture passed on stock Ubuntu 26.04, but a subsequent run
+still lost the Pulse service during legacy export recovery. Logilux now checks
+the connected Pulse server before attempting to unload a positively identified
+legacy module. On a server reporting PipeWire 1.6.2 it keeps the live export
+and FIFO and explains how to clear them by signing out. Once no live module
+or source references the FIFO, normal cleanup removes it. No device or server
+query is added to the no-marker path. The exact version guard also applies to
+a downstream backport that continues to report 1.6.2.
+
+The 1.6.2 integration case creates a real orphan FIFO and a real active legacy
+module. It checks stale-file removal, refusal to unload the active module, its
+continued presence in both inventories, the preserved FIFO and default source.
+The outer private session owns this export until teardown. Ubuntu 22.04 and
+the updated Arch stack still exercise live unload and ownership checks. Release
+CI runs the same six test executables on all three distributions.

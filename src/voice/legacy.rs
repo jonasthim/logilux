@@ -194,7 +194,24 @@ struct Inventory {
     modules: Vec<u8>,
     sources: Vec<Value>,
 }
+fn permit_live_unload(info: &[u8]) -> Result<()> {
+    let info: Value = serde_json::from_slice(info)?;
+    let server = info["server_name"]
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| invalid("Cannot identify the audio server; legacy microphone retained"))?;
+    if server == "PulseAudio (on PipeWire 1.6.2)" {
+        return Err(invalid(
+            "An old Logilux microphone is still active on PipeWire 1.6.2. To clear it safely, sign out of your desktop session and sign back in.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn cleanup(path: &Path, deadline: Instant) -> Result<()> {
+    // Query the connected server before the module ownership inventory. A
+    // package installed locally may differ from the server serving pactl.
+    let server = control(&["--format=json", "info"], deadline)?;
     cleanup_with(
         path,
         deadline,
@@ -204,7 +221,10 @@ pub(super) fn cleanup(path: &Path, deadline: Instant) -> Result<()> {
                 sources: inventory_until(deadline)?,
             })
         },
-        |id| control(&["unload-module", &id.to_string()], deadline).map(|_| ()),
+        |id| {
+            permit_live_unload(&server)?;
+            control(&["unload-module", &id.to_string()], deadline).map(|_| ())
+        },
     )
 }
 fn cleanup_with(
@@ -247,6 +267,21 @@ mod tests {
     use super::*;
     use serde_json::json;
     const ID: &str = "00000000000000000000000000000000";
+    #[test]
+    fn known_affected_server_retains_active_legacy_export() {
+        let info = |server: &str| serde_json::to_vec(&json!({"server_name":server})).unwrap();
+        let err = permit_live_unload(&info("PulseAudio (on PipeWire 1.6.2)")).unwrap_err();
+        assert!(err.to_string().contains("sign out"));
+        for server in [
+            "PulseAudio (on PipeWire 0.3.48)",
+            "PulseAudio (on PipeWire 1.6.12)",
+            "pulseaudio",
+        ] {
+            permit_live_unload(&info(server)).unwrap();
+        }
+        assert!(permit_live_unload(b"{}").is_err());
+    }
+
     fn marker() -> (tempfile::TempDir, PathBuf) {
         let root = tempfile::Builder::new()
             .prefix("owned state ")
