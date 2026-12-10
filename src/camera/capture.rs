@@ -129,60 +129,79 @@ impl<D: StreamIo> CaptureEngine<D> {
         if !self.active {
             return Err(invalid("Camera capture is not active"));
         }
-        if self.cancel.load(Ordering::Acquire) {
-            return Ok(None);
-        }
-        if Instant::now() >= deadline {
-            return Err(invalid("Camera frame deadline expired"));
-        }
-        let Some(buffer) = self.io.next_buffer(deadline, &self.cancel)? else {
-            return if self.cancel.load(Ordering::Acquire) {
-                Ok(None)
-            } else {
-                Err(invalid("Camera preview stalled"))
-            };
-        };
-        let length = self
-            .mapped
-            .iter()
-            .find(|(i, _)| *i == buffer.index)
-            .map(|(_, n)| *n)
-            .ok_or_else(|| invalid("Camera returned an unowned buffer index"))?;
-        let result = (|| {
+        let mut discarded = 0;
+        loop {
             if self.cancel.load(Ordering::Acquire) {
                 return Ok(None);
             }
             if Instant::now() >= deadline {
                 return Err(invalid("Camera frame deadline expired"));
             }
-            if buffer.error || buffer.bytes_used == 0 || buffer.bytes_used > length {
-                return Err(invalid("Camera returned an invalid or damaged frame"));
+            let Some(buffer) = self.io.next_buffer(deadline, &self.cancel)? else {
+                return if self.cancel.load(Ordering::Acquire) {
+                    Ok(None)
+                } else {
+                    Err(invalid("Camera preview stalled"))
+                };
+            };
+            let length = self
+                .mapped
+                .iter()
+                .find(|(i, _)| *i == buffer.index)
+                .map(|(_, n)| *n)
+                .ok_or_else(|| invalid("Camera returned an unowned buffer index"))?;
+            // Successfully dequeued error/empty buffers are reusable. Never decode
+            // their payload, reset the caller's deadline or retry invalid bounds.
+            if buffer.bytes_used <= length && (buffer.error || buffer.bytes_used == 0) {
+                self.io.queue(buffer.index)?;
+                if self.cancel.load(Ordering::Acquire) {
+                    return Ok(None);
+                }
+                if Instant::now() >= deadline {
+                    return Err(invalid("Camera frame deadline expired"));
+                }
+                discarded += 1;
+                if discarded >= 32 {
+                    return Err(invalid("Camera returned too many damaged or empty frames"));
+                }
+                continue;
             }
-            let sequence = self
-                .sequence
-                .checked_add(1)
-                .ok_or_else(|| invalid("Camera sequence exhausted"))?;
-            let input = self.io.buffer(buffer.index)?;
-            if input.len() != length {
-                return Err(invalid("Camera mapping length changed"));
+            let result = (|| {
+                if self.cancel.load(Ordering::Acquire) {
+                    return Ok(None);
+                }
+                if Instant::now() >= deadline {
+                    return Err(invalid("Camera frame deadline expired"));
+                }
+                if buffer.bytes_used > length {
+                    return Err(invalid("Camera frame exceeds the mapped buffer"));
+                }
+                let sequence = self
+                    .sequence
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("Camera sequence exhausted"))?;
+                let input = self.io.buffer(buffer.index)?;
+                if input.len() != length {
+                    return Err(invalid("Camera mapping length changed"));
+                }
+                let frame = decode::decode(
+                    self.format.expect("Initialized capture format"),
+                    &input[..buffer.bytes_used],
+                    self.session,
+                    sequence,
+                )?;
+                Ok(Some(frame))
+            })();
+            // Even decode failures must return the owned buffer to the driver.
+            self.io.queue(buffer.index)?;
+            if self.cancel.load(Ordering::Acquire) {
+                return Ok(None);
             }
-            let frame = decode::decode(
-                self.format.expect("Initialized capture format"),
-                &input[..buffer.bytes_used],
-                self.session,
-                sequence,
-            )?;
-            Ok(Some(frame))
-        })();
-        // Even decode failures must return the owned buffer to the driver.
-        self.io.queue(buffer.index)?;
-        if self.cancel.load(Ordering::Acquire) {
-            return Ok(None);
+            if let Ok(Some(frame)) = &result {
+                self.sequence = frame.sequence;
+            }
+            return result;
         }
-        if let Ok(Some(frame)) = &result {
-            self.sequence = frame.sequence;
-        }
-        result
     }
     /// Cleanup failures retain the remaining resources for an explicit retry.
     pub fn finish(&mut self) -> Result<()> {

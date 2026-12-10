@@ -190,6 +190,13 @@ visibility while hidden. External compositor visibility reporting varies; this
 does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
 close dialog keeps the draft and leaves preview Off until explicitly started.
 
+Development 0.12.1 keeps preview running through recoverable flagged/empty driver
+buffers within the original frame deadline, with a 32-consecutive-buffer limit.
+Discarded payloads are not displayed or counted as valid frames. Hard metadata,
+mapping, decode and I/O errors still retire capture. See [recovery acceptance](research/2026-12-10-camera-frame-recovery-acceptance.md).
+The layout and existing synthetic screenshots are unchanged. Image settings
+currently require Save/Apply; live camera adjustment remains unfinished.
+
 ![Synthetic moving preview at wide size](images/v0.10.0/camera-preview-wide.png)
 
 ![Synthetic preview while editing a lower control at minimum size](images/v0.10.0/camera-preview-940.png)

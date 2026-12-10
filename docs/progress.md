@@ -1,3 +1,24 @@
+## Transient camera-buffer recovery in development
+
+The reported StreamCam retry error maps to a guard that fatally combines flagged,
+empty and oversized buffers. Linux permits reuse of successfully dequeued
+error-flagged buffers. Three new component regressions first fail with the old
+behavior; after a bounded requeue loop all 14 capture tests pass. The original
+deadline, hard bounds, cancellation and ownership rules are retained. A generated
+helper-child startup/live-loss case publishes contiguous valid frames and cleans
+up successfully. Version 0.12.1/IPC 11 has no profile schema change. Full 612/
+headless 479 tests, strict Clippy/fmt and the final desktop rebuild pass; 33 external
+cases remain explicitly ignored. All 18 generated native flows/338 commands pass
+on private X11/Wayland, without physical writes or retained private state.
+Focused new-diff review found no Critical/Important issues. Package/download gates remain;
+physical acceptance is not claimed.
+See [focused evidence](research/2026-12-10-camera-frame-recovery-acceptance.md).
+
+Camera sliders currently edit a profile draft until Save/Apply. The user has not
+confirmed whether explicit Apply updates the image; live camera adjustment stays
+open alongside the preview failure correction. The separate AppImage runtime
+candidate/task2 work is preserved and will resume afterward.
+
 ## 0.12.0 published and actual downloads verified
 
 PR20 merged as d63c96d after final-head Rust/package gates passed; main Rust
@@ -137,7 +158,7 @@ revision and delayed completion clearing newer pending settings. Development
 work when the current unique saved revision or draft no longer matches. Wrong
 reply context is refused; historical adapter reports remain explicitly historical.
 Full595/headless462 tests, strict Clippy/fmt and two native six-command Apply
-flows pass;33 integration cases are explicitly ignored in each Rust suite. See
+flows pass; 33 integration cases are explicitly ignored in each Rust suite. See
 [acceptance evidence](research/2026-12-10-apply-revision-acceptance.md) and the
 [implementation plan](superpowers/plans/2026-12-10-apply-saved-revision.md).
 The single independent review of40640f3 found no actionable findings; final

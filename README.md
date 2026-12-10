@@ -33,6 +33,14 @@ revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
 The app and background service use IPC11 and must come from the same build.
 
+On a camera's Image page, controls currently edit profile preferences. Use
+**Save profile**, then **Apply to device** to update the hardware. Preview
+Start/Stop is separate. Live camera adjustment remains in development.
+
+Development 0.12.1 adds bounded recovery from transient damaged/empty preview
+buffers. The published 0.12.0 build predates that correction; see
+[recovery evidence and limits](docs/research/2026-12-10-camera-frame-recovery-acceptance.md).
+
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
 [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
