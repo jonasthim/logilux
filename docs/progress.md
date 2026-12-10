@@ -1,3 +1,81 @@
+## Runtime review fixes before package delivery
+
+The single runtime review catches an explicit RPM manifest that omits 14 staged
+source/notice/archive files. Actual private RPM production first fails with those
+unpackaged paths; adding ownership for both documentation trees and notice files
+makes the RPM build and complete-payload query pass. Six packaging cases complete
+in the private ordinary-user container, with one environment-gated Arch case
+skipped there. This uses inert binaries; the real 0.13.1 product CI is still a gate.
+
+Runtime acceptance-test/fixture changes now trigger the package workflow; stale
+fetch-path prose is corrected. The camera receipt's preservation wording is
+clarified as project policy, without claiming GitHub-enforced immutable releases.
+No delivered asset, source tag or release note changes. No second runtime review.
+
+## Runtime packaging targets 0.13.1 on the delivered camera base
+
+The runtime work is rebased onto the 0.13.0 receipt/QA branch without changing
+any runtime implementation/test/workflow blobs. Document conflicts preserve both
+the completed camera evidence and runtime checkpoints. Version 0.13.1 is selected
+after confirming no tag exists; it inherits IPC13 and unchanged saved schemas.
+The daemon supervisor remains intact, with its obsolete shared-cache comment
+updated to describe the retained ownership boundary.
+
+Package staging also retains the complete pinned static libfuse source archive,
+with byte/hash validation after an observed missing-source regression.
+New notes describe only the runtime packaging correction. Source/patch hashes,
+actual emitted bytes, original dependency notices and actual rebuilt-image
+ownership/fixture checks remain distinct from normal FUSE/physical acceptance.
+Final rebuilt-package CI, one whole-branch review and delivery remain open.
+Published 0.13.0 and older notes/assets/tags are immutable.
+
+## Runtime package acceptance wiring in development
+
+The next checkpoint wires packed-prefix/provenance checks and generated launcher
+fixtures into Actions. Both Ubuntu package checks now require actual-image
+concurrent launch, helper continuity and boundary fixtures as the ordinary QA
+user, alongside the retained existing lifetime/admin checks. Native packages must
+contain the source/license notices. Container command bodies use quoted stdin
+scripts to preserve deferred variables without ambiguous outer-shell quoting.
+Actionlint with ShellCheck 0.10.0 and shell syntax checks pass. Actual rebuilt-
+package CI remains a separate gate; no new runtime
+asset is published by this checkpoint.
+
+## Runtime provenance and notice staging checkpoint
+
+The restored Task 2 provenance component passes nine checks against actual raw
+and packed runtime bytes. It rejects changed code, patch/source hashes and an
+official asset identity on the custom runtime; only the observed 16-byte packing
+digest field is normalized. New package staging first fails for missing runtime
+source/license material, then passes after native and generated AUR installation
+include the pinned source/patch/build tree and full dependency notices. Five
+packaging checks pass, including exact hashes of all eight retained original
+notice texts; three installer staging checks pass. No host installation occurs.
+
+The development fetch path invokes the verified runtime builder and emits the
+custom build record. Whole-package runtime/lifetime/admin CI, version selection,
+final review and delivery remain open. Published downloads are unchanged; the
+camera 0.13.0 release and its actual downloads are verified separately. Do not use
+this custom runtime to package the earlier camera release. Existing source and
+schema/IPC versions will be taken from merged main before runtime delivery.
+
+## Private per-launch AppImage runtime candidate verified
+
+An actual 0.12.0 held-writer test first reproduces peer exit 126/Text file busy; two
+idle helpers also share one extraction. The pinned original source is preserved
+with seven verified Git blob/SHA256 identities. A separate patch creates unique
+private roots and corrects nftw's zero-descriptor no-op and callback error return.
+The first rootless builder fails on libfuse's mknod installer; library-only build
+options correct the build without privileges. A later cleanup-denial fixture
+exposes false success and passes after callback correction.
+
+The rebuilt actual candidate passes three held-writer interleavings, four cold/four warm
+parallel help, two retained-helper lifetimes and 11 boundary fixtures. State stays
+private, outside/symlink targets survive and no camera/audio/device work runs.
+Private FUSE mounting is denied, so normal FUSE remains unverified. The current
+release path/downloads are unchanged; integration and final delivery gates remain.
+See [candidate acceptance](research/2026-12-10-appimage-extraction-acceptance.md).
+
 ## 0.13.0 published and asset bytes verified
 
 PR24 merges as 005a9d6 after final-head Rust runs 48551959806/48551943751 and
@@ -1398,3 +1476,19 @@ passes49 character/26 retry and221-command/80-image full matrix. README/design
 images are refreshed under v0.8.1; published0.8.0 notes/images stay unchanged.
 Authored0.8.1 notes describe connection continuity, startup rejection and current
 IPC7/schema5. One fresh review, final CI and published package acceptance follow.
+
+
+### 0.13.1 package-CI documentation filter
+
+Actual rebuilt-image runtime checks pass on Ubuntu 22.04 and 24.04 in run
+48566759228. Fedora's source-file assertion exposes its minimal image's
+`tsflags=nodocs` installation setting. Clear that container setting when installing
+the product, retaining all source/license assertions and the normal package
+payload. Corrected final CI/download gates remain open; see the
+[acceptance record](research/2026-12-10-appimage-extraction-acceptance.md).
+
+Arch's minimal image also excludes documentation with `NoExtract`. The next
+package run (48569247719) passes the corrected Fedora check and reaches that
+Arch exclusion. A package-scoped container inclusion preserves Logilux's
+source/notices without changing the shipped recipe or a user's configuration.
+The installed-source assertions remain required.

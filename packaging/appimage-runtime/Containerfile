@@ -1,0 +1,15 @@
+FROM docker.io/library/alpine:3.21@sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117
+
+RUN apk add --no-cache bash alpine-sdk util-linux file autoconf automake libtool xz \
+    eudev-dev gettext-dev linux-headers meson zstd-dev zstd-static zlib-dev \
+    zlib-static clang musl-dev mimalloc-dev python3
+
+COPY upstream/scripts/common/install-dependencies.sh /tmp/scripts/common/install-dependencies.sh
+COPY upstream/patches/ /tmp/patches/
+# Bound dependency compilation without changing the recorded original script.
+RUN sed -i \
+    -e 's/make -j"$(nproc)"/make -j2/' \
+    -e 's/ninja -v install/ninja -j2 -v install/' \
+    -e 's/meson configure --default-library static/meson configure --default-library static -Dutils=false -Dexamples=false -Dtests=false/' \
+    /tmp/scripts/common/install-dependencies.sh \
+    && bash /tmp/scripts/common/install-dependencies.sh

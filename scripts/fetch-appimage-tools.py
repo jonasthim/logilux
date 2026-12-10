@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Fetch official AppImage tools, verify published digests and record provenance."""
+"""Verify official appimagetool and build the pinned Logilux runtime privately."""
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import urllib.request
 
 out = Path('target/appimage-tools')
@@ -10,7 +12,6 @@ out.mkdir(parents=True, exist_ok=True)
 records = []
 for repo, asset, name in (
     ('AppImage/appimagetool', 'appimagetool-x86_64.AppImage', 'appimagetool'),
-    ('AppImage/type2-runtime', 'runtime-x86_64', 'runtime'),
 ):
     request = urllib.request.Request(f'https://api.github.com/repos/{repo}/releases/tags/continuous',
                                      headers={'User-Agent': 'Logilux-release-builder'})
@@ -30,4 +31,12 @@ for repo, asset, name in (
     records.append({'repository': repo, 'asset': asset, 'digest': digest,
                     'asset_id': selected['id'], 'updated_at': selected['updated_at'],
                     'url': selected['browser_download_url'], 'target': release['target_commitish']})
+
+scripts = Path(__file__).resolve().parent
+subprocess.run([str(scripts / 'build-appimage-runtime.sh'), str(out)], check=True)
+spec = importlib.util.spec_from_file_location('runtime_provenance', scripts / 'appimage-runtime-provenance.py')
+provenance = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(provenance)
+metadata = json.loads((out / 'runtime-build.json').read_text())
+records.append(provenance.build_record(out / 'runtime', metadata))
 (out / 'tools.json').write_text(json.dumps(records, indent=2) + '\n')

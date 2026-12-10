@@ -1,0 +1,75 @@
+--- a/runtime.c
++++ b/runtime.c
+@@ -945,7 +945,7 @@
+         case FTW_SLN:
+             if (remove(path) != 0) {
+                 fprintf(stderr, "Failed to remove %s: %s\n", path, strerror(errno));
+-                return false;
++                return 1;
+             }
+             break;
+ 
+@@ -953,7 +953,7 @@
+         case FTW_DP:
+             if (rmdir(path) != 0) {
+                 fprintf(stderr, "Failed to remove directory %s: %s\n", path, strerror(errno));
+-                return false;
++                return 1;
+             }
+             break;
+ 
+@@ -970,7 +970,7 @@
+     // FTW_MOUNT: prevent deletion of files on other mounted filesystems
+     // FTW_PHYS: do not follow symlinks, but report symlinks as such; this way, the symlink targets, which might point
+     //           to locations outside path will not be deleted accidentally (attackers might abuse this)
+-    int rv = nftw(path, &rm_recursive_callback, 0, FTW_DEPTH | FTW_MOUNT | FTW_PHYS);
++    int rv = nftw(path, &rm_recursive_callback, 32, FTW_DEPTH | FTW_MOUNT | FTW_PHYS);
+ 
+     return rv == 0;
+ }
+@@ -1604,14 +1604,31 @@
+             hexlified_digest = appimage_hexlify((const char*)digest.bytes, sizeof(digest.bytes));
+         }
+ 
+-        char* prefix = malloc(strlen(temp_base) + 20 + strlen(hexlified_digest) + 2);
+-        strcpy(prefix, temp_base);
+-        strcat(prefix, "/appimage_extracted_");
+-        strcat(prefix, hexlified_digest);
++        /* Each invocation owns its extraction, including writes and cleanup. */
++        const char* extraction_prefix = "/appimage_extracted_";
++        const char* unique_suffix = "_XXXXXX";
++        size_t prefix_size = strlen(temp_base) + strlen(extraction_prefix) +
++            strlen(hexlified_digest) + strlen(unique_suffix) + 1;
++        char* prefix = malloc(prefix_size);
++        if (prefix == NULL) {
++            free(hexlified_digest);
++            fprintf(stderr, "Failed to allocate extraction path\n");
++            exit(EXIT_EXECERROR);
++        }
++        snprintf(prefix, prefix_size, "%s%s%s%s", temp_base, extraction_prefix,
++            hexlified_digest, unique_suffix);
+         free(hexlified_digest);
++        if (mkdtemp(prefix) == NULL) {
++            perror("Failed to create private AppImage extraction directory");
++            free(prefix);
++            exit(EXIT_EXECERROR);
++        }
+ 
+         if (!extract_appimage(appimage_path, prefix, NULL, false, verbose)) {
+             fprintf(stderr, "Failed to extract AppImage\n");
++            if (getenv("NO_CLEANUP") == NULL && !rm_recursive(prefix))
++                fprintf(stderr, "Failed to clean up partial extraction\n");
++            free(prefix);
+             exit(EXIT_EXECERROR);
+         }
+ 
+@@ -1619,6 +1636,9 @@
+         if ((pid = fork()) == -1) {
+             int error = errno;
+             fprintf(stderr, "fork() failed: %s\n", strerror(error));
++            if (getenv("NO_CLEANUP") == NULL && !rm_recursive(prefix))
++                fprintf(stderr, "Failed to clean up unused extraction\n");
++            free(prefix);
+             exit(EXIT_EXECERROR);
+         } else if (pid == 0) {
+             const char apprun_fname[] = "AppRun";

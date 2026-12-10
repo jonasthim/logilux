@@ -2,10 +2,10 @@
 # Install only in disposable containers, never on the runner/host.
 set -euo pipefail
 engine=${CONTAINER_ENGINE:-docker}
-source_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+source_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 assets=$(realpath "${1:?release directory required}")
 for image in ubuntu:22.04 ubuntu:24.04; do
-  "$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" "$image" bash -exc '
+  "$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" "$image" bash -exs <<'LOGILUX_UBUNTU_QA'
     export DEBIAN_FRONTEND=noninteractive
     # Ubuntu container images exclude docs globally; retain our license notices.
     echo "path-include=/usr/share/doc/logilux/*" > /etc/dpkg/dpkg.cfg.d/zz-logilux-docs
@@ -14,6 +14,8 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     logilux --help
     logilux-audio --version
     logilux device-access status
+    test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
+    test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
     test -f /usr/lib/udev/rules.d/60-logilux.rules
     test -f /usr/lib/modules-load.d/logilux.conf
     apt-get install -y --no-install-recommends python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
@@ -28,6 +30,9 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     runuser -u qa -- env LOGILUX_DEVICE_POLICY_READY=1 python3 /source/tests/device_access_ui.py > /tmp/device-access-repair-commands.jsonl
     runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-access-repair python3 /source/tests/native_ui.py < /tmp/device-access-repair-commands.jsonl
     runuser -u qa -- python3 /source/tests/appimage_lifetime.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)"
+    runuser -u qa -- python3 /source/tests/appimage_runtime.py \
+      "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" \
+      --out /tmp/logilux-runtime-acceptance --fixture-image /source/target/appimage-runtime-fixtures/fixture.AppImage
     test -f /usr/share/doc/logilux/Inter-OFL.txt
     test -f /usr/lib/systemd/user/logilux.service
     dpkg --remove logilux
@@ -41,13 +46,16 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     runuser -u qa -- python3 /source/tests/device_access_ui.py > /tmp/device-access-commands.jsonl
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit) LOGILUX_UI_OUT=/tmp/logilux-setup-cancel python3 /source/tests/native_ui.py < /tmp/device-access-commands.jsonl
     python3 /source/tests/device_access_portable.py /packages/Logilux.AppDir/usr/bin/logilux
-  '
+LOGILUX_UBUNTU_QA
 done
-"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" fedora:latest bash -exc '
-  dnf install -y /packages/*.rpm
+"$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" fedora:latest bash -exs <<'LOGILUX_FEDORA_QA'
+  # The minimal Fedora image excludes %doc by default; exercise our full payload.
+  dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
   logilux-audio --version
   logilux device-access status
+  test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
+  test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
   dnf install -y python3-xlib ImageMagick tesseract tesseract-langpack-eng libXtst xorg-x11-server-Xvfb mesa-dri-drivers
@@ -60,8 +68,8 @@ done
   test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
-'
-"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" archlinux:base bash -exc '
+LOGILUX_FEDORA_QA
+"$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" archlinux:base bash -exs <<'LOGILUX_ARCH_QA'
   pacman -Syu --noconfirm --needed base-devel
   useradd -m builder
   mkdir /work
@@ -71,10 +79,14 @@ done
   su builder -c "makepkg --printsrcinfo" > actual.SRCINFO
   diff -u .SRCINFO actual.SRCINFO
   su builder -c "makepkg --nodeps --noconfirm"
+  # The minimal Arch image excludes docs; include this package's source/notices.
+  printf '\n[options]\nNoExtract = !usr/share/doc/logilux/*\n' >> /etc/pacman.conf
   pacman -U --noconfirm ./*.pkg.tar.zst
   logilux --help
   logilux-audio --version
   logilux device-access status
+  test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
+  test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
   pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa
@@ -86,13 +98,13 @@ done
   test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
-'
+LOGILUX_ARCH_QA
 # Successful administrator path uses an inert authenticator only in this fresh
 # container; no setuid fixture is installed on the runner or in release packages.
-"$engine" run --rm -v "$assets:/packages:ro" -v "$source_root:/source:ro" ubuntu:24.04 bash -exc '
+"$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" ubuntu:24.04 bash -exs <<'LOGILUX_ADMIN_QA'
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y --no-install-recommends python3 util-linux libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxcb1 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1 libudev1
   useradd -m qa
   python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec
-'
+LOGILUX_ADMIN_QA

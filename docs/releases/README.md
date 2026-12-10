@@ -28,9 +28,10 @@ before retrying. Do not move released tags or replace published assets.
 The `logilux-release` Actions artifact contains the same files as the release,
 plus an unpacked `aur/` directory. Artifacts expire after 14 days; published
 release assets remain available. BUILD_INFO.txt records the exact source SHA
-and Rust toolchain. APPIMAGE_TOOLS.json records official tool asset IDs and
-SHA256 digests, verified before use. AppImage tooling follows official
-continuous releases; action dependencies are pinned to commit SHAs.
+and Rust toolchain. APPIMAGE_TOOLS.json keeps the verified official appimagetool
+asset identity and labels the runtime as a Logilux build with source/patch/build
+inputs and its actual SHA256. The custom runtime has no official binary asset ID.
+Official appimagetool follows its continuous release; action dependencies are pinned to commit SHAs.
 
 Checksum assembly first enumerates and sorts the asset names, excluding any
 existing SHA256SUMS, then hashes that fixed Bash array and checks the result.
@@ -72,6 +73,9 @@ python3 scripts/fetch-appimage-tools.py
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 target/appimage-tools/appimagetool \
   --runtime-file target/appimage-tools/runtime dist/local-check/Logilux.AppDir \
   "dist/local-check/Logilux-$release_version-x86_64.AppImage"
+python3 scripts/appimage-runtime-provenance.py --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json --image "dist/local-check/Logilux-$release_version-x86_64.AppImage" --out target/runtime-prefix-receipt.json
+python3 tests/appimage_runtime_provenance.py --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json --image "dist/local-check/Logilux-$release_version-x86_64.AppImage"
+python3 tests/build_appimage_runtime_fixture.py --tool target/appimage-tools/appimagetool --runtime target/appimage-tools/runtime --out target/appimage-runtime-fixtures
 cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
 scripts/validate-packages.sh dist/local-check
 ```
@@ -176,3 +180,27 @@ flows on each backend, plus saved-revision Apply and character-voice flows. Reco
 all consumed command counts, zero physical writes, removed private state and no
 active preview. Hosted source/packaging checks and actual published downloads are
 separate gates; a successful earlier candidate does not validate the final SHA.
+
+
+The development custom-runtime path records `kind=logilux-built-runtime`, exact
+build inputs and actual bytes, without an official runtime binary asset ID.
+`tests/appimage_runtime_provenance.py` rejects changed source/patch/runtime inputs
+and verifies the packed prefix except for its observed 16-byte digest field.
+Native/AppDir and AUR staging preserve the runtime source/recipe and dependency
+notices. Actual rebuilt-image concurrent-launch/fixture acceptance and all existing
+lifetime/admin/distro checks remain required before this integration ships.
+
+
+Development package validation runs `tests/appimage_runtime.py` as the ordinary
+container QA user on both Ubuntu baselines, using the actual product AppImage and
+the generated fixture images above. The existing pinned-helper lifetime and
+administrator/setup checks remain. Keep a fresh fixture output directory; its
+builder rejects an existing path. The lifecycle harness uses private state and
+Stop-before-Hello, so it opens no camera or audio stream.
+
+
+Changes confined to `tests/*appimage*` or `tests/fixtures/appimage-runtime/**`
+trigger package acceptance. Native RPM tests build/query a real package from
+inert staged binaries and require every staged file in its payload; the explicit
+RPM manifest must include both runtime documentation trees and notice files.
+This check complements actual-product installation/removal, not replaces it.

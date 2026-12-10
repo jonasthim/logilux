@@ -1,0 +1,66 @@
+[
+  {
+    "name": "fuse-3.15.0.tar.xz",
+    "file": "LICENSE",
+    "url": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
+    "archive_sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
+    "notice_sha256": "b8832d9caaa075bbbd2aef24efa09f8b7ab66a832812d88c602da0c7b4397fad",
+    "notice_bytes": 435,
+    "archive_in_source_tree": "packaging/appimage-runtime-library-sources/fuse-3.15.0.tar.xz"
+  },
+  {
+    "name": "fuse-3.15.0.tar.xz",
+    "file": "LGPL2.txt",
+    "url": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
+    "archive_sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
+    "notice_sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+    "notice_bytes": 26530,
+    "archive_in_source_tree": "packaging/appimage-runtime-library-sources/fuse-3.15.0.tar.xz"
+  },
+  {
+    "name": "fuse-3.15.0.tar.xz",
+    "file": "GPL2.txt",
+    "url": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
+    "archive_sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
+    "notice_sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+    "notice_bytes": 18092,
+    "archive_in_source_tree": "packaging/appimage-runtime-library-sources/fuse-3.15.0.tar.xz"
+  },
+  {
+    "name": "squashfuse-0.5.2.tar.gz",
+    "file": "LICENSE",
+    "url": "https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz",
+    "archive_sha256": "db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3",
+    "notice_sha256": "9e909cc8a8ba27b1a649c964cf9eda37de911f3138c2b64e6d2f01703904ac13",
+    "notice_bytes": 1592
+  },
+  {
+    "name": "musl-1.2.5-COPYRIGHT",
+    "file": "musl-1.2.5-COPYRIGHT",
+    "url": "https://git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v1.2.5",
+    "notice_sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
+    "notice_bytes": 6204
+  },
+  {
+    "name": "mimalloc-2.1.7-LICENSE",
+    "file": "mimalloc-2.1.7-LICENSE",
+    "url": "https://raw.githubusercontent.com/microsoft/mimalloc/v2.1.7/LICENSE",
+    "notice_sha256": "19c99805e7a44a34b297a75d1edea9985e300066dfc024d5c99d4236d4573b5d",
+    "notice_bytes": 1096
+  },
+  {
+    "name": "zlib-1.4-LICENSE",
+    "file": "zlib-1.4-LICENSE",
+    "url": "https://raw.githubusercontent.com/madler/zlib/v1.4/LICENSE",
+    "notice_sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "notice_bytes": 1002
+  },
+  {
+    "name": "zstd-1.6.0",
+    "file": "LICENSE",
+    "url": "https://github.com/meta/zstd/blob/v1.6.0/LICENSE",
+    "git_blob_sha": "75800288cc243f164b9d130f125e2ffae28f8e39",
+    "notice_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+    "notice_bytes": 1549
+  }
+]

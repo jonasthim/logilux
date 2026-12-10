@@ -49,6 +49,21 @@ matching IPC13 desktop/service pair for 0.13.0; schemas are unchanged.
 
 ## Test a change
 
+The unreleased AppImage ownership work has a private runtime builder. For local
+rootless Podman (or omit the variable to use Docker):
+
+```sh
+CONTAINER_ENGINE=podman scripts/build-appimage-runtime.sh target/runtime-dev
+```
+
+It verifies pinned original source, builds in a disposable container and writes
+`runtime` plus `runtime-build.json`; it installs no host dependencies. The release
+fetch path invokes this builder and records the verified custom runtime.
+Actual-image and small launcher
+fixture checks live in [the runtime acceptance harness](tests/appimage_runtime.py)
+and [fixture builder](tests/build_appimage_runtime_fixture.py). Run acceptance as
+an ordinary user. See [verified cases and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md).
+
 Run the tests for the path you changed. CI uses the following commands. High-pass and default limiter fixtures require captured bit equality; [gate/compressor fixtures](tests/fixtures/gating/README.md) document the exact selected cases and bounded Warm numerical difference. These Rust tests use synthetic PCM and need no vendor DLL or physical microphone.
 
 ```sh
@@ -402,3 +417,30 @@ Their subprocess entry points are ignored in ordinary discovery and are invoked
 by their owning tests. They do not open physical cameras. Full/headless suites
 and strict Clippy/fmt remain required; source/IPC changes must be matched by the
 native fixture and packaged app/helper versions.
+
+
+Runtime packaging development retains its source/patch/build recipe and dependency
+notices in installed documentation. `python3 tests/release_packaging.py` verifies
+native and generated AUR staging without installation. Actual-byte provenance is
+checked with:
+
+```sh
+python3 tests/appimage_runtime_provenance.py --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json --image path/to/actual-candidate.AppImage
+```
+
+This checks the raw build and embedded runtime prefix; it does not replace the
+actual launch/lifetime harness or normal-FUSE acceptance. Never substitute the
+unreleased custom runtime into an earlier release's frozen acceptance artifacts.
+
+
+Development 0.13.1 changes runtime packaging while retaining the 0.13.0 Rust
+camera/audio behavior, IPC13 and saved schemas. The daemon supervisor and privileged
+setup wrapper remain required with the per-launch runtime. Build/test a complete
+matching app/helper pair; never mix the frozen 0.13.0 binaries with a 0.13.1 fixture.
+
+
+The runtime documentation payload also includes the complete pinned libfuse
+source archive in `packaging/appimage-runtime-library-sources`, with its original
+licenses. Its SHA256 must match the pinned dependency script/source record.
+Together with the supplied runtime source and patches it supports rebuilding and
+relinking; notice-only copies are not accepted by package staging tests.

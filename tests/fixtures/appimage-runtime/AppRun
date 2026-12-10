@@ -1,0 +1,22 @@
+#!/bin/sh
+# Private launcher fixture only; never included in the product AppDir.
+set -eu
+case ${1-} in
+  report)
+    exec python3 - "$@" <<'PY'
+import json,os,sys
+from pathlib import Path
+print(json.dumps({'argv':sys.argv[1:],
+                  'APPIMAGE':os.environ.get('APPIMAGE'),
+                  'ARGV0':os.environ.get('ARGV0'),
+                  'APPDIR':os.environ.get('APPDIR'),
+                  'HOME':os.environ.get('HOME'),
+                  'XDG_CONFIG_HOME':os.environ.get('XDG_CONFIG_HOME'),
+                  'root_mode':oct(Path(os.environ['APPDIR']).stat().st_mode & 0o777)}))
+PY
+    ;;
+  exit) exit "$2" ;;
+  signal) kill -TERM "$$" ;;
+  deny-cleanup) chmod 500 "$APPDIR" ;;
+  *) exit 64 ;;
+esac
