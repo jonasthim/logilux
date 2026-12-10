@@ -174,7 +174,9 @@ controls. Ordinary settings operations do not queue preview Start/Stop.
 Start begins one owned session. Starting and Live expose Stop; Stopping disables
 another Start until the worker has joined. Off/Error exposes Start/Retry. Each
 new attempt uses a new UUID and generation. Only a complete validated latest RGB
-frame reaches an egui texture; errors, Stop and navigation clear it. Device name
+frame reaches an egui texture; errors, Stop and navigation clear it. Subscription
+waits until a route/snapshot change and its preview reconciliation finish, so a
+delayed response cannot start capture midway through navigation. Device name
 and Off/Starting/Live/Stopping/Unavailable identify what is being shown. HDR and
 stabilization keep a separate Not built badge.
 

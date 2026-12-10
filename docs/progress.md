@@ -1,3 +1,13 @@
+## Preview navigation race corrected
+
+Preview subscription now waits until a UI navigation transaction has reconciled
+the selected view. The behavioral regression rejects a late Hello during that
+transaction; all nine client tests pass. Navigation-only and dirty-close-only
+generated-video flows pass on private X11 and Wayland displays with zero camera
+opens, without a preceding Stop click. Four Important preview review findings
+remain open, alongside corrected-candidate delivery and physical acceptance.
+See the [correction evidence](research/2026-12-10-camera-preview-review-corrections.md).
+
 ## Explicit native webcam preview implemented
 
 The 0.10.0 development desktop now has Start/Stop/Retry preview on Image,

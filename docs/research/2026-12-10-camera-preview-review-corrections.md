@@ -68,13 +68,32 @@ is disarmed after both processes are reaped so it cannot signal a reused ID.
 Logs: `target/webcam-preview-review-startup-owner-{diagnostic-red,green}.log`.
 The initial compile-only failure is not counted as behavioral evidence.
 
+## Navigation and subscription: component correction verified
+
+The UI now holds a navigation transaction through route/snapshot changes and
+their final preview reconciliation. The worker must acquire the same permission
+before sending Hello, with a cancellable wait and a bounded write. It releases
+permission before reading frames or requesting a repaint. A page change cancels
+the pending worker while permission is held, so it cannot authorize capture in
+the middle of the UI pass. Dropping that worker remains cancellable under the
+held transaction.
+
+A new regression first observes an unwanted subscription against the old worker
+and then passes with synchronization. All nine client tests pass. Generated
+native navigation-only and close-only flows also pass on both private X11 and
+Wayland displays: each delayed lease expires with zero opens, frames or active
+sessions. Neither flow presses Stop before navigating or closing; the dirty
+close flow preserves its confirmation dialog and draft. Logs:
+`target/webcam-preview-review-navigation-{red,green,x11,wayland}.log`.
+These are synthetic lifecycle checks, not physical camera acceptance.
+
 ## Combined correction checks
 
 After the JPEG and startup-owner changes, all-feature tests pass
 577 cases and headless tests pass 449, each with33 intentionally ignored
 helper/benchmark entries. Strict all-target/all-feature Clippy and formatting
 pass. Logs: `target/webcam-preview-review-two-fixes-{full,headless,clippy}.log`.
-The remaining five product review findings and corrected release/package gates
+The remaining four product review findings and corrected release/package gates
 are still open; these counts do not establish full preview or 1.0 acceptance.
 
 ## CI Stop-before-first-frame input
@@ -94,7 +113,7 @@ in place; the deadline and zero-frame assertion were not relaxed. Logs:
 required after the product fixes.
 
 All seven Important product findings must be closed before release; the JPEG and
-startup ownership component checks do not replace the remaining fixes or full
+startup ownership and navigation component checks do not replace the remaining fixes or full
 corrected-candidate validation. The baseline package
 matrix and local AppImage passes are preserved in the [delivery checkpoint](2026-12-10-camera-preview-delivery-acceptance.md),
 whose binaries cannot be promoted. Physical acceptance and the original full 1.0

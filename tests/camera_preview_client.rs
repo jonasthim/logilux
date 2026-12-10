@@ -47,6 +47,7 @@ struct Fixture {
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
     requests: Arc<AtomicUsize>,
+    connections: Arc<AtomicUsize>,
     opens: Arc<AtomicUsize>,
     cleanups: Arc<AtomicUsize>,
 }
@@ -65,6 +66,8 @@ impl Fixture {
         let end = stop.clone();
         let requests = Arc::new(AtomicUsize::new(0));
         let count = requests.clone();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let connected = connections.clone();
         let opens = Arc::new(AtomicUsize::new(0));
         let open = opens.clone();
         let cleanups = Arc::new(AtomicUsize::new(0));
@@ -143,6 +146,7 @@ impl Fixture {
                 let stop = end.clone();
                 let opens = open.clone();
                 let cleanups = close.clone();
+                let accepted = connected.clone();
                 workers.push(thread::spawn(move || {
                     let mut stream = loop {
                         if stop.load(Ordering::Acquire) {
@@ -156,6 +160,7 @@ impl Fixture {
                             Err(e) => panic!("{e}"),
                         }
                     };
+                    accepted.fetch_add(1, Ordering::AcqRel);
                     stream
                         .set_read_timeout(Some(Duration::from_millis(250)))
                         .unwrap();
@@ -245,6 +250,7 @@ impl Fixture {
             stop,
             worker: Some(worker),
             requests,
+            connections,
             opens,
             cleanups,
         }
@@ -283,6 +289,54 @@ fn counted(count: &AtomicUsize) {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(2));
     }
+}
+
+#[test]
+fn navigation_transaction_blocks_hello_until_the_view_is_reconciled() {
+    let f = Fixture::new(Mode::Normal);
+    let mut c = f.client();
+    let navigation = c.navigation_guard();
+    let transaction = navigation.lock().unwrap();
+    c.start("camera-a", || {}).unwrap();
+    counted(&f.connections); // Authenticated RPC and data connection have completed.
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        f.opens.load(Ordering::Acquire),
+        0,
+        "Capture opened during an unreconciled view transaction"
+    );
+    c.reconcile(None, false);
+    // Cancellation must also complete while the UI still holds its transaction.
+    until(&mut c, Phase::Off, 1);
+    assert!(c.take_frame().is_none());
+    drop(transaction);
+    assert_eq!(f.opens.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn releasing_navigation_allows_live_frames_and_drop_remains_cancellable_while_held() {
+    let f = Fixture::new(Mode::Normal);
+    let mut c = f.client();
+    let navigation = c.navigation_guard();
+    let transaction = navigation.lock().unwrap();
+    c.start("camera-a", || {}).unwrap();
+    counted(&f.connections);
+    assert_eq!(f.opens.load(Ordering::Acquire), 0);
+    drop(transaction);
+    until(&mut c, Phase::Live, 2);
+    assert!(c.take_frame().is_some());
+    c.stop();
+    until(&mut c, Phase::Off, 2);
+    let f = Fixture::new(Mode::Normal);
+    let mut c = f.client();
+    let navigation = c.navigation_guard();
+    let _transaction = navigation.lock().unwrap();
+    c.start("camera-a", || {}).unwrap();
+    counted(&f.connections);
+    let now = Instant::now();
+    drop(c);
+    assert!(now.elapsed() < Duration::from_secs(1));
+    assert_eq!(f.opens.load(Ordering::Acquire), 0);
 }
 
 #[test]

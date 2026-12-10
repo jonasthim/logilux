@@ -15,7 +15,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, TryLockError,
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
@@ -35,11 +35,11 @@ pub enum Phase {
     Stopping,
     Error,
 }
-#[derive(Default)]
 struct Shared {
     frame: Option<RgbFrame>,
     live: bool,
     ended: bool,
+    navigation: Arc<Mutex<()>>,
 }
 struct Job {
     generation: u64,
@@ -50,6 +50,7 @@ struct Job {
     worker: JoinHandle<Result<()>>,
 }
 pub struct PreviewClient {
+    navigation: Arc<Mutex<()>>,
     root: PathBuf,
     generation: u64,
     device: Option<String>,
@@ -63,6 +64,7 @@ pub struct PreviewClient {
 impl PreviewClient {
     pub fn new(root: impl AsRef<Path>) -> Self {
         Self {
+            navigation: Arc::new(Mutex::new(())),
             root: root.as_ref().to_owned(),
             generation: 0,
             device: None,
@@ -76,6 +78,11 @@ impl PreviewClient {
     }
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+    /// Hold throughout a view mutation and its reconciliation, so subscription
+    /// cannot authorize capture in the middle of that transaction.
+    pub fn navigation_guard(&self) -> Arc<Mutex<()>> {
+        self.navigation.clone()
     }
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
@@ -103,7 +110,12 @@ impl PreviewClient {
         let session = Uuid::new_v4();
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
-        let shared = Arc::new(Mutex::new(Shared::default()));
+        let shared = Arc::new(Mutex::new(Shared {
+            frame: None,
+            live: false,
+            ended: false,
+            navigation: self.navigation.clone(),
+        }));
         let output = shared.clone();
         let root = self.root.clone();
         let device_id = device.to_owned();
@@ -358,14 +370,36 @@ fn run(
         Err(error) => return Err(error),
     };
     nonblocking(&stream)?;
+    let navigation = shared.lock().unwrap().navigation.clone();
+    let permission = loop {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
+        match navigation.try_lock() {
+            Ok(permission) => break permission,
+            Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(5)),
+        }
+    };
+    if cancel.load(Ordering::Acquire) {
+        return Ok(());
+    }
     match frame::write_packet(
-        &mut DeadlineIo::new(&mut stream, cancel, Some(deadline)),
+        &mut DeadlineIo::new(
+            &mut stream,
+            cancel,
+            Some(deadline.min(Instant::now() + PACKET)),
+        ),
         &PreviewPacket::Hello(session),
     ) {
         Ok(()) => {}
         Err(_) if cancel.load(Ordering::Acquire) => return Ok(()),
         Err(error) => return Err(error),
     }
+    drop(permission);
     let mut sequence = 0;
     let mut next = deadline;
     loop {

@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','recovery','late','no-profile','unread','visibility'],default='core');args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','recovery','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -66,6 +66,19 @@ elif args.case=='late':
   {'action':'release'},
   {'action':'wait','seconds':3.5},
   {'action':'assert_preview','counts':{'leases':1,'opens':0,'expired':1,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case in ('late-navigation','late-close'):
+ if args.case=='late-close':commands += [{'action':'click_text','text':'Use defaults'}]
+ commands += [
+  {'action':'hold','ops':['StartCameraPreview']},
+  {'action':'click_text','text':'Start preview'},
+  # Neither path clicks Stop. Close preserves the dirty draft in its modal.
+  {'action':'route','query':'gear'} if args.case=='late-navigation' else {'action':'chrome','button':'close'},
+  {'action':'release'},
+  {'action':'wait','seconds':3.5},
+  {'action':'assert_preview','counts':{'leases':1,'opens':0,'expired':1,'active':0}},
+  {'action':'assert_text','contains':['Your gear'] if args.case=='late-navigation' else ['Unsaved changes','Keep editing']},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'SaveProfile':0,'ApplyDevice':0}},
  ]
 elif args.case=='no-profile':

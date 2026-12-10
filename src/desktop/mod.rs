@@ -572,10 +572,20 @@ impl App {
 }
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let navigation = self.preview.client.navigation_guard();
+        let _permission = navigation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // eframe also runs logic while minimized/occluded, without a UI pass.
         self.reconcile_camera_preview(ctx);
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Keep subscription outside the entire route/snapshot mutation pass,
+        // including its final reconciliation. The worker's Hello write is bounded.
+        let navigation = self.preview.client.navigation_guard();
+        let _permission = navigation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.receive();
         self.reconcile_camera_preview(ui.ctx());
         self.poll_device_access();
