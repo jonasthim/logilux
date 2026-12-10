@@ -12,3 +12,5 @@ assets/fonts/*-OFL.txt -whitespace
 # Preserve the pinned upstream patch bytes; C/build checks validate their effect.
 packaging/appimage-runtime/runtime.patch -whitespace
 packaging/appimage-runtime/upstream/patches/libfuse/mount.c.diff -whitespace
+
+packaging/appimage-runtime-library-sources/*.xz -text

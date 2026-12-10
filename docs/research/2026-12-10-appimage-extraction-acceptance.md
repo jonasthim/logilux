@@ -129,3 +129,21 @@ package baselines. The container command bodies are quoted stdin scripts so thei
 variables expand inside the disposable container. These wiring changes still need
 actual rebuilt-package CI after the camera branch lands; static lint is distinct
 from that execution gate.
+
+
+The runtime branch now inherits the delivered 0.13.0 camera source/receipt and
+selects 0.13.1 with IPC13 and unchanged saved schemas. Rebase resolution changes
+only documentation; all ten runtime implementation/test/workflow blobs match their
+previous verified checkpoint. The original source/patch/raw build inputs remain
+unchanged. The next actual package CI must validate the new product version with
+the rebuilt runtime; the older 0.12.0-payload candidate is not that acceptance.
+
+
+A second staging regression fails while the static libfuse source is absent.
+Native/AppDir and generated AUR staging now retain the complete original 3.15.0
+source archive, verified against the pinned upstream SHA256
+`70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0`.
+The original LGPL/GPL notices remain inside it. The runtime C source, mount patch,
+build recipe and archive are available together for rebuilding/relinking. This
+source payload is outside the runtime build-input directory; the compiled raw
+runtime and its already verified build inputs do not change.

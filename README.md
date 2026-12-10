@@ -94,13 +94,13 @@ Concurrent extract-and-run AppImage launches have an observed shared-temporary
 directory limitation; the acceptance record distinguishes that from isolated
 desktop verification.
 
-Development packaging now stages the runtime source, patch, build recipe and
-original dependency notices. Runtime provenance checks reject changed code/inputs
-and official-binary identities on the custom record. Delivery checks remain open.
-
-An unreleased private runtime candidate now passes controlled concurrent-launch
-and cleanup checks. [Candidate evidence and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md)
-are separate from the published downloads; release integration is still pending.
+Development 0.13.1 replaces the shared fallback extraction cache with independent
+private roots. It retains existing daemon/helper/admin lifetimes and stages the
+pinned source, patch, build recipe and original dependency notices. Runtime
+provenance checks reject changed code/inputs and official-binary identities on
+the custom record. [Candidate evidence and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md)
+are separate from published 0.13.0; rebuilt-package CI, review and delivery remain
+open. IPC stays 13 and saved schemas are unchanged.
 
 ## Build and run
 

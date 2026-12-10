@@ -59,10 +59,11 @@ def stage_native(root, binary, stage):
         ('assets/fonts/jetbrainsmono-OFL.txt', 'JetBrainsMono-OFL.txt'),
     ):
         copy(root / source, docs / name)
-    runtime_sources = root / 'packaging/appimage-runtime'
-    for source in sorted(runtime_sources.rglob('*')):
-        if source.is_file():
-            copy(source, docs / 'appimage-runtime' / source.relative_to(runtime_sources))
+    for folder in ('appimage-runtime', 'appimage-runtime-library-sources'):
+        runtime_sources = root / 'packaging' / folder
+        for source in sorted(runtime_sources.rglob('*')):
+            if source.is_file():
+                copy(source, docs / folder / source.relative_to(runtime_sources))
     copy(root / 'packaging/logilux.desktop', stage / 'usr/share/applications/logilux.desktop')
     copy(root / 'packaging/logilux.svg', stage / 'usr/share/icons/hicolor/scalable/apps/logilux.svg')
     unit = stage / 'usr/lib/systemd/user/logilux.service'
@@ -134,7 +135,7 @@ package() {{
     install -Dm644 packaging/appimage-runtime-license-sources.json "$pkgdir/usr/share/doc/logilux/AppImage-runtime-license-sources.json"
     while IFS= read -r -d '' notice; do
         install -Dm644 "$notice" "$pkgdir/usr/share/doc/logilux/${{notice#packaging/}}"
-    done < <(find packaging/appimage-runtime -type f -print0)
+    done < <(find packaging/appimage-runtime packaging/appimage-runtime-library-sources -type f -print0)
     install -Dm644 assets/fonts/OFL.txt "$pkgdir/usr/share/doc/logilux/Fira-Sans-OFL.txt"
     install -Dm644 assets/fonts/inter-OFL.txt "$pkgdir/usr/share/doc/logilux/Inter-OFL.txt"
     install -Dm644 assets/fonts/jetbrainsmono-OFL.txt "$pkgdir/usr/share/doc/logilux/JetBrainsMono-OFL.txt"

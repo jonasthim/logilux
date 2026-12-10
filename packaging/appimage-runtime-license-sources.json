@@ -5,7 +5,8 @@
     "url": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
     "archive_sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
     "notice_sha256": "b8832d9caaa075bbbd2aef24efa09f8b7ab66a832812d88c602da0c7b4397fad",
-    "notice_bytes": 435
+    "notice_bytes": 435,
+    "archive_in_source_tree": "packaging/appimage-runtime-library-sources/fuse-3.15.0.tar.xz"
   },
   {
     "name": "fuse-3.15.0.tar.xz",
@@ -13,7 +14,8 @@
     "url": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
     "archive_sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
     "notice_sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
-    "notice_bytes": 26530
+    "notice_bytes": 26530,
+    "archive_in_source_tree": "packaging/appimage-runtime-library-sources/fuse-3.15.0.tar.xz"
   },
   {
     "name": "fuse-3.15.0.tar.xz",
@@ -21,7 +23,8 @@
     "url": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
     "archive_sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
     "notice_sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
-    "notice_bytes": 18092
+    "notice_bytes": 18092,
+    "archive_in_source_tree": "packaging/appimage-runtime-library-sources/fuse-3.15.0.tar.xz"
   },
   {
     "name": "squashfuse-0.5.2.tar.gz",

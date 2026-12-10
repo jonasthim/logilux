@@ -115,6 +115,11 @@ archive/blob identities and notice hashes in
 `packaging/appimage-runtime-license-sources.json`. Packages install both alongside
 this file. The build record identifies actual compiler/package versions and the
 emitted runtime digest; it does not claim the official runtime binary asset ID.
+The complete pinned libfuse 3.15.0 source archive is retained in
+`packaging/appimage-runtime-library-sources` and installed under the same name
+in the package documentation. It keeps its original LGPL/GPL terms and full
+license files. Together with the runtime source, mount patch and build recipe,
+it provides the source needed to rebuild and relink that static library.
 The original libfuse/squashfuse source archive URLs and hashes, library-only build
 configuration and mount patch are retained in the source/build recipe.
 

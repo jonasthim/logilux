@@ -1,3 +1,20 @@
+## Runtime packaging targets 0.13.1 on the delivered camera base
+
+The runtime work is rebased onto the 0.13.0 receipt/QA branch without changing
+any runtime implementation/test/workflow blobs. Document conflicts preserve both
+the completed camera evidence and runtime checkpoints. Version 0.13.1 is selected
+after confirming no tag exists; it inherits IPC13 and unchanged saved schemas.
+The daemon supervisor remains intact, with its obsolete shared-cache comment
+updated to describe the retained ownership boundary.
+
+Package staging also retains the complete pinned static libfuse source archive,
+with byte/hash validation after an observed missing-source regression.
+New notes describe only the runtime packaging correction. Source/patch hashes,
+actual emitted bytes, original dependency notices and actual rebuilt-image
+ownership/fixture checks remain distinct from normal FUSE/physical acceptance.
+Final rebuilt-package CI, one whole-branch review and delivery remain open.
+Published 0.13.0 and older notes/assets/tags are immutable.
+
 ## Runtime package acceptance wiring in development
 
 The next checkpoint wires packed-prefix/provenance checks and generated launcher
@@ -24,7 +41,7 @@ notice texts; three installer staging checks pass. No host installation occurs.
 The development fetch path invokes the verified runtime builder and emits the
 custom build record. Whole-package runtime/lifetime/admin CI, version selection,
 final review and delivery remain open. Published downloads are unchanged; the
-camera 0.13.0 branch is separately awaiting its final hosted gates. Do not use
+camera 0.13.0 release and its actual downloads are verified separately. Do not use
 this custom runtime to package the earlier camera release. Existing source and
 schema/IPC versions will be taken from merged main before runtime delivery.
 

@@ -17,7 +17,7 @@
 - Unique 0700 extraction root beneath selected TMPDIR; clean only that owned root.
 - Keep original launch arguments/environment/portable state, NO_CLEANUP, FUSE path and upstream child exit/signal result.
 - Preserve existing daemon/private admin wrappers and unprivileged user processes.
-- IPC 11 and saved schemas unchanged; patch release 0.12.1; old published assets/notes/tags immutable.
+- IPC 13 and saved schemas unchanged; patch release 0.13.1; old published assets/notes/tags immutable.
 
 ## Review focus
 
@@ -63,7 +63,7 @@ actual digest/upstream source/patch/build metadata and no official binary asset 
 - [ ] Add provenance rejection checks using actual built bytes: modified runtime, source/patch hash or an official-binary identity on the custom record must fail. Confirm failure before connecting verified runtime metadata.
 - [ ] Integrate the builder into the existing fetch/build path, preserve tool-download digest validation, and stage runtime source/license/build notices with existing package notices.
 - [ ] Run Task1 harness against the actual rebuilt package in Ubuntu package CI. Keep lifetime/pinned-helper, user-unit upgrade, admin authentication/cancellation and distro install/remove checks; do not replace them with a synthetic metadata-only pass.
-- [ ] Bump to 0.12.1 without schema/IPC change and update README/parity/progress/contributor/release documentation and authored new notes. Do not edit 0.12.0 notes or assets.
+- [ ] Bump to 0.13.1 without schema/IPC change and update README/parity/progress/contributor/release documentation and authored new notes. Do not edit 0.12.0 notes or assets.
 - [ ] Run relevant packaging/provenance checks, actionlint and private native desktop acceptance; inspect final Rust/package CI. No unrelated DSP changes/tests.
 - [ ] Obtain one independent whole-branch review, address actionable findings and rerun affected checks. Verify docs describe the emitted runtime and remaining limits.
 - [ ] Merge after final gates, verify main and remove both feature-branch copies while preserving stashes/WIP. Publish via Actions, verify actual downloaded assets/provenance/native flows and update the release receipt. Keep the full 1.0 goal active.
@@ -79,3 +79,8 @@ patch release and inherit the actual merged main IPC/schema versions when runtim
 integration is ready. Do not reuse the original 0.12.1/IPC11 plan values or alter
 any published notes/assets. Provenance/notice staging is an intermediate Task 2
 checkpoint, not completion of package/runtime CI or delivery.
+
+Version selection after camera delivery: 0.13.0 is frozen at 005a9d6 and its
+actual downloads are verified. No v0.13.1 tag exists at selection time. This
+runtime iteration therefore targets 0.13.1, inheriting IPC13 and unchanged saved
+schemas from the camera delivery. The earlier 0.12.1/IPC11 sketch is superseded.

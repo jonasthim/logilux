@@ -460,9 +460,9 @@ fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
         use std::os::unix::fs::DirBuilderExt;
         let cache = state.join(format!(".appimage-{}", uuid::Uuid::new_v4().simple()));
         fs::DirBuilder::new().mode(0o700).create(&cache)?;
-        // The runtime's content-addressed extraction name is shared by all
-        // invocations in one TMPDIR. Keep daemon extraction separate from every
-        // GUI/CLI invocation. This supervisor outlives the launching Rust client.
+        // Keep a daemon-owned parent even with per-launch runtime extraction.
+        // Its supervisor preserves cleanup ownership beyond the GUI/CLI client
+        // and keeps the existing helper and administrator lifetime boundaries.
         let mut supervisor = Command::new("/bin/sh");
         supervisor.args(["-c", "logilux_cache=$1; shift; trap '/bin/rm -rf -- \"$logilux_cache\"' EXIT; trap 'exit 143' TERM HUP INT; \"$@\"", "logilux-appimage-daemon"])
             .arg(&cache).arg(command.get_program()).args(command.get_args())

@@ -89,6 +89,11 @@ class Packaging(unittest.TestCase):
                                      (ROOT/'packaging/appimage-runtime'/name).read_bytes())
                 self.assertTrue((docs/'AppImage-runtime-dependency-licenses.txt').is_file(),
                                 'statically linked runtime dependency notices omitted')
+                library=docs/'appimage-runtime-library-sources/fuse-3.15.0.tar.xz'
+                self.assertTrue(library.is_file(),'complete static libfuse source archive omitted')
+                self.assertEqual(hashlib.sha256(library.read_bytes()).hexdigest(),
+                                 '70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0')
+
 
             self.assertEqual((aur_stage / 'usr/bin/logilux-audio').read_bytes(), helper.read_bytes())
 

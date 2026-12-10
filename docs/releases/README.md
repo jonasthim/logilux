@@ -28,9 +28,10 @@ before retrying. Do not move released tags or replace published assets.
 The `logilux-release` Actions artifact contains the same files as the release,
 plus an unpacked `aur/` directory. Artifacts expire after 14 days; published
 release assets remain available. BUILD_INFO.txt records the exact source SHA
-and Rust toolchain. APPIMAGE_TOOLS.json records official tool asset IDs and
-SHA256 digests, verified before use. AppImage tooling follows official
-continuous releases; action dependencies are pinned to commit SHAs.
+and Rust toolchain. APPIMAGE_TOOLS.json keeps the verified official appimagetool
+asset identity and labels the runtime as a Logilux build with source/patch/build
+inputs and its actual SHA256. The custom runtime has no official binary asset ID.
+Official appimagetool follows its continuous release; action dependencies are pinned to commit SHAs.
 
 Checksum assembly first enumerates and sorts the asset names, excluding any
 existing SHA256SUMS, then hashes that fixed Bash array and checks the result.

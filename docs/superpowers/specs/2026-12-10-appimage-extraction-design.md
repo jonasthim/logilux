@@ -47,7 +47,7 @@ rootless container locally and Docker in Actions, never host chroot/packages.
   available; explicitly retain an open acceptance limit when it is unavailable.
 - Preserve the existing separate daemon TMPDIR/supervisor, pinned camera-helper
   descriptor and elevated setup wrapper. GUI/session daemon remain unprivileged.
-- No schema/IPC change (IPC 11). Target patch release 0.12.1; do not mutate old tags,
+- No schema/IPC change (IPC 13). Target patch release 0.13.1; do not mutate old tags,
   published notes or asset bytes. No host audio/device/profile/service changes.
 
 ## Build and provenance
@@ -85,7 +85,7 @@ Package runtime notices/source recipe with the existing license material.
    from its version and an outdated extraction comment; no new DSP tests needed.
 5. One independent whole-branch review after implementation; address actionable
    findings, verify final/main/package gates, merge and clean both branch copies.
-   Publish 0.12.1 with authored notes, verify actual downloads/native flows and
+   Publish 0.13.1 with authored notes, verify actual downloads/native flows and
    update documentation. Full 1.0 compatibility/physical gates remain open.
 
 The original runtime source, build/dependency audit and baseline receipts are
@@ -99,3 +99,8 @@ patch release and inherit the actual merged main IPC/schema versions when runtim
 integration is ready. Do not reuse the original 0.12.1/IPC11 plan values or alter
 any published notes/assets. Provenance/notice staging is an intermediate Task 2
 checkpoint, not completion of package/runtime CI or delivery.
+
+Version selection after camera delivery: 0.13.0 is frozen at 005a9d6 and its
+actual downloads are verified. No v0.13.1 tag exists at selection time. This
+runtime iteration therefore targets 0.13.1, inheriting IPC13 and unchanged saved
+schemas from the camera delivery. The earlier 0.12.1/IPC11 sketch is superseded.
