@@ -77,3 +77,12 @@ formatting with installed Rust 1.98.1. The original published-image probe input
 still matches frozen SHA256
 `0b425b8e88a020edf05cd642ad079a24130efc9a103d32edd1d4323d1b3162f6`.
 The failed old-image and first Wayland fixture attempts remain excluded.
+
+## Delivery
+
+PR27 merges as 46b380e; the stable 0.13.1 workflow passes build and publication.
+All nine actual downloads verify. The released AppImage passes core plus footer
+on each private backend: four flows / 82 commands, exact command consumption,
+no fixture errors/physical writes, removed state and no retained preview. The
+[release receipt](2026-12-10-0.13.1-release-acceptance.md) distinguishes these bytes
+from the separately accepted PR candidate. Broader physical limits remain.
