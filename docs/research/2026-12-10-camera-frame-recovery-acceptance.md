@@ -51,8 +51,12 @@ Full Rust checks pass: 612 tests, with 33 explicitly ignored external cases.
 Headless checks pass: 479 tests/33 ignored. Strict all-target/all-feature Clippy,
 formatting and the final all-feature desktop rebuild pass. All nine generated native desktop flows pass on both private X11 and Wayland
 backends: 18 flows/338 commands, no fixture errors, no physical writes and cleaned
-private state. Each preview ends with zero active captures. Focused review and
-final CI/package/published-asset acceptance remain delivery gates at this checkpoint.
+private state. Each preview ends with zero active captures. The focused new-diff review found no Critical or Important issues and independently
+reran all 14 capture tests plus the helper case. It noted a deferred test-only
+improvement: give the helper Stop-reply loop an absolute deadline, because repeated
+valid frames could otherwise keep that particular test waiting. The parity status
+was corrected to distinguish completed local checks from pending delivery. Final
+CI/package/published-asset acceptance remain delivery gates at this checkpoint.
 
 ## Separate live-control issue
 
