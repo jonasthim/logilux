@@ -211,3 +211,15 @@ The pinned libfuse archive hash and `pacman -Qk logilux-bin` pass; removal leave
 no installed app/runtime documentation. The container is removed afterward.
 Expected non-booted-container hook messages are retained; they do not activate
 host modules, udev or user services. Final hosted acceptance is still required.
+
+## Final delivery
+
+Runtime PR26 merges as 7727c96; the independently reviewed footer correction
+then merges as 46b380e. Final corrected PR package gates and stable workflow
+48589839209 pass all four distribution checks, runtime ownership/lifetime and
+administrator setup gates. Stable 0.13.1 publishes all nine assets; their actual
+checksums, frozen source, original source/notices and embedded runtime prefix
+verify. The downloaded image repeats the three runtime groups and 11 boundary
+fixtures. Earlier failed attempts above remain retained and excluded.
+[Published acceptance](2026-12-10-0.13.1-release-acceptance.md) records exact bytes,
+four actual-image camera/footer flows and the still-open normal FUSE boundary.

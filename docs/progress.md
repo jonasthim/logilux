@@ -1512,3 +1512,20 @@ package run (48569247719) passes the corrected Fedora check and reaches that
 Arch exclusion. A package-scoped container inclusion preserves Logilux's
 source/notices without changing the shipped recipe or a user's configuration.
 The installed-source assertions remain required.
+
+## 0.13.1 delivered: AppImage extraction and camera footer
+
+PR26/27 merge the separately reviewed runtime and footer corrections. Stable
+workflow 48589839209 passes build, four-distribution install/GUI/removal and
+publication; all nine actual assets verify against API/manifest/frozen source.
+The downloaded AppImage passes four camera core/footer flows / 82 commands on
+private X11/Wayland, plus extraction writer overlap, cold/warm launches, held
+helpers and 11 launcher fixtures. Source/notices, paired binaries, AUR checksum
+and glibc/static JPEG checks pass. AUR registry upload skips as unconfigured.
+See [release acceptance](research/2026-12-10-0.13.1-release-acceptance.md).
+
+User reports confirm StreamCam live slider/Discard behavior and PRO X2 sidetone/
+sleep readback success, while onboard EQ mismatch and software audio startup
+failures remain. Generated auxiliary layouts reproduce capture rejection and
+playback timeout; the physical headset map is not established. Automatic output
+association is planned next. No 1.0 or full vendor-parity claim is made.
