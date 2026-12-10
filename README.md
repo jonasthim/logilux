@@ -20,7 +20,12 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
-The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
+
+Development 0.12.0 replaces the microphone gate/compressor with the measured Rust core
+and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
+The published 0.11.0 build predates this replacement. Existing preset values,
+saved settings and explicit microphone restart controls are retained.
 
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
@@ -181,11 +186,11 @@ characters. Giant/Chipmunk shift pitch down/up seven semitones and add about22 m
 of processing delay. Robot gives a metallic tone; Radio narrows and saturates the
 voice band. These original Logilux effects extend the existing Rust microphone processing.
 
-![Character voice presets](docs/images/v0.8.1/character-voices.png)
+![Character voice presets](docs/images/v0.12.0/character-voices.png)
 
 Character controls shown with synthetic fixture data.
 
-Noise reduction and limiting together add 14 ms of algorithmic/buffering delay, in addition to audio-server/device latency. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
+Noise reduction, gate/compressor and limiting together add 20 ms of algorithmic/buffering delay, in addition to audio-server/device latency. With gating/compression disabled, noise reduction and limiting add 14 ms. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 
@@ -320,7 +325,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development, device reports and fixtu
 cargo test --locked --all-features
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo fmt --all --check
-cargo test --release --locked --test highpass --test native_limiter
+cargo test --release --locked --test highpass --test native_limiter --test native_gating
 ```
 
 Three additional PipeWire tests are opt-in and use synthetic sources only. No vendor executable, installer, UI bundle, encrypted depot, private research workspace or vendor artwork is distributed. Numerical preset/measurement data includes provenance. GPL-3.0-or-later; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

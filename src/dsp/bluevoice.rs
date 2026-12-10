@@ -1,13 +1,14 @@
 //! Independent Rust voice processing for recovered PRO X 2 preset parameters.
-//! The reused high-pass and default limiter have captured native comparisons.
+//! High-pass, gating/compression and the default limiter have native comparisons.
 //! Other stages are original algorithms; the full chain is not native-verified.
 mod dynamics;
 mod filters;
 mod noise;
+use super::native_gating::NativeGatingCompressorStream;
 use super::native_limiter::{NativeLimiterConfig, NativeLimiterStream};
 use super::{HighPass, HighPassConfig};
 use crate::error::{Error, Result};
-use dynamics::{BandReducer, Compressor, Gate};
+use dynamics::BandReducer;
 use filters::VoiceEq;
 use noise::NoiseReducer;
 use serde::{Deserialize, Serialize};
@@ -105,18 +106,47 @@ pub fn presets() -> &'static [VoicePreset] {
     })
 }
 
+fn range(name: &str, value: f32, min: f32, max: f32) -> Result<()> {
+    if !value.is_finite() || !(min..=max).contains(&value) {
+        return Err(Error::Protocol(format!(
+            "Invalid Blue VO!CE {name}: expected {min}..={max}"
+        )));
+    }
+    Ok(())
+}
+
+impl GatingCompressorSettings {
+    /// Validate existing recovered UI ranges, including disabled stages.
+    pub fn validate(&self) -> Result<()> {
+        let g = self;
+        for (name, value, low, high) in [
+            ("noise_gate_threshold", g.noise_gate_threshold, -80., -6.),
+            (
+                "noise_gate_max_attenuation",
+                g.noise_gate_max_attenuation,
+                -60.,
+                0.,
+            ),
+            ("noise_gate_attack", g.noise_gate_attack, 0., 200.),
+            ("noise_gate_release", g.noise_gate_release, 50., 1000.),
+            ("noise_gate_hold_time", g.noise_gate_hold_time, 0., 200.),
+            ("compressor_threshold", g.compressor_threshold, -40., 0.),
+            ("compressor_ratio", g.compressor_ratio, 1., 20.),
+            ("compressor_pre_gain", g.compressor_pre_gain, -12., 12.),
+            ("compressor_post_gain", g.compressor_post_gain, -12., 12.),
+            ("compressor_attack", g.compressor_attack, 0., 200.),
+            ("compressor_release", g.compressor_release, 50., 1000.),
+        ] {
+            range(name, value, low, high)?;
+        }
+        Ok(())
+    }
+}
+
 impl BlueVoiceSettings {
     /// Validate recovered UI ranges, including disabled stages. These are not
     /// assertions about the native library's validator or algorithm semantics.
     pub fn validate(&self) -> Result<()> {
-        fn range(name: &str, value: f32, min: f32, max: f32) -> Result<()> {
-            if !value.is_finite() || !(min..=max).contains(&value) {
-                return Err(Error::Protocol(format!(
-                    "Invalid Blue VO!CE {name}: expected {min}..={max}"
-                )));
-            }
-            Ok(())
-        }
         range(
             "high_pass_filter.frequency",
             self.high_pass_filter.frequency,
@@ -143,27 +173,7 @@ impl BlueVoiceSettings {
             0.,
         )?;
         range("noise_reduction.release", nr.release, 0., 1000.)?;
-        let g = &self.gating_compressor;
-        for (name, value, low, high) in [
-            ("noise_gate_threshold", g.noise_gate_threshold, -80., -6.),
-            (
-                "noise_gate_max_attenuation",
-                g.noise_gate_max_attenuation,
-                -60.,
-                0.,
-            ),
-            ("noise_gate_attack", g.noise_gate_attack, 0., 200.),
-            ("noise_gate_release", g.noise_gate_release, 50., 1000.),
-            ("noise_gate_hold_time", g.noise_gate_hold_time, 0., 200.),
-            ("compressor_threshold", g.compressor_threshold, -40., 0.),
-            ("compressor_ratio", g.compressor_ratio, 1., 20.),
-            ("compressor_pre_gain", g.compressor_pre_gain, -12., 12.),
-            ("compressor_post_gain", g.compressor_post_gain, -12., 12.),
-            ("compressor_attack", g.compressor_attack, 0., 200.),
-            ("compressor_release", g.compressor_release, 50., 1000.),
-        ] {
-            range(name, value, low, high)?;
-        }
+        self.gating_compressor.validate()?;
         for (name, band, low, high) in [
             ("de_popper", &self.de_popper, 60., 1000.),
             ("de_esser", &self.de_esser, 1000., 10000.),
@@ -188,15 +198,15 @@ impl BlueVoiceSettings {
 }
 
 /// Mono 48 kHz processing. Noise reduction adds 512 samples of latency and the
-/// limiter adds 160 (128 core + 32 adapter). Both enabled total 672 samples / 14
-/// ms. Disabled stages add no latency. State follows samples, never caller read
+/// limiter adds 160 (128 core + 32 adapter). Gate/compressor add 288 together
+/// (256 core + 32 adapter), or 160 for one stage. All enabled total 960 samples
+/// / 20 ms. Disabled stages add no latency. State follows samples, never caller read
 /// boundaries. No device or audio-server I/O occurs.
 pub struct BlueVoiceStream {
     high_pass: HighPass,
     equalizer: VoiceEq,
     noise: Option<NoiseReducer>,
-    gate: Option<Gate>,
-    compressor: Option<Compressor>,
+    gating: Option<NativeGatingCompressorStream>,
     de_popper: Option<BandReducer>,
     de_esser: Option<BandReducer>,
     limiter: Option<NativeLimiterStream>,
@@ -225,14 +235,10 @@ impl BlueVoiceStream {
                 .noise_reduction
                 .enabled
                 .then(|| NoiseReducer::new(rate, &s.noise_reduction)),
-            gate: s
-                .gating_compressor
-                .noise_gate_enabled
-                .then(|| Gate::new(rate, &s.gating_compressor)),
-            compressor: s
-                .gating_compressor
-                .compressor_enabled
-                .then(|| Compressor::new(rate, &s.gating_compressor)),
+            gating: (s.gating_compressor.noise_gate_enabled
+                || s.gating_compressor.compressor_enabled)
+                .then(|| NativeGatingCompressorStream::new(rate, &s.gating_compressor))
+                .transpose()?,
             de_popper: s
                 .de_popper
                 .enabled
@@ -282,11 +288,12 @@ impl BlueVoiceStream {
             if let Some(stage) = &mut self.noise {
                 x = stage.sample(x);
             }
-            if let Some(stage) = &mut self.gate {
-                x = stage.sample(x);
-            }
-            if let Some(stage) = &mut self.compressor {
-                x = stage.sample(x);
+            if let Some(stage) = &mut self.gating {
+                // Bound boosted upstream effects to the core's application
+                // domain before processing; this is not a vendor input limit.
+                let mut gated = [x.clamp(-16., 16.) as f32];
+                stage.process(&mut gated)?;
+                x = f64::from(gated[0]);
             }
             if let Some(stage) = &mut self.de_popper {
                 x = stage.sample(x);

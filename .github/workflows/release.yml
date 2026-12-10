@@ -98,7 +98,7 @@ jobs:
           cargo +stable fmt --all --check
           cargo +stable clippy --locked --all-targets --all-features -- -D warnings
           cargo +stable test --locked --all-features
-          cargo +stable test --release --locked --test highpass --test native_limiter --test character
+          cargo +stable test --release --locked --test highpass --test native_limiter --test native_gating --test character
           cargo +stable build --release --locked --all-features
           python3 tests/release_packaging.py
           python3 tests/device_access_install.py

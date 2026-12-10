@@ -42,13 +42,13 @@ Opening the GUI starts the service. Capturing microphone audio requires choosing
 
 ## Test a change
 
-Run the tests for the path you changed. CI uses the following commands. The optimized high-pass test checks every captured sample bit against the reference fixtures.
+Run the tests for the path you changed. CI uses the following commands. High-pass and default limiter fixtures require captured bit equality; [gate/compressor fixtures](tests/fixtures/gating/README.md) document the exact selected cases and bounded Warm numerical difference. These Rust tests use synthetic PCM and need no vendor DLL or physical microphone.
 
 ```sh
 cargo fmt --all --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
-cargo test --release --locked --test highpass --test native_limiter
+cargo test --release --locked --test highpass --test native_limiter --test native_gating
 ```
 
 Camera packet and generated-image decoder checks run without opening hardware:

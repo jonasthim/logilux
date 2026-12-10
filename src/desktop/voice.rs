@@ -55,7 +55,7 @@ impl App {
         );
         ui.add_space(10.);
         self.microphone_transport(ui, device_id, profile_id, config, changed);
-        ui.label(RichText::new("Save, then restart the microphone to hear edited settings. Noise reduction and limiting add 14 ms of delay.").small().color(MUTED));
+        ui.label(RichText::new("Save, then restart the microphone to hear edited settings. Noise reduction, gate/compressor and limiting add up to 20 ms of delay.").small().color(MUTED));
         ui.add_space(12.);
         if self.voice_panel == VoicePanel::Character {
             ui.add_enabled_ui(!config.bypass, |ui| {
@@ -87,7 +87,7 @@ impl App {
                 });
                 ui.add_space(12.);
                 ui.collapsing("Processing compatibility", |ui| {
-                    ui.label("These presets use recovered PRO X 2 parameters. High-pass and the default limiter match captured native tests. Other stages and nondefault limiter settings use independent Rust algorithms and are still being compared with the reference.");
+                    ui.label("These presets use recovered PRO X 2 parameters. High-pass, factory gate/compressor settings and the default limiter have native synthetic comparisons with documented limits. Other algorithms and full-chain equivalence are still being compared.");
                 });
             });
         });
