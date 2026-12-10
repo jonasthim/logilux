@@ -1,8 +1,58 @@
 # Live camera control development acceptance
 
-This work is separate from preview frame recovery in 0.12.1. The desktop still
-edits camera profile drafts and requires Save/Apply. The new control core is not
-yet connected to service IPC or the UI, so it does not claim live slider behavior.
+This development work is separate from preview frame recovery in published
+0.12.1. Development 0.13.0/IPC12 now connects the control core, owned helper,
+service IPC and desktop. Native generated-video acceptance is in progress; this
+is not a physical camera acceptance claim. Checkpoints below record intermediate
+states rather than describing the final delivery.
+
+## Reversible desktop controller
+
+Slider/toggle/menu gestures coalesce over 75 ms, one live command in flight.
+The last observed value becomes the command's checked baseline; fresh metadata
+updates automatic/manual flags. Reverse-order undo preserves mode dependencies.
+Uncertain writes retain potential undo history, stop queued edits and require a
+successful nonempty fresh read. Detected external changes and new connection
+epochs preserve the draft rather than force an old value.
+
+Exact Save acknowledgements commit only their matching history boundary. Discard
+waits for in-flight work and restoration before clearing the draft, switching the
+editor or closing. Keep editing cancels remaining restoration; a failed restoration
+has an explicit leave-camera-changes option. Unedited rows show hardware, while a
+newer gesture survives old readback. This is not an atomic system-wide camera lock;
+a crash or power loss cannot guarantee restoration.
+
+Observed targeted checks cover coalescing, one-flight, reverse order, already-restored
+no-ops, automatic/manual re-enablement, navigation, profile/connection changes,
+uncertain reads, save boundaries and App save/discard/switch/close behavior. A
+reconnect/close regression first failed an assertion, then passed after fencing
+restoration completion by connection epoch. Native QA exposed a nonempty integer
+menu decode failure in tagged control replies; the full generated camera menu
+roundtrip reproduced it before the decoder correction. No host camera was opened.
+
+## Desktop checkpoint verification
+
+Current all-feature tests pass: **666 passed, 0 failed, 35 ignored**. Headless:
+**508 passed, 0 failed, 35 ignored**. Strict all-target/all-feature Clippy and
+formatting pass. The 25 focused desktop camera cases include existing preview
+routing plus the new live controller, rendering-value/default-order and App
+persistence/restore tests. The nonempty menu transport roundtrip passes.
+
+The actual native GUI passes the generated-video core flow on private X11 and
+Wayland: 17 commands per backend, no errors, no physical writes, private state
+removed and preview active count zero. The same flow against published 0.12.1
+fails because the slider leaves the generated camera at brightness 128. The new
+flow changes actual fixture camera state and displayed frame pixels before Save,
+then restores the original value and pixels with Discard. Screenshots are in
+[desktop design](../desktop-design.md). Broader boundary flows, fresh review and
+published package checks remain release gates.
+
+A previous intermediate run exhausted the project's build-cache space, producing
+linker bus errors and a headless CLI startup timeout in
+`shipping_cli_creates_and_reloads_profile_without_database_seeding`. Only this
+project's disposable incremental cache was cleared. The final full/headless runs
+above pass, including that CLI case. QA now uses a separate copy of the complete
+app/helper pair so a later headless build cannot overwrite the GUI test executable.
 
 ## Single adjustment core
 
@@ -29,12 +79,11 @@ pass: 623 tests, with 33 external cases ignored. Headless checks pass: 490 tests
 with the same 33 external cases ignored. These checks cover the unwired core, not
 the unfinished desktop live-control flow.
 
-## Remaining delivery
+## Initial core checkpoint (historical)
 
-The owned bounded helper, typed IPC, desktop intent coalescing, late-result and
-connection fencing, persistence labels and generated native desktop acceptance
-remain to implement. No physical camera was opened or modified. Release 0.12.1
-contains only frame recovery; this core is on a separate development branch.
+At this checkpoint helper/IPC/UI delivery remained open. Those interfaces are now
+connected on the development branch; generated desktop acceptance, review and
+published-asset checks remain the release gates. Release 0.12.1 remains frozen.
 
 ## Owned control-helper component checkpoint
 

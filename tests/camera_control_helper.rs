@@ -383,3 +383,39 @@ fn owner_driver() {
         Some(libc::SIGKILL)
     );
 }
+
+#[test]
+fn camera_mode_menus_survive_verified_reply_transport() {
+    use logilux::camera::{CameraControl, control_helper::ControlReply};
+    let controls: Vec<CameraControl> =
+        serde_json::from_str(include_str!("fixtures/ui-camera.json")).unwrap();
+    let command = ControlCommand {
+        device_id: "generated-camera".into(),
+        intent: Uuid::new_v4(),
+        id: 9963776,
+        value: 128,
+        expected_current: 128,
+    };
+    let reply = ControlReply {
+        command: command.clone(),
+        outcome: Adjustment::Verified {
+            previous: 128,
+            controls,
+        },
+    };
+    let bytes = serde_json::to_vec(&reply).unwrap();
+    let decoded: ControlReply = serde_json::from_slice(&bytes).unwrap();
+    decoded.validate_for(&command).unwrap();
+    let Adjustment::Verified { controls, .. } = decoded.outcome else {
+        panic!("verified reply")
+    };
+    let exposure = controls.iter().find(|c| c.id == 10094849).unwrap();
+    assert_eq!(
+        exposure.menu.get(&1).map(String::as_str),
+        Some("Manual Mode")
+    );
+    assert_eq!(
+        exposure.menu.get(&3).map(String::as_str),
+        Some("Aperture Priority Mode")
+    );
+}

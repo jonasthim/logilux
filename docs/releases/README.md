@@ -153,3 +153,11 @@ host or shipped. Offline/chroot package activation must defer before loading a
 module. Rust CI separately creates and removes a temporary hosted-runner user
 to verify an enabled systemd user unit owns the replacement service after a
 real 0.8.3 upgrade. Do not run that hosted-only check on a personal machine.
+
+Live camera-control development adds a second internal app mode,
+`camera-control-helper`, with no third packaged executable. Its worker pins the
+matching app and retains ownership through cleanup. Package lifetime acceptance
+must exercise this mode after the GUI client exits as well as the existing
+preview/audio helpers, using a fabricated missing-camera ID so no device opens.
+The preview/Discard desktop flow and its published-asset checks are release gates;
+a working backend alone is not a complete camera-preview release.

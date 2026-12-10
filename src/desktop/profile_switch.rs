@@ -24,7 +24,7 @@ impl App {
             self.notice = Some(("That profile is no longer available.".into(), true));
             return;
         }
-        if self.editor.dirty {
+        if self.editor.dirty || self.camera_live.has_history() || self.camera_live.busy() {
             self.profile_switch = Some(Transition {
                 target,
                 submitted: None,
@@ -51,6 +51,7 @@ impl App {
         }
         let target = transition.target;
         if matches!(choice, Choice::Keep) {
+            self.camera_live.cancel_restore();
             self.profile_switch = None;
             return;
         }
@@ -59,6 +60,16 @@ impl App {
             return;
         }
         if self.pending > 0 {
+            return;
+        }
+        if matches!(choice, Choice::Discard)
+            && (self.camera_live.has_history() || self.camera_live.busy())
+        {
+            self.camera_live
+                .begin_restore(camera_live::AfterRestore::Switch(target));
+            return;
+        }
+        if self.camera_live.busy() {
             return;
         }
         if matches!(choice, Choice::Discard) || !self.editor.dirty {

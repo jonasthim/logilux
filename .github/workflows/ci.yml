@@ -141,12 +141,20 @@ jobs:
         run: |
           python3 tests/webcam_preview_acceptance.py --backend x11
           python3 tests/webcam_preview_acceptance.py --backend wayland
+      - name: Exercise reversible live camera controls on both desktops
+        run: |
+          python3 tests/camera_live_acceptance.py --backend x11
+          python3 tests/camera_live_acceptance.py --backend wayland
       - name: Retain native GUI diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: native-profile-switch-diagnostics
           path: |
+            target/camera-live-*/*.png
+            target/camera-live-*/*.log
+            target/camera-live-*/*.json
+            target/camera-live-*/*.jsonl
             target/apply-revision-ui-*/*
             target/webcam-preview-ui-*/*.png
             target/webcam-preview-ui-*/*.log

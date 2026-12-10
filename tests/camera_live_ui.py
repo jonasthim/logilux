@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Generate private camera preview/restore acceptance; never access hardware."""
+import argparse,json
+from pathlib import Path
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','close']
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--out',type=Path,required=True)
+parser.add_argument('--case',choices=CASES,default='core')
+args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
+start=[{'action':'route','query':'streamcam image'},{'action':'click_text','text':'Start preview'},{'action':'assert_preview','minimum':{'frames':3}}]
+drag={'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[100,0]}
+hardware={'action':'assert_camera_hardware','id':9963776,'minimum':150}
+original={'action':'assert_camera_hardware','id':9963776,'value':128}
+discard={'action':'click_text','text':'Discard','region':[300,700,980,100]}
+stop=[{'action':'click_text','text':'Stop preview'},{'action':'assert_preview','counts':{'active':0,'stopped':1}}]
+commands=start.copy()
+if args.case=='core':
+ commands += [
+  {'action':'assert_camera_pixels','path':'camera-live-before.png'},drag,hardware,
+  {'action':'wait','seconds':.4},{'action':'assert_camera_pixels','path':'camera-live-after.png'},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
+  discard,original,{'action':'wait','seconds':.4},
+  {'action':'assert_camera_pixels','path':'camera-live-restored.png'},
+  {'action':'assert_text','contains':['Stop preview','Changes preview immediately']},*stop]
+elif args.case in ('rejected','uncertain'):
+ mode='reject' if args.case=='rejected' else 'uncertain'
+ commands += [{'action':'camera_live_fixture','mode':mode},drag,
+  original if mode=='reject' else {'action':'assert_camera_hardware','id':9963776,'different_from':128},
+  {'action':'assert_text','contains':['Camera change could not be confirmed','Retry camera read','Stop preview']},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
+  {'action':'camera_live_fixture','mode':'normal'},
+  {'action':'click_text','text':'Retry camera read'},
+  {'action':'assert_text','contains':['Brightness','Stop preview']},
+  discard,original,*stop]
+elif args.case=='save':
+ commands += [drag,hardware,{'action':'click_text','text':'Save profile','region':[300,700,980,100]},
+  {'action':'assert_camera_value','id':'9963776','minimum':150},
+  {'action':'assert_text','contains':['Saved to Desktop'],'absent':['Not yet applied']},
+  {'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[50,0]},
+  {'action':'assert_camera_hardware','id':9963776,'minimum':110,'maximum':140},
+  discard,hardware,{'action':'assert_camera_pixels','path':'camera-live-saved-baseline.png'},*stop]
+elif args.case=='navigation':
+ commands += [drag,hardware,{'action':'route','query':'gear'},
+  {'action':'assert_preview','counts':{'active':0,'stopped':1}},
+  {'action':'route','query':'streamcam image'},discard,original,
+  {'action':'assert_text','contains':['Start preview']},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}}]
+elif args.case=='disconnect':
+ commands += [drag,hardware,{'action':'devices','ids':['qa-headset']},
+  {'action':'assert_text','contains':['Device disconnected']},discard,
+  {'action':'assert_text','contains':['Restore camera before discarding','connection changed']},
+  {'action':'click_text','text':'Keep editing'},
+  {'action':'devices','ids':['qa-headset','qa-camera']},discard,
+  {'action':'assert_text','contains':['Restore camera before discarding','connection changed']},
+  {'action':'click_text','text':'Leave camera changes and discard'},hardware,
+  {'action':'assert_preview','counts':{'active':0}},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}}]
+elif args.case=='compact':
+ commands += [{'action':'resize','width':940,'height':640},
+  {'action':'move','x':850,'y':490},{'action':'scroll','count':35},
+  {'action':'assert_text','contains':['Zoom, Absolute','Stop preview']},
+  {'action':'drag_from_text','text':'Zoom, Absolute','offset':[120,0],'drag_by':[130,0]},
+  {'action':'assert_camera_hardware','id':10094861,'minimum':250,'maximum':330},
+  {'action':'capture','path':'camera-live-compact.png'},
+  {'action':'click_text','text':'Discard','region':[300,540,640,100]},
+  {'action':'assert_camera_hardware','id':10094861,'value':100},*stop]
+elif args.case=='modes':
+ commands += [{'action':'move','x':1140,'y':570},{'action':'scroll','count':6},
+  {'action':'click_text','text':'Aperture Priority Mode'},
+  {'action':'click_text','text':'Manual Mode'},
+  {'action':'assert_camera_hardware','id':10094849,'value':1},
+  {'action':'drag_from_text','text':'Exposure Time, Absolute','offset':[150,0],'drag_by':[50,0]},
+  {'action':'assert_camera_hardware','id':10094850,'different_from':250},
+  discard,{'action':'assert_camera_hardware','id':10094850,'value':250},
+  {'action':'assert_camera_hardware','id':10094849,'value':3},*stop]
+elif args.case=='close':
+ commands += [drag,hardware,{'action':'chrome','button':'close'},
+  {'action':'assert_text','contains':['Unsaved changes','Discard and close']},
+  {'action':'click_text','text':'Discard and close'},original,
+  {'action':'assert_closed'},{'action':'assert_preview','counts':{'active':0}}]
+commands += [{'action':'quit'}]
+(args.out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))

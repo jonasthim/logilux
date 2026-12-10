@@ -58,7 +58,7 @@ write new release notes. Do not ship a partially wired public operation.
 - [x] Write helper regressions `stall_cannot_renew_deadline`, `oversize_or_mismatched_response_is_uncertain`, `owner_exit_kills_child`, `cleanup_pending_rejects_another_write`, `retained_app_survives_replacement`; observe the missing/incorrect behavior.
 - [x] Implement command parsing/normal exit acknowledgement, pre-exec parent-death guard, exact response matching and bounded kill/reap. Retain pending cleanup in explicit owned state; include it in active-work upgrade/shutdown policy.
 - [x] Add service tests `wrong_device_type_never_spawns`, `fresh_disconnected_inventory_rejects_write`, `control_reply_binds_exact_command`; expose injectable control factory without changing existing preview-only constructor semantics.
-- [ ] Run helper/service/protocol/upgrade affected tests plus headless/full suites and strict Clippy/fmt; record actual results and commit docs with implementation.
+- [x] Run helper/service/protocol/upgrade affected tests plus headless/full suites and strict Clippy/fmt; record actual results and commit docs with implementation.
 
 
 ### Task 3: Desktop live intents, readback and honest persistence
@@ -70,11 +70,11 @@ next(now)->Option<ControlCommand>, complete(command,outcome), invalidate(target)
 Choose concrete target/context struct names in implementation, keeping exact intent
 matching in device_results before readings/proof mutation.
 
-- [ ] Write controller cases for75ms debounce,100gestures coalescing, one-flight, reverse restoration order, already-restored no-op, automatic/manual dependencies, save-boundary history, failed restoration preserving drafts, close/profile-switch waiting, late reply versus newer edit, profile switch, navigation, disconnect/reconnect, uncertain outcome requiring fresh read and empty/failed fresh reads.
-- [ ] Implement live enqueue from slider/toggle/menu and deliberate defaults, while Use current remains draft-only. Manual defaults precede auto-mode defaults; validate every queued write fresh.
-- [ ] Show applying/readback/rejected/uncertain state without claiming whole-profile Applied. Refresh automatic/manual flags from successful current replies. Preserve newer drafts on old replies, and retire queued writes on context changes.
-- [ ] Camera Discard restores tracked values in reverse order using expected-current checks, then discards profile edits. Keep checked restoration history across Save until its exact acknowledgement, preserving newer edits. Display preview/restoring/partial-failure state. Guard close/profile switch while restoring. Update README/parity/desktop/progress with exact behavior and synthetic screenshots in the same commit.
-- [ ] Run controller/readings/device-results/save/apply/reconnect tests; full/headless/Clippy/fmt; commit after actual passing output.
+- [x] Write controller cases for75ms debounce,100gestures coalescing, one-flight, reverse restoration order, already-restored no-op, automatic/manual dependencies, save-boundary history, failed restoration preserving drafts, close/profile-switch waiting, late reply versus newer edit, profile switch, navigation, disconnect/reconnect, uncertain outcome requiring fresh read and empty/failed fresh reads.
+- [x] Implement live enqueue from slider/toggle/menu and deliberate defaults, while Use current remains draft-only. Manual defaults precede auto-mode defaults; validate every queued write fresh.
+- [x] Show applying/readback/rejected/uncertain state without claiming whole-profile Applied. Refresh automatic/manual flags from successful current replies. Preserve newer drafts on old replies, and retire queued writes on context changes.
+- [x] Camera Discard restores tracked values in reverse order using expected-current checks, then discards profile edits. Keep checked restoration history across Save until its exact acknowledgement, preserving newer edits. Display preview/restoring/partial-failure state. Guard close/profile switch while restoring. Update README/parity/desktop/progress with exact behavior and synthetic screenshots in the same commit.
+- [x] Run controller/readings/device-results/save/apply/reconnect tests; full/headless/Clippy/fmt; commit after actual passing output.
 
 ### Task 4: Native acceptance, delivery and full-goal continuation
 

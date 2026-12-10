@@ -44,6 +44,8 @@ service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 preview=PreviewFixture(stop,errors)
+camera_live_mode="normal"
+if os.environ.get("QA_MODE")=="camera_live":preview.control_value=lambda: next(c["current"] for c in controls if c["id"]==9963776)
 if os.environ.get("QA_MODE")=="preview_unread":fail_ops.update(["AutomaticReadDevice","CameraControls"])
 if os.environ.get("QA_MODE")=="preview_no_profile":snapshot.update(profiles=[],selected=None)
 expected_imports=[]
@@ -85,6 +87,19 @@ def serve():
      elif target.get('hidpp'):result={'HidppStates':[{'device':target,'state':{}}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
+    elif op=='SetCameraControl':
+     command=req['request']['data'];assert command['device_id']==camera['id'];uuid.UUID(command['intent'])
+     control=next(c for c in controls if c['id']==command['id']);previous=control['current'];value=command['value']
+     if camera_live_mode=='reject':outcome={'status':'rejected','message':'Fixture: camera rejected the value'}
+     elif previous!=value and previous!=command['expected_current']:outcome={'status':'rejected','message':'Fixture: camera changed externally'}
+     elif previous!=value and (control['flags']&0x17 or value<control['minimum'] or value>control['maximum']):outcome={'status':'rejected','message':'Fixture: unavailable camera control'}
+     else:
+      control['current']=value
+      dependencies={9963788:(9963802,value!=0),10094849:(10094850,value!=1),10094860:(10094858,value!=0)}
+      if control['id'] in dependencies:
+       target,automatic=dependencies[control['id']];dependent=next(c for c in controls if c['id']==target);dependent['flags']=(dependent['flags']|0x10) if automatic else (dependent['flags']&~0x10)
+      outcome={'status':'uncertain','message':'Fixture: reply lost after write'} if camera_live_mode=='uncertain' else {'status':'verified','previous':previous,'controls':copy.deepcopy(controls)}
+     result={'CameraControl':{'command':command,'outcome':outcome}}
     elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
     elif op=='SelectProfile':snapshot['selected']=req['request']['data']['id'];result={'Snapshot':snapshot}
     elif op=='SaveMacro':
@@ -280,6 +295,27 @@ try:
     assert '.set_minimized(' in (qa/'ui-fixture.log').read_text(),'No native Wayland minimize request'
     capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
    continue
+  if action=='assert_closed':
+   assert app.wait(timeout=5)==0,'Application did not close cleanly'
+   continue
+  if action=='assert_camera_hardware':
+   end=time.monotonic()+5
+   while True:
+    actual=next(c['current'] for c in controls if c['id']==command['id'])
+    good=('different_from' not in command or actual!=command['different_from']) and ('value' not in command or actual==command['value']) and actual>=command.get('minimum',-2147483648) and actual<=command.get('maximum',2147483647)
+    if good:break
+    assert time.monotonic()<end,('Camera hardware fixture did not change',actual,command,requests,errors)
+    time.sleep(.05)
+   continue
+  if action=='assert_camera_pixels':
+   capture(command.get('path','camera-pixels.png'))
+   value=next(c['current'] for c in controls if c['id']==9963776)
+   histogram=subprocess.check_output([shutil.which('magick') or 'convert',str(qa/command.get('path','camera-pixels.png')),'-depth','8','-format','%c','histogram:info:-'],text=True)
+   color=f'#{value:02X}468C'
+   count=sum(int(m[1]) for m in re.finditer(r'(?m)^\s*(\d+):.*'+color+r'\b',histogram,re.I))
+   assert count>1000,('Camera image does not reflect verified control',value,count,color)
+   continue
+  if action=='camera_live_fixture':camera_live_mode=command['mode'];continue
   if action=='assert_preview_pixels':
    for name in command['paths']:
     result=subprocess.check_output([shutil.which('magick') or 'convert',str(qa/name),'-depth','8','-format','%c','histogram:info:-'],text=True)

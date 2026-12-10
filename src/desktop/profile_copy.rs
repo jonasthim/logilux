@@ -6,7 +6,11 @@ pub(super) struct PendingCopy {
 }
 impl App {
     pub(super) fn save_edited_copy(&mut self) {
-        if self.pending > 0 || self.copy_save.is_some() || self.profile_switch.is_some() {
+        if self.camera_live.busy()
+            || self.pending > 0
+            || self.copy_save.is_some()
+            || self.profile_switch.is_some()
+        {
             return;
         }
         let Some(source) = self.editor.draft.clone() else {

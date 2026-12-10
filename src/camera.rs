@@ -31,7 +31,23 @@ pub struct CameraControl {
     pub default: i32,
     pub current: Option<i32>,
     pub flags: u32,
+    #[serde(deserialize_with = "control_menu")]
     pub menu: BTreeMap<i32, String>,
+}
+// Internally tagged control replies buffer their content before decoding. Read
+// JSON object keys as strings explicitly so numeric menus work in that path too.
+fn control_menu<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<i32, String>, D::Error> {
+    let input = BTreeMap::<String, String>::deserialize(deserializer)?;
+    let mut menu = BTreeMap::new();
+    for (key, label) in input {
+        let id = key.parse::<i32>().map_err(serde::de::Error::custom)?;
+        if menu.insert(id, label).is_some() {
+            return Err(serde::de::Error::custom("duplicate camera menu value"));
+        }
+    }
+    Ok(menu)
 }
 impl CameraControl {
     pub fn writable(&self) -> bool {

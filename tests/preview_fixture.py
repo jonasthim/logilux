@@ -19,7 +19,7 @@ def control(stream,session):
 
 class PreviewFixture:
     def __init__(self,stop,errors):
-        self.stop=stop;self.errors=errors;self.lock=threading.Lock();self.jobs=[];self.sessions={};self.mode='normal'
+        self.stop=stop;self.errors=errors;self.lock=threading.Lock();self.jobs=[];self.sessions={};self.mode='normal';self.control_value=None
         self.stats=dict(leases=0,opens=0,cleanups=0,stopped=0,expired=0,frames=0,cancelled_replies=0,delayed_frames=0)
     def snapshot(self):
         with self.lock:return dict(self.stats,active=len(self.sessions))
@@ -63,7 +63,8 @@ class PreviewFixture:
                     sequence+=1;width,height=480,270;x=(sequence*19)%(width-24)
                     # Two flat blue shades and a moving lime bar identify actual
                     # texture pixels independently of labels or frame counters.
-                    row=b'\x31\x78\xa5'*x+b'\xd2\xf6\x5a'*24+b'\x31\x78\xa5'*(width-x-24)
+                    shade=bytes([self.control_value(),70,140]) if self.control_value else b'\x31\x78\xa5'
+                    row=shade*x+b'\xd2\xf6\x5a'*24+shade*(width-x-24)
                     dark=b'\x20\x42\x64'*width;rgb=dark*30+row*(height-60)+dark*30
                     stream.settimeout(.2);stream.sendall(packet(2,session,sequence,width,height,rgb));self.increment('frames');
                     if mode=='delay':self.increment('delayed_frames')

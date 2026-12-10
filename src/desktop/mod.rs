@@ -2,6 +2,7 @@ mod artwork;
 mod assignments;
 mod automatic;
 mod camera;
+mod camera_live;
 mod camera_preview;
 mod catalogue;
 mod character_voice;
@@ -95,6 +96,7 @@ struct App {
     audio_volume: u8,
     playback_ui: playback::State,
     preview: camera_preview::State,
+    camera_live: camera_live::State,
     headphone_mode: headphones::Mode,
     microphone_selection: String,
     presets_voice: bool,
@@ -153,12 +155,54 @@ impl App {
             &request,
             Request::StartMicrophone { .. } | Request::RestartMicrophone { .. }
         );
+        let camera_save = if let Request::SaveProfile { profile, .. } = &request {
+            Some((
+                profile.clone(),
+                self.editor
+                    .draft
+                    .as_ref()
+                    .filter(|draft| draft.id == profile.id || draft.devices == profile.devices)
+                    .map(|p| p.id),
+            ))
+        } else {
+            None
+        };
+        let camera_command = if let Request::SetCameraControl(command) = &request {
+            Some(command.clone())
+        } else {
+            None
+        };
+        let camera_apply = if let Request::ApplyDevice {
+            profile_id,
+            device_id,
+            ..
+        } = &request
+        {
+            self.editor
+                .snapshot
+                .devices
+                .iter()
+                .any(|d| d.id == *device_id && d.kind == "CAMERA")
+                .then(|| (*profile_id, device_id.clone()))
+        } else {
+            None
+        };
         if self.tx.send(request).is_ok() {
+            if let Some((profile, device)) = camera_apply {
+                self.camera_live.apply_started(profile, &device);
+            }
+            if let Some((profile, source)) = camera_save {
+                self.camera_live.save_started(&profile, source);
+            }
             if starting {
                 self.mic_start_pending = true;
             }
             self.pending += 1;
         } else {
+            if let Some(command) = camera_command {
+                self.camera_live
+                    .failed(&command, "Device service worker stopped");
+            }
             self.notice = Some((
                 "Device service worker stopped. Relaunch the app.".into(),
                 true,
@@ -166,7 +210,8 @@ impl App {
         }
     }
     fn modal_open(&self) -> bool {
-        self.profile_switch.is_some()
+        self.camera_live.restoring()
+            || self.profile_switch.is_some()
             || self.support_report.is_some()
             || self.json_open
             || self.delete_profile.is_some()
@@ -174,12 +219,17 @@ impl App {
             || self.close_requested
     }
     pub(super) fn discard_profile(&mut self) {
-        if self.pending == 0 {
-            self.editor.discard();
+        if self.pending == 0 || self.camera_live.busy() {
+            self.camera_live
+                .begin_restore(camera_live::AfterRestore::Discard);
+            if self.camera_live.take_finished().is_some() {
+                self.editor.discard();
+            }
         }
     }
     fn save(&mut self) {
         if !self.editor.dirty
+            || self.camera_live.busy()
             || self.pending > 0
             || self.copy_save.is_some()
             || self.modal_open()
@@ -225,6 +275,7 @@ impl App {
             }
             match result {
                 Err(error) => {
+                    self.camera_request_failed(request.as_ref(), &error.message);
                     self.playback_failed(request.as_ref(), &error.message);
                     if let Some(ticket) = &automatic {
                         self.automatic
@@ -272,6 +323,7 @@ impl App {
                     ) && !matches!(response, Response::Snapshot(_))
                     {
                         let error = "The service returned an unexpected save response. Your edits remain open.";
+                        self.camera_request_failed(request.as_ref(), error);
                         if let Some(Request::SaveProfile { profile, .. }) = &request {
                             self.profile_switch_failed(profile, error);
                             self.copy_failed(profile);
@@ -284,6 +336,7 @@ impl App {
                         &response,
                         &self.editor.snapshot,
                     ) {
+                        self.camera_request_failed(request.as_ref(), error);
                         if let Some(target) = device_results::read_target(request.as_ref()) {
                             self.readings.failed(target, error);
                         }
@@ -373,6 +426,11 @@ impl App {
                                     .iter()
                                     .find(|p| p.id == profile.id)
                                     .cloned();
+                                if crate::view_model::confirmed_profile_save(profile, &snapshot) {
+                                    self.camera_live.save_confirmed(profile);
+                                } else {
+                                    self.camera_live.save_failed(profile);
+                                }
                                 let confirmed = self.editor.acknowledge_save(profile, snapshot);
                                 if confirmed {
                                     for (id, after) in &profile.devices {
@@ -381,15 +439,35 @@ impl App {
                                             .as_ref()
                                             .and_then(|p| p.devices.get(id))
                                             .unwrap_or(&default);
-                                        if old.headset != after.headset
+                                        let other_hardware_changed = old.headset != after.headset
                                             || old.onboard_eq != after.onboard_eq
-                                            || old.camera != after.camera
                                             || old.report_rate != after.report_rate
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)
-                                            || old.lighting != after.lighting
+                                            || old.lighting != after.lighting;
+                                        let camera_current = self
+                                            .editor
+                                            .snapshot
+                                            .devices
+                                            .iter()
+                                            .any(|d| d.id == *id && d.kind == "CAMERA")
+                                            && !after.camera.is_empty()
+                                            && self.readings.current_stamp(id).is_some()
+                                            && self.readings.cameras.get(id).is_some_and(
+                                                |controls| {
+                                                    after.camera.iter().all(|(id, value)| {
+                                                        controls.iter().any(|c| {
+                                                            c.id == *id && c.current == Some(*value)
+                                                        })
+                                                    })
+                                                },
+                                            );
+                                        if other_hardware_changed
+                                            || (old.camera != after.camera && !camera_current)
                                         {
                                             self.pending_apply.insert((profile.id, id.clone()));
+                                        } else if camera_current {
+                                            self.pending_apply.remove(&(profile.id, id.clone()));
                                         }
                                         if self.voice_running() && old.voice != after.voice {
                                             self.voice_saved_while_live = true;
@@ -497,6 +575,33 @@ impl App {
                             {
                                 self.pending_apply.remove(&(*profile_id, device_id.clone()));
                             }
+                            if let Some(Request::ApplyDevice {
+                                profile_id,
+                                device_id,
+                                ..
+                            }) = &request
+                                && self
+                                    .editor
+                                    .snapshot
+                                    .devices
+                                    .iter()
+                                    .any(|d| d.id == *device_id && d.kind == "CAMERA")
+                            {
+                                self.camera_live.apply_completed(
+                                    *profile_id,
+                                    device_id,
+                                    report.errors.is_empty()
+                                        && report.unavailable.is_empty()
+                                        && !report.applied.is_empty(),
+                                );
+                                self.readings.failed(
+                                    device_id,
+                                    "Camera settings changed · reading controls again",
+                                );
+                                self.send(Request::CameraControls {
+                                    device_id: device_id.clone(),
+                                });
+                            }
                             let mut lines = report.applied;
                             let failed =
                                 !report.errors.is_empty() || !report.unavailable.is_empty();
@@ -520,7 +625,13 @@ impl App {
                             }
                             self.send(Request::Snapshot);
                         }
-                        Response::CameraControls { .. } => {
+                        Response::CameraControls {
+                            device_id,
+                            controls,
+                        } => {
+                            if let Some(context) = self.camera_context(&device_id) {
+                                self.camera_live.fresh_read(&context, &controls);
+                            }
                             if automatic.is_none() {
                                 self.notice = Some(("Camera controls read".into(), false));
                             }
@@ -528,7 +639,9 @@ impl App {
                         // Only the dedicated preview controller may subscribe.
                         // An unexpected ordinary-queue descriptor expires unused.
                         Response::CameraPreviewSession(_) => {}
-                        Response::CameraControl(_) => {}
+                        Response::CameraControl(reply) => {
+                            self.camera_control_reply(&reply);
+                        }
                         Response::Message(message) => {
                             self.notice = Some((message, false));
                             self.send(Request::Snapshot);
@@ -599,7 +712,9 @@ impl eframe::App for App {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // eframe also runs logic while minimized/occluded, without a UI pass.
+        self.receive();
         self.reconcile_camera_preview(ctx);
+        self.drive_camera_live(ctx, std::time::Instant::now());
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Keep subscription outside the entire route/snapshot mutation pass,
@@ -642,7 +757,10 @@ impl eframe::App for App {
             self.palette_index = 0;
         }
         if ui.ctx().input(|i| i.viewport().close_requested())
-            && (self.editor.dirty || self.macro_dirty)
+            && (self.editor.dirty
+                || self.macro_dirty
+                || self.camera_live.has_history()
+                || self.camera_live.busy())
         {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -708,7 +826,9 @@ impl eframe::App for App {
                     });
             });
         self.toast(ui.ctx());
-        if self.support_report.is_some() {
+        if self.camera_live.restoring() {
+            self.camera_restore_dialog(ui.ctx());
+        } else if self.support_report.is_some() {
             self.support_report_dialog(ui.ctx());
         } else if self.profile_switch.is_some() {
             self.profile_switch_dialog(ui.ctx());
@@ -717,7 +837,10 @@ impl eframe::App for App {
             self.close_dialog(ui.ctx());
             self.command_palette(ui.ctx());
         }
-        self.automatic_reads(ui.ctx());
+        self.drive_camera_live(ui.ctx(), std::time::Instant::now());
+        if !self.camera_live.busy() {
+            self.automatic_reads(ui.ctx());
+        }
         self.reconcile_camera_preview(ui.ctx());
         if let Some(id) = ui.ctx().memory(|m| m.focused())
             && let Some(r) = ui.ctx().read_response(id)

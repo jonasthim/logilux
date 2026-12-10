@@ -34,12 +34,16 @@ older completions preserve newer saved settings and unsaved edits as pending.
 Published 0.12.1 uses IPC11. Development 0.13.0 uses IPC12; the desktop and
 background service must come from the same build.
 
-On a camera's Image page, controls currently edit profile preferences. Use
-**Save profile**, then **Apply to device** to update the hardware. Preview
-Start/Stop is separate. Live camera adjustment remains in development; its
-[validated control backend](docs/research/2026-12-10-camera-live-controls-acceptance.md)
-checks live values and owns bounded helper processes. Desktop preview/Discard
-integration is still in development and is not included in 0.12.1.
+Published 0.12.1 edits camera profile preferences: use **Save profile**, then
+**Apply to device**. Development 0.13.0 previews slider, toggle and menu changes
+on the camera immediately. **Save profile** keeps previewed settings;
+**Discard** restores previous camera values before clearing the draft. Close and
+profile switching wait for restoration. If a camera disconnects or a value has
+changed externally, the draft stays open with a restoration error and an explicit
+choice to leave camera changes. A failed or uncertain write requires refreshing
+controls before further changes. These checks do not provide an atomic lock
+against other camera applications. Preview Start/Stop remains independent, and
+editing requires a profile. [Live-control evidence and limits](docs/research/2026-12-10-camera-live-controls-acceptance.md).
 
 Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
 of ending on the first such buffer; see
@@ -168,7 +172,9 @@ Report preview with synthetic fixture data.
 
 ## Device settings and microphone effects
 
-Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
+Create a profile and open a device. Settings remain a draft until **Save profile**. **Apply to device** separately writes saved hardware settings. Camera controls in
+development 0.13.0 preview immediately and Discard restores their prior values.
+Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 

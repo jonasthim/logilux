@@ -1,12 +1,31 @@
-## Reversible camera-preview backend connected in development
+## Reversible live camera desktop in development
+
+Development 0.13.0/IPC12 now sends camera gestures immediately, coalesces them,
+and restores preview history on Discard before clearing the draft or completing
+close/profile-switch. Successful readback updates mode flags without overwriting
+newer edits. Save commits matching history only after exact acknowledgement.
+Restoration failure preserves drafts and detected external values with explicit
+retry/leave choices. The backend checkpoint passed 645 all-feature and 507
+headless tests (35 external cases ignored). Current desktop/native checks are
+recorded in the [focused evidence](research/2026-12-10-camera-live-controls-acceptance.md);
+published 0.12.1 remains unchanged. No host camera/audio/service was modified.
+
+Full desktop checkpoint: 666 all-feature / 508 headless tests pass, 35 external
+cases ignored, strict Clippy/fmt pass. Generated native X11 and Wayland each pass
+17 commands proving slider-to-frame changes before Save and restoration on
+Discard, with zero physical writes, no errors, no retained private state and no
+active preview. The full-menu IPC decode and explicit-Apply metadata/boundary
+regressions are covered. Broader native boundary/release gates remain open.
+
+## Earlier reversible camera-preview backend checkpoint
 
 Development 0.13.0/IPC12 connects fresh camera identity checks to a retained-app
 control helper with bounded transport, exact command/readback matching and owned
 cleanup. Expected-current checks and previous-value replies support the requested
 restoration on Discard. Fifteen core cases, eight owned/native-no-device helper
 cases, five private service cases and desktop reply/hotplug guards pass with
-strict Clippy/fmt. Full suites remain the backend completion check; the desktop
-interaction and its synthetic screenshots are not implemented yet.
+strict Clippy/fmt. That checkpoint preceded the desktop interaction and screenshots now recorded above;
+its final backend suites passed 645 all-feature / 507 headless cases.
 
 The user reports repeated StreamCam preview and explicit Apply now work; this is
 one-device user acceptance, not broad physical verification. The new requirement
