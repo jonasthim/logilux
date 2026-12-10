@@ -18,21 +18,32 @@ struct Mode {
 fn unavailable(s: &str) -> Error {
     Error::Unavailable(s.into())
 }
-fn choose_mode(modes: &[Mode]) -> Result<Mode> {
-    modes
+fn ranked_modes(modes: &[Mode]) -> Result<Vec<Mode>> {
+    let mut ranked: Vec<_> = modes
         .iter()
         .copied()
         .filter(|m| {
             preview_dimensions(m.width, m.height).is_ok()
                 && (m.fourcc == MJPG || (m.fourcc == YUYV && m.width.is_multiple_of(2)))
         })
-        .min_by_key(|m| {
-            (
-                m.width.abs_diff(1280) + m.height.abs_diff(720),
-                m.fourcc != MJPG,
-            )
-        })
-        .ok_or_else(|| unavailable("Camera exposes no supported MJPEG/YUYV preview mode"))
+        .collect();
+    ranked.sort_by_key(|m| {
+        (
+            m.width.abs_diff(1280) + m.height.abs_diff(720),
+            m.fourcc != MJPG,
+            m.width,
+            m.height,
+            m.fourcc,
+        )
+    });
+    ranked.dedup_by_key(|m| (m.width, m.height, m.fourcc));
+    ranked.truncate(16);
+    if ranked.is_empty() {
+        return Err(unavailable(
+            "Camera exposes no supported MJPEG/YUYV preview mode",
+        ));
+    }
+    Ok(ranked)
 }
 fn stepped(target: u32, min: u32, max: u32, step: u32) -> Result<u32> {
     if min == 0 || max < min || step == 0 {
@@ -41,7 +52,13 @@ fn stepped(target: u32, min: u32, max: u32, step: u32) -> Result<u32> {
     let chosen = target.clamp(min, max);
     Ok(min + (chosen - min) / step * step)
 }
-fn pixel_format(p: PixFormat) -> Result<VideoFormat> {
+fn pixel_format(mut p: PixFormat, extended: bool) -> Result<VideoFormat> {
+    // The kernel defines these bytes as undefined unless both conditions hold.
+    if !extended || p.private != abi::PRIV_MAGIC {
+        p.ycbcr_enc = 0;
+        p.quantization = 0;
+        p.transfer = 0;
+    }
     if p.field != 1
         || p.size_image == 0
         || p.size_image as usize > MAX_INPUT_BYTES
@@ -115,19 +132,29 @@ mod tests {
                 fourcc: MJPG,
             },
         ];
-        let chosen = super::choose_mode(&modes).unwrap();
+        let chosen = super::ranked_modes(&modes).unwrap()[0];
         assert_eq!(
             (chosen.width, chosen.height, chosen.fourcc),
             (1280, 720, MJPG)
         );
         assert!(
-            super::choose_mode(&[super::Mode {
+            super::ranked_modes(&[super::Mode {
                 width: 4097,
                 height: 480,
                 fourcc: YUYV
             }])
             .is_err()
         );
+        let many: Vec<_> = (0..64)
+            .flat_map(|i| {
+                [super::Mode {
+                    width: 1280 + i * 2,
+                    height: 720,
+                    fourcc: MJPG,
+                }; 2]
+            })
+            .collect();
+        assert_eq!(super::ranked_modes(&many).unwrap().len(), 16);
         assert_eq!(super::stepped(1280, 640, 1920, 256).unwrap(), 1152);
         assert!(super::stepped(1280, 640, 1920, 0).is_err());
     }
@@ -142,13 +169,13 @@ mod tests {
             stride: 1280,
             size_image: 614400,
             colorspace: 3,
-            private: 0,
+            private: 0xfeedcafe,
             flags: 0,
             ycbcr_enc: 0,
             quantization: 0,
             transfer: 0,
         };
-        let actual = super::pixel_format(p).unwrap();
+        let actual = super::pixel_format(p, true).unwrap();
         assert_eq!(
             (actual.width, actual.height, actual.encoding, actual.range),
             (640, 480, ColorEncoding::Bt709, ColorRange::Limited)
@@ -156,17 +183,20 @@ mod tests {
         p.ycbcr_enc = 1;
         p.quantization = 1;
         assert_eq!(
-            super::pixel_format(p).unwrap().encoding,
+            super::pixel_format(p, true).unwrap().encoding,
             ColorEncoding::Bt601
         );
-        assert_eq!(super::pixel_format(p).unwrap().range, ColorRange::Full);
+        assert_eq!(
+            super::pixel_format(p, true).unwrap().range,
+            ColorRange::Full
+        );
         p.pixel_format = MJPG;
         p.stride = 0;
         p.colorspace = 7;
         p.ycbcr_enc = 0;
         p.quantization = 0;
         assert_eq!(
-            super::pixel_format(p).unwrap().pixel_format,
+            super::pixel_format(p, true).unwrap().pixel_format,
             PixelFormat::Mjpeg
         );
         for bad in [
@@ -204,8 +234,68 @@ mod tests {
                 ..p
             },
         ] {
-            assert!(super::pixel_format(bad).is_err());
+            assert!(super::pixel_format(bad, true).is_err());
         }
+    }
+    #[test]
+    fn undefined_extended_color_fields_use_base_colorspace_defaults() {
+        use crate::camera::decode::{ColorEncoding, ColorRange};
+        for (colorspace, encoding, range) in [
+            (3, ColorEncoding::Bt709, ColorRange::Limited),
+            (7, ColorEncoding::Bt601, ColorRange::Full),
+        ] {
+            for (supported, private) in [(false, 0), (false, 0xfeedcafe), (true, 0)] {
+                let pixels = PixFormat {
+                    width: 640,
+                    height: 480,
+                    pixel_format: YUYV,
+                    field: 1,
+                    stride: 1280,
+                    size_image: 614400,
+                    colorspace,
+                    private,
+                    flags: u32::MAX,
+                    ycbcr_enc: u32::MAX,
+                    quantization: u32::MAX,
+                    transfer: u32::MAX,
+                };
+                let actual = super::pixel_format(pixels, supported)
+                    .expect("undefined extension bytes must be ignored");
+                assert_eq!((actual.encoding, actual.range), (encoding, range));
+                let valid = PixFormat {
+                    private: 0xfeedcafe,
+                    ..pixels
+                };
+                assert!(
+                    super::pixel_format(valid, true).is_err(),
+                    "valid unsupported metadata must still be rejected"
+                );
+            }
+        }
+        let explicit = PixFormat {
+            width: 640,
+            height: 480,
+            pixel_format: YUYV,
+            field: 1,
+            stride: 1280,
+            size_image: 614400,
+            colorspace: 3,
+            private: 0xfeedcafe,
+            flags: 0,
+            ycbcr_enc: 1,
+            quantization: 1,
+            transfer: 1,
+        };
+        let actual = super::pixel_format(explicit, true).unwrap();
+        assert_eq!(
+            (actual.encoding, actual.range),
+            (ColorEncoding::Bt601, ColorRange::Full)
+        );
+        let unsupported = super::pixel_format(explicit, false).unwrap();
+        assert_eq!(
+            (unsupported.encoding, unsupported.range),
+            (ColorEncoding::Bt709, ColorRange::Limited)
+        );
     }
     #[test]
     fn streaming_abi_matches_installed_linux_headers() {
@@ -240,7 +330,7 @@ mod tests {
             "querycap":crate::camera::QUERY_CAP,"g_fmt":G_FMT,"s_fmt":S_FMT,"reqbufs":REQBUFS,"querybuf":QUERYBUF,
             "qbuf":QBUF,"dqbuf":DQBUF,"streamon":STREAMON,"streamoff":STREAMOFF,
             "enum_fmt":ENUM_FMT,"enum_sizes":ENUM_SIZES,"enum_intervals":ENUM_INTERVALS,
-            "g_parm":G_PARM,"s_parm":S_PARM
+            "g_parm":G_PARM,"s_parm":S_PARM,"ext_pix_format":EXT_PIX_FORMAT,"priv_magic":PRIV_MAGIC
         });
         assert_eq!(actual, expected);
     }

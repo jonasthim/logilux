@@ -213,6 +213,12 @@ The current 0.10.0 development build uses a native V4L2 capture helper and
 authenticated service sessions with bounded MJPEG/YUYV decoding, cancellation and
 process limits. JPEG decoding warnings are reported as preview errors. The
 vendored codec is linked into the app; no separate JPEG runtime needs installing.
+Negotiation tries up to 16 ranked supported modes, tolerating unsupported
+optional size/rate queries. Normal cleanup restores the previous capture format
+and any readable, adjustable frame interval after releasing buffers. Restoration
+errors are reported; forced termination, unplugging and intervals the driver
+cannot expose cannot carry that guarantee. Undefined extended color fields are
+ignored according to the V4L2 capability/validity contract.
 Merely reading controls or reserving a session never starts
 capture; the matching preview subscriber must connect first. Reserved previews
 protect the service from automatic idle replacement. Native desktop acceptance

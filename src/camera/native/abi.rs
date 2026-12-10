@@ -22,6 +22,7 @@ pub union FormatData {
     pub raw: [usize; 200 / std::mem::size_of::<usize>()],
 }
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Format {
     pub kind: u32,
     pub data: FormatData,
@@ -98,6 +99,7 @@ pub struct FrameInterval {
     pub reserved: [u32; 2],
 }
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct StreamParm {
     pub kind: u32,
     pub data: [u32; 50],
@@ -124,3 +126,5 @@ pub const ENUM_SIZES: libc::c_ulong = ioc(3, 74, std::mem::size_of::<FrameSize>(
 pub const ENUM_INTERVALS: libc::c_ulong = ioc(3, 75, std::mem::size_of::<FrameInterval>());
 pub const MJPG: u32 = u32::from_le_bytes(*b"MJPG");
 pub const YUYV: u32 = u32::from_le_bytes(*b"YUYV");
+pub const EXT_PIX_FORMAT: u32 = 0x00200000;
+pub const PRIV_MAGIC: u32 = 0xfeedcafe;

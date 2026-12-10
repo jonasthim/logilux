@@ -87,14 +87,64 @@ close flow preserves its confirmation dialog and draft. Logs:
 `target/webcam-preview-review-navigation-{red,green,x11,wayland}.log`.
 These are synthetic lifecycle checks, not physical camera acceptance.
 
+## Native format and interval restoration
+
+The kernel's [stream parameter contract](https://docs.kernel.org/userspace-api/media/v4l/vidioc-g-parm.html)
+permits S_FMT to change the frame interval. Native capture now saves G_FMT and
+readable adjustable G_PARM before the first S_FMT. Cleanup releases all owned
+buffers, restores the saved format, then restores its interval. Failed startup
+and Drop use the same path. Restoration failures retain the saved state for a
+retry and prevent successful cleanup acknowledgment. Returned format and interval
+identity are checked instead of assuming a successful ioctl accepted the request.
+
+The scripted native kernel boundary reproduces the old lost format and missing
+restoration error. Its corrected cases cover normal cleanup, failure before
+streaming, Drop, buffer-release ordering and restoration retry. Logs:
+`target/webcam-preview-review-restore-{red,green}.log`.
+Forced process termination or unplugging cannot run successful cleanup, and a
+driver that cannot report an adjustable original interval cannot have that
+interval restored. No readable original means preview does not explicitly write
+a new interval. Physical driver acceptance remains open.
+
+## Optional ioctls and bounded mode fallback
+
+An unsupported optional size/interval enumeration or G_PARM (EINVAL/ENOTTY) no
+longer rejects an otherwise supported preview mode. The helper ranks and
+deduplicates bounded modes, trying at most 16. An unusable adjusted format or
+EINVAL can try the next mode; busy, disconnected, permission and I/O errors
+remain fatal with their original error. The scripted regression first fails
+on ENOTTY and unusable preferred MJPEG, then succeeds through supported fallback.
+Positive fatal-error checks ensure those errors are not swallowed. Logs:
+`target/webcam-preview-review-negotiation-{red,green}.log`.
+
+## Extended color validity
+
+The [single-planar format contract](https://docs.kernel.org/userspace-api/media/v4l/pixfmt-v4l2.html)
+requires both EXT_PIX_FORMAT and PRIV_MAGIC before interpreting extended color
+fields. The request now initializes those fields and unused bytes, setting magic
+only for capable devices. The returned YCbCr encoding, range and transfer values
+are used only with both conditions; other devices use base-colorspace defaults.
+A regression with undefined extension bytes first fails, then passes alongside
+explicit metadata and kernel-header ABI/constant checks. Logs:
+`target/webcam-preview-review-color-{red,green}.log`. These generated format tests
+do not establish physical color fidelity.
+
 ## Combined correction checks
 
 After the JPEG and startup-owner changes, all-feature tests pass
 577 cases and headless tests pass 449, each with33 intentionally ignored
 helper/benchmark entries. Strict all-target/all-feature Clippy and formatting
 pass. Logs: `target/webcam-preview-review-two-fixes-{full,headless,clippy}.log`.
-The remaining four product review findings and corrected release/package gates
+The remaining compact-layout product finding and corrected release/package gates
 are still open; these counts do not establish full preview or 1.0 acceptance.
+
+After navigation and native format/rate/color corrections, all-feature tests
+pass 588 cases and headless tests pass 460, each with33 intentionally ignored
+entries. Strict all-target/all-feature Clippy and formatting pass. The native
+kernel-boundary cases separately exercise optional size, interval and G_PARM
+errors; fatal errors remain fatal, and restoration waits for buffer release.
+Logs: `target/webcam-preview-review-native-{full,headless,clippy}.log`.
+The compact-layout finding and corrected release/package gates remain open.
 
 ## CI Stop-before-first-frame input
 

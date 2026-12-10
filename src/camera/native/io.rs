@@ -1,4 +1,4 @@
-use super::{Mode, abi::*, choose_mode, pixel_format, stepped, unavailable};
+use super::{Mode, abi::*, pixel_format, ranked_modes, stepped, unavailable};
 use crate::{
     camera::{
         capture::{Dequeued, StreamIo},
@@ -16,12 +16,25 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+type IoctlScript = Box<dyn Fn(libc::c_ulong, &mut dyn std::any::Any) -> std::io::Result<()>>;
+
 struct Mapping {
     pointer: NonNull<u8>,
     length: usize,
 }
+#[derive(Clone, Copy)]
+struct Original {
+    format: Format,
+    interval: Option<StreamParm>,
+}
 pub struct NativeStreamIo {
     file: File,
+    #[cfg(test)]
+    script: Option<IoctlScript>,
+    extended: bool,
+    original: Option<Original>,
+    restore_format: bool,
     mappings: BTreeMap<u32, Mapping>,
     dequeued: BTreeSet<u32>,
     requested: bool,
@@ -29,16 +42,37 @@ pub struct NativeStreamIo {
 }
 impl NativeStreamIo {
     pub fn open(device: &Device) -> Result<Self> {
+        let file = crate::camera::open_capture(device)?;
+        // SAFETY: integer/byte-array ABI structure, queried on the pinned FD.
+        let mut cap: crate::camera::Capability = unsafe { std::mem::zeroed() };
+        crate::camera::ioctl(&file, crate::camera::QUERY_CAP, &mut cap)?;
+        let caps = if cap.capabilities & 0x80000000 != 0 {
+            cap.device_caps
+        } else {
+            cap.capabilities
+        };
         Ok(Self {
-            file: crate::camera::open_capture(device)?,
+            file,
+            #[cfg(test)]
+            script: None,
+            extended: caps & EXT_PIX_FORMAT != 0,
+            original: None,
+            restore_format: false,
             mappings: BTreeMap::new(),
             dequeued: BTreeSet::new(),
             requested: false,
             queued: false,
         })
     }
-    fn call<T>(&self, request: libc::c_ulong, data: &mut T) -> std::io::Result<()> {
+    fn call<T: 'static>(&self, request: libc::c_ulong, data: &mut T) -> std::io::Result<()> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script(request, data);
+        }
         crate::camera::ioctl(&self.file, request, data)
+    }
+    fn optional_unsupported(error: &std::io::Error) -> bool {
+        matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOTTY))
     }
     fn modes(&self) -> Result<Vec<Mode>> {
         let mut modes = vec![];
@@ -62,7 +96,7 @@ impl NativeStreamIo {
                 size.index = i;
                 size.pixel_format = description.pixel_format;
                 match self.call(ENUM_SIZES, &mut size) {
-                    Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {
+                    Err(e) if Self::optional_unsupported(&e) => {
                         found = true;
                         break;
                     }
@@ -106,6 +140,13 @@ impl NativeStreamIo {
         Err(unavailable("Camera format enumeration exceeded its limit"))
     }
     fn rate(&self, mode: Mode) -> Result<()> {
+        // Never overwrite a frame interval that could not be saved for cleanup.
+        if self
+            .original
+            .is_none_or(|original| original.interval.is_none())
+        {
+            return Ok(());
+        }
         let mut desired = (1, 30);
         let mut best = f64::INFINITY;
         for index in 0..128 {
@@ -116,7 +157,7 @@ impl NativeStreamIo {
             interval.width = mode.width;
             interval.height = mode.height;
             match self.call(ENUM_INTERVALS, &mut interval) {
-                Err(e) if e.raw_os_error() == Some(libc::EINVAL) => break,
+                Err(e) if Self::optional_unsupported(&e) => break,
                 Err(e) => return Err(e.into()),
                 Ok(()) => {}
             }
@@ -142,7 +183,7 @@ impl NativeStreamIo {
         let mut parm: StreamParm = unsafe { std::mem::zeroed() };
         parm.kind = 1;
         match self.call(G_PARM, &mut parm) {
-            Err(e) if e.raw_os_error() == Some(libc::EINVAL) => return Ok(()),
+            Err(e) if Self::optional_unsupported(&e) => return Ok(()),
             Err(e) => return Err(e.into()),
             Ok(()) => {}
         }
@@ -157,6 +198,83 @@ impl NativeStreamIo {
         }
         Ok(())
     }
+    fn restore(&mut self) -> Result<()> {
+        let Some(original) = self.original else {
+            return Ok(());
+        };
+        if self.queued || self.requested || !self.mappings.is_empty() {
+            return Err(unavailable(
+                "Camera configuration restoration requires released buffers",
+            ));
+        }
+        if self.restore_format {
+            let mut raw = original.format;
+            self.call(S_FMT, &mut raw)?;
+            // SAFETY: both formats use the single-planar capture variant.
+            let (expected, actual) = unsafe { (original.format.data.pixels, raw.data.pixels) };
+            if raw.kind != original.format.kind
+                || (
+                    expected.width,
+                    expected.height,
+                    expected.pixel_format,
+                    expected.field,
+                ) != (
+                    actual.width,
+                    actual.height,
+                    actual.pixel_format,
+                    actual.field,
+                )
+            {
+                return Err(unavailable("Camera did not restore its original format"));
+            }
+            self.restore_format = false;
+        }
+        if let Some(mut parm) = original.interval {
+            self.call(S_PARM, &mut parm)?;
+            let expected = original.interval.expect("Saved interval");
+            if parm.kind != expected.kind || parm.data[1..4] != expected.data[1..4] {
+                return Err(unavailable(
+                    "Camera did not restore its original frame interval",
+                ));
+            }
+        }
+        self.original = None;
+        Ok(())
+    }
+    fn try_mode(&mut self, mode: Mode) -> Result<VideoFormat> {
+        // SAFETY: integer/zero-valid union, including unused extended bytes.
+        let mut raw: Format = unsafe { std::mem::zeroed() };
+        raw.kind = 1;
+        raw.data.pixels = PixFormat {
+            width: mode.width,
+            height: mode.height,
+            pixel_format: mode.fourcc,
+            field: 1,
+            stride: 0,
+            size_image: 0,
+            colorspace: 0,
+            private: if self.extended { PRIV_MAGIC } else { 0 },
+            flags: 0,
+            ycbcr_enc: 0,
+            quantization: 0,
+            transfer: 0,
+        };
+        // An unsuccessful driver call can still have partially changed state.
+        self.restore_format = true;
+        self.call(S_FMT, &mut raw)?;
+        if raw.kind != 1 {
+            return Err(unavailable("Camera changed capture buffer type"));
+        }
+        // SAFETY: single-planar VIDIOC_S_FMT fills this union variant.
+        let actual = unsafe { raw.data.pixels };
+        let format = pixel_format(actual, self.extended)?;
+        self.rate(Mode {
+            width: actual.width,
+            height: actual.height,
+            fourcc: actual.pixel_format,
+        })?;
+        Ok(format)
+    }
     fn raw_buffer(index: u32) -> Buffer {
         // SAFETY: all fields are integers, a timeval or null-valid raw pointers.
         let mut b: Buffer = unsafe { std::mem::zeroed() };
@@ -168,38 +286,47 @@ impl NativeStreamIo {
 }
 impl StreamIo for NativeStreamIo {
     fn negotiate(&mut self) -> Result<VideoFormat> {
-        let mode = choose_mode(&self.modes()?)?;
+        let modes = ranked_modes(&self.modes()?)?;
         // SAFETY: union is zero-valid; pixels is the selected single-planar variant.
         let mut raw: Format = unsafe { std::mem::zeroed() };
         raw.kind = 1;
-        self.call(G_FMT, &mut raw)?;
-        raw.data.pixels = PixFormat {
-            width: mode.width,
-            height: mode.height,
-            pixel_format: mode.fourcc,
-            field: 1,
-            stride: 0,
-            size_image: 0,
-            colorspace: 0,
-            private: 0,
-            flags: 0,
-            ycbcr_enc: 0,
-            quantization: 0,
-            transfer: 0,
-        };
-        self.call(S_FMT, &mut raw)?;
-        if raw.kind != 1 {
-            return Err(unavailable("Camera changed capture buffer type"));
+        if self.extended {
+            raw.data.pixels.private = PRIV_MAGIC;
         }
-        // SAFETY: single-planar VIDIOC_S_FMT fills this union variant.
-        let actual = unsafe { raw.data.pixels };
-        let format = pixel_format(actual)?;
-        self.rate(Mode {
-            width: actual.width,
-            height: actual.height,
-            fourcc: actual.pixel_format,
-        })?;
-        Ok(format)
+        self.call(G_FMT, &mut raw)?;
+        // S_FMT itself may change frame rate: save G_PARM before the first write.
+        // SAFETY: integer-only ABI structure.
+        let mut parm: StreamParm = unsafe { std::mem::zeroed() };
+        parm.kind = 1;
+        let interval = match self.call(G_PARM, &mut parm) {
+            Ok(()) if parm.data[0] & 0x1000 != 0 => Some(parm),
+            Ok(()) => None,
+            Err(error) if Self::optional_unsupported(&error) => None,
+            Err(error) => return Err(error.into()),
+        };
+        if self.original.is_some() {
+            return Err(unavailable(
+                "Camera configuration must be restored before renegotiation",
+            ));
+        }
+        self.original = Some(Original {
+            format: raw,
+            interval,
+        });
+        let mut last = unavailable("Camera exposes no usable preview mode");
+        for mode in modes {
+            match self.try_mode(mode) {
+                Ok(format) => return Ok(format),
+                Err(error @ crate::error::Error::Unavailable(_)) => last = error,
+                Err(crate::error::Error::Io(error))
+                    if error.raw_os_error() == Some(libc::EINVAL) =>
+                {
+                    last = error.into()
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(last)
     }
     fn request_buffers(&mut self, count: u32) -> Result<u32> {
         if count == 0 && !self.requested {
@@ -375,6 +502,9 @@ impl StreamIo for NativeStreamIo {
         }
         Ok(())
     }
+    fn restore_configuration(&mut self) -> Result<()> {
+        self.restore()
+    }
 }
 impl Drop for NativeStreamIo {
     fn drop(&mut self) {
@@ -384,8 +514,12 @@ impl Drop for NativeStreamIo {
             let _ = self.unmap_buffer(i);
         }
         let _ = self.release_buffers();
+        let _ = self.restore();
     }
 }
+
+#[cfg(test)]
+mod negotiation_tests;
 
 #[cfg(test)]
 mod tests {
@@ -395,6 +529,11 @@ mod tests {
         let file = tempfile::tempfile().unwrap();
         let mut io = NativeStreamIo {
             file,
+            #[cfg(test)]
+            script: None,
+            extended: false,
+            original: None,
+            restore_format: false,
             mappings: BTreeMap::new(),
             dequeued: BTreeSet::new(),
             requested: false,

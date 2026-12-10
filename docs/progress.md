@@ -1,3 +1,16 @@
+## Native preview negotiation and restoration corrected
+
+New scripted kernel-boundary regressions reproduce lost capture configuration,
+unsupported optional ioctl rejection and rejection after an unusable preferred
+mode. Cleanup now restores the pre-negotiation format and readable adjustable
+interval after buffer release, retaining restoration failures for retry. Mode
+selection has a 16-attempt ranked bound and preserves fatal driver errors.
+Extended color fields require both advertised capability and returned validity
+magic; otherwise base colorspace defaults apply. These are synthetic native-path
+checks, separate from physical driver acceptance. Compact preview interaction
+and final corrected-candidate validation remain open. See the
+[correction evidence](research/2026-12-10-camera-preview-review-corrections.md).
+
 ## Preview navigation race corrected
 
 Preview subscription now waits until a UI navigation transaction has reconciled

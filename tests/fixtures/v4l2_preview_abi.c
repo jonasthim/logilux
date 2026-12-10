@@ -9,7 +9,8 @@ int main(void) {
            "\"fmtdesc\":%zu,\"frmsizeenum\":%zu,\"frmivalenum\":%zu,\"streamparm\":%zu,"
            "\"querycap\":%lu,\"g_fmt\":%lu,\"s_fmt\":%lu,\"reqbufs\":%lu,"
            "\"querybuf\":%lu,\"qbuf\":%lu,\"dqbuf\":%lu,\"streamon\":%lu,\"streamoff\":%lu,"
-           "\"enum_fmt\":%lu,\"enum_sizes\":%lu,\"enum_intervals\":%lu,\"g_parm\":%lu,\"s_parm\":%lu}\n",
+           "\"enum_fmt\":%lu,\"enum_sizes\":%lu,\"enum_intervals\":%lu,\"g_parm\":%lu,\"s_parm\":%lu,"
+           "\"ext_pix_format\":%u,\"priv_magic\":%u}\n",
            sizeof(struct v4l2_format),offsetof(struct v4l2_format,fmt),
            sizeof(struct v4l2_pix_format),sizeof(struct v4l2_buffer),
            offsetof(struct v4l2_buffer,memory),offsetof(struct v4l2_buffer,m),
@@ -23,5 +24,5 @@ int main(void) {
            (unsigned long)VIDIOC_STREAMON,(unsigned long)VIDIOC_STREAMOFF,
            (unsigned long)VIDIOC_ENUM_FMT,(unsigned long)VIDIOC_ENUM_FRAMESIZES,
            (unsigned long)VIDIOC_ENUM_FRAMEINTERVALS,(unsigned long)VIDIOC_G_PARM,
-           (unsigned long)VIDIOC_S_PARM);
+           (unsigned long)VIDIOC_S_PARM,V4L2_CAP_EXT_PIX_FORMAT,V4L2_PIX_FMT_PRIV_MAGIC);
 }

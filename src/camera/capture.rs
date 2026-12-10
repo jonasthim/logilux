@@ -33,6 +33,10 @@ pub trait StreamIo {
     fn stream_off(&mut self) -> Result<()>;
     fn unmap_buffer(&mut self, index: u32) -> Result<()>;
     fn release_buffers(&mut self) -> Result<()>;
+    /// Restore configuration changed by negotiation, after all buffers are freed.
+    fn restore_configuration(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 pub struct CaptureEngine<D: StreamIo> {
@@ -195,6 +199,7 @@ impl<D: StreamIo> CaptureEngine<D> {
             self.io.release_buffers()?;
             self.requested = false;
         }
+        self.io.restore_configuration()?;
         Ok(())
     }
 }
