@@ -9,7 +9,7 @@ retaining attack/hold/release/floor sensitivity. An impulse verifies 960 frames
 for noise reduction, gate/compressor and limiting together. Development is
 0.12.0 with unchanged settings/IPC schema. Full 605/headless 472, optimized 34,
 strict Clippy/fmt, 27 private audio cases and two 50-command native desktop flows
-pass. Independent review, final CI and release acceptance remain pending. See
+pass. Independent review found no Critical/Important issues; final CI and release acceptance remain pending. See
 [focused acceptance](research/2026-12-10-native-gating-acceptance.md).
 
 ## Measured gate/compressor core in development

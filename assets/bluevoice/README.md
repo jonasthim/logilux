@@ -58,10 +58,11 @@ coefficient or PCM equality.**
   recovery. It adds a fixed **512 samples / 10.67 ms** of latency. The last 512
   samples remain buffered until further input arrives; callers exporting a
   finite recording can append 512 zero samples and trim the leading delay.
-- Gate/compressor processing uses the measured shared peak history, 32-frame
+- Gate/compressor processing uses measured per-stage peak histories shared across
+  channels, 32-frame
   gain interpolation, quantized gate hold, dual gate envelopes and cascaded
   compressor envelopes. It preserves the configured threshold, attenuation,
-  ratio, pre/post gain and timing controls. Eleven factory configurations match
+  ratio, pre/post gain and timing controls. Eleven preset entries (ten distinct gate/compressor configurations) match
   captured PCM exactly on tested builds; Warm's level-change case has at most
   75 differing mono words, bounded by 2e-8 absolute error. This is a captured
   component boundary, not a universal bit-equality claim.
