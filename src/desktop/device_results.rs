@@ -104,8 +104,17 @@ pub(super) fn validate_device_response(
             Some(Request::ProbeDevice { device_id } | Request::SetHostControl { device_id, .. }),
             Response::HidppStates(entries),
         ) => endpoints_match(device_id, entries),
-        (Some(Request::ApplyDevice { device_id, .. }), Response::Applied(report)) => {
-            device_id == &report.device_id
+        (
+            Some(Request::ApplyDevice {
+                device_id,
+                profile_id,
+                expected_revision,
+            }),
+            Response::Applied(applied),
+        ) => {
+            device_id == &applied.report.device_id
+                && profile_id == &applied.profile_id
+                && expected_revision == &applied.revision
         }
         (
             Some(

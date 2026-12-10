@@ -458,10 +458,12 @@ impl App {
                             self.json_export = true;
                             self.json_open = true;
                         }
-                        Response::Applied(report) => {
+                        Response::Applied(applied) => {
+                            let report = applied.report;
                             if let Some(Request::ApplyDevice {
                                 profile_id,
                                 device_id,
+                                ..
                             }) = &request
                             {
                                 self.last_apply
@@ -469,9 +471,28 @@ impl App {
                             }
                             if report.errors.is_empty()
                                 && !report.applied.is_empty()
+                                && {
+                                    let mut profiles = self
+                                        .editor
+                                        .snapshot
+                                        .profiles
+                                        .iter()
+                                        .filter(|p| p.id == applied.profile_id);
+                                    profiles
+                                        .next()
+                                        .is_some_and(|p| p.revision == applied.revision)
+                                        && profiles.next().is_none()
+                                        && !(self.editor.dirty
+                                            && self
+                                                .editor
+                                                .draft
+                                                .as_ref()
+                                                .is_some_and(|p| p.id == applied.profile_id))
+                                }
                                 && let Some(Request::ApplyDevice {
                                     profile_id,
                                     device_id,
+                                    ..
                                 }) = &request
                             {
                                 self.pending_apply.remove(&(*profile_id, device_id.clone()));

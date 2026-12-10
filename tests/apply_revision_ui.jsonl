@@ -1,0 +1,6 @@
+{"action":"route","query":"pro x 2 device"}
+{"action":"assert_text","contains":["Apply saved settings","Device identity"]}
+{"action":"click_text","text":"Apply saved settings"}
+{"action":"assert_text","contains":["Synthetic hardware revision confirmed"]}
+{"action":"assert_ops","sequence":["ApplyDevice"],"counts":{"ApplyDevice":1,"SaveProfile":0,"StartMicrophone":0,"SetHostControl":0}}
+{"action":"quit"}

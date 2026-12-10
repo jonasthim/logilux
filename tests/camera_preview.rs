@@ -237,6 +237,34 @@ fn producer_child() {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(unsafe { libc::getpgid(pid) }, owner.0.id() as i32);
+        // A stopped process group can receive HUP/CONT when it becomes orphaned.
+        // Exercise that independent signal path while the owner is still alive;
+        // the fixture must survive it before this proof can attribute death to
+        // the production pre-exec SIGKILL guard.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGHUP) }, 0);
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
+        loop {
+            let status = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            let state = status.rsplit_once(") ").unwrap().1.chars().next().unwrap();
+            assert_ne!(
+                state, 'Z',
+                "Startup fixture was killed by the competing SIGHUP"
+            );
+            if state == 'S' {
+                break;
+            }
+            assert!(Instant::now() < deadline, "Startup fixture did not resume");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+        loop {
+            let status = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            if status.rsplit_once(") ").unwrap().1.starts_with('T') {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
         owner.0.kill().unwrap();
         owner.0.wait().unwrap();
         let reaped = Instant::now() + Duration::from_secs(2);
@@ -249,7 +277,9 @@ fn producer_child() {
             }
             assert!(
                 result == 0 && Instant::now() < reaped,
-                "Startup helper survived owner death before its own guard"
+                "Startup helper not reaped: waitpid={result}, error={}, proc={:?}",
+                std::io::Error::last_os_error(),
+                fs::read_to_string(format!("/proc/{pid}/stat"))
             );
             std::thread::sleep(Duration::from_millis(5));
         }

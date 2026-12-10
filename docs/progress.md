@@ -1,3 +1,40 @@
+## Native late-cancel fixture strengthened
+
+PR Rust run48456036219 recorded a second explicit preview session in the old
+late-cancel flow while its matching push run passed. The flow placed whole-window
+OCR inside the real five-second startup deadline. It now captures pending pixels,
+reuses the observed button promptly, proves Off before navigation can mask Stop,
+and checks the saved Starting/Stop image afterward. Exact one-Start, zero-open,
+lease-expiry and complete-command assertions remain. See
+[the retained failure and correction](research/2026-12-10-late-preview-fixture-acceptance.md).
+
+## Package CI ownership-fixture signal correction
+
+Package run48456036376 failed because the before-helper-guard fixture died from
+SIGHUP rather than the required SIGKILL. A controlled HUP/CONT injection reproduced
+its independent death path; the C fixture now ignores HUP and the Rust proof
+exercises survival before killing the owner, retaining exact SIGKILL/reaping.
+It passes with the production guard and fails in an isolated source copy without
+that guard. Product lifecycle code is unchanged; final checks remain gates.
+See [signal-isolation evidence](research/2026-12-10-camera-owner-signal-acceptance.md).
+
+## Saved-revision hardware Apply in development
+
+The next existing reliability iteration binds ApplyDevice to the intended saved
+profile revision and includes profile/revision/device identity in its result.
+Behavioral regressions first failed for stale service intent, missing wire
+revision and delayed completion clearing newer pending settings. Development
+0.11.0/IPC11 rejects stale intent before settings/discovery and preserves pending
+work when the current unique saved revision or draft no longer matches. Wrong
+reply context is refused; historical adapter reports remain explicitly historical.
+Full595/headless462 tests, strict Clippy/fmt and two native six-command Apply
+flows pass;33 integration cases are explicitly ignored in each Rust suite. See
+[acceptance evidence](research/2026-12-10-apply-revision-acceptance.md) and the
+[implementation plan](superpowers/plans/2026-12-10-apply-saved-revision.md).
+The single independent review of40640f3 found no actionable findings; final
+CI/package/integration remain open.
+This does not establish physical acceptance or complete unsupported-field coverage.
+
 ## 0.10.0 published; downloaded verification and QA follow-up
 
 PR16 is merged and its feature branch removed. Release workflow48447898153
@@ -9,7 +46,9 @@ separate QA branch makes that precondition explicit without changing app bytes.
 Parallel fallback launches also exposed a shared AppImage extraction collision;
 per-session QA TMPDIR fixes test isolation, while runtime concurrency remains a
 1.0 item. The QA follow-up passes10 unit cases and all18 downloaded flows with334
-processed commands; CI gates its integration. See
+processed commands. PR17 merged as0714a8c after both Rust runs and package CI
+passed; preview delivery Task4 is archived with physical and fallback-concurrency
+1.0 gates still open. See
 [publication acceptance](research/2026-12-10-0.10.0-release-acceptance.md).
 
 ## Corrected preview candidate built and exercised

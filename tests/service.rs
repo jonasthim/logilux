@@ -17,6 +17,82 @@ use std::{
 static SERVICE_FIXTURES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
+fn apply_rejects_stale_revision_before_device_settings_or_discovery() {
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
+    let state = private_temp();
+    let server = Service::bind(state.path()).unwrap();
+    struct Running {
+        stop: Arc<AtomicBool>,
+        join: Option<std::thread::JoinHandle<()>>,
+    }
+    impl Drop for Running {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            self.join.take().unwrap().join().unwrap();
+        }
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let _running = Running {
+        stop,
+        join: Some(std::thread::spawn(move || server.run_until(flag).unwrap())),
+    };
+    let client = Client::new(state.path());
+    let mut profile = Profile::new("Synthetic Apply revision").unwrap();
+    for revision in 0..2 {
+        let Response::Snapshot(snapshot) = client
+            .request(Request::SaveProfile {
+                profile: profile.clone(),
+                expected_revision: revision,
+            })
+            .unwrap()
+        else {
+            panic!("save")
+        };
+        profile = snapshot
+            .profiles
+            .into_iter()
+            .find(|p| p.id == profile.id)
+            .unwrap();
+    }
+    assert_eq!(profile.revision, 2);
+    let stale: Request = serde_json::from_value(serde_json::json!({
+        "op":"ApplyDevice", "data":{
+            "profile_id":profile.id, "device_id":"qa-nonexistent-apply-device", "expected_revision":1
+        }
+    })).unwrap();
+    let error = client.request(stale).unwrap_err().to_string();
+    assert!(
+        error.contains(&logilux::store::StoreError::Conflict.to_string()),
+        "{error}"
+    );
+    let current: Request = serde_json::from_value(serde_json::json!({
+        "op":"ApplyDevice", "data":{
+            "profile_id":profile.id, "device_id":"qa-nonexistent-apply-device", "expected_revision":2
+        }
+    })).unwrap();
+    assert_eq!(
+        serde_json::to_value(&current).unwrap()["data"]["expected_revision"],
+        2
+    );
+    assert!(
+        client
+            .request(current)
+            .unwrap_err()
+            .to_string()
+            .contains("No saved configuration")
+    );
+}
+
+#[test]
+fn apply_requires_an_explicit_saved_revision_on_the_wire() {
+    let missing = serde_json::json!({"op":"ApplyDevice", "data":{
+        "profile_id":uuid::Uuid::new_v4(), "device_id":"qa-nonexistent-apply-device"
+    }});
+    assert!(serde_json::from_value::<Request>(missing).is_err());
+}
+
+#[test]
 fn first_launch_profile_flow_uses_real_private_socket_and_database() {
     let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let t = private_temp();

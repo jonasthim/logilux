@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -69,6 +69,7 @@ pub enum Request {
     ApplyDevice {
         device_id: String,
         profile_id: Uuid,
+        expected_revision: u64,
     },
     SetAudioVolume {
         sink: String,
@@ -149,13 +150,19 @@ impl ServiceInfo {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AppliedDevice {
+    pub profile_id: Uuid,
+    pub revision: u64,
+    pub report: ApplyReport,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Response {
     ServiceInfo(ServiceInfo),
     Snapshot(Box<Snapshot>),
     Playback(crate::playback::PlaybackStatus),
     ProfileExport(String),
     ProfileCreated(Profile),
-    Applied(ApplyReport),
+    Applied(AppliedDevice),
     HidppStates(Vec<crate::devices::registry::ProbedDevice>),
     CameraControls {
         device_id: String,

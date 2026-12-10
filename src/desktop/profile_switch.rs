@@ -520,9 +520,13 @@ mod tests {
     fn unexpected_successful_save_response_unlocks_switch_retry_without_losing_edits() {
         for response in [
             Response::Message("Saved".into()),
-            Response::Applied(crate::devices::ApplyReport {
-                device_id: "unrelated".into(),
-                ..Default::default()
+            Response::Applied(crate::protocol::AppliedDevice {
+                profile_id: uuid::Uuid::nil(),
+                revision: 1,
+                report: crate::devices::ApplyReport {
+                    device_id: "unrelated".into(),
+                    ..Default::default()
+                },
             }),
         ] {
             let (mut app, requests, events, _dir, target) = fixture();

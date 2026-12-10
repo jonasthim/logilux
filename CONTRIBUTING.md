@@ -87,11 +87,18 @@ navigation-only and close-only late replies, no-profile, unread/empty-controls
 and visibility. `--cases core recovery` selects cases during development.
 Results, logs and synthetic images stay under `target/webcam-preview-ui-*`.
 Use `--out-root target/packaged-preview` to keep packaged-binary evidence separate.
+The camera owner-death fixture explicitly survives an unrelated HUP/CONT before
+testing the production pre-exec guard; exact SIGKILL and reaping remain required.
+See [the signal control and negative guard test](docs/research/2026-12-10-camera-owner-signal-acceptance.md).
+
 Each case/backend owns its command file and records the full consumed command
 count. Native sessions set a private0700 TMPDIR, including for AppImage fallback
 extraction; inherited shared extraction caches must not overlap independent QA.
 The unread-controls case waits for the bounded failed automatic retries before
 expecting a manual header Retry, keeping those two paths distinct.
+The late-cancel case captures its Starting state, reuses the observed header
+button promptly, and proves Off before navigation; OCR of the saved image happens
+after cancellation so it cannot consume the real startup deadline.
 Core compares actual rendered generated-color regions and changing pixels at
 1280×800 and 940×640. Exact session/open/cleanup/Stop counts and zero unrelated
 writes are asserted. Compact-controls explicitly saves a synthetic Zoom edit,
@@ -235,6 +242,14 @@ python3 tests/test_native_session.py
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-recovery-ui" python3 tests/native_ui.py < target/recovery-loop-ui/commands.jsonl
 python3 tests/wayland_clipboard_ui.py
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-ui" python3 tests/native_ui.py < target/wayland-ui/commands.jsonl
+```
+
+The saved-revision hardware Apply flow uses only synthetic IPC, including the
+required profile revision and matching result metadata:
+
+```sh
+LOGILUX_UI_OUT="$PWD/target/apply-revision-ui-x11" python3 tests/native_ui.py < tests/apply_revision_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/apply-revision-ui-wayland" python3 tests/native_ui.py < tests/apply_revision_ui.jsonl
 ```
 
 The helper owns Xvfb and a Weston X11/Pixman/kiosk compositor. Logilux connects

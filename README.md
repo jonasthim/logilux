@@ -22,6 +22,11 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
+In the 0.11.0 development build, hardware Apply is bound to the saved profile
+revision you selected. A conflicting save is rejected before device access;
+older completions preserve newer saved settings and unsaved edits as pending.
+The app and background service use IPC11 and must come from the same build.
+
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
 [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)

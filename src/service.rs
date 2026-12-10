@@ -476,8 +476,12 @@ impl Service {
             Request::ApplyDevice {
                 device_id,
                 profile_id,
+                expected_revision,
             } => {
                 let profile = self.store.profile(profile_id)?;
+                if profile.revision != expected_revision {
+                    return Err(crate::store::StoreError::Conflict.into());
+                }
                 let settings = profile.devices.get(&device_id).ok_or_else(|| {
                     Error::Protocol("No saved configuration for this device".into())
                 })?;
@@ -488,10 +492,11 @@ impl Service {
                     ..Default::default()
                 };
                 if device.kind == "CAMERA" {
-                    return Ok(Response::Applied(crate::camera::apply(
-                        &device,
-                        &settings.camera,
-                    )?));
+                    return Ok(Response::Applied(crate::protocol::AppliedDevice {
+                        profile_id,
+                        revision: profile.revision,
+                        report: crate::camera::apply(&device, &settings.camera)?,
+                    }));
                 }
                 if device.usb_id == "046d:0af7" {
                     let mut headset = crate::devices::centurion::Centurion::open(
@@ -531,7 +536,11 @@ impl Service {
                 } else {
                     report.unavailable.push("Configuration is saved. This model's hardware controls are not yet verified.".into());
                 }
-                return Ok(Response::Applied(report));
+                return Ok(Response::Applied(crate::protocol::AppliedDevice {
+                    profile_id,
+                    revision: profile.revision,
+                    report,
+                }));
             }
             Request::CameraControls { device_id } => {
                 let devices = crate::devices::discover(Path::new("/sys"));
