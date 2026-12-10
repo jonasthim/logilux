@@ -5,7 +5,8 @@ uncertain attempted write, requires exact readback and returns refreshed metadat
 Its native adapter retains one verified camera FD across query/set/readback.
 Eleven new regressions first fail, then pass alongside five existing control
 cases. The service/helper/desktop integration is still unfinished; current sliders
-remain draft-only until Save/Apply. Strict Clippy/fmt pass; full suites are pending.
+remain draft-only until Save/Apply. Strict Clippy/fmt pass; full 623/headless 490 tests pass, with 33 external cases
+ignored in each.
 See [focused evidence](research/2026-12-10-camera-live-controls-acceptance.md).
 
 ## Transient camera-buffer recovery published in 0.12.1

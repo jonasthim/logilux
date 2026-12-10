@@ -37,9 +37,9 @@ validation, attempted write, exact readback and refreshed metadata. Native IO ow
 one file returned by existing open_capture; factor controls_on_file without
 changing the existing path-based public API or saved-profile Apply behavior.
 
-- [ ] Write `adjustment_validates_before_write`, `readback_failure_is_uncertain`, `metadata_refresh_failure_is_uncertain`, `one_file_owns_query_set_readback`, `flags_and_range_are_revalidated`; observe failing tests with the missing API/old behavior.
-- [ ] Implement the interfaces and retained-FD native adapter, preserving existing node identity checks; verify unavailable controls perform zero writes.
-- [ ] Run `cargo test --locked --all-features --test camera_control --test camera`; capture actual results and commit the focused implementation/tests with parity/progress notes.
+- [x] Write `adjustment_validates_before_write`, `readback_failure_is_uncertain`, `metadata_refresh_failure_is_uncertain`, `one_file_owns_query_set_readback`, `flags_and_range_are_revalidated`; observe failing tests with the missing API/old behavior.
+- [x] Implement the interfaces and retained-FD native adapter, preserving existing node identity checks; verify unavailable controls perform zero writes.
+- [x] Run `cargo test --locked --all-features --test camera_control --test camera`; capture actual results and commit the focused implementation/tests with parity/progress notes.
 
 ### Task 2: Bounded owned helper and typed service IPC
 

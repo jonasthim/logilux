@@ -24,8 +24,10 @@ scaffold. After implementation those eleven and all five existing control tests
 pass. They exercise ordering, rejected writes, initial-query failures, attempted
 write/readback failures, mismatched readback, lost/contradictory later metadata and
 fresh automatic-mode flags. The scripted IO replaces the external driver; it does
-not establish physical camera acceptance. Strict all-target/all-feature Clippy and formatting pass. Full suites remain
-pending at this development checkpoint.
+not establish physical camera acceptance. Strict all-target/all-feature Clippy and formatting pass. Full all-feature tests
+pass: 623 tests, with 33 external cases ignored. Headless checks pass: 490 tests,
+with the same 33 external cases ignored. These checks cover the unwired core, not
+the unfinished desktop live-control flow.
 
 ## Remaining delivery
 
