@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -147,8 +147,11 @@ elif args.case=='unread':
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1}},
   {'action':'capture','path':'preview-unread.png'},
-  {'action':'fail','ops':[]},
-  {'action':'click_text','text':'Retry camera read'},
+  # Exhaust the real bounded automatic retries before asserting a manual read.
+  # Keep automatic reads failing, so clearing the manual fault cannot race one.
+  {'action':'assert_auto_reads','counts':{'qa-camera':3,'qa-headset':3},'timeout':12},
+  {'action':'fail','ops':['AutomaticReadDevice']},
+  {'action':'click_text','text':'Retry camera read','region':[405,126,185,44]},
   {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls'],'counts':{'CameraControls':1,'SaveProfile':0,'ApplyDevice':0}},
   {'action':'click_text','text':'Stop preview'},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
@@ -161,6 +164,6 @@ elif args.case=='unread':
   {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
  ]
 commands.append({'action':'quit'})
-out=Path(__file__).resolve().parents[1]/'target'/f'webcam-preview-ui-{args.case}';out.mkdir(parents=True,exist_ok=True)
+out=args.out or Path(__file__).resolve().parents[1]/'target'/f'webcam-preview-ui-{args.case}';out.mkdir(parents=True,exist_ok=True)
 (out/'commands.jsonl').write_text(''.join(json.dumps(command)+'\n' for command in commands))
 print(args.case,len(commands),'commands')

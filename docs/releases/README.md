@@ -99,6 +99,11 @@ synthetic camera control at minimum size with Stop still visible. Start/Stop,
 retry, navigation/close-only late cancellation and owned
 cleanup without opening hardware. Physical camera acceptance is
 recorded separately.
+The native harness assigns each session its own TMPDIR and command file and
+checks the full consumed command count. Parallel extract-and-run tests must not
+write the same runtime extraction directory. This isolation does not establish
+concurrent fallback-launch support for the published runtime; record that
+behavior separately from the desktop flow results.
 
 The AppImage lifetime check inspects the actual daemon's retained app descriptor
 after the initial client exits, then executes that pinned file with a valid

@@ -146,6 +146,7 @@ jobs:
             target/webcam-preview-ui-*/*.png
             target/webcam-preview-ui-*/*.log
             target/webcam-preview-ui-*/*.json
+            target/webcam-preview-ui-*/*.jsonl
             target/device-access-status-*/*.png
             target/device-access-status-*/*.log
             target/device-access-status-*/*result.json
