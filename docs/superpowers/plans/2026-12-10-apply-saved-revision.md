@@ -41,4 +41,10 @@ contains profile_id:Uuid, revision:u64 and the unchanged ApplyReport.
 - [x] Implement service check, bound response, existing callers and desktop validation/pending rules.
 - [x] Cover wrong response context, newer saved/dirty draft, current success and partial failure.
 - [x] Update versions, synthetic native fixtures and documentation; verify real native Apply behavior using fixtures only.
-- [ ] Run affected/full/headless/fmt/Clippy/package gates, review, merge/cleanup and continue full 1.0.
+- [x] Run affected/full/headless/fmt/Clippy/package gates, review, merge/cleanup and continue full 1.0.
+
+Delivery: PR18 merged05e5db2, both feature branches removed, final-head/main CI
+passed,0.11.0 published by workflow48461127820. All9 actual downloads,475 source
+files and20 downloaded desktop flows/350 commands verified; see the
+[release acceptance](../../research/2026-12-10-0.11.0-release-acceptance.md).
+This iteration is complete; physical/adapter/remaining DSP and full1.0 gates stay open.

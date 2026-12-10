@@ -1,3 +1,57 @@
+## All factory gate/compressor configurations and mono bypass measured
+
+The stereo and mono matrices complete 10,752 guarded native Process calls across
+all 12 presets and four additional initial mono bypass configurations. Single
+stages delay the captured signal by 128 frames although the native API reports
+256. Both/master bypass preserve exact input bits. A first Ubuntu 22.04 model
+check fails because of further logarithm differences; a float64-logarithm variant
+restores consistent host/Ubuntu results, leaving only Warm's previously traced
+small difference. No application DSP code has changed. See
+[the full matrix and numerical boundary](research/2026-12-10-gating-factory-matrix.md).
+
+## Native factory preset measured; numerical difference isolated
+
+The Warm and Vintage gate/compressor parameters pass 384 guarded native Process
+calls on the same exact input PCM as the default experiment. An original
+parameterized Rust model matches two cases exactly; the third differs in 150
+words by at most 1.4901161 × 10⁻⁸. A separate 4,004-call native scalar experiment
+finds five one-step logarithm differences. A diagnostic-only substitution removes
+all output differences; no lookup or model is integrated into the application.
+Other configurations, toggles, updates and rates remain open. See
+[the preset measurement and numerical boundary](research/2026-12-10-gating-factory-preset.md).
+
+## 0.11.0 published and actual downloads verified
+
+PR18 merged as05e5db2 after final-head Rust/package gates passed; main Rust passed
+as well. Workflow48461127820 published all nine assets; registry AUR upload skipped.
+Actual downloads pass API/manifest digests, authored notes,475 exact Git source
+files, strict531-member archive layout, AUR hash/hook and AppImage/portable ELF
+matching. The actual AppImage passes20 native flows/350 commands on both private
+backends with no physical writes and cleaned state. Published toolchain is1.100.1;
+local DSP prototypes use1.98.1. Apply delivery is complete while full1.0 remains
+open. See [publication acceptance](research/2026-12-10-0.11.0-release-acceptance.md).
+
+## Controlled levels and exact default-component prototypes
+
+The pinned native component completed 384 guarded Process calls over longer
+quiet, level-step and stereo-asymmetric signals, capturing exact input/output
+words without changing native defaults. Thirteen further REA/Ghidra observations
+establish chunk/coefficient/smoothing boundaries. Original Rust prototypes match
+65,536 quiet-release words and all196,608 full default-case words; wrong-alignment
+controls fail. Factory parameter changes, bypass/update and other rates remain
+unverified, and no app DSP code changed. See [measurements and scope](research/2026-12-10-gating-levels-and-quiet-release.md).
+
+## Standalone native gate/compressor reference measured
+
+Eight further REA/Ghidra procedures establish configuration/parameter validation
+and the remaining standalone ABI. A bounded private Wine namespace then completed
+three fresh instances and 48 Process calls over generated silence, impulse and
+tone: 26,560-byte instances, 256-frame reported/measured impulse delay, finite
+output and intact guards. No host audio/device or Rust algorithm was changed.
+The default-level signals do not establish gain curves or complete equivalence;
+controlled level/parameter measurements are next. See the
+[reference evidence](research/2026-12-10-gating-compressor-reference.md).
+
 ## Native late-cancel fixture strengthened
 
 PR Rust run48456036219 recorded a second explicit preview session in the old

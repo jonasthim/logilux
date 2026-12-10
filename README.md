@@ -22,7 +22,7 @@ Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
 
 The high-pass and default limiter match captured native synthetic output at their documented boundaries. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
-In the 0.11.0 development build, hardware Apply is bound to the saved profile
+Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
 The app and background service use IPC11 and must come from the same build.
@@ -53,11 +53,11 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[0.10.0](https://github.com/jonasthim/logilux/releases/tag/v0.10.0) adds explicit
-webcam preview alongside independently scrollable image controls, keeping video
-and Stop visible at the minimum window size. Its
-[published-artifact acceptance](docs/research/2026-12-10-0.10.0-release-acceptance.md)
-records checks of the actual downloads, post-merge QA findings and remaining limits.
+[0.11.0](https://github.com/jonasthim/logilux/releases/tag/v0.11.0) binds hardware
+Apply to the selected saved revision and preserves newer pending settings/edits.
+It also includes webcam preview and independently scrollable image controls from
+0.10.0. Its [published-artifact acceptance](docs/research/2026-12-10-0.11.0-release-acceptance.md)
+records checks of all downloads, 20 native desktop flows and remaining limits.
 
 GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
 Debian, RPM, AppImage, portable archives and an AUR recipe with release notes
