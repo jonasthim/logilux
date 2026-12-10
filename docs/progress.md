@@ -1,3 +1,14 @@
+## All factory gate/compressor configurations and mono bypass measured
+
+The stereo and mono matrices complete 10,752 guarded native Process calls across
+all 12 presets and four additional initial mono bypass configurations. Single
+stages delay the captured signal by 128 frames although the native API reports
+256. Both/master bypass preserve exact input bits. A first Ubuntu 22.04 model
+check fails because of further logarithm differences; a float64-logarithm variant
+restores consistent host/Ubuntu results, leaving only Warm's previously traced
+small difference. No application DSP code has changed. See
+[the full matrix and numerical boundary](research/2026-12-10-gating-factory-matrix.md).
+
 ## Native factory preset measured; numerical difference isolated
 
 The Warm and Vintage gate/compressor parameters pass 384 guarded native Process

@@ -83,9 +83,11 @@ initial configuration. The third smoothing-helper observation is
 `ev_6722cf2a16cb6bb556f194104465182780f77dd4b9e0103b1d9659815ffceb07`.
 
 A subsequent [factory-preset comparison](2026-12-10-gating-factory-preset.md)
-measures one nondefault configuration and traces a numerical-helper difference.
-Other factory configurations, bypasses, live parameter updates and other rates
-remain to be verified. No prototype is integrated into the application DSP.
+traces a numerical-helper difference; the later
+[factory/mono matrix](2026-12-10-gating-factory-matrix.md) covers all factory
+configurations, initial bypasses and two Linux environments. Live updates,
+bypass transitions, other rates and additional parameter boundaries remain to
+be verified. No prototype is integrated into the application DSP.
 
 ## Retained provenance
 

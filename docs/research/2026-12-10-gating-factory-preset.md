@@ -64,11 +64,12 @@ implementation and must not become a hardcoded application lookup table.
 ## Scope and next integration boundary
 
 The captures support the recovered gate timing, hold, compressor ratio and
-nonzero pre/post gain for this initial configuration. They do not establish all
-factory configurations, bypass transitions, live updates, other rates or the
-complete voice chain. Before application integration, define and test numerical
-acceptance explicitly and cover those remaining component behaviors. Neither
-the ordinary model nor the diagnostic control is integrated into the app.
+nonzero pre/post gain for this initial configuration. A subsequent
+[factory and mono matrix](2026-12-10-gating-factory-matrix.md) covers the other
+factory configurations, initial bypasses and the Linux math-library boundary.
+Bypass transitions, live updates, other rates and the complete voice chain remain
+open. Neither the ordinary model nor the diagnostic control is integrated into
+the app.
 
 ## Retained provenance
 
