@@ -2,7 +2,7 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','close']
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','close']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
@@ -73,10 +73,16 @@ elif args.case=='modes':
   {'action':'assert_camera_hardware','id':10094850,'different_from':250},
   discard,{'action':'assert_camera_hardware','id':10094850,'value':250},
   {'action':'assert_camera_hardware','id':10094849,'value':3},*stop]
+elif args.case=='late':
+ commands += [{'action':'hold','ops':['SetCameraControl']},dict(drag,hold_before_drag=.3),
+  {'action':'release'},hardware,
+  {'action':'click_text','text':'Save profile','region':[300,700,980,100]},
+  {'action':'assert_camera_value','id':'9963776','minimum':150},
+  {'action':'assert_ops','sequence':['SetCameraControl','SetCameraControl','SaveProfile'],'counts':{'SaveProfile':1,'ApplyDevice':0}},*stop]
 elif args.case=='close':
  commands += [drag,hardware,{'action':'chrome','button':'close'},
   {'action':'assert_text','contains':['Unsaved changes','Discard and close']},
-  {'action':'click_text','text':'Discard and close'},original,
-  {'action':'assert_closed'},{'action':'assert_preview','counts':{'active':0}}]
+  {'action':'click_text','text':'Discard and close'},
+  {'action':'assert_closed'},original,{'action':'assert_preview','counts':{'active':0}}]
 commands += [{'action':'quit'}]
 (args.out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))

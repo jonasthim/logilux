@@ -2,7 +2,7 @@
 """Exercise reversible camera controls on private native displays and generated frames."""
 import argparse,json,os,subprocess,sys
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','close']
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','close']
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--backend',choices=['x11','wayland'],required=True)
 p.add_argument('--out-root',type=Path)

@@ -334,3 +334,5 @@ This interaction belongs to development 0.13.0, not published 0.12.1.
 These screenshots use generated frames, fabricated devices and private profiles.
 The frame color follows the fixture camera's verified brightness; no user image or
 physical camera state is included.
+
+![Live camera controls with Stop accessible at minimum size](images/v0.13.0/camera-live-compact.png)

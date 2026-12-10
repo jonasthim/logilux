@@ -10,12 +10,15 @@ headless tests (35 external cases ignored). Current desktop/native checks are
 recorded in the [focused evidence](research/2026-12-10-camera-live-controls-acceptance.md);
 published 0.12.1 remains unchanged. No host camera/audio/service was modified.
 
-Full desktop checkpoint: 666 all-feature / 508 headless tests pass, 35 external
+Full desktop checkpoint: 667 all-feature / 508 headless tests pass, 35 external
 cases ignored, strict Clippy/fmt pass. Generated native X11 and Wayland each pass
 17 commands proving slider-to-frame changes before Save and restoration on
 Discard, with zero physical writes, no errors, no retained private state and no
 active preview. The full-menu IPC decode and explicit-Apply metadata/boundary
-regressions are covered. Broader native boundary/release gates remain open.
+regressions are covered. Ten live-control scenarios per backend pass, totaling 20 flows/304 commands,
+including held replies, automatic modes, reconnect and close restoration. All nine existing preview regression cases per backend also pass (18/338),
+for combined source acceptance of 38 flows/642 commands. Review and delivery gates
+remain open.
 
 ## Earlier reversible camera-preview backend checkpoint
 

@@ -80,8 +80,8 @@ matching in device_results before readings/proof mutation.
 
 Files: generated camera live control fixtures/acceptance under tests; focused acceptance note, docs/releases notes and release documentation.
 
-- [ ] Add generated source/control fixture whose frame pixels follow verified fake hardware state. Verify slider without Save changes frame, explicit rejection does not fake success, automatic mode unlocks manual controls, late readback preserves new gesture and preview Stop remains reachable at minimum size.
-- [ ] Run native X11/Wayland flows using private displays and matching fixture IPC/build, including no-profile preview, navigation, close, disconnect and uncertain-write recovery. No host devices opened. Record command counts, zero physical writes, stopped preview and private-state cleanup.
+- [x] Add generated source/control fixture whose frame pixels follow verified fake hardware state. Verify slider without Save changes frame, explicit rejection does not fake success, automatic mode unlocks manual controls, late readback preserves new gesture and preview Stop remains reachable at minimum size.
+- [x] Run native X11/Wayland flows using private displays and matching fixture IPC/build, including no-profile preview, navigation, close, disconnect and uncertain-write recovery. No host devices opened. Record command counts, zero physical writes, stopped preview and private-state cleanup.
 - [ ] Obtain one fresh whole-branch review, address Critical/Important findings with affected checks, and explicitly rule on scoped-aside behaviors/minors.
 - [ ] Final hosted CI/package checks, merge expected head, delete both feature branches preserving runtime work. Stable Actions release, actual nine downloads/source/notes/layout and downloaded native checks; update published README and focused receipt.
 - [ ] Resume preserved AppImage runtime integration and remaining existing-scope1.0 work. Never claim physical StreamCam acceptance or full vendor equivalence from synthetic tests.

@@ -49,6 +49,12 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
         def packet(kind):return struct.pack('<4sHH16sQIII',b'LPVX',1,kind,session,0,0,0,0)
         preview=subprocess.run([str(pinned[0]),'camera-preview-helper','fixture-never-open-camera',str(uuid.UUID(bytes=session))],input=packet(3),capture_output=True,timeout=3,env=environment)
         assert preview.returncode==0 and preview.stdout==packet(4),(preview.returncode,preview.stdout,preview.stderr)
+        command=dict(device_id='fixture-never-open-camera',intent=str(uuid.uuid4()),id=9963776,value=128,expected_current=128)
+        adjustment=subprocess.run([str(pinned[0]),'camera-control-helper'],input=(json.dumps(command)+'\n').encode(),capture_output=True,timeout=4,env=environment)
+        assert adjustment.returncode==0,(adjustment.returncode,adjustment.stderr)
+        reply=json.loads(adjustment.stdout)
+        assert reply['command']==command and reply['outcome']['status']=='rejected',reply
+        assert 'no longer connected' in reply['outcome']['message'],reply
         assert not executable.is_relative_to(client_cache), 'daemon shares its parent extraction cache'
         daemon_cache=executable.parents[3]
         assert daemon_cache.parent==state and daemon_cache.name.startswith('.appimage-')
@@ -67,4 +73,4 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
     while daemon_cache.exists() and time.monotonic()<end: time.sleep(.02)
     assert not (state/'service.sock').exists()
     assert not daemon_cache.exists(), 'daemon launcher left its owned extraction directory behind'
-print('AppImage parent exit preserved daemon extraction and audio sibling; pinned camera helper Stop-before-Hello, repeated client and clean stop passed')
+print('AppImage parent exit preserved daemon extraction and audio sibling; pinned preview Stop-before-Hello and control-helper no-device rejection, repeated client and clean stop passed')

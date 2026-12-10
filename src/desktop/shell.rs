@@ -726,7 +726,7 @@ impl App {
                                 .max(1);
                                 let text = if self.camera_live.restoring() { "Restoring camera…".into() }
                                 else if self.camera_live.busy() { "Previewing camera change…".into() }
-                                else if self.camera_live.has_history() && self.camera_live.error.is_none() { "Previewing changes · unsaved".into() }
+                                else if self.camera_live.has_history() && self.camera_live.error.is_none() { "Unsaved camera preview".into() }
                                 else if self.editor.dirty {
                                     format!(
                                         "{changes} unsaved change{}",

@@ -161,3 +161,11 @@ must exercise this mode after the GUI client exits as well as the existing
 preview/audio helpers, using a fabricated missing-camera ID so no device opens.
 The preview/Discard desktop flow and its published-asset checks are release gates;
 a working backend alone is not a complete camera-preview release.
+
+`tests/appimage_lifetime.py` checks the pinned `camera-control-helper` after the
+original AppImage client exits. It submits a fabricated missing-camera identity
+and requires an exact-command rejection, so this packaging test opens no camera.
+Native camera-control acceptance uses `tests/camera_live_acceptance.py --backend
+x11` and `--backend wayland` against generated frames. When Rust tests also build a
+headless variant, build and copy the complete app/helper pair to a separate private
+QA directory first; keep `LOGILUX_UI_BINARY` pointed at that stable copy.

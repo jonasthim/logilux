@@ -255,12 +255,16 @@ try:
  initial=read_text(qa/'native-home.png')
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
- last_text_target=None
+ last_text_target=None;closed_expected=False
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   commands_processed+=1
   if action=='quit':break
-  session.ensure_alive(app)
+  if action=='assert_closed':
+   assert app.wait(timeout=5)==0,'Application did not close cleanly'
+   closed_expected=True;continue
+  if closed_expected:assert action in ('assert_camera_hardware','assert_preview','assert_ops'),('Unexpected UI action after close',action)
+  else:session.ensure_alive(app)
   if action=='assert_backend':session.assert_backend(app,qa/'ui-fixture.log',command['backend']);continue
   if action=='clipboard_set':session.set_clipboard(command['text']);continue
   if action=='clipboard_profile':
@@ -294,9 +298,6 @@ try:
    else:
     assert '.set_minimized(' in (qa/'ui-fixture.log').read_text(),'No native Wayland minimize request'
     capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
-   continue
-  if action=='assert_closed':
-   assert app.wait(timeout=5)==0,'Application did not close cleanly'
    continue
   if action=='assert_camera_hardware':
    end=time.monotonic()+5
@@ -438,7 +439,7 @@ try:
    last_text_target=(x,y)
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
    if action=='drag_from_text':
-    dx,dy=command['drag_by'];time.sleep(.1)
+    dx,dy=command['drag_by'];time.sleep(command.get('hold_before_drag',.1))
     for step in range(1,13):
      motion(x+round(dx*step/12),y+round(dy*step/12));x11.XFlush(display);time.sleep(.025)
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)

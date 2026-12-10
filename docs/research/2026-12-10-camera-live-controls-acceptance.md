@@ -32,9 +32,9 @@ roundtrip reproduced it before the decoder correction. No host camera was opened
 
 ## Desktop checkpoint verification
 
-Current all-feature tests pass: **666 passed, 0 failed, 35 ignored**. Headless:
+Current all-feature tests pass: **667 passed, 0 failed, 35 ignored**. Headless:
 **508 passed, 0 failed, 35 ignored**. Strict all-target/all-feature Clippy and
-formatting pass. The 25 focused desktop camera cases include existing preview
+formatting pass. The 26 focused desktop camera cases include existing preview
 routing plus the new live controller, rendering-value/default-order and App
 persistence/restore tests. The nonempty menu transport roundtrip passes.
 
@@ -44,8 +44,20 @@ removed and preview active count zero. The same flow against published 0.12.1
 fails because the slider leaves the generated camera at brightness 128. The new
 flow changes actual fixture camera state and displayed frame pixels before Save,
 then restores the original value and pixels with Discard. Screenshots are in
-[desktop design](../desktop-design.md). Broader boundary flows, fresh review and
-published package checks remain release gates.
+[desktop design](../desktop-design.md). Ten live-control flows per backend now pass (152 commands each): immediate
+slider-to-frame change and reverse Discard, rejected/uncertain write recovery,
+Save boundaries, navigation, disconnect/reconnect, minimum-size controls,
+automatic/manual modes, held old replies versus newer saved gestures, and
+restoration before clean close. All 20 flows/304 commands have no fixture errors,
+zero physical writes, removed private state and no retained preview. The close
+fixture explicitly permits only state assertions after its expected clean exit.
+
+Older preview regression flows exposed a truncated compact dock status; the label
+is shortened to “Unsaved camera preview”. All nine existing preview flows also
+pass on each backend (18 flows/338 commands), including no-profile/unread controls,
+startup cancellation, recovery, navigation, close and visibility. Combined source
+acceptance is 38 flows/642 commands, with no physical writes or retained private
+state/preview owners. Fresh review and published package checks remain release gates.
 
 A previous intermediate run exhausted the project's build-cache space, producing
 linker bus errors and a headless CLI startup timeout in
