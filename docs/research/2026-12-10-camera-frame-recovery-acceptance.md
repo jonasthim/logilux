@@ -49,9 +49,10 @@ a separate before-fix negative control.
 Logs: `target/webcam-preview-release-build/camera-frame-{red,green,helper-green}.log`.
 Full Rust checks pass: 612 tests, with 33 explicitly ignored external cases.
 Headless checks pass: 479 tests/33 ignored. Strict all-target/all-feature Clippy,
-formatting and the final all-feature desktop rebuild pass. Native desktop flows
-are running; focused review and final CI/package/published-asset acceptance remain
-delivery gates at this checkpoint.
+formatting and the final all-feature desktop rebuild pass. All nine generated native desktop flows pass on both private X11 and Wayland
+backends: 18 flows/338 commands, no fixture errors, no physical writes and cleaned
+private state. Each preview ends with zero active captures. Focused review and
+final CI/package/published-asset acceptance remain delivery gates at this checkpoint.
 
 ## Separate live-control issue
 

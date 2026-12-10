@@ -8,7 +8,9 @@ deadline, hard bounds, cancellation and ownership rules are retained. A generate
 helper-child startup/live-loss case publishes contiguous valid frames and cleans
 up successfully. Version 0.12.1/IPC 11 has no profile schema change. Full 612/
 headless 479 tests, strict Clippy/fmt and the final desktop rebuild pass; 33 external
-cases remain explicitly ignored. Native/review/package/download gates remain;
+cases remain explicitly ignored. All 18 generated native flows/338 commands pass
+on private X11/Wayland, without physical writes or retained private state.
+Review/package/download gates remain;
 physical acceptance is not claimed.
 See [focused evidence](research/2026-12-10-camera-frame-recovery-acceptance.md).
 
