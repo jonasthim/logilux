@@ -1,9 +1,8 @@
 //! Bounded conversion of negotiated camera frames to preview RGB8.
 use super::frame::{MAX_HEIGHT, MAX_WIDTH, RgbFrame};
 use crate::error::{Error, Result};
-use image::{ColorType, ImageDecoder, codecs::jpeg::JpegDecoder};
-use std::io::Cursor;
 use uuid::Uuid;
+mod jpeg;
 
 pub const MAX_INPUT_AXIS: u32 = 4096;
 pub const MAX_INPUT_PIXELS: usize = 8_847_360;
@@ -145,51 +144,53 @@ fn yuyv(format: VideoFormat, input: &[u8]) -> Result<Vec<u8>> {
     Ok(rgb)
 }
 
+fn complete_jpeg(input: &[u8]) -> Result<&[u8]> {
+    if !input.starts_with(&[0xff, 0xd8]) {
+        return Err(invalid("Camera JPEG is missing its start marker"));
+    }
+    let mut cursor = 2;
+    let mut entropy = false;
+    let mut saw_scan = false;
+    loop {
+        if entropy {
+            while input.get(cursor).is_some_and(|byte| *byte != 0xff) {
+                cursor += 1;
+            }
+        }
+        if input.get(cursor) != Some(&0xff) {
+            return Err(invalid("Camera JPEG is incomplete"));
+        }
+        while input.get(cursor) == Some(&0xff) {
+            cursor += 1;
+        }
+        let marker = *input
+            .get(cursor)
+            .ok_or_else(|| invalid("Camera JPEG is incomplete"))?;
+        cursor += 1;
+        match marker {
+            0x00 | 0xd0..=0xd7 if entropy => continue,
+            0xd9 if saw_scan => return Ok(&input[..cursor]),
+            0x00 | 0xd0..=0xd9 => return Err(invalid("Camera JPEG has an invalid marker")),
+            0x01 => continue,
+            _ => {
+                let length = input
+                    .get(cursor..cursor + 2)
+                    .ok_or_else(|| invalid("Camera JPEG header is incomplete"))?;
+                let length = usize::from(u16::from_be_bytes([length[0], length[1]]));
+                if length < 2 || cursor + length > input.len() {
+                    return Err(invalid("Camera JPEG segment is incomplete"));
+                }
+                cursor += length;
+                entropy = marker == 0xda;
+                saw_scan |= entropy;
+            }
+        }
+    }
+}
+
 fn mjpeg(format: VideoFormat, input: &[u8]) -> Result<Vec<u8>> {
-    // The pinned decoder reads its entire input in new(); the caller has already
-    // bounded this slice. Its max_alloc setting is best-effort, not a memory cap.
-    let mut decoder = JpegDecoder::new(Cursor::new(input))
-        .map_err(|e| invalid(&format!("Cannot read camera JPEG header: {e}")))?;
-    let (width, height) = decoder.dimensions();
-    let count = pixels(width, height)?;
-    if (width, height) != (format.width, format.height) {
-        return Err(invalid(
-            "JPEG dimensions do not match the negotiated camera format",
-        ));
-    }
-    let channels = match decoder.color_type() {
-        ColorType::Rgb8 => 3,
-        ColorType::L8 => 1,
-        _ => return Err(invalid("Camera JPEG colour layout is unsupported")),
-    };
-    let expected = count
-        .checked_mul(channels)
-        .ok_or_else(|| invalid("Camera JPEG size overflow"))?;
-    if decoder.total_bytes() != expected as u64 {
-        return Err(invalid("Camera JPEG advertises an inconsistent pixel size"));
-    }
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_INPUT_AXIS);
-    limits.max_image_height = Some(MAX_INPUT_AXIS);
-    limits.max_alloc = Some(MAX_DECODED_BYTES as u64);
-    decoder
-        .set_limits(limits)
-        .map_err(|e| invalid(&format!("Camera JPEG exceeds decoder limits: {e}")))?;
-    let mut decoded = buffer(expected)?;
-    decoder
-        .read_image(&mut decoded)
-        .map_err(|e| invalid(&format!("Cannot decode camera JPEG: {e}")))?;
-    if channels == 3 {
-        return Ok(decoded);
-    }
-    let mut rgb = buffer(count * 3)?;
-    for (gray, pixel) in decoded
-        .into_iter()
-        .zip(rgb.as_chunks_mut::<3>().0.iter_mut())
-    {
-        pixel.fill(gray);
-    }
-    Ok(rgb)
+    let input = complete_jpeg(input)?;
+    jpeg::decode(format, input)
 }
 
 fn resize(rgb: Vec<u8>, width: u32, height: u32) -> Result<(u32, u32, Vec<u8>)> {

@@ -42,7 +42,10 @@ impl StreamIo for Generated {
         if self.mode == "failed-start" {
             return Err(Error::Unavailable("scripted initialization failed".into()));
         }
-        let (width, height) = if self.mode == "large" {
+        let is_jpeg = self.mode.starts_with("jpeg-");
+        let (width, height) = if is_jpeg {
+            (64, 64)
+        } else if self.mode == "large" {
             (1920, 1080)
         } else {
             (2, 1)
@@ -50,8 +53,12 @@ impl StreamIo for Generated {
         Ok(VideoFormat {
             width,
             height,
-            stride: width * 2,
-            pixel_format: PixelFormat::Yuyv,
+            stride: if is_jpeg { 0 } else { width * 2 },
+            pixel_format: if is_jpeg {
+                PixelFormat::Mjpeg
+            } else {
+                PixelFormat::Yuyv
+            },
             encoding: ColorEncoding::Bt601,
             range: ColorRange::Limited,
         })
@@ -354,7 +361,33 @@ fn helper_child() {
         if mode == "long-error" {
             return Err(Error::Unavailable("é".repeat(5000)));
         }
-        let data = if mode == "large" {
+        let data = if mode.starts_with("jpeg-") {
+            let pixels: Vec<u8> = (0..64_u8)
+                .flat_map(|y| {
+                    (0..64_u8).flat_map(move |x| {
+                        [
+                            x.wrapping_mul(17).wrapping_add(y.wrapping_mul(3)),
+                            y.wrapping_mul(19).wrapping_add(x.wrapping_mul(5)),
+                            x.wrapping_mul(7).wrapping_add(y.wrapping_mul(11)),
+                        ]
+                    })
+                })
+                .collect();
+            let mut jpeg = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100)
+                .encode(&pixels, 64, 64, image::ExtendedColorType::Rgb8)
+                .unwrap();
+            if mode != "jpeg-good" {
+                let sos = jpeg.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
+                let scan =
+                    sos + 2 + usize::from(u16::from_be_bytes([jpeg[sos + 2], jpeg[sos + 3]]));
+                jpeg.truncate(scan + 1);
+                if mode == "jpeg-truncated-eoi" {
+                    jpeg.extend_from_slice(&[0xff, 0xd9]);
+                }
+            }
+            jpeg
+        } else if mode == "large" {
             [16, 128, 235, 128].repeat(1920 * 1080 / 2)
         } else {
             vec![16, 128, 235, 128]
@@ -440,6 +473,39 @@ fn initialization_failure_emits_error_without_live_capture() {
     assert!(matches!(r.read(), PreviewPacket::Error { .. }));
     assert!(!r.wait(2).success());
     assert!(!r.events().contains("on\n"));
+}
+
+#[test]
+fn jpeg_first_frame_errors_never_publish_pixels_and_cleanup_is_owned() {
+    for mode in ["jpeg-truncated", "jpeg-truncated-eoi"] {
+        let mut r = Running::start(mode);
+        r.send(PreviewPacket::Hello(SESSION));
+        assert!(
+            matches!(r.read(), PreviewPacket::Error { .. }),
+            "Malformed first frame was published"
+        );
+        assert_eq!(r.sequence, 0);
+        assert!(!r.wait(2).success());
+        let events = r.events();
+        assert!(events.contains("off\nunmap\nrelease\n"), "{events}");
+        assert_eq!(events.matches("release\n").count(), 1);
+        assert_eq!(events.matches("queue\n").count(), 2);
+    }
+    let mut r = Running::start("jpeg-good");
+    r.send(PreviewPacket::Hello(SESSION));
+    assert!(
+        matches!(r.read(), PreviewPacket::Frame(ref frame) if frame.width == 64 && frame.height == 64 && frame.sequence == 1)
+    );
+    r.send(PreviewPacket::Stop(SESSION));
+    loop {
+        match r.read() {
+            PreviewPacket::Frame(_) => {}
+            PreviewPacket::Stopped(_) => break,
+            _ => panic!("Expected cleanup acknowledgment after the valid JPEG"),
+        }
+    }
+    assert!(r.wait(2).success());
+    assert!(r.events().contains("off\nunmap\nrelease\n"));
 }
 
 #[test]

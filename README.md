@@ -209,7 +209,9 @@ can make manual controls inactive: change the automatic mode, save/apply, then r
 
 The current 0.10.0 development build uses a native V4L2 capture helper and
 authenticated service sessions with bounded MJPEG/YUYV decoding, cancellation and
-process limits. Merely reading controls or reserving a session never starts
+process limits. JPEG decoding warnings are reported as preview errors. The
+vendored codec is linked into the app; no separate JPEG runtime needs installing.
+Merely reading controls or reserving a session never starts
 capture; the matching preview subscriber must connect first. Reserved previews
 protect the service from automatic idle replacement. Native desktop acceptance
 uses generated moving video, separate from physical camera/driver acceptance.

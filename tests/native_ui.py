@@ -235,6 +235,7 @@ try:
  initial=read_text(qa/'native-home.png')
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
+ last_text_target=None
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   if action=='quit':break
@@ -345,6 +346,11 @@ try:
    continue
   if action=='click':
    motion(command['x'],command['y']);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+  elif action=='click_last_text_target':
+   # Reuse an actually OCR-located button without another slow OCR roundtrip.
+   # The caller proves the action by its resulting state and exact RPC counts.
+   assert last_text_target is not None,'No previously observed text target'
+   motion(*last_text_target);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='move':
    motion(command['x'],command['y']);x11.XFlush(display)
   elif action=='drag':
@@ -380,6 +386,7 @@ try:
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
+   last_text_target=(x,y)
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])

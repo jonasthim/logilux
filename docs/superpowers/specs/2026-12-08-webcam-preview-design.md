@@ -77,8 +77,13 @@ cleanup/reaping; timeout shows pending/error rather than claiming success.
 Use native V4L2 MMAP streaming with MJPEG and YUYV support. Enumerate driver formats
 and modes, prefer a suitable1280x720/30 preview mode, and respect the negotiated
 format. Fall back to supported modes; unsupported formats fail with a useful error.
-Decode MJPEG using pinned image0.25.10's jpeg feature; validate decoder dimensions
-and allocation limits first. YUYV conversion respects stride, quantization and
+Decode MJPEG using statically linked vendored libjpeg-turbo through pinned
+turbojpeg-sys1.2.0; stop on warnings and validate dimensions/allocation limits
+before allocating pixels. The initial image0.25.10 choice was superseded after
+generated scan-truncation tests demonstrated recovery of malformed frames even
+with the underlying decoder's strict mode. Keep the Rust helper boundary and
+its process caps; build the native codec with CMake/NASM and retain its notices.
+YUYV conversion respects stride, quantization and
 advertised colour encoding; cover common601/709 limited/full-range cases. Reject
 unsupported colour layouts rather than rendering misleading colours.
 

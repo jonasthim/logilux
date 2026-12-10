@@ -20,10 +20,17 @@ Fira Sans regular and medium fonts are bundled under the SIL Open Font License1.
 
 ## Camera preview decoding
 
-The preview backend activates the JPEG feature of image 0.25.10
-(MIT OR Apache-2.0), using zune-jpeg 0.5.15 and zune-core 0.5.4
-(MIT OR Apache-2.0 OR Zlib). Their original notices are preserved in
-packaging/dependency-licenses.txt. Cargo.lock pins the exact registry archives.
+The preview backend uses turbojpeg-sys 1.2.0 (Unlicense OR MIT), with its
+vendored libjpeg-turbo 3.1.0 linked statically. This software is based in part
+on the work of the Independent JPEG Group. The complete libjpeg-turbo BSD
+license and IJG README are retained in packaging/dependency-licenses.txt.
+The Rust binding license texts are preserved from upstream commit
+05da705c6b6147baec1834a4c1f0de5e1df2614b in
+packaging/turbojpeg-sys-LICENSE.txt and packaging/turbojpeg-sys-UNLICENSE.txt.
+
+Generated test images use image 0.25.10 (MIT OR Apache-2.0), zune-jpeg 0.5.15
+and zune-core 0.5.4 (MIT OR Apache-2.0 OR Zlib). Their original notices are
+preserved in the same bundle. Cargo.lock pins the exact registry archives.
 
 ## Character pitch processing
 

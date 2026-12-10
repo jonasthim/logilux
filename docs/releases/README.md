@@ -56,7 +56,9 @@ recipe artifact for review and local `makepkg -si` installation.
 ## Local verification
 
 Python 3.10+, `dpkg-deb`, `rpmbuild`, desktop-file-utils, `rsvg-convert`, `file`, a C
-compiler and the Rust build prerequisites are needed. Package installation checks
+compiler, CMake, NASM and the Rust build prerequisites are needed. Official builds
+set `TURBOJPEG_SOURCE=vendor` and `TURBOJPEG_STATIC=1`; the pinned codec is built
+into the executable, without a new shared JPEG runtime dependency. Package installation checks
 require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 
 ```sh

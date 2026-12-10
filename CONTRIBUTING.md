@@ -8,11 +8,16 @@ Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the sys
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libudev-dev libpipewire-0.3-dev libclang-dev libgl-dev libwayland-dev \
+sudo apt-get install build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev libclang-dev libgl-dev libwayland-dev \
   libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --locked --all-features
 ```
+
+CMake and NASM build the pinned vendored libjpeg-turbo decoder with SIMD. Default
+builds link it statically; official CI sets `TURBOJPEG_SOURCE=vendor` and
+`TURBOJPEG_STATIC=1` explicitly. Installed packages require no additional JPEG
+runtime library. Camera decoding remains inside the isolated capture helper.
 
 In a desktop session, use a temporary private directory to keep development profiles and the service socket separate from your installed copy. Run both commands as your normal user. The second command stops the background service after you close the window.
 

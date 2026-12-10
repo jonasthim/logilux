@@ -1,0 +1,101 @@
+# Camera preview review corrections in progress
+
+The single fresh review of `9762ef0..9e6001a` holds the preview release. It found
+six Important issues: late subscription during navigation, helper parent-death
+startup, truncated JPEG acceptance, capture-format restoration, optional ioctl /
+mode fallback, and compact preview/control interaction. Extended color-field
+validity was also raised to Important because it can reject usable formats or
+produce incorrect colors. Probe error detail and the Off illustration are
+deferred minor findings. No corrected-candidate acceptance is claimed here.
+
+## JPEG completeness: component correction verified
+
+A new generated 64×64 RGB regression checks real scan truncation, rather than
+only a damaged header. The complete JPEG and trailing buffer padding decode;
+one-byte, half-scan and missing-EOI inputs must fail. The baseline accepts all
+five negative cases, including truncated scans with a forged EOI. Log:
+`target/webcam-preview-review-jpeg-red.log`.
+
+A bounded SOI/segment/SOS/EOI walker initially rejected missing final markers,
+but two forged-EOI cases still failed the regression. Both direct zune-jpeg0.5.15 strict mode and a
+measured jpeg-decoder0.3.2 alternative also accepted those cases. Those attempted
+dependency changes were removed, rather than treating a passing subset as a fix.
+Logs: `target/webcam-preview-review-jpeg-{strict,alternate,framing-partial}.log`.
+
+A separate generated-image probe of the installed libjpeg-turbo API with
+`TJFLAG_STOPONWARNING` accepts complete/padded JPEG and rejects all five negative
+variants, including premature scan termination with EOI. Its result is recorded
+in `target/webcam-preview-jpeg-turbo-probe.json`. That measurement led to the
+current native correction. A fresh RAII decoder uses pinned vendored
+libjpeg-turbo through turbojpeg-sys1.2.0, stopping on warnings. Pixel count is
+limited before decode, dimensions must match negotiation, output is checked and
+tightly allocated RGB, intermediate memory is limited to64MiB and progressive
+scans to100. The vendored build uses the no-backing-store allocator; its source
+errors instead of writing image buffers to temporary files. The isolated helper
+still caps address space at512MiB and disables core/collector dumps. These are
+separate bounds, not a single allocation guarantee.
+
+Ten decoder tests pass, including small1×1/8×8 scans, RGB/grayscale, missing
+standard Huffman tables, valid buffer padding, malformed entropy, header limits
+and resizing. A new helper test first fails against the old product decoder by
+publishing malformed pixels, then passes with the correction. It verifies Error
+before any Frame, unchanged sequence0, buffer requeue and exactly one release.
+A valid JPEG still publishes and stops with cleanup acknowledgment. All15 helper
+parent tests pass (the child entry remains intentionally ignored). Logs:
+`target/webcam-preview-review-jpeg-{native-green,integration,helper-behavior-red}.log`.
+
+The exercised test ELF contains the native decoder symbol and has no shared
+TurboJPEG dependency. The codec is linked statically; CMake/NASM are added to
+documented development and CI build tools, with explicit vendor/static settings
+for official builds. The license generator preserves the Rust binding's pinned
+upstream MIT/Unlicense copies and vendored C BSD/IJG notices across439 resolved
+crates. Final release-binary linkage, packages and the rest of the review fix pass
+still require validation. No physical video was used in these checks.
+
+## Parent ownership before exec: component correction verified
+
+The native factory captures the expected owner PID before fork and installs
+`PDEATHSIG=SIGKILL` plus the parent check in `pre_exec`, following the existing
+audio path. Only the signal-safe syscalls run there. The helper-side hardening
+remains for direct entry; the retained creating thread still lives until reaping.
+
+The new owned-subreaper regression runs the actual native factory with a compiled
+inert helper. It consumes Hello and suspends before installing any helper-side
+guard, then the proof kills its owner. The old factory leaves the helper alive;
+the corrected factory kills it with SIGKILL and the proof reaps it. The fixture
+opens no camera. Its isolated owned group also cleans up the negative test, and
+is disarmed after both processes are reaped so it cannot signal a reused ID.
+Logs: `target/webcam-preview-review-startup-owner-{diagnostic-red,green}.log`.
+The initial compile-only failure is not counted as behavioral evidence.
+
+## Combined correction checks
+
+After the JPEG and startup-owner changes, all-feature tests pass
+577 cases and headless tests pass 449, each with33 intentionally ignored
+helper/benchmark entries. Strict all-target/all-feature Clippy and formatting
+pass. Logs: `target/webcam-preview-review-two-fixes-{full,headless,clippy}.log`.
+The remaining five product review findings and corrected release/package gates
+are still open; these counts do not establish full preview or 1.0 acceptance.
+
+## CI Stop-before-first-frame input
+
+Exact-head CI run48431584554 failed the preview recovery flow: OCR of Starting
+and Stop took longer than the fixture's three-second first-frame delay. Thirty
+frames arrived before the actual click. This was an invalid assumption about
+automation speed, not evidence that Stop had failed after being clicked.
+
+The revised 27-command flow waits for the subscribed session, captures Starting,
+and immediately clicks the same button using its previously observed OCR target.
+It then checks the captured Starting/Stop text after cancellation. Both X11 and
+Wayland pass locally with four opens/cleanups, three Stop acknowledgments and
+zero delayed frames delivered. Positive UI and exact ownership assertions remain
+in place; the deadline and zero-frame assertion were not relaxed. Logs:
+`target/webcam-preview-ci-timing-{x11,wayland}.log`. Corrected exact-head CI remains
+required after the product fixes.
+
+All seven Important product findings must be closed before release; the JPEG and
+startup ownership component checks do not replace the remaining fixes or full
+corrected-candidate validation. The baseline package
+matrix and local AppImage passes are preserved in the [delivery checkpoint](2026-12-10-camera-preview-delivery-acceptance.md),
+whose binaries cannot be promoted. Physical acceptance and the original full 1.0
+goal remain open.

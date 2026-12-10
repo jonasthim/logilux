@@ -16,7 +16,10 @@ use std::{
     os::{
         fd::{AsRawFd, FromRawFd},
         linux::net::SocketAddrExt,
-        unix::net::{SocketAddr, UnixListener, UnixStream},
+        unix::{
+            net::{SocketAddr, UnixListener, UnixStream},
+            process::CommandExt,
+        },
     },
     path::Path,
     process::{Child, ChildStdin, Command, Stdio},
@@ -58,14 +61,28 @@ impl PreviewSourceFactory for NativeFactory {
     fn spawn(&self, device: &Device, session: Uuid) -> Result<Child> {
         // Resolve the pinned descriptor before CLOEXEC closes it in the new ELF
         // process. A package upgrade may already have replaced its former path.
-        Ok(
-            Command::new(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
-                .args(["camera-preview-helper", &device.id, &session.to_string()])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()?,
-        )
+        let mut command = Command::new(format!("/proc/self/fd/{}", self.0.as_raw_fd()));
+        command
+            .args(["camera-preview-helper", &device.id, &session.to_string()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let parent = unsafe { libc::getpid() };
+        // Arm before exec and compare against the pre-fork owner. Sampling only
+        // inside the helper could accept an adopting non-PID1 subreaper instead.
+        // The session keeps this creating thread alive until the child is reaped.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+        Ok(command.spawn()?)
     }
 }
 struct Session {

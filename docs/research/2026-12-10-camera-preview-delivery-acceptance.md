@@ -6,6 +6,15 @@ These are local candidate results, not a publication receipt. The final review,
 complete distribution matrix, exact-head CI and downloaded release acceptance
 remain required at this checkpoint.
 
+**Hold this candidate.** The subsequent fresh review found important gaps in
+late-start navigation, helper parent-death startup, truncated JPEG rejection,
+capture-format restoration, mode negotiation and compact simultaneous
+preview/control interaction. Extended color-field validity also needs correction.
+The passing delivery checks below do not resolve those findings. These local
+binaries must not be promoted; fixes require new regression and delivery evidence.
+The [correction record](2026-12-10-camera-preview-review-corrections.md) tracks
+reproductions and measured attempts separately from completed fixes.
+
 ## Build and packaged desktop
 
 Both executables build offline in the existing Ubuntu22.04 image
@@ -56,8 +65,13 @@ extraction/file/helper acceptance, not physical video or driver acceptance.
 ## Remaining gates
 
 The complete installation/removal/setup matrix on Ubuntu22.04/24.04, Fedora and
-Arch is running in disposable containers. Exact-head GitHub CI, the one fresh
-whole-feature review, final package publication and verification of all nine
-downloaded assets remain open. Local candidates cannot substitute for those
-published bytes. Physical StreamCam capture consent remains pending; no private
-camera frames or host device-policy/profile/audio changes were made.
+Arch exited0 in disposable containers, including the administrator setup path.
+Optimized headless character processing also passes all ten cases. The matrix
+log is `target/webcam-preview-package-matrix.log`. This validates these candidate
+bytes, independently of the review defects above.
+
+The fresh review is complete and requires fixes before merge. Exact-head GitHub
+CI, corrected-candidate acceptance, final package publication and verification
+of all nine downloaded assets remain open. Local candidates cannot substitute
+for those published bytes. Physical StreamCam capture consent remains pending;
+no private camera frames or host device-policy/profile/audio changes were made.

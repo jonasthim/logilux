@@ -24,8 +24,14 @@ or 1.0 readiness. See [desktop acceptance](research/2026-12-10-camera-preview-ui
 The Ubuntu22.04-compatible local candidate also passes all twelve packaged
 AppImage preview flows and a new retained-descriptor Stop-before-Hello lifetime
 check. All 28 optimized DSP cases pass; app/audio-helper ELF requirements remain
-glibc2.35/2.34. Authored 0.10.0 release notes are prepared. The distribution
-matrix, final review, exact-head CI and published-byte acceptance remain open;
+glibc2.35/2.34. Authored 0.10.0 release notes are prepared. The four-distribution
+installation/setup/removal matrix and ten optimized headless character cases pass.
+The fresh review now holds the candidate for fixes to late-start navigation,
+helper parent-death startup, truncated JPEG rejection, format restoration,
+mode negotiation, extended color metadata and compact preview/control interaction.
+JPEG scan/first-frame and pre-exec owner-death regressions now pass with their
+component corrections. Five other product findings remain to fix. Corrected
+candidate checks, exact-head CI and published-byte acceptance remain open;
 see the [local delivery checkpoint](research/2026-12-10-camera-preview-delivery-acceptance.md).
 
 ## Camera preview leases and service ownership implemented

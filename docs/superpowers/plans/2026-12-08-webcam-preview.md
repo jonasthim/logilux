@@ -7,7 +7,10 @@
 through a dedicated authenticated Unix lease; the GUI owns a latest-frame reader
 and texture. Capture starts after explicit Start and subscription; lifecycle is
 independent of the ordinary control queue.
-**Tech Stack:** Rust/egui, native V4L2 MMAP, image0.25.10 JPEG, binary Unix streams.
+**Tech Stack:** Rust/egui, native V4L2 MMAP, statically linked vendored
+libjpeg-turbo via turbojpeg-sys1.2.0, binary Unix streams. The review correction
+supersedes the original image0.25.10 decoder choice; see the ledger ruling and
+[measured correction](../../research/2026-12-10-camera-preview-review-corrections.md).
 **Spec:** ../specs/2026-12-08-webcam-preview-design.md
 
 ## Global Constraints

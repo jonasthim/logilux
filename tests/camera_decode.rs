@@ -176,6 +176,112 @@ fn jpeg_negotiation_corruption_and_oversized_headers_are_rejected() {
 }
 
 #[test]
+fn jpeg_scan_truncation_is_rejected_but_complete_frames_allow_buffer_padding() {
+    let f = VideoFormat {
+        pixel_format: PixelFormat::Mjpeg,
+        stride: 0,
+        ..format(64, 64)
+    };
+    let mut pixels = Vec::new();
+    for y in 0..64_u8 {
+        for x in 0..64_u8 {
+            pixels.extend_from_slice(&[
+                x.wrapping_mul(17).wrapping_add(y.wrapping_mul(3)),
+                y.wrapping_mul(19).wrapping_add(x.wrapping_mul(5)),
+                x.wrapping_mul(7).wrapping_add(y.wrapping_mul(11)),
+            ]);
+        }
+    }
+    let good = jpeg(64, 64, &pixels, ExtendedColorType::Rgb8);
+    let expected = run(f, &good).unwrap().rgb;
+    let mut padded = good.clone();
+    padded.extend_from_slice(&[0; 32]);
+    assert_eq!(run(f, &padded).unwrap().rgb, expected);
+    let sos = good.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
+    let scan = sos + 2 + usize::from(u16::from_be_bytes([good[sos + 2], good[sos + 3]]));
+    assert!(good.len() > scan + 16);
+    let mut accepted = Vec::new();
+    for cut in [scan + 1, scan + (good.len() - scan) / 2, good.len() - 2] {
+        for append_eoi in [false, true] {
+            // Replacing an already complete final EOI is a valid JPEG.
+            if append_eoi && cut == good.len() - 2 {
+                continue;
+            }
+            let mut truncated = good[..cut].to_vec();
+            if append_eoi {
+                truncated.extend_from_slice(&[0xff, 0xd9]);
+            }
+            if run(f, &truncated).is_ok() {
+                accepted.push((cut, append_eoi));
+            }
+        }
+    }
+    assert!(
+        accepted.is_empty(),
+        "Accepted truncated JPEG scans: {accepted:?}"
+    );
+}
+
+#[test]
+fn small_rgb_jpegs_do_not_accept_a_single_byte_as_a_complete_scan() {
+    for size in [1, 8] {
+        let f = VideoFormat {
+            pixel_format: PixelFormat::Mjpeg,
+            stride: 0,
+            ..format(size, size)
+        };
+        let good = jpeg(
+            size,
+            size,
+            &[30, 90, 160].repeat((size * size) as usize),
+            ExtendedColorType::Rgb8,
+        );
+        assert_eq!(run(f, &good).unwrap().rgb.len(), (size * size * 3) as usize);
+        let sos = good.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
+        let scan = sos + 2 + usize::from(u16::from_be_bytes([good[sos + 2], good[sos + 3]]));
+        let mut truncated = good[..scan + 1].to_vec();
+        truncated.extend_from_slice(&[0xff, 0xd9]);
+        assert!(
+            run(f, &truncated).is_err(),
+            "Accepted {size}x{size} truncated scan"
+        );
+    }
+}
+
+#[test]
+fn mjpeg_standard_huffman_tables_may_be_omitted() {
+    let f = VideoFormat {
+        pixel_format: PixelFormat::Mjpeg,
+        stride: 0,
+        ..format(8, 8)
+    };
+    let good = jpeg(8, 8, &[30, 90, 160].repeat(64), ExtendedColorType::Rgb8);
+    let mut without_tables = good[..2].to_vec();
+    let mut cursor = 2;
+    let mut removed = 0;
+    loop {
+        assert_eq!(good[cursor], 0xff);
+        if good[cursor + 1] == 0xda {
+            without_tables.extend_from_slice(&good[cursor..]);
+            break;
+        }
+        let length = usize::from(u16::from_be_bytes([good[cursor + 2], good[cursor + 3]]));
+        let end = cursor + 2 + length;
+        if good[cursor + 1] == 0xc4 {
+            removed += 1;
+        } else {
+            without_tables.extend_from_slice(&good[cursor..end]);
+        }
+        cursor = end;
+    }
+    assert!(removed > 0);
+    assert_eq!(
+        run(f, &good).unwrap().rgb,
+        run(f, &without_tables).unwrap().rgb
+    );
+}
+
+#[test]
 fn resize_preserves_aspect_bounds_and_generated_image() {
     for (input, expected) in [
         ((3840, 2160), (1920, 1080)),

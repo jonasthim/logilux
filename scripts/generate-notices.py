@@ -23,7 +23,17 @@ for package in packages:
     paths = {p for p in source.iterdir() if p.is_file() and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))}
     if package.get("license_file"):
         paths.add(source / package["license_file"])
+    if package['name'] == 'turbojpeg-sys':
+        # The crate archive omits its workspace's Rust license files; the pinned
+        # upstream copies are retained locally. Preserve the vendored C notices too.
+        paths.update([
+            root / 'packaging/turbojpeg-sys-LICENSE.txt',
+            root / 'packaging/turbojpeg-sys-UNLICENSE.txt',
+            source / 'libjpeg-turbo/LICENSE.md',
+            source / 'libjpeg-turbo/README.ijg',
+        ])
     for path in sorted(paths):
-        parts += [f"\n--- {path.name} ---\n", path.read_text(encoding="utf-8"), "\n"]
+        label = path.relative_to(source) if path.is_relative_to(source) else path.relative_to(root)
+        parts += [f"\n--- {label} ---\n", path.read_text(encoding="utf-8"), "\n"]
 (root / "packaging/dependency-licenses.txt").write_text("".join(parts), encoding="utf-8")
 print(f"Wrote notices for {len(packages)} resolved crates")

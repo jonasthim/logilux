@@ -100,6 +100,23 @@ impl Drop for OwnedProcess {
         let _ = self.0.wait();
     }
 }
+// Used only inside the private subreaper proof. Its fresh process group contains
+// exactly our owner and fixture helper, including before the helper publishes PID.
+struct OwnedProofGroup(Child, bool);
+impl Drop for OwnedProofGroup {
+    fn drop(&mut self) {
+        if !self.1 {
+            return;
+        }
+        let group = self.0.id() as i32;
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+        let _ = self.0.wait();
+        let mut status = 0;
+        while unsafe { libc::waitpid(-group, &mut status, 0) } > 0 {}
+    }
+}
 fn proof_process(root: &Path, mode: &str) -> OwnedProcess {
     OwnedProcess(
         Command::new(std::env::current_exe().unwrap())
@@ -164,6 +181,83 @@ fn producer_child() {
     // Harness output is discarded; packets use a separately inherited socket.
     let root = PathBuf::from(std::env::var("LOGILUX_PREVIEW_TEST_ROOT").unwrap());
     let mode = std::env::var("LOGILUX_PREVIEW_TEST_MODE").unwrap();
+    if mode == "startup-owned-manager" {
+        let mut manager = PreviewSessions::new(root.join("startup-helper")).unwrap();
+        let lease = manager
+            .start(camera(root.to_str().unwrap()), Uuid::new_v4())
+            .unwrap();
+        fs::write(
+            root.join("startup-descriptor.new"),
+            serde_json::to_vec(&lease).unwrap(),
+        )
+        .unwrap();
+        fs::rename(
+            root.join("startup-descriptor.new"),
+            root.join("startup-descriptor.json"),
+        )
+        .unwrap();
+        loop {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    if mode == "startup-crash-proof" {
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) }, 0);
+        let mut owner = OwnedProofGroup(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "producer_child", "--ignored", "--test-threads=1"])
+                .env("LOGILUX_PREVIEW_TEST_ROOT", &root)
+                .env("LOGILUX_PREVIEW_TEST_MODE", "startup-owned-manager")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit())
+                .process_group(0)
+                .spawn()
+                .unwrap(),
+            true,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !root.join("startup-helper.pid").exists() {
+            assert!(
+                Instant::now() < deadline,
+                "Startup helper never received Hello"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let pid: i32 = fs::read_to_string(root.join("startup-helper.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        loop {
+            let status = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            if status.rsplit_once(") ").unwrap().1.starts_with('T') {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(unsafe { libc::getpgid(pid) }, owner.0.id() as i32);
+        owner.0.kill().unwrap();
+        owner.0.wait().unwrap();
+        let reaped = Instant::now() + Duration::from_secs(2);
+        let mut status = 0;
+        loop {
+            let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+            if result == pid {
+                owner.1 = false; // Both processes reaped; never signal a reused group ID.
+                break;
+            }
+            assert!(
+                result == 0 && Instant::now() < reaped,
+                "Startup helper survived owner death before its own guard"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(libc::WIFSIGNALED(status));
+        assert_eq!(libc::WTERMSIG(status), libc::SIGKILL);
+        drop(owner);
+        std::process::exit(0);
+    }
     if mode == "owned-manager" {
         assert_eq!(
             unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) },
@@ -604,6 +698,50 @@ fn service_owner_crash_kills_its_helper_and_owned_subreaper_collects_it() {
                 fs::read_to_string(root.path().join("proof-owned-manager-stderr.log"))
                     .unwrap_or_default(),
                 events(root.path())
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn native_helper_owner_death_before_helper_guard_kills_and_reaps_it() {
+    let root = tempfile::tempdir().unwrap();
+    let helper = root.path().join("startup-helper");
+    assert!(
+        Command::new("cc")
+            .args(["-O2", "-Wall", "-Werror"])
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/camera_before_parent_guard.c")
+            )
+            .arg("-o")
+            .arg(&helper)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut proof = proof_process(root.path(), "startup-crash-proof");
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !root.path().join("startup-descriptor.json").exists() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let descriptor: SessionDescriptor =
+        serde_json::from_slice(&fs::read(root.path().join("startup-descriptor.json")).unwrap())
+            .unwrap();
+    let _subscriber = subscribe(&descriptor);
+    loop {
+        if let Some(status) = proof.0.try_wait().unwrap() {
+            assert!(
+                status.success(),
+                "Startup proof {status}; stdout: {}; stderr: {}",
+                fs::read_to_string(root.path().join("proof-startup-crash-proof-stdout.log"))
+                    .unwrap_or_default(),
+                fs::read_to_string(root.path().join("proof-startup-crash-proof-stderr.log"))
+                    .unwrap_or_default()
             );
             break;
         }
