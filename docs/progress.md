@@ -1,12 +1,23 @@
-## Controlled levels and an exact quiet-release prototype
+## 0.11.0 published and actual downloads verified
+
+PR18 merged as05e5db2 after final-head Rust/package gates passed; main Rust passed
+as well. Workflow48461127820 published all nine assets; registry AUR upload skipped.
+Actual downloads pass API/manifest digests, authored notes,475 exact Git source
+files, strict531-member archive layout, AUR hash/hook and AppImage/portable ELF
+matching. The actual AppImage passes20 native flows/350 commands on both private
+backends with no physical writes and cleaned state. Published toolchain is1.100.1;
+local DSP prototypes use1.98.1. Apply delivery is complete while full1.0 remains
+open. See [publication acceptance](research/2026-12-10-0.11.0-release-acceptance.md).
+
+## Controlled levels and exact default-component prototypes
 
 The pinned native component completed 384 guarded Process calls over longer
 quiet, level-step and stereo-asymmetric signals, capturing exact input/output
-words without changing native defaults. Twelve further REA/Ghidra observations
-establish chunk/coefficient/smoothing boundaries. An original Rust prototype
-matches all 65,536 default quiet-case words; wrong-alignment controls fail.
-Opening, general detection and compression are not yet modeled, and no app DSP
-code changed. See [measurements and scope](research/2026-12-10-gating-levels-and-quiet-release.md).
+words without changing native defaults. Thirteen further REA/Ghidra observations
+establish chunk/coefficient/smoothing boundaries. Original Rust prototypes match
+65,536 quiet-release words and all196,608 full default-case words; wrong-alignment
+controls fail. Factory parameter changes, bypass/update and other rates remain
+unverified, and no app DSP code changed. See [measurements and scope](research/2026-12-10-gating-levels-and-quiet-release.md).
 
 ## Standalone native gate/compressor reference measured
 

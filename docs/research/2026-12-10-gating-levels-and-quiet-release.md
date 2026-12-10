@@ -1,8 +1,8 @@
 # Native levels and a quiet-release Rust model
 
 This follows the [standalone native reference](2026-12-10-gating-compressor-reference.md).
-The application DSP is unchanged. The result below verifies one original Rust
-prototype boundary, not the complete gate/compressor or Blue VO!CE chain.
+The application DSP is unchanged. The results below verify captured boundaries of original Rust prototypes. They
+do not establish the complete gate/compressor contract or Blue VO!CE chain.
 
 ## Controlled native input
 
@@ -45,7 +45,7 @@ closing quiet envelope has not settled by the end of the 0.683-second capture.
 
 ## Recovered math and original prototype
 
-Twelve further REA/Ghidra procedure observations cover initialization, smoothing,
+Thirteen further REA/Ghidra procedure observations cover initialization, smoothing,
 level detection, numerical conversions and chunk selection. At 48 kHz, chunk
 selection returns 32 samples. The smoothing helper updates state from a target
 and a time-derived coefficient; processing interpolates gain within chunks.
@@ -66,11 +66,26 @@ captured quiet-case output words with zero bit mismatches and zero absolute erro
 Deliberately wrong gain alignments of 0 and 256 samples instead produce 63,668
 and 63,480 mismatches. These controls establish timing sensitivity in comparisons of nonzero samples.
 
-The prototype has no general input-level detector, opening-transition or
-compressor implementation. The other two captured cases are not claimed to match
-it. No application algorithm or advertised parity status is promoted by this
-isolated result. The next step is to model those remaining behaviors against the
-exact paired input/output captures before integrating original Rust code.
+The first quiet-release prototype contains no general detector or compressor.
+Two subsequent original prototypes add the recovered level/gain behavior:
+
+| Original Rust comparison | Captured words | Bit mismatches | Maximum error |
+|---|---:|---:|---:|
+| Default quiet release | 65,536 | 0 | 0 |
+| Gate with opening/closing and stereo prefixes before compression | 129,536 | 0 | 0 |
+| Default gate/compressor, all three full cases | 196,608 | 0 | 0 |
+
+These comparisons reuse overlapping parts of the same captures. The default
+component model includes the shared peak history, chunk smoothing/interpolation,
+gating and cascaded compressor envelopes. It matches quiet release, level changes,
+opening/closing, overload compression and stereo-asymmetric signals in this fixed
+initial configuration. The third smoothing-helper observation is
+`ev_6722cf2a16cb6bb556f194104465182780f77dd4b9e0103b1d9659815ffceb07`.
+
+Factory preset parameter changes, bypasses, live parameter updates and other
+rates/configurations remain to be verified. No prototype is integrated into the
+application DSP. The next step is to compare those remaining cases against native
+captures before integrating original Rust code.
 
 ## Retained provenance
 
@@ -86,3 +101,8 @@ vendor binary or decompiled implementation is distributed.
 | Namespace runner | `70493c1c37813f7d304233f13375e0ec518d339994e2c81c881d2ff546ed4a39` |
 | Native stdout | `d319df87bcf3b687f00ee195d27eaa64a3dca9599c35a8432b07b1cd77cd26d1` |
 | Original Rust prototype | `2093c7ccf2a3bbf30f384486764ddb07c1d982cf97d75eb661f1fd5ab32182c3` |
+
+
+The full default-component prototype `gating_compressor_model.rs` has SHA256
+`9d5cd707f87676e07ca25b8c824b048d590eaa1a6a618bfb146aab06386fcd14`;
+its three-case result is retained in `target/gating-default-component-model.log`.
