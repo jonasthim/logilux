@@ -1,3 +1,15 @@
+## Corrected preview candidate built and exercised
+
+The review-corrected d95a993 candidate builds on Ubuntu22.04 with a statically
+linked JPEG codec and the existing glibc2.35/2.34 app/helper baseline. All28
+optimized DSP and10 optimized headless character cases pass. The portable archive
+matches466 tracked source files and both frozen executables. Its actual AppImage
+passes all nine preview flows on both private native backends with18 completed
+results and zero physical writes. The full Ubuntu22.04/24.04, Fedora and Arch
+install/removal/setup matrix exits0, including both Ubuntu AppImage lifetimes
+and the container-only administrator path. PR16 is a draft while final CI and
+delivery gates remain open. See the [corrected candidate record](research/2026-12-10-camera-preview-corrected-delivery.md).
+
 ## Compact preview remains visible during camera edits
 
 At 940×640, Image now keeps a compact video/action card above an independent
