@@ -99,10 +99,17 @@ impl StreamIo for Generated {
             return Ok(None);
         }
         self.frames += 1;
+        let flagged = self.mode == "transient" && matches!(self.frames, 1 | 3 | 5);
+        let empty = self.mode == "transient" && self.frames == 2;
+        if flagged {
+            event(&self.root, "driver:damaged");
+        } else if empty {
+            event(&self.root, "driver:empty");
+        }
         Ok(Some(Dequeued {
             index: 0,
-            bytes_used: self.data.len(),
-            error: false,
+            bytes_used: if empty { 0 } else { self.data.len() },
+            error: flagged,
         }))
     }
     fn buffer(&self, _: u32) -> Result<&[u8]> {
@@ -427,6 +434,41 @@ fn generated_frames_limits_and_cleanup_precede_stopped() {
         assert_eq!(frame.sequence, sequence);
         assert_eq!(frame.rgb, [0, 0, 0, 255, 255, 255]);
     }
+    r.send(PreviewPacket::Stop(SESSION));
+    loop {
+        if r.read() == PreviewPacket::Stopped(SESSION) {
+            break;
+        }
+    }
+    assert!(r.events().ends_with("off\nunmap\nrelease\n"));
+    assert!(r.wait(2).success());
+}
+#[test]
+fn transient_buffers_do_not_end_helper_startup_or_live_stream() {
+    let mut r = Running::start("transient");
+    r.send(PreviewPacket::Hello(SESSION));
+    for sequence in [1, 2] {
+        let PreviewPacket::Frame(frame) = r.read() else {
+            panic!("Transient buffers must be discarded before publishing a valid frame")
+        };
+        assert_eq!(frame.sequence, sequence);
+        assert_eq!(frame.rgb, [0, 0, 0, 255, 255, 255]);
+    }
+    let events = r.events();
+    assert_eq!(
+        events
+            .lines()
+            .filter(|line| *line == "driver:damaged")
+            .count(),
+        3
+    );
+    assert_eq!(
+        events
+            .lines()
+            .filter(|line| *line == "driver:empty")
+            .count(),
+        1
+    );
     r.send(PreviewPacket::Stop(SESSION));
     loop {
         if r.read() == PreviewPacket::Stopped(SESSION) {

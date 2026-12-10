@@ -6,6 +6,7 @@ use logilux::{
     error::{Error, Result},
 };
 use std::{
+    collections::VecDeque,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -21,7 +22,10 @@ struct State {
     count: u32,
     length: usize,
     dequeued: Option<Dequeued>,
+    frames: VecDeque<Dequeued>,
+    deadlines: Vec<Instant>,
     cancel_on_read: Option<Arc<AtomicBool>>,
+    cancel_on_queue: Option<Arc<AtomicBool>>,
 }
 #[derive(Clone)]
 struct Script(Arc<Mutex<State>>);
@@ -41,6 +45,9 @@ impl Script {
             count: 2,
             length: 4,
             cancel_on_read: None,
+            cancel_on_queue: None,
+            frames: VecDeque::new(),
+            deadlines: vec![],
             dequeued: Some(Dequeued {
                 index: 0,
                 bytes_used: 4,
@@ -74,18 +81,20 @@ impl StreamIo for Script {
         Ok(self.0.lock().unwrap().length)
     }
     fn queue(&mut self, index: u32) -> Result<()> {
-        self.event(format!("queue:{index}"))
+        self.event(format!("queue:{index}"))?;
+        if let Some(flag) = &self.0.lock().unwrap().cancel_on_queue {
+            flag.store(true, Ordering::Release);
+        }
+        Ok(())
     }
     fn stream_on(&mut self) -> Result<()> {
         self.event("on".into())
     }
-    fn next_buffer(
-        &mut self,
-        _deadline: Instant,
-        _cancel: &AtomicBool,
-    ) -> Result<Option<Dequeued>> {
+    fn next_buffer(&mut self, deadline: Instant, _cancel: &AtomicBool) -> Result<Option<Dequeued>> {
         self.event("next".into())?;
-        Ok(self.0.lock().unwrap().dequeued)
+        let mut state = self.0.lock().unwrap();
+        state.deadlines.push(deadline);
+        Ok(state.frames.pop_front().or(state.dequeued))
     }
     fn buffer(&self, index: u32) -> Result<&[u8]> {
         self.event(format!("read:{index}"))?;
@@ -110,6 +119,137 @@ fn start(io: Script) -> Result<CaptureEngine<Script>> {
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(1)
 }
+#[test]
+fn transient_flagged_and_empty_frames_requeue_until_a_valid_frame() {
+    let io = Script::new();
+    let mut engine = start(io.clone()).unwrap();
+    io.0.lock().unwrap().frames = VecDeque::from([
+        Dequeued {
+            index: 0,
+            bytes_used: 4,
+            error: true,
+        },
+        Dequeued {
+            index: 0,
+            bytes_used: 0,
+            error: false,
+        },
+        Dequeued {
+            index: 0,
+            bytes_used: 4,
+            error: false,
+        },
+    ]);
+    let original_deadline = deadline();
+    let frame = engine.next_frame(original_deadline).unwrap().unwrap();
+    assert_eq!(frame.sequence, 1);
+    assert_eq!(frame.rgb, [0, 0, 0, 255, 255, 255]);
+    assert!(
+        io.events().ends_with(
+            &[
+                "next", "queue:0", "next", "queue:0", "next", "read:0", "queue:0"
+            ]
+            .map(str::to_owned)
+        )
+    );
+    assert_eq!(io.0.lock().unwrap().deadlines, [original_deadline; 3]);
+    assert_eq!(engine.next_frame(deadline()).unwrap().unwrap().sequence, 2);
+}
+#[test]
+fn consecutive_bad_frames_are_bounded_without_reading_payloads() {
+    let io = Script::new();
+    let mut engine = start(io.clone()).unwrap();
+    io.0.lock().unwrap().dequeued = Some(Dequeued {
+        index: 0,
+        bytes_used: 4,
+        error: true,
+    });
+    assert!(engine.next_frame(deadline()).is_err());
+    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 32);
+    assert_eq!(io.events().iter().filter(|e| *e == "queue:0").count(), 33);
+    assert!(!io.events().iter().any(|e| e.starts_with("read:")));
+}
+#[test]
+fn recovery_budget_resets_after_each_valid_frame() {
+    let io = Script::new();
+    let mut engine = start(io.clone()).unwrap();
+    for sequence in [1, 2] {
+        let mut frames = VecDeque::from(vec![
+            Dequeued {
+                index: 0,
+                bytes_used: 4,
+                error: true
+            };
+            31
+        ]);
+        frames.push_back(Dequeued {
+            index: 0,
+            bytes_used: 4,
+            error: false,
+        });
+        io.0.lock().unwrap().frames = frames;
+        assert_eq!(
+            engine.next_frame(deadline()).unwrap().unwrap().sequence,
+            sequence
+        );
+    }
+}
+#[test]
+fn recovery_cancellation_requeues_once_and_stops() {
+    let io = Script::new();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut engine = CaptureEngine::start(io.clone(), Uuid::from_u128(42), cancel.clone()).unwrap();
+    {
+        let mut state = io.0.lock().unwrap();
+        state.dequeued = Some(Dequeued {
+            index: 0,
+            bytes_used: 4,
+            error: true,
+        });
+        state.cancel_on_queue = Some(cancel);
+    }
+    assert!(engine.next_frame(deadline()).unwrap().is_none());
+    assert!(io.events().ends_with(&["next".into(), "queue:0".into()]));
+    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 1);
+    assert!(!io.events().iter().any(|e| e.starts_with("read:")));
+}
+#[test]
+fn oversized_flagged_frame_is_fatal() {
+    let io = Script::new();
+    let mut engine = start(io.clone()).unwrap();
+    io.0.lock().unwrap().dequeued = Some(Dequeued {
+        index: 0,
+        bytes_used: 5,
+        error: true,
+    });
+    assert!(engine.next_frame(deadline()).is_err());
+    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 1);
+    assert_eq!(io.events().last().unwrap(), "queue:0");
+    assert!(!io.events().iter().any(|e| e.starts_with("read:")));
+}
+#[test]
+fn failed_requeue_does_not_retry() {
+    let io = Script::new();
+    let mut engine = start(io.clone()).unwrap();
+    {
+        let mut state = io.0.lock().unwrap();
+        state.dequeued = Some(Dequeued {
+            index: 0,
+            bytes_used: 4,
+            error: true,
+        });
+        state.fail = Some("queue:0".into());
+    }
+    assert!(
+        engine
+            .next_frame(deadline())
+            .unwrap_err()
+            .to_string()
+            .contains("scripted queue:0")
+    );
+    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 1);
+}
+
 #[test]
 fn cancellation_during_decode_requeues_but_does_not_confirm_a_frame() {
     let io = Script::new();
