@@ -488,3 +488,7 @@ checks empty/unrelated binaries and incomplete runs are rejected. The current
 runtime invocation must supply `--compare-receipt` pointing to the baseline
 `compiled-inputs.json`; differing app, helper or test hashes fail the gate before
 execution. Both private server receipts and all suite logs remain required.
+
+Cargo's artifact JSON supplies executable locations under the selected build
+root's `debug` tree. Both `debug/deps` and the hosted toolchain's per-package
+`debug/build/.../out` layout are accepted; locations outside that root fail.

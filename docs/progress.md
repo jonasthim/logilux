@@ -1,3 +1,13 @@
+## Hosted Cargo artifact location correction
+
+The first 0.14.0 package run stops before executing audio tests because the driver
+assumes `debug/deps`; hosted Cargo reports its executables under
+`debug/build/logilux/<hash>/out`. A failing named-inventory fixture reproduces
+this. The guard now accepts Cargo artifacts anywhere inside the selected build
+root's `debug` tree, while retaining executable, exact-name, nonempty-count and
+same-hash checks. Six Python tests pass. Rust/audio implementation bytes are
+unchanged; the failed hosted run does not count as audio acceptance.
+
 ## Audio review correction pass before 0.14.0
 
 The single whole-audio review found four release blockers: reconnect ownership,

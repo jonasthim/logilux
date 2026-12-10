@@ -73,7 +73,10 @@ def main():
             continue
         assert name not in binaries, ('Duplicate compiled test', name)
         path = Path(row['executable'])
-        assert path.is_absolute() and path.resolve().is_relative_to(args.build_root.resolve() / 'debug/deps')
+        # Cargo's artifact JSON is authoritative; supported toolchains place tests
+        # in debug/deps or debug/build/<package>/<hash>/out. Keep either inside
+        # this selected build root, then require the exact functional inventory.
+        assert path.is_absolute() and path.resolve().is_relative_to(args.build_root.resolve() / 'debug'), ('Test executable outside selected build', str(path))
         assert path.is_file() and not path.is_symlink() and os.access(path, os.X_OK)
         binaries[name] = path
     assert set(binaries) == set(SUITES), ('Missing compiled tests', set(SUITES) - set(binaries))

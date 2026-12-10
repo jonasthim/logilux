@@ -192,3 +192,18 @@ Source-file hashes, retained GUI pair and results are pinned in the local
 `review-build-receipt.json` and `review-pass-acceptance.json`; the earlier
 integrated acceptance above belongs to the preceding code. These are source
 checks, not actual published-byte or physical headset acceptance.
+
+
+### Hosted artifact-layout correction
+
+The first PR29 package run (48613168027, source 1d060f6) stops in the driver
+before any functional audio case: its path guard assumes `debug/deps`, but the
+hosted Cargo test log reports `debug/build/logilux/<hash>/out` executables.
+A complete named-inventory fixture in that layout fails before the guard change
+and passes afterward. Cargo artifact paths must resolve inside the selected
+build root's `debug` tree, remain regular executable files, and still satisfy
+the exact named inventory and successful execution counts. This preserves the
+out-of-root rejection and the nonempty test gate; it does not turn the failed
+hosted run into audio acceptance. Six Python driver tests pass. No Rust source
+or accepted app/helper bytes change; hosted package verification is repeated on
+the corrected head.

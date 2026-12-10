@@ -9,15 +9,17 @@ import compiled_audio
 
 
 class CompiledGate(unittest.TestCase):
-    def run_stub(self, output):
+    def run_stub(self, output, *, build_layout=False):
         with tempfile.TemporaryDirectory(prefix='compiled-audio-gate-') as name:
             root = Path(name)
-            deps = root / 'debug/deps'
+            deps = root / ('debug/build/logilux/owned-fixture/out' if build_layout else 'debug/deps')
             deps.mkdir(parents=True)
             artifacts = []
             for suite in compiled_audio.SUITES:
                 path = deps / suite
-                path.write_text('#!/usr/bin/env python3\nprint(' + repr(output) + ')\n')
+                listing = '\n'.join(name + ': test' for name in compiled_audio.EXPECTED[suite])
+                run_output = output or f"test result: ok. {len(compiled_audio.EXPECTED[suite])} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+                path.write_text('#!/usr/bin/env python3\nimport sys\nprint(' + repr(listing) + " if '--list' in sys.argv else " + repr(run_output) + ')\n')
                 path.chmod(0o700)
                 artifacts.append({'reason': 'compiler-artifact', 'target': {'kind': ['test'], 'name': suite}, 'executable': str(path)})
             for executable in ('logilux', 'logilux-audio'):
@@ -35,6 +37,10 @@ class CompiledGate(unittest.TestCase):
     def test_unrelated_tests_cannot_substitute_for_audio_acceptance(self):
         result = self.run_stub('unrelated: test\n\nrunning 1 test\ntest unrelated ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s')
         self.assertNotEqual(result.returncode, 0, result.stdout)
+
+    def test_cargo_build_directory_artifacts_inside_the_selected_root_are_valid(self):
+        result = self.run_stub(None, build_layout=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_incomplete_execution_of_a_correct_inventory_is_rejected(self):
         with self.assertRaises(AssertionError):
