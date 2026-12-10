@@ -64,3 +64,10 @@ held slider drags. Two failing Rust regressions become green; the held-drag nati
 24 commands on each backend. All 26 camera flows / 428 commands and the one
 UI-scope review pass. Final hosted CI/package and delivery remain pending. The [focused report](research/2026-12-10-camera-footer-stability.md)
 separates the user-confirmed StreamCam result from this UI correction.
+
+Development 0.14.0 / IPC14 adds exact AUX0/AUX0-AUX1 capture and AUX0-AUX1
+playback mapping. Six semantic regressions and nine private native helper cases
+cover parsing, route proofs, measured PCM and cleanup. Full698/headless523,
+strict Clippy/fmt and all29 private audio lifecycle cases pass. Physical
+attribution, automatic output association and delivery remain in progress.
+[Audio routing acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).

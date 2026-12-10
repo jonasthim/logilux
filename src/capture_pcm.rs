@@ -69,8 +69,8 @@ impl CaptureGate {
             )));
         }
         match self.plan.layout() {
-            SourceLayout::Mono => self.pending.extend_from_slice(input),
-            SourceLayout::Stereo => {
+            SourceLayout::Mono | SourceLayout::AuxMono => self.pending.extend_from_slice(input),
+            SourceLayout::Stereo | SourceLayout::AuxStereo => {
                 for f in input.as_chunks::<8>().0 {
                     let l = f32::from_le_bytes(f[..4].try_into().unwrap());
                     let r = f32::from_le_bytes(f[4..].try_into().unwrap());

@@ -153,7 +153,10 @@ cargo test --locked --no-default-features --test playback_links --test playback_
 ```
 
 The [capture helper](docs/research/2026-12-09-native-capture-helper-acceptance.md)
-checks incoming ownership and bounded mono PCM. The
+checks incoming ownership and bounded mono PCM. Development 0.14.0 also covers
+AUX0/AUX0-AUX1 capture and AUX0-AUX1 playback using generated private endpoints;
+physical labels stay explicit through inventory, SPA formats and graph proofs.
+See the [routing evidence and remaining gates](docs/research/2026-12-10-headset-audio-routing-acceptance.md). The
 [native source helper](docs/research/2026-12-09-native-source-helper-acceptance.md)
 adds independent producer admission and a bounded current-audio queue. VoiceJob
 now uses both helpers; [application acceptance](docs/research/2026-12-09-native-voice-source-integration-acceptance.md)

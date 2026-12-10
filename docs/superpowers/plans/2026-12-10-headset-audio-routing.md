@@ -33,11 +33,11 @@
 
 **Interfaces:** One serializable layout type exposes ordered native channel labels and frame sizes. Capture consumes mono/stereo variants; playback targets require a two-channel variant. The native stream receives the same physical layout. Virtual microphone export stays canonical MONO.
 
-- [ ] Add semantic regressions using the actual private aux0 / aux0,aux1 observations, layout identity replacement and unexpected port order. Run focused headless tests in the existing audio QA container. Expected: assertions fail because AUX layouts are rejected or mapped to canonical ports.
-- [ ] Add generated native helper cases for mono/stereo AUX capture and stereo AUX playback, measuring known PCM and channel order. Run through `tests/private_audio.py` inside the isolated container. Expected: capture fails with the reported unsupported-layout error and playback fails its bounded startup.
-- [ ] Implement shared typed layout parsing/serialization, exact native positions, capture conversion and playback route matching. Retain all serial/client/port ownership and readiness checks. Expected: new regressions and existing capture/playback helper tests pass.
-- [ ] Run full/headless Rust suites, strict Clippy/fmt and the existing private audio suites; document confirmed compatibility and remaining physical uncertainty. Expected: no failures; explicit ignored harness cases stay separate.
-- [ ] Commit this independently testable compatibility repair and record evidence in the ledger.
+- [x] Add semantic regressions using the actual private aux0 / aux0,aux1 observations, layout identity replacement and unexpected port order. Run focused headless tests in the existing audio QA container. Expected: assertions fail because AUX layouts are rejected or mapped to canonical ports.
+- [x] Add generated native helper cases for mono/stereo AUX capture and stereo AUX playback, measuring known PCM and channel order. Run through `tests/private_audio.py` inside the isolated container. Expected: capture fails with the reported unsupported-layout error and playback fails its bounded startup.
+- [x] Implement shared typed layout parsing/serialization, exact native positions, capture conversion and playback route matching. Retain all serial/client/port ownership and readiness checks. Expected: new regressions and existing capture/playback helper tests pass.
+- [x] Run full/headless Rust suites, strict Clippy/fmt and the existing private audio suites; document confirmed compatibility and remaining physical uncertainty. Expected: no failures; explicit ignored harness cases stay separate.
+- [x] Commit this independently testable compatibility repair and record evidence in the ledger.
 
 ## Task 2: Automatic headset output association
 

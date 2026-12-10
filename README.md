@@ -107,6 +107,12 @@ open. The pending camera-footer correction also keeps Save disabled during a
 held control drag and fixes Apply moving as live replies settle. IPC stays 13
 and saved schemas are unchanged.
 
+Development 0.14.0 / IPC14 retains auxiliary mono/stereo microphone and stereo
+playback channel maps through native formats and route proofs. Unknown layouts
+fail before startup; physical headset attribution and automatic output association
+are still in progress. Published 0.13.1 stays IPC13 and does not include this
+repair. [Development evidence and limits](docs/research/2026-12-10-headset-audio-routing-acceptance.md).
+
 ## Build and run
 
 Rust 1.95 or newer, a C compiler, CMake, NASM and Linux desktop graphics libraries are required. Dependencies are pinned in Cargo.lock. Ubuntu build dependencies are listed in the [CI workflow](.github/workflows/ci.yml).

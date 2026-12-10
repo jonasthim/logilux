@@ -452,6 +452,7 @@ mod tests {
                 name: "physical-output".into(),
                 index: 4,
                 serial: 91,
+                layout: crate::audio_layout::ChannelLayout::Stereo,
             }),
             gains,
             ..Default::default()

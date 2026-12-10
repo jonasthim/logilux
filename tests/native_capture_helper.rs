@@ -57,6 +57,9 @@ impl Drop for Feed {
     }
 }
 fn pipe_source(root: &std::path::Path, stereo: bool) -> (Module, Feed) {
+    pipe_source_layout(root, stereo, false)
+}
+fn pipe_source_layout(root: &std::path::Path, stereo: bool, auxiliary: bool) -> (Module, Feed) {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     let path = root.join("input.fifo");
     let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
@@ -75,10 +78,11 @@ fn pipe_source(root: &std::path::Path, stereo: bool) -> (Module, Feed) {
         "format=float32le",
         "rate=48000",
         if stereo { "channels=2" } else { "channels=1" },
-        if stereo {
-            "channel_map=front-left,front-right"
-        } else {
-            "channel_map=mono"
+        match (stereo, auxiliary) {
+            (false, false) => "channel_map=mono",
+            (true, false) => "channel_map=front-left,front-right",
+            (false, true) => "channel_map=aux0",
+            (true, true) => "channel_map=aux0,aux1",
         },
     ]))
     .unwrap();
@@ -334,9 +338,17 @@ fn capture_monitor_receives_normalized_stereo_as_raw_mono() {
 #[test]
 #[ignore = "requires tests/private_audio.py; generated mono/stereo sources only"]
 fn capture_sources_keep_channel_mapping_and_stop_on_source_replacement() {
+    capture_source_layouts(false);
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; generated auxiliary mono/stereo only"]
+fn auxiliary_capture_keeps_pcm_and_stops_on_source_replacement() {
+    capture_source_layouts(true);
+}
+fn capture_source_layouts(auxiliary: bool) {
     for stereo in [false, true] {
         let root = private_root();
-        let (mut module, _feed) = pipe_source(root.path(), stereo);
+        let (mut module, _feed) = pipe_source_layout(root.path(), stereo, auxiliary);
         let target = SourceTarget::from_pactl(
             &pactl(&["--format=json", "list", "sources"]),
             "logilux_qa_capture_source",

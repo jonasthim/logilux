@@ -367,3 +367,9 @@ once the drag and live writes finish. No user camera image is included.
 Wide and minimum-width rendered checks keep Apply inside the viewport with fixed
 bounds across live pending/idle states. All 26 native camera flows pass across
 private X11/Wayland, including minimum-size controls.
+
+Development 0.14.0's audio transport accepts bounded auxiliary layouts without
+changing the Headphones/Microphone controls or effects. The selected physical
+layout stays pinned through native formats and route verification; unsupported
+layouts provide an early device-profile diagnostic. Automatic output association
+is still under development. [Evidence](research/2026-12-10-headset-audio-routing-acceptance.md).

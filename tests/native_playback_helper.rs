@@ -120,6 +120,14 @@ impl Drop for Module {
 #[test]
 #[ignore = "requires tests/private_audio.py; generated tones and owned null sinks only"]
 fn helper_proves_route_transfers_stereo_and_stops_on_same_name_target_replacement() {
+    playback_channels("front-left,front-right");
+}
+#[test]
+#[ignore = "requires tests/private_audio.py; generated auxiliary stereo only"]
+fn auxiliary_playback_proves_stereo_pcm_and_stops_on_target_replacement() {
+    playback_channels("aux0,aux1");
+}
+fn playback_channels(channel_map: &str) {
     assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
     let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
     assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
@@ -134,7 +142,7 @@ fn helper_proves_route_transfers_stereo_and_stops_on_same_name_target_replacemen
             &format!("sink_name={sink}"),
             "rate=48000",
             "channels=2",
-            "channel_map=front-left,front-right",
+            &format!("channel_map={channel_map}"),
             "sink_properties=priority.session=0",
         ]))
         .unwrap();
@@ -151,7 +159,7 @@ fn helper_proves_route_transfers_stereo_and_stops_on_same_name_target_replacemen
             "--format=float32le",
             "--rate=48000",
             "--channels=2",
-            "--channel-map=front-left,front-right",
+            &format!("--channel-map={channel_map}"),
             "--no-remix",
             "--no-remap",
             "--latency-msec=10",
@@ -338,6 +346,7 @@ fn missing_target_never_announces_ready_and_has_a_bounded_failure() {
         name: format!("logilux_qa_missing_{suffix}"),
         index: 1,
         serial: u64::MAX - 1,
+        layout: logilux::audio_layout::ChannelLayout::Stereo,
     };
     let errors = root.path().join("missing.log");
     let child = spawn_helper(

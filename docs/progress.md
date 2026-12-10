@@ -1512,3 +1512,14 @@ package run (48569247719) passes the corrected Fedora check and reaches that
 Arch exclusion. A package-scoped container inclusion preserves Logilux's
 source/notices without changing the shipped recipe or a user's configuration.
 The installed-source assertions remain required.
+
+## Headset audio routing correction in progress
+
+Private generated auxiliary endpoints reproduce the reported capture-layout
+rejection and playback timeout. Shared typed layouts now retain physical labels
+through inventory, native formats and graph proofs. Six semantic regressions are
+observed failing first; nine private native helper cases pass after correction,
+including measured auxiliary capture/stereo output and replacement cleanup.
+Full698/headless523 tests, strict Clippy/fmt and all29 private audio lifecycle
+cases pass. Automatic headset-output association remains in progress; the
+physical headset channel map is unconfirmed. See [acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
