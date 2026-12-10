@@ -140,3 +140,9 @@ Container package sysctl triggers are denied by read-only namespaces; no host
 policy changes. The release workflow repeats both baselines against one compiled
 client set and retains both failure logs; actionlint passes. Review and final
 hosted/package/publication acceptance remain required before release.
+
+USB HID/ALSA association is the implemented transport boundary. Bluetooth and
+other transports need their own verified association and remain unavailable for
+playback EQ in this increment; names do not provide a fallback. This limitation
+is explicit in the README and release notes and does not promote unverified
+models or transports to supported status.

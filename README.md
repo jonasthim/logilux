@@ -207,7 +207,9 @@ remains in the header across navigation and pending startup. Stop before choosin
 a different running owner or output. System defaults are not changed. Outputs
 are associated through ALSA card metadata and the physical USB path, not their
 names. An unavailable or unsupported profile stays explicit; use a stereo output
-profile when the current channel layout is unsupported.
+profile when the current channel layout is unsupported. Development association
+currently covers USB HID/ALSA devices; other transports and missing identity
+remain unavailable rather than falling back to an unrelated output.
 
 **Onboard EQ** remains a separate mode for supported hardware. Read badges describe
 hardware reads; **Last hardware attempt** is historical feedback, not proof that
