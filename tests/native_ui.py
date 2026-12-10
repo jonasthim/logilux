@@ -94,6 +94,11 @@ def serve():
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
+    elif op=='ApplyDevice':
+     data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
+     assert data['device_id'] in saved['devices']
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':['Synthetic hardware revision confirmed'],'unavailable':[],'errors':[]}}}
     elif op=='ImportProfile':
      imported=json.loads(req['request']['data']['json'])
      assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)

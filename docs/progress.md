@@ -1,3 +1,19 @@
+## Saved-revision hardware Apply in development
+
+The next existing reliability iteration binds ApplyDevice to the intended saved
+profile revision and includes profile/revision/device identity in its result.
+Behavioral regressions first failed for stale service intent, missing wire
+revision and delayed completion clearing newer pending settings. Development
+0.11.0/IPC11 rejects stale intent before settings/discovery and preserves pending
+work when the current unique saved revision or draft no longer matches. Wrong
+reply context is refused; historical adapter reports remain explicitly historical.
+Full595/headless462 tests, strict Clippy/fmt and two native six-command Apply
+flows pass;33 integration cases are explicitly ignored in each Rust suite. See
+[acceptance evidence](research/2026-12-10-apply-revision-acceptance.md) and the
+[implementation plan](superpowers/plans/2026-12-10-apply-saved-revision.md).
+Review and final CI/package/integration remain open.
+This does not establish physical acceptance or complete unsupported-field coverage.
+
 ## 0.10.0 published; downloaded verification and QA follow-up
 
 PR16 is merged and its feature branch removed. Release workflow48447898153

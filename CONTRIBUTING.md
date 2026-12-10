@@ -237,6 +237,14 @@ python3 tests/wayland_clipboard_ui.py
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wayland-ui" python3 tests/native_ui.py < target/wayland-ui/commands.jsonl
 ```
 
+The saved-revision hardware Apply flow uses only synthetic IPC, including the
+required profile revision and matching result metadata:
+
+```sh
+LOGILUX_UI_OUT="$PWD/target/apply-revision-ui-x11" python3 tests/native_ui.py < tests/apply_revision_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/apply-revision-ui-wayland" python3 tests/native_ui.py < tests/apply_revision_ui.jsonl
+```
+
 The helper owns Xvfb and a Weston X11/Pixman/kiosk compositor. Logilux connects
 only to its private Wayland socket, with `DISPLAY` absent; clipboard readers use
 that socket too. Requested Wayland mode fails if dependencies or native rendering

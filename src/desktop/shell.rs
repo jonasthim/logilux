@@ -806,7 +806,7 @@ impl App {
                                             && ui.add_enabled(!self.editor.dirty && self.pending == 0, egui::Button::new("Apply hardware")).on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.").clicked()
                                             && let Some(device) = &device
                                         {
-                                            self.send(Request::ApplyDevice {device_id:device.id.clone(),profile_id:profile.id});
+                                            self.send(Request::ApplyDevice {device_id:device.id.clone(),profile_id:profile.id, expected_revision: profile.revision });
                                         }
                                     } else if self.page == Page::Profiles {
                                         if ui
@@ -859,8 +859,7 @@ impl App {
                                         {
                                             self.send(Request::ApplyDevice {
                                                 device_id: d.id.clone(),
-                                                profile_id: profile.id,
-                                            });
+                                                profile_id: profile.id, expected_revision: profile.revision });
                                         }
                                     }
                                 }
@@ -1001,6 +1000,148 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
     #[test]
+    fn older_apply_completion_keeps_newer_saved_settings_pending() {
+        let (mut a, _, events, _t) = app();
+        let id = a.editor.draft.as_ref().unwrap().id;
+        a.pending_apply.insert((id, "headset".into()));
+        // The operation began at revision 1; a newer save is visible before its reply.
+        a.editor.snapshot.profiles[0].revision = 2;
+        a.editor.draft.as_mut().unwrap().revision = 2;
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::ApplyDevice {
+                    profile_id: id,
+                    device_id: "headset".into(),
+                    expected_revision: 1,
+                }),
+                result: Ok(Response::Applied(crate::protocol::AppliedDevice {
+                    profile_id: id,
+                    revision: 1,
+                    report: crate::devices::ApplyReport {
+                        device_id: "headset".into(),
+                        applied: vec!["Sidetone".into()],
+                        ..Default::default()
+                    },
+                })),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.pending_apply.contains(&(id, "headset".into())));
+    }
+    #[test]
+    fn apply_completion_preserves_newer_draft_edits() {
+        let (mut a, _, events, _t) = app();
+        let id = a.editor.draft.as_ref().unwrap().id;
+        a.pending_apply.insert((id, "headset".into()));
+        a.editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .devices
+            .get_mut("headset")
+            .unwrap()
+            .headset
+            .sidetone = 33;
+        a.editor.dirty = true;
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::ApplyDevice {
+                    profile_id: id,
+                    device_id: "headset".into(),
+                    expected_revision: 1,
+                }),
+                result: Ok(Response::Applied(AppliedDevice {
+                    profile_id: id,
+                    revision: 1,
+                    report: crate::devices::ApplyReport {
+                        device_id: "headset".into(),
+                        applied: vec!["Sidetone".into()],
+                        ..Default::default()
+                    },
+                })),
+            })
+            .unwrap();
+        a.receive();
+        assert!(a.pending_apply.contains(&(id, "headset".into())));
+        assert!(a.editor.dirty);
+        assert_eq!(
+            a.editor.draft.as_ref().unwrap().devices["headset"]
+                .headset
+                .sidetone,
+            33
+        );
+    }
+    #[test]
+    fn apply_response_must_match_profile_and_saved_revision() {
+        for wrong_profile in [true, false] {
+            let (mut a, _, events, _t) = app();
+            let id = a.editor.draft.as_ref().unwrap().id;
+            a.pending_apply.insert((id, "headset".into()));
+            events
+                .send(worker::Event::Reply {
+                    request: Some(Request::ApplyDevice {
+                        profile_id: id,
+                        device_id: "headset".into(),
+                        expected_revision: 1,
+                    }),
+                    result: Ok(Response::Applied(AppliedDevice {
+                        profile_id: if wrong_profile {
+                            uuid::Uuid::new_v4()
+                        } else {
+                            id
+                        },
+                        revision: if wrong_profile { 1 } else { 2 },
+                        report: crate::devices::ApplyReport {
+                            device_id: "headset".into(),
+                            applied: vec!["Sidetone".into()],
+                            ..Default::default()
+                        },
+                    })),
+                })
+                .unwrap();
+            a.receive();
+            assert!(a.pending_apply.contains(&(id, "headset".into())));
+            assert!(a.last_apply.is_empty());
+            assert!(a.notice.as_ref().unwrap().1);
+        }
+    }
+    #[test]
+    fn apply_completion_requires_unique_current_saved_profile() {
+        for duplicate in [false, true] {
+            let (mut a, _, events, _t) = app();
+            let id = a.editor.draft.as_ref().unwrap().id;
+            a.pending_apply.insert((id, "headset".into()));
+            if duplicate {
+                a.editor
+                    .snapshot
+                    .profiles
+                    .push(a.editor.snapshot.profiles[0].clone());
+            } else {
+                a.editor.snapshot.profiles.clear();
+            }
+            events
+                .send(worker::Event::Reply {
+                    request: Some(Request::ApplyDevice {
+                        profile_id: id,
+                        device_id: "headset".into(),
+                        expected_revision: 1,
+                    }),
+                    result: Ok(Response::Applied(AppliedDevice {
+                        profile_id: id,
+                        revision: 1,
+                        report: crate::devices::ApplyReport {
+                            device_id: "headset".into(),
+                            applied: vec!["Sidetone".into()],
+                            ..Default::default()
+                        },
+                    })),
+                })
+                .unwrap();
+            a.receive();
+            assert!(a.pending_apply.contains(&(id, "headset".into())));
+        }
+    }
+    #[test]
     fn dock_hides_when_done_and_partial_apply_retains_pending_state() {
         let (mut a, _, events, _t) = app();
         a.page = Page::Device;
@@ -1017,12 +1158,17 @@ mod tests {
                     request: Some(Request::ApplyDevice {
                         profile_id: id,
                         device_id: "headset".into(),
+                        expected_revision: 1,
                     }),
-                    result: Ok(Response::Applied(crate::devices::ApplyReport {
-                        device_id: "headset".into(),
-                        applied: vec!["Sidetone".into()],
-                        unavailable: vec![],
-                        errors: errors.clone(),
+                    result: Ok(Response::Applied(crate::protocol::AppliedDevice {
+                        profile_id: id,
+                        revision: 1,
+                        report: crate::devices::ApplyReport {
+                            device_id: "headset".into(),
+                            applied: vec!["Sidetone".into()],
+                            unavailable: vec![],
+                            errors: errors.clone(),
+                        },
                     })),
                 })
                 .unwrap();
@@ -1445,11 +1591,16 @@ mod tests {
                 request: Some(Request::ApplyDevice {
                     profile_id: id,
                     device_id: "headset".into(),
+                    expected_revision: 1,
                 }),
-                result: Ok(Response::Applied(crate::devices::ApplyReport {
-                    device_id: "other".into(),
-                    applied: vec!["Sidetone".into()],
-                    ..Default::default()
+                result: Ok(Response::Applied(crate::protocol::AppliedDevice {
+                    profile_id: id,
+                    revision: 1,
+                    report: crate::devices::ApplyReport {
+                        device_id: "other".into(),
+                        applied: vec!["Sidetone".into()],
+                        ..Default::default()
+                    },
                 })),
             })
             .unwrap();

@@ -218,6 +218,10 @@ The sticky footer keeps Save and Start/Update available while the body scrolls.
 Ten numeric controls fit one row at1280px and two rows below the graph at940px.
 Onboard and sidetone/sleep badges remain explicitly read proof. Last hardware
 attempt is historical feedback; it does not prove the current revision applied.
+In development0.11.0, hardware Apply requests name the intended saved revision.
+Only a response matching profile, device and revision can confirm the operation;
+newer saved revisions or dirty drafts retain their pending settings. The existing
+layout and historical-result label are unchanged.
 The Onboard graph explicitly labels saved profile gains and offers Use current
 gains to copy the last device read.
 

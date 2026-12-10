@@ -316,9 +316,13 @@ mod tests {
     fn wrong_successful_copy_response_releases_retry_without_losing_source() {
         for response in [
             Response::Message("Saved".into()),
-            Response::Applied(crate::devices::ApplyReport {
-                device_id: "unrelated".into(),
-                ..Default::default()
+            Response::Applied(crate::protocol::AppliedDevice {
+                profile_id: uuid::Uuid::nil(),
+                revision: 1,
+                report: crate::devices::ApplyReport {
+                    device_id: "unrelated".into(),
+                    ..Default::default()
+                },
             }),
         ] {
             let (mut a, requests, events, _t) = app();

@@ -685,12 +685,17 @@ mod tests {
             Request::ApplyDevice {
                 profile_id: id,
                 device_id: "headset".into(),
+                expected_revision: 1,
             },
-            Response::Applied(crate::devices::ApplyReport {
-                device_id: "headset".into(),
-                applied: vec!["Sidetone readback verified".into()],
-                unavailable: vec![],
-                errors: vec!["Onboard EQ mismatch".into()],
+            Response::Applied(crate::protocol::AppliedDevice {
+                profile_id: id,
+                revision: 1,
+                report: crate::devices::ApplyReport {
+                    device_id: "headset".into(),
+                    applied: vec!["Sidetone readback verified".into()],
+                    unavailable: vec![],
+                    errors: vec!["Onboard EQ mismatch".into()],
+                },
             }),
         );
         assert_eq!(a.last_apply[&key].errors, ["Onboard EQ mismatch"]);
