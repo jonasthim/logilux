@@ -26,7 +26,9 @@ separate QA branch makes that precondition explicit without changing app bytes.
 Parallel fallback launches also exposed a shared AppImage extraction collision;
 per-session QA TMPDIR fixes test isolation, while runtime concurrency remains a
 1.0 item. The QA follow-up passes10 unit cases and all18 downloaded flows with334
-processed commands; CI gates its integration. See
+processed commands. PR17 merged as0714a8c after both Rust runs and package CI
+passed; preview delivery Task4 is archived with physical and fallback-concurrency
+1.0 gates still open. See
 [publication acceptance](research/2026-12-10-0.10.0-release-acceptance.md).
 
 ## Corrected preview candidate built and exercised

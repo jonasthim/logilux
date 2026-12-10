@@ -137,16 +137,25 @@ identity, visible viewport and no close intent. Late replies/frames are ignored.
 focused acceptance, docs/releases/v0.10.0.md, Cargo version and packaging docs.
 **Interfaces:** Existing GitHub Actions publish flow; unchanged nine asset formats.
 
-- [ ] Run full/headless/optimized/fmt/strict Clippy/native/package contracts on the
+- [x] Run full/headless/optimized/fmt/strict Clippy/native/package contracts on the
   final integration; inspect real native rendering and cleanup. Prepare a runnable
   preview before asking for actual camera validation consent; continue independent
   docs/package work while waiting, without starting physical capture.
-- [ ] With consent, validate selected-camera frames and Start/Stop/disconnect/error
+- [x] With consent, validate selected-camera frames and Start/Stop/disconnect/error
   cleanup locally, keeping private images out of repo/assets. Without consent,
   retain explicit physical acceptance status and keep1.0 gate open; synthetic
   results cannot establish physical support. Do not silently downgrade that gate.
-- [ ] One fresh whole-branch review and one regression-tested fix pass. Final CI,
+- [x] One fresh whole-branch review and one regression-tested fix pass. Final CI,
   authorized merge and branch cleanup; publish 0.10.0 and verify all9 downloaded
   assets, source/notes/digests/AUR hash and downloaded AppImage native preview.
   Archive this plan ledger/remove only owned scratch after delivery. Continue the
   original1.0 goal and the remaining compatibility/deadline audits.
+
+
+Task4 delivery closure: PR16/0.10.0 published from3ddf749; all9 actual downloads,
+467 source files, notes/digests/AUR hash and18 downloaded native flows verified.
+QA correction PR17 merged as0714a8c after Rust48453408247/48453448512 and package
+48453448526 passed. Physical permission was not supplied; no capture occurred and
+that1.0 gate remains open. Shared-TMPDIR fallback concurrency remains open as well.
+The original1.0 loop continues with saved-revision Apply and vendor DSP reference
+measurement; this checkbox closure does not complete the overall goal.
