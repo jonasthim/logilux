@@ -190,7 +190,7 @@ visibility while hidden. External compositor visibility reporting varies; this
 does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
 close dialog keeps the draft and leaves preview Off until explicitly started.
 
-Development 0.12.1 keeps preview running through recoverable flagged/empty driver
+Release 0.12.1 keeps preview running through recoverable flagged/empty driver
 buffers within the original frame deadline, with a 32-consecutive-buffer limit.
 Discarded payloads are not displayed or counted as valid frames. Hard metadata,
 mapping, decode and I/O errors still retire capture. See [recovery acceptance](research/2026-12-10-camera-frame-recovery-acceptance.md).
@@ -301,3 +301,9 @@ component while retaining the distinction from full-chain equivalence. Controls,
 profile fields and explicit Save/Restart behavior are unchanged. Updated [wide](images/v0.12.0/character-voices.png) and
 [minimum-size](images/v0.12.0/character-voices-940.png) synthetic captures show
 the new note; two 50-command native flows pass on X11 and Weston Wayland.
+
+The downloaded 0.12.1 AppImage passes 22 generated desktop flows/450 commands on
+private X11/Wayland, including all nine preview flows on each. Frame recovery adds
+no layout changes; existing synthetic preview screenshots still describe the
+interface. [Published acceptance](research/2026-12-10-0.12.1-release-acceptance.md)
+distinguishes these checks from physical camera/compositor acceptance.

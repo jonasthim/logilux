@@ -38,5 +38,5 @@ and release documentation for the actual delivered behavior.
 - [x] Write `transient_flagged_and_empty_frames_requeue_until_a_valid_frame`, `consecutive_bad_frames_are_bounded_without_reading_payloads`, `recovery_cancellation_requeues_once_and_stops`, `oversized_flagged_frame_is_fatal` and `failed_requeue_does_not_retry`. Observe recovery fail against the current engine.
 - [x] Implement the bounded loop, retaining all original fatal conditions and cleanup semantics.
 - [x] Run capture/helper/decode/preview tests, full/headless suites and strict Clippy/fmt; run existing generated native preview flows on both private backends. Distinguish those results from the user's unverified hardware outcome.
-- [ ] Obtain one focused review of the new diff and address actionable findings with affected checks. Update docs in the same change; publish a point release after final/package/download gates and clean merged branches.
+- [x] Obtain one focused review of the new diff and address actionable findings with affected checks. Update docs in the same change; publish a point release after final/package/download gates and clean merged branches.
 - [ ] Resume live camera controls and the AppImage runtime integration, preserving the full 1.0 objective.

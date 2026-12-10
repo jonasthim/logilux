@@ -37,8 +37,8 @@ On a camera's Image page, controls currently edit profile preferences. Use
 **Save profile**, then **Apply to device** to update the hardware. Preview
 Start/Stop is separate. Live camera adjustment remains in development.
 
-Development 0.12.1 adds bounded recovery from transient damaged/empty preview
-buffers. The published 0.12.0 build predates that correction; see
+Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
+of ending on the first such buffer; see
 [recovery evidence and limits](docs/research/2026-12-10-camera-frame-recovery-acceptance.md).
 
 Headphones combines independent playback EQ and supported onboard hardware EQ.
@@ -68,11 +68,11 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[0.12.0](https://github.com/jonasthim/logilux/releases/tag/v0.12.0) replaces the
-microphone gate/compressor with measured Rust processing behind the existing
-presets and controls. It includes saved-revision hardware Apply and webcam
-preview from earlier releases. Its [published-artifact acceptance](docs/research/2026-12-10-0.12.0-release-acceptance.md)
-records checks of the downloads and remaining limits.
+[0.12.1](https://github.com/jonasthim/logilux/releases/tag/v0.12.1) adds bounded
+recovery from transient damaged/empty camera frames. It retains measured microphone
+processing, saved-revision hardware Apply and preview controls from earlier
+releases. Its [published-artifact acceptance](docs/research/2026-12-10-0.12.1-release-acceptance.md)
+records download checks and remaining physical/live-control limits.
 
 GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
 Debian, RPM, AppImage, portable archives and an AUR recipe with release notes
@@ -99,10 +99,11 @@ Its private user-session service starts automatically. Audio inventory/volume us
 Distribution packages, including the AUR recipe, install an optional
 `logilux.service` user unit. The GUI starts its own daemon when none is running,
 so an inactive optional systemd unit does not mean the backend is missing.
-After upgrading, save your work, close all older windows, run `logilux stop`,
-then reopen the new app. An already-running daemon continues to use its old code,
-even when its IPC version is compatible. Stopping it ends microphone processing
-and macro playback; saved profiles remain in the state directory. See
+When the installed app starts after an upgrade, it replaces a verified older idle
+service automatically. Active work requires the explicit Restart service action.
+For manual repair, save your work, close older windows, run `logilux stop`, then
+reopen the installed app. Stopping ends live processing and macro playback; saved
+profiles remain in the state directory. See
 [upgrades and diagnostics](#profiles-upgrades-and-diagnostics).
 
 From a release archive, run `bin/logilux` or install as your normal user:
