@@ -194,3 +194,20 @@ exact pinned libfuse archive, passes `rpm -V logilux` and removes the package
 cleanly. The container is removed afterward; no host packages or policy change.
 ShellCheck and relevant local documentation links pass. This isolates an
 acceptance-environment filter, not missing files in the RPM.
+
+The corrected Fedora run reaches Arch, where the source-file assertion finds
+its corresponding minimal-image filter: `NoExtract = usr/share/doc/*`. The exact
+hosted Arch digest (`7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc`)
+confirms that policy. Arch package QA adds a final, package-scoped inclusion for
+`usr/share/doc/logilux/*`. Other container exclusions remain intact and all
+source/notice assertions remain required. This is separate from changing a
+user's package-manager configuration or the distributed AUR recipe.
+
+A fresh private container using that exact Arch image builds the generated AUR
+recipe from the actual downloaded portable archive as an ordinary user. Its
+metadata matches makepkg, the package contains the runtime license, and the
+scoped inclusion allows installation of the complete source/notice payload.
+The pinned libfuse archive hash and `pacman -Qk logilux-bin` pass; removal leaves
+no installed app/runtime documentation. The container is removed afterward.
+Expected non-booted-container hook messages are retained; they do not activate
+host modules, udev or user services. Final hosted acceptance is still required.

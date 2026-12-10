@@ -1486,3 +1486,9 @@ Actual rebuilt-image runtime checks pass on Ubuntu 22.04 and 24.04 in run
 the product, retaining all source/license assertions and the normal package
 payload. Corrected final CI/download gates remain open; see the
 [acceptance record](research/2026-12-10-appimage-extraction-acceptance.md).
+
+Arch's minimal image also excludes documentation with `NoExtract`. The next
+package run (48569247719) passes the corrected Fedora check and reaches that
+Arch exclusion. A package-scoped container inclusion preserves Logilux's
+source/notices without changing the shipped recipe or a user's configuration.
+The installed-source assertions remain required.

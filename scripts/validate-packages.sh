@@ -79,6 +79,8 @@ LOGILUX_FEDORA_QA
   su builder -c "makepkg --printsrcinfo" > actual.SRCINFO
   diff -u .SRCINFO actual.SRCINFO
   su builder -c "makepkg --nodeps --noconfirm"
+  # The minimal Arch image excludes docs; include this package's source/notices.
+  printf '\n[options]\nNoExtract = !usr/share/doc/logilux/*\n' >> /etc/pacman.conf
   pacman -U --noconfirm ./*.pkg.tar.zst
   logilux --help
   logilux-audio --version
