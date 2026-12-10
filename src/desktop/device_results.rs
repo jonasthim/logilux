@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 pub(super) fn read_target(request: Option<&Request>) -> Option<&str> {
     match request {
+        Some(Request::SetCameraControl(command)) => Some(&command.device_id),
         Some(
             Request::CameraControls { device_id }
             | Request::AutomaticReadDevice { device_id, .. }
@@ -86,13 +87,24 @@ pub(super) fn validate_device_response(
     };
     let request = automatic.as_ref().or(request);
     let valid = match (request, response) {
+        (Some(Request::SetCameraControl(command)), Response::CameraControl(reply)) => {
+            known(&command.device_id).is_some_and(|d| d.kind == "CAMERA")
+                && reply.validate_for(command).is_ok()
+        }
         (
             Some(Request::CameraControls { device_id }),
             Response::CameraControls {
                 device_id: returned,
-                ..
+                connection,
+                controls,
             },
-        ) => device_id == returned && known(device_id).is_some_and(|d| d.kind == "CAMERA"),
+        ) => {
+            device_id == returned
+                && !connection.is_empty()
+                && connection.len() <= 1024
+                && crate::camera::control_helper::valid_metadata(controls)
+                && known(device_id).is_some_and(|d| d.kind == "CAMERA")
+        }
         (
             Some(Request::ProbeDevice { device_id }),
             Response::HeadsetState {
@@ -121,7 +133,8 @@ pub(super) fn validate_device_response(
                 Request::CameraControls { .. }
                 | Request::ProbeDevice { .. }
                 | Request::SetHostControl { .. }
-                | Request::ApplyDevice { .. },
+                | Request::ApplyDevice { .. }
+                | Request::SetCameraControl(_),
             ),
             _,
         ) => false,
@@ -130,7 +143,8 @@ pub(super) fn validate_device_response(
             Response::CameraControls { .. }
             | Response::HeadsetState { .. }
             | Response::HidppStates(_)
-            | Response::Applied(_),
+            | Response::Applied(_)
+            | Response::CameraControl(_),
         ) => false,
         _ => true,
     };
@@ -140,5 +154,144 @@ pub(super) fn validate_device_response(
         Err(
             "The device response did not match the requested operation. Read the device again and retry.",
         )
+    }
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::*;
+    use crate::{
+        camera::{
+            CameraControl,
+            control::Adjustment,
+            control_helper::{ControlCommand, ControlReply},
+        },
+        devices::Device,
+    };
+    use uuid::Uuid;
+    fn setup() -> (Snapshot, ControlCommand, ControlReply) {
+        let snapshot = Snapshot {
+            devices: vec![Device {
+                id: "camera".into(),
+                model_id: "synthetic".into(),
+                name: "Generated camera".into(),
+                kind: "CAMERA".into(),
+                usb_id: "046d:086b".into(),
+                hid_path: None,
+                capabilities: vec![],
+                status: "Synthetic".into(),
+                battery: None,
+                hidpp: None,
+            }],
+            ..Default::default()
+        };
+        let command = ControlCommand {
+            connection: "fixture-connection-1".into(),
+            device_id: "camera".into(),
+            intent: Uuid::from_u128(42),
+            id: 123,
+            value: 30,
+            expected_current: 10,
+        };
+        let reply = ControlReply {
+            command: command.clone(),
+            outcome: Adjustment::Verified {
+                previous: 10,
+                before: vec![CameraControl {
+                    id: 123,
+                    name: "Brightness".into(),
+                    kind: 1,
+                    minimum: 0,
+                    maximum: 100,
+                    step: 5,
+                    default: 10,
+                    current: Some(10),
+                    flags: 0,
+                    menu: Default::default(),
+                }],
+                controls: vec![CameraControl {
+                    id: 123,
+                    name: "Brightness".into(),
+                    kind: 1,
+                    minimum: 0,
+                    maximum: 100,
+                    step: 5,
+                    default: 10,
+                    current: Some(30),
+                    flags: 0,
+                    menu: Default::default(),
+                }],
+            },
+        };
+        (snapshot, command, reply)
+    }
+    #[test]
+    fn camera_adjustment_requires_exact_intent_and_baseline() {
+        let (snapshot, command, reply) = setup();
+        let request = Request::SetCameraControl(command);
+        assert_eq!(read_target(Some(&request)), Some("camera"));
+        assert!(
+            validate_device_response(
+                Some(&request),
+                &Response::CameraControl(reply.clone()),
+                &snapshot
+            )
+            .is_ok()
+        );
+        for field in ["intent", "baseline", "value", "control"] {
+            let mut wrong = reply.clone();
+            match field {
+                "intent" => wrong.command.intent = Uuid::from_u128(43),
+                "baseline" => wrong.command.expected_current = 20,
+                "value" => wrong.command.value = 35,
+                _ => wrong.command.id = 124,
+            }
+            assert!(
+                validate_device_response(
+                    Some(&request),
+                    &Response::CameraControl(wrong),
+                    &snapshot
+                )
+                .is_err(),
+                "{field}"
+            );
+        }
+    }
+    #[test]
+    fn camera_adjustment_rejects_unsolicited_and_wrong_response_kind() {
+        let (snapshot, command, reply) = setup();
+        let request = Request::SetCameraControl(command);
+        assert!(
+            validate_device_response(None, &Response::CameraControl(reply), &snapshot).is_err()
+        );
+        assert!(
+            validate_device_response(Some(&request), &Response::Message("ok".into()), &snapshot)
+                .is_err()
+        );
+    }
+    #[test]
+    fn camera_adjustment_requires_connected_unique_camera() {
+        let (mut snapshot, command, reply) = setup();
+        let request = Request::SetCameraControl(command);
+        let response = Response::CameraControl(reply);
+        snapshot.devices[0].kind = "HEADSET".into();
+        assert!(validate_device_response(Some(&request), &response, &snapshot).is_err());
+        snapshot.devices[0].kind = "CAMERA".into();
+        snapshot.devices.push(snapshot.devices[0].clone());
+        assert!(validate_device_response(Some(&request), &response, &snapshot).is_err());
+        snapshot.devices.clear();
+        assert!(validate_device_response(Some(&request), &response, &snapshot).is_err());
+    }
+    #[test]
+    fn camera_adjustment_requires_matching_verified_metadata() {
+        let (snapshot, command, mut reply) = setup();
+        let request = Request::SetCameraControl(command);
+        if let Adjustment::Verified { controls, .. } = &mut reply.outcome {
+            controls[0].current = Some(35);
+        }
+        assert!(
+            validate_device_response(Some(&request), &Response::CameraControl(reply), &snapshot)
+                .is_err()
+        );
     }
 }

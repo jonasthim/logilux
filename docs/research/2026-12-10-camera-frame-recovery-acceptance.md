@@ -65,6 +65,13 @@ see [published delivery](2026-12-10-0.12.1-release-acceptance.md).
 
 `src/desktop/camera.rs` currently changes only the profile draft when a slider
 moves. Hardware writes happen through saved-revision Apply. This explains why
-an unsaved edit alone cannot change the image, but the user has not confirmed
-whether explicit Apply succeeds. Making camera adjustments live remains open;
+an unsaved edit alone cannot change the image, and explicit Apply is now user-confirmed on the StreamCam. Making camera adjustments live remains open;
 the frame-recovery correction does not claim to implement that interaction.
+
+## User-reported StreamCam acceptance
+
+After the 0.12.1 update advice, the user confirms repeated preview Stop/Start works
+and camera settings change the picture after explicit Apply. This report covers
+one StreamCam and that workflow; it does not identify the original driver flag or
+prove every format/control. The requested next interaction is immediate live
+preview while editing, with Discard restoring the camera's prior values.

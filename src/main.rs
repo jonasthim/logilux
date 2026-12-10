@@ -33,6 +33,17 @@ extern "C" fn terminate(_signal: libc::c_int) {
 }
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|arg| arg == "camera-control-helper")
+    {
+        if args.len() != 1 {
+            return Err(Error::Protocol(
+                "Invalid camera control helper arguments".into(),
+            ));
+        }
+        return logilux::camera::control_helper::run();
+    }
     // Internal capture children do not initialize profile storage or the service.
     if args
         .first()

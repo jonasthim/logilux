@@ -1,3 +1,92 @@
+## Hosted camera-menu test correction
+
+Final source head b69e3f3 passes package CI and all Rust/desktop gates through
+preview, plus all X11 live flows. Wayland mode selection fails in OCR despite the
+captured menu visibly containing Manual Mode. The same generated image reproduces
+the miss; sparse OCR finds the exact menu item. A failing then passing preserved
+image test adds that harness fallback, retaining exact hardware/cleanup assertions.
+Both affected flows pass on both private backends (four flows / 66 commands);
+new exact-head hosted checks are pending. No camera
+implementation or published 0.12.1 behavior changes in this correction.
+
+## Live-camera review corrections in verification
+
+Development 0.13.0 now uses IPC13 for connection-bound read/write operations.
+The single whole-branch review found five Important issues; the correction pass
+adds fresh dependent manual baselines, bounded CameraControls helpers, source-
+profile history ownership and exact-Save display cleanup. A deadline observation
+issue was also treated as Important and fixed. Each behavior has a failing then
+passing regression. Strict Clippy, formatting and the final all-feature binary build pass. Full
+all-feature tests pass 690/0/35 and headless 517/0/35 (passed/failed/ignored).
+All 24 final live desktop flows / 374 commands pass on private X11/Wayland,
+including mode-only restore and missed-notification reconnect. Both compact BRIO
+read flows pass 14 commands each. All 18 preview regressions / 338 commands also
+pass, for 42 live/preview source flows / 712 commands. Hosted/package and actual-
+download delivery remain open. Published 0.12.1
+remains frozen. [Focused evidence](research/2026-12-10-camera-live-controls-acceptance.md).
+
+Unknown dependent baselines after uncertain mode writes remain explicit restoration
+errors. Consecutive history compression is deferred; no physical camera/audio/
+service/policy was modified by these checks. This is not a 1.0 readiness claim.
+
+## Reversible live camera desktop checkpoint before review
+
+Development 0.13.0/IPC12 now sends camera gestures immediately, coalesces them,
+and restores preview history on Discard before clearing the draft or completing
+close/profile-switch. Successful readback updates mode flags without overwriting
+newer edits. Save commits matching history only after exact acknowledgement.
+Restoration failure preserves drafts and detected external values with explicit
+retry/leave choices. The backend checkpoint passed 645 all-feature and 507
+headless tests (35 external cases ignored). Current desktop/native checks are
+recorded in the [focused evidence](research/2026-12-10-camera-live-controls-acceptance.md);
+published 0.12.1 remains unchanged. No host camera/audio/service was modified.
+
+Full desktop checkpoint: 667 all-feature / 508 headless tests pass, 35 external
+cases ignored, strict Clippy/fmt pass. Generated native X11 and Wayland each pass
+17 commands proving slider-to-frame changes before Save and restoration on
+Discard, with zero physical writes, no errors, no retained private state and no
+active preview. The full-menu IPC decode and explicit-Apply metadata/boundary
+regressions are covered. Ten live-control scenarios per backend pass, totaling 20 flows/304 commands,
+including held replies, automatic modes, reconnect and close restoration. All nine existing preview regression cases per backend also pass (18/338),
+for combined source acceptance of 38 flows/642 commands. Review and delivery gates
+remain open.
+
+## Earlier reversible camera-preview backend checkpoint
+
+Development 0.13.0/IPC12 connects fresh camera identity checks to a retained-app
+control helper with bounded transport, exact command/readback matching and owned
+cleanup. Expected-current checks and previous-value replies support the requested
+restoration on Discard. Fifteen core cases, eight owned/native-no-device helper
+cases, five private service cases and desktop reply/hotplug guards pass with
+strict Clippy/fmt. That checkpoint preceded the desktop interaction and screenshots now recorded above;
+its final backend suites passed 645 all-feature / 507 headless cases.
+
+The user reports repeated StreamCam preview and explicit Apply now work; this is
+one-device user acceptance, not broad physical verification. The new requirement
+is live preview with Discard restoring camera values. See
+[backend evidence](research/2026-12-10-camera-live-controls-acceptance.md).
+
+## Owned live-control helper component in development
+
+A separate worker now retains the control helper executable, owns one child and
+uses a shared two-second command/reply/exit deadline with bounded cleanup. Five
+generated process cases pass after observed negative controls; full 628/headless
+495 checks, strict Clippy/fmt pass, with 35 ignored (including two owned harness
+entry points). Service/native-child/UI integration remains unfinished, and this
+is not part of published 0.12.1. No physical camera was opened. See
+[component evidence](research/2026-12-10-camera-live-controls-acceptance.md).
+
+## Live camera control core in development
+
+The single-adjustment core now distinguishes rejection before a write from an
+uncertain attempted write, requires exact readback and returns refreshed metadata.
+Its native adapter retains one verified camera FD across query/set/readback.
+Eleven new regressions first fail, then pass alongside five existing control
+cases. The service/helper/desktop integration is still unfinished; current sliders
+remain draft-only until Save/Apply. Strict Clippy/fmt pass; full 623/headless 490 tests pass, with 33 external cases
+ignored in each.
+See [focused evidence](research/2026-12-10-camera-live-controls-acceptance.md).
+
 ## Transient camera-buffer recovery published in 0.12.1
 
 The reported StreamCam retry error maps to a guard that fatally combines flagged,

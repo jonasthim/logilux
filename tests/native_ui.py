@@ -7,7 +7,7 @@ JSON-lines commands arrive on stdin; capture paths are relative to target/native
 import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,csv,io,shutil
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
-from native_text import find_text
+from native_text import find_text, find_sparse_text
 from native_session import NativeSession
 from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
@@ -34,6 +34,9 @@ headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0
 mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
 controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
+if os.environ.get('QA_CAMERA_MANUAL')=='1':
+ next(c for c in controls if c['id']==10094849)['current']=1
+ exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
@@ -44,6 +47,9 @@ service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 preview=PreviewFixture(stop,errors)
+camera_live_mode="normal";camera_generation=1;camera_writes=0
+def camera_connection():return f'fixture-connection-{camera_generation}'
+if os.environ.get("QA_MODE")=="camera_live":preview.control_value=lambda: next(c["current"] for c in controls if c["id"]==9963776)
 if os.environ.get("QA_MODE")=="preview_unread":fail_ops.update(["AutomaticReadDevice","CameraControls"])
 if os.environ.get("QA_MODE")=="preview_no_profile":snapshot.update(profiles=[],selected=None)
 expected_imports=[]
@@ -53,7 +59,7 @@ if os.environ.get('QA_MODE')=='automatic':
  snapshot['devices']=[headset,camera,mouse,wheel]
 
 def serve():
- global service_build
+ global service_build,camera_writes
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -80,12 +86,28 @@ def serve():
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='AutomaticReadDevice':
      target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
-     if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'controls':controls}}
+     if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':camera_connection(),'controls':controls}}
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):result={'HidppStates':[{'device':target,'state':{}}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
-    elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'controls':controls}}
+    elif op=='SetCameraControl':
+     command=req['request']['data'];assert command['device_id']==camera['id'];uuid.UUID(command['intent'])
+     control=next(c for c in controls if c['id']==command['id']);previous=control['current'];value=command['value'];before=copy.deepcopy(controls)
+     if command['connection']!=camera_connection():outcome={'status':'rejected','message':'Fixture: camera connection changed'}
+     elif camera_live_mode=='reject':outcome={'status':'rejected','message':'Fixture: camera rejected the value'}
+     elif previous!=value and previous!=command['expected_current']:outcome={'status':'rejected','message':'Fixture: camera changed externally'}
+     elif previous!=value and (control['flags']&0x17 or value<control['minimum'] or value>control['maximum']):outcome={'status':'rejected','message':'Fixture: unavailable camera control'}
+     else:
+      if previous!=value:camera_writes+=1
+      control['current']=value
+      dependencies={9963788:(9963802,value!=0),10094849:(10094850,value!=1),10094860:(10094858,value!=0)}
+      if control['id'] in dependencies:
+       target,automatic=dependencies[control['id']];dependent=next(c for c in controls if c['id']==target);dependent['flags']=(dependent['flags']|0x10) if automatic else (dependent['flags']&~0x10)
+       if os.environ.get('QA_CAMERA_MANUAL')=='1' and control['id']==10094849 and automatic:dependent['current']=25
+      outcome={'status':'uncertain','message':'Fixture: reply lost after write','before':before} if camera_live_mode=='uncertain' else {'status':'verified','previous':previous,'before':before,'controls':copy.deepcopy(controls)}
+     result={'CameraControl':{'command':command,'outcome':outcome}}
+    elif op=='CameraControls':result={'CameraControls':{'device_id':camera['id'],'connection':camera_connection(),'controls':controls}}
     elif op=='SelectProfile':snapshot['selected']=req['request']['data']['id'];result={'Snapshot':snapshot}
     elif op=='SaveMacro':
      m=copy.deepcopy(req['request']['data']['definition']);old=next((x for x in snapshot['macros'] if x['id']==m['id']),None)
@@ -138,7 +160,7 @@ def cleanup():
  if session is not None:session.close()
  if log is not None:log.close()
  shutil.rmtree(state)
- (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed and not errors,'commands_processed':commands_processed,'preview':preview.snapshot()},indent=2))
+ (qa/'ui-fixture-result.json').write_text(json.dumps({'requests':requests,'request_details':request_details,'request_count':len(requests),'errors':errors,'physical_writes':False,'state':str(state),'state_removed':not state.exists(),'backend':backend,'completed':completed and not errors,'commands_processed':commands_processed,'preview':preview.snapshot(),'camera_writes':camera_writes},indent=2))
  if completed:assert not errors,errors
 try:
  listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
@@ -240,12 +262,16 @@ try:
  initial=read_text(qa/'native-home.png')
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
- last_text_target=None
+ last_text_target=None;closed_expected=False
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   commands_processed+=1
   if action=='quit':break
-  session.ensure_alive(app)
+  if action=='assert_closed':
+   assert app.wait(timeout=5)==0,'Application did not close cleanly'
+   closed_expected=True;continue
+  if closed_expected:assert action in ('assert_camera_hardware','assert_preview','assert_ops'),('Unexpected UI action after close',action)
+  else:session.ensure_alive(app)
   if action=='assert_backend':session.assert_backend(app,qa/'ui-fixture.log',command['backend']);continue
   if action=='clipboard_set':session.set_clipboard(command['text']);continue
   if action=='clipboard_profile':
@@ -280,6 +306,28 @@ try:
     assert '.set_minimized(' in (qa/'ui-fixture.log').read_text(),'No native Wayland minimize request'
     capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
    continue
+  if action=='camera_reconnect':camera_generation+=1;continue
+  if action=='assert_camera_writes':
+   assert camera_writes==command['count'],('Unexpected camera writes',camera_writes,command)
+   continue
+  if action=='assert_camera_hardware':
+   end=time.monotonic()+5
+   while True:
+    actual=next(c['current'] for c in controls if c['id']==command['id'])
+    good=('different_from' not in command or actual!=command['different_from']) and ('value' not in command or actual==command['value']) and actual>=command.get('minimum',-2147483648) and actual<=command.get('maximum',2147483647)
+    if good:break
+    assert time.monotonic()<end,('Camera hardware fixture did not change',actual,command,requests,errors)
+    time.sleep(.05)
+   continue
+  if action=='assert_camera_pixels':
+   capture(command.get('path','camera-pixels.png'))
+   value=next(c['current'] for c in controls if c['id']==9963776)
+   histogram=subprocess.check_output([shutil.which('magick') or 'convert',str(qa/command.get('path','camera-pixels.png')),'-depth','8','-format','%c','histogram:info:-'],text=True)
+   color=f'#{value:02X}468C'
+   count=sum(int(m[1]) for m in re.finditer(r'(?m)^\s*(\d+):.*'+color+r'\b',histogram,re.I))
+   assert count>1000,('Camera image does not reflect verified control',value,count,color)
+   continue
+  if action=='camera_live_fixture':camera_live_mode=command['mode'];continue
   if action=='assert_preview_pixels':
    for name in command['paths']:
     result=subprocess.check_output([shutil.which('magick') or 'convert',str(qa/name),'-depth','8','-format','%c','histogram:info:-'],text=True)
@@ -388,6 +436,9 @@ try:
     scale=1
     tsv=subprocess.check_output(['tesseract',str(qa/'click-target.png'),'stdout','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
     rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
+   if not found and not crop and not command.get('accent'):
+    scale=1
+    found=find_sparse_text(qa/'click-target.png',command['text'],ignore_case=command.get('ignore_case',False))
    if not found and not crop:
     for region in accent_regions(qa/'click-target.png'):
      candidate_x,candidate_y,width,height=region
@@ -402,7 +453,7 @@ try:
    last_text_target=(x,y)
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
    if action=='drag_from_text':
-    dx,dy=command['drag_by'];time.sleep(.1)
+    dx,dy=command['drag_by'];time.sleep(command.get('hold_before_drag',.1))
     for step in range(1,13):
      motion(x+round(dx*step/12),y+round(dy*step/12));x11.XFlush(display);time.sleep(.025)
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)

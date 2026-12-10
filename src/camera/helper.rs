@@ -45,7 +45,7 @@ pub fn run(device_id: &str, session: Uuid) -> Result<()> {
     )
 }
 
-fn duplicate(fd: i32) -> Result<File> {
+pub(crate) fn duplicate(fd: i32) -> Result<File> {
     // SAFETY: fcntl duplicates an existing descriptor; ownership of the new FD
     // transfers once, only after checking the result.
     let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
@@ -55,7 +55,7 @@ fn duplicate(fd: i32) -> Result<File> {
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
-fn harden() -> Result<()> {
+pub(crate) fn harden() -> Result<()> {
     // SAFETY: these calls operate only on this dedicated child, before capture.
     let parent = unsafe { libc::getppid() };
     if parent <= 1

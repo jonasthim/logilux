@@ -24,7 +24,7 @@ impl App {
             self.notice = Some(("That profile is no longer available.".into(), true));
             return;
         }
-        if self.editor.dirty {
+        if self.editor.dirty || self.camera_live.has_history() || self.camera_live.busy() {
             self.profile_switch = Some(Transition {
                 target,
                 submitted: None,
@@ -51,6 +51,7 @@ impl App {
         }
         let target = transition.target;
         if matches!(choice, Choice::Keep) {
+            self.camera_live.cancel_restore();
             self.profile_switch = None;
             return;
         }
@@ -59,6 +60,26 @@ impl App {
             return;
         }
         if self.pending > 0 {
+            return;
+        }
+        if matches!(choice, Choice::Discard)
+            && (self.camera_live.has_history() || self.camera_live.busy())
+        {
+            self.begin_camera_restore(camera_live::AfterRestore::Switch(target));
+            return;
+        }
+        if self.camera_live.busy() {
+            return;
+        }
+        if !matches!(choice, Choice::Discard)
+            && !self.editor.dirty
+            && self
+                .editor
+                .draft
+                .as_ref()
+                .is_some_and(|p| self.camera_live.owns_profile(p.id))
+        {
+            self.switch_error("The profile is saved, but camera preview changes remain. Discard and switch to restore them, or Keep editing to apply saved settings.");
             return;
         }
         if matches!(choice, Choice::Discard) || !self.editor.dirty {
@@ -123,6 +144,8 @@ impl App {
                 .is_none_or(|p| p.id != profile.id)
         {
             self.switch_error("The submitted changes were saved. Newer edits are still open; save them or keep editing.");
+        } else if self.camera_live.owns_profile(profile.id) {
+            self.switch_error("The profile is saved, but camera preview changes remain. Discard and switch to restore them, or Keep editing to apply saved settings.");
         } else if !self.editor.snapshot.profiles.iter().any(|p| p.id == target) {
             self.switch_error("Your changes were saved, but the destination profile was removed. Keep editing this profile.");
         } else {

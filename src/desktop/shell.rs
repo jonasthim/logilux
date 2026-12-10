@@ -37,6 +37,7 @@ impl App {
             audio_volume: 0,
             playback_ui: Default::default(),
             preview,
+            camera_live: Default::default(),
             headphone_mode: Default::default(),
             microphone_selection: String::new(),
             presets_voice: true,
@@ -723,7 +724,10 @@ impl App {
                                     &profile,
                                 )
                                 .max(1);
-                                let text = if self.editor.dirty {
+                                let text = if self.camera_live.restoring() { "Restoring camera…".into() }
+                                else if self.camera_live.busy() { "Previewing camera change…".into() }
+                                else if self.camera_live.has_history() && self.camera_live.error.is_none() { "Unsaved camera preview".into() }
+                                else if self.editor.dirty {
                                     format!(
                                         "{changes} unsaved change{}",
                                         if changes == 1 { "" } else { "s" }
@@ -745,7 +749,7 @@ impl App {
                                     [if width < 700. { 150. } else { 220. }, 32.],
                                     egui::Label::new(RichText::new(text).size(12.)).truncate(),
                                 );
-                                if self.editor.dirty
+                                if (self.editor.dirty || self.camera_live.has_history())
                                     && ui
                                         .add_enabled(
                                             self.pending == 0,
@@ -771,7 +775,7 @@ impl App {
                                 } else {
                                     if widgets::action(
                                         ui,
-                                        self.editor.dirty && self.pending == 0,
+                                        self.editor.dirty && self.pending == 0 && !self.camera_live.busy(),
                                         "1  Save profile",
                                     )
                                     .clicked()
@@ -838,6 +842,7 @@ impl App {
                                         }) && adapter
                                             && !self.editor.dirty
                                             && self.pending == 0
+                                            && !self.camera_live.busy()
                                             && device.as_ref().is_some_and(|d| {
                                                 profile.devices.contains_key(&d.id)
                                             });
@@ -940,11 +945,14 @@ impl App {
                 if ui.add(widgets::primary("Keep editing")).clicked() {
                     self.close_requested = false;
                 }
-                if ui.button("Discard and close").clicked() {
-                    self.editor.dirty = false;
-                    self.macro_dirty = false;
-                    self.close_requested = false;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                if ui
+                    .add_enabled(
+                        self.pending == 0 || self.camera_live.busy(),
+                        egui::Button::new("Discard and close"),
+                    )
+                    .clicked()
+                {
+                    self.begin_camera_restore(camera_live::AfterRestore::Close);
                 }
             });
         });
@@ -1462,6 +1470,7 @@ mod tests {
     }
     fn camera_reply(id: &str) -> Response {
         Response::CameraControls {
+            connection: "fixture-connection-1".into(),
             device_id: id.into(),
             controls: vec![crate::camera::CameraControl {
                 id: 0x00980900,
@@ -2046,6 +2055,7 @@ mod tests {
         a.receive();
         a.readings.observe(
             &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
                 device_id: camera.id.clone(),
                 controls: vec![],
             },

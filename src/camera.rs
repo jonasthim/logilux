@@ -1,4 +1,6 @@
 pub mod capture;
+pub mod control;
+pub mod control_helper;
 pub mod decode;
 pub mod frame;
 pub mod helper;
@@ -29,7 +31,23 @@ pub struct CameraControl {
     pub default: i32,
     pub current: Option<i32>,
     pub flags: u32,
+    #[serde(deserialize_with = "control_menu")]
     pub menu: BTreeMap<i32, String>,
+}
+// Internally tagged control replies buffer their content before decoding. Read
+// JSON object keys as strings explicitly so numeric menus work in that path too.
+fn control_menu<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<i32, String>, D::Error> {
+    let input = BTreeMap::<String, String>::deserialize(deserializer)?;
+    let mut menu = BTreeMap::new();
+    for (key, label) in input {
+        let id = key.parse::<i32>().map_err(serde::de::Error::custom)?;
+        if menu.insert(id, label).is_some() {
+            return Err(serde::de::Error::custom("duplicate camera menu value"));
+        }
+    }
+    Ok(menu)
 }
 impl CameraControl {
     pub fn writable(&self) -> bool {
@@ -139,13 +157,16 @@ fn current(file: &File, id: u32) -> Result<i32> {
 }
 pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
     let file = open(path, false)?;
+    controls_on_file(&file)
+}
+fn controls_on_file(file: &File) -> Result<Vec<CameraControl>> {
     let mut result = Vec::new();
     let mut previous = 0;
     for _ in 0..512 {
         // SAFETY: zero is a valid initial representation for this integer/byte-array ABI.
         let mut q: QueryControl = unsafe { std::mem::zeroed() };
         q.id = previous | 0x80000000;
-        if let Err(e) = ioctl(&file, QUERY_CONTROL, &mut q) {
+        if let Err(e) = ioctl(file, QUERY_CONTROL, &mut q) {
             if e.raw_os_error() == Some(libc::EINVAL) {
                 return Ok(result);
             }
@@ -172,7 +193,7 @@ pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
                     name: [0; 32],
                     reserved: 0,
                 };
-                match ioctl(&file, QUERY_MENU, &mut m) {
+                match ioctl(file, QUERY_MENU, &mut m) {
                     Ok(()) => {
                         let label = if q.kind == 9 {
                             i64::from_ne_bytes(m.name[..8].try_into().expect("eight bytes"))
@@ -195,7 +216,7 @@ pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
             maximum: q.maximum,
             step: q.step,
             default: q.default,
-            current: current(&file, q.id).ok(),
+            current: current(file, q.id).ok(),
             flags: q.flags,
             menu,
         });
@@ -299,7 +320,7 @@ fn opened_node_is_current(file: &File, path: &Path) -> Result<bool> {
         == (current.dev(), current.ino(), current.rdev()))
 }
 /// Return the validated open file description, never reopen a resolved path.
-fn open_capture(device: &Device) -> Result<File> {
+fn open_capture_node(device: &Device) -> Result<(PathBuf, File)> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let (path, file) = select_capture_in(device, Path::new("/sys"), Path::new("/dev"), |path| {
         let file = OpenOptions::new()
@@ -347,7 +368,64 @@ fn open_capture(device: &Device) -> Result<File> {
             "Camera node identity changed while opening".into(),
         ));
     }
-    Ok(file)
+    Ok((path, file))
+}
+fn open_capture(device: &Device) -> Result<File> {
+    open_capture_node(device).map(|(_, file)| file)
+}
+fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    if !opened_node_is_current(file, path)? {
+        return Err(Error::Unavailable("Camera node was replaced".into()));
+    }
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::Unavailable("Camera node name is missing".into()))?;
+    let interface = sysfs.join("class/video4linux").join(name).join("device");
+    let usb = crate::devices::video::usb_parent(&interface)
+        .ok_or_else(|| Error::Unavailable("Camera USB connection is missing".into()))?;
+    let before = fs::metadata(&usb)?;
+    let bus = fs::read_to_string(usb.join("busnum"))?
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| Error::Unavailable("Camera USB bus is invalid".into()))?;
+    let number = fs::read_to_string(usb.join("devnum"))?
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| Error::Unavailable("Camera USB enumeration is invalid".into()))?;
+    let after = fs::metadata(&usb)?;
+    let stamp = |m: &fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
+    if stamp(&before) != stamp(&after)
+        || crate::devices::video::usb_parent(&interface).as_ref() != Some(&usb)
+        || !opened_node_is_current(file, path)?
+    {
+        return Err(Error::Unavailable(
+            "Camera connection changed while checking identity".into(),
+        ));
+    }
+    let node = file.metadata()?;
+    Ok(format!(
+        "{}:{}:{}:{bus}:{number}:{}:{}:{}:{}",
+        node.dev(),
+        node.ino(),
+        node.rdev(),
+        after.dev(),
+        after.ino(),
+        after.ctime(),
+        after.ctime_nsec()
+    ))
+}
+/// Run only in an owned deadline-bounded child; never on the service thread.
+pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
+    let (path, file) = open_capture_node(device)?;
+    let connection = connection_in(&file, &path, Path::new("/sys"))?;
+    let controls = controls_on_file(&file)?;
+    if connection_in(&file, &path, Path::new("/sys"))? != connection {
+        return Err(Error::Unavailable(
+            "Camera connection changed while reading controls".into(),
+        ));
+    }
+    Ok((connection, controls))
 }
 pub fn set_control(path: &Path, id: u32, value: i32) -> Result<()> {
     let live = controls(path)?;
@@ -408,6 +486,28 @@ pub fn apply(device: &Device, desired: &BTreeMap<u32, i32>) -> Result<ApplyRepor
 #[cfg(test)]
 mod node_identity_tests {
     use super::*;
+    #[test]
+    fn connection_proof_changes_when_same_port_usb_device_is_reenumerated() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "SAME-SERIAL", &["video4"]);
+        let usb = t.path().join("devices/usb5/5-2");
+        fs::write(usb.join("busnum"), "5").unwrap();
+        fs::write(usb.join("devnum"), "10").unwrap();
+        let dev = t.path().join("dev");
+        fs::create_dir(&dev).unwrap();
+        let path = dev.join("video4");
+        fs::write(&path, "fixture").unwrap();
+        let file = File::open(&path).unwrap();
+        let id = crate::devices::discover(t.path()).remove(0).id;
+        let first = connection_in(&file, &path, t.path()).unwrap();
+        fs::write(usb.join("devnum"), "11").unwrap();
+        let second = connection_in(&file, &path, t.path()).unwrap();
+        assert_eq!(crate::devices::discover(t.path()).remove(0).id, id);
+        assert_ne!(
+            first, second,
+            "stable catalogue identity must not authorize an old connection's write"
+        );
+    }
     #[test]
     fn replacing_a_node_with_the_same_device_number_does_not_replace_the_open_file() {
         let t = tempfile::tempdir().unwrap();

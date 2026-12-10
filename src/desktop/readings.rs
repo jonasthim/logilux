@@ -86,6 +86,8 @@ pub(super) struct Readings {
     pub hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
     pub headsets: BTreeMap<String, crate::devices::centurion::HeadsetState>,
     pub cameras: BTreeMap<String, Vec<crate::camera::CameraControl>>,
+    // Last observed generation is retained through read failures, not treated as proof.
+    pub camera_connections: BTreeMap<String, String>,
 }
 
 impl Readings {
@@ -217,7 +219,18 @@ impl Readings {
             Response::CameraControls {
                 device_id,
                 controls,
+                connection,
             } => {
+                if self
+                    .camera_connections
+                    .get(device_id)
+                    .is_some_and(|old| old != connection)
+                {
+                    self.next_epoch = self.next_epoch.wrapping_add(1);
+                    self.epochs.insert(device_id.clone(), self.next_epoch);
+                }
+                self.camera_connections
+                    .insert(device_id.clone(), connection.clone());
                 self.cameras.insert(device_id.clone(), controls.clone());
                 self.times.insert(device_id.clone(), at);
                 self.issues.remove(device_id);
@@ -275,6 +288,12 @@ impl Readings {
                 }
             }
             Response::Snapshot(snapshot) => {
+                self.camera_connections.retain(|id, _| {
+                    snapshot
+                        .devices
+                        .iter()
+                        .any(|d| d.id == *id && d.kind == "CAMERA")
+                });
                 let mut connections: BTreeMap<_, _> = snapshot
                     .devices
                     .iter()
@@ -594,6 +613,7 @@ mod tests {
         readings.observe(&snapshot(vec![d.clone()]), at(1));
         readings.observe(
             &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
                 device_id: d.id.clone(),
                 controls: vec![],
             },
@@ -629,6 +649,7 @@ mod tests {
         for d in [&a, &b] {
             readings.observe(
                 &Response::CameraControls {
+                    connection: "fixture-connection-1".into(),
                     device_id: d.id.clone(),
                     controls: vec![],
                 },

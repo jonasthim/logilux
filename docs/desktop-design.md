@@ -195,7 +195,8 @@ buffers within the original frame deadline, with a 32-consecutive-buffer limit.
 Discarded payloads are not displayed or counted as valid frames. Hard metadata,
 mapping, decode and I/O errors still retire capture. See [recovery acceptance](research/2026-12-10-camera-frame-recovery-acceptance.md).
 The layout and existing synthetic screenshots are unchanged. Image settings
-currently require Save/Apply; live camera adjustment remains unfinished.
+require Save/Apply in published 0.12.1. Development 0.13.0 adds the reversible
+live adjustments described below.
 
 ![Synthetic moving preview at wide size](images/v0.10.0/camera-preview-wide.png)
 
@@ -307,3 +308,38 @@ private X11/Wayland, including all nine preview flows on each. Frame recovery ad
 no layout changes; existing synthetic preview screenshots still describe the
 interface. [Published acceptance](research/2026-12-10-0.12.1-release-acceptance.md)
 distinguishes these checks from physical camera/compositor acceptance.
+
+Development 0.13.0 previews camera slider, toggle and menu edits immediately,
+coalescing gestures for 75 ms and sending one checked command at a time. Untouched
+rows show current hardware values; a newer edited value stays visible while an
+older readback updates hardware metadata. Automatic/manual flags refresh after
+successful writes. Use current values changes only the profile draft; Use defaults
+previews writable defaults with manual values before automatic modes.
+
+The dock distinguishes previewing from saving. Save commits only matching history
+after its exact acknowledgement. Discard, Discard and switch, and Discard and close
+restore camera values in reverse order before clearing edits or leaving. A visible
+restoration dialog offers Keep editing, refresh/retry, and an explicit choice to
+leave camera changes when restoration fails. It keeps Stop preview available.
+Restoration checks the last previewed value, preserves detected external changes,
+and never sends an old connection's queued writes to a reconnected device. A crash
+or power loss cannot guarantee restoration; the camera may retain its last value.
+Automatic-mode changes preserve fresh manual baselines, including values never
+edited directly. Save clears only its submitted display overrides; newer gestures
+stay visible. Preview history belongs to its source profile: copy, delete and
+switch cannot silently abandon it. An uncertain mode write with an unknown
+dependent baseline reports incomplete restoration and requires an explicit leave
+choice. Reads and writes use a bounded owned helper, and writes bind to the
+connection observed by the read. This interaction uses IPC13 in development
+0.13.0; published 0.12.1 is unchanged.
+[Design](superpowers/specs/2026-12-10-camera-live-controls-design.md).
+
+![Generated camera image after a live slider edit](images/v0.13.0/camera-live-preview.png)
+
+![Generated camera image restored by Discard](images/v0.13.0/camera-live-restored.png)
+
+These screenshots use generated frames, fabricated devices and private profiles.
+The frame color follows the fixture camera's verified brightness; no user image or
+physical camera state is included.
+
+![Live camera controls with Stop accessible at minimum size](images/v0.13.0/camera-live-compact.png)

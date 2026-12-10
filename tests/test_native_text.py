@@ -1,9 +1,19 @@
 import unittest
-from native_text import find_text
+from pathlib import Path
+from native_text import find_text, find_sparse_text
 
 def row(text,line='1'):
     return {'text':text,'block_num':'1','par_num':'1','line_num':line}
 class TextTargets(unittest.TestCase):
+    def test_visible_camera_menu_target_survives_full_page_ocr_segmentation(self):
+        image=Path(__file__).parent/'fixtures/ui-camera-mode-menu.png'
+        found=find_sparse_text(image,'Manual Mode')
+        self.assertIsNotNone(found,'Visible popup item was missed by full-page OCR')
+        self.assertEqual(''.join(r['text'] for r in found),'ManualMode')
+        left=min(int(r['left']) for r in found)
+        top=min(int(r['top']) for r in found)
+        self.assertTrue(990<=left<=1020 and 490<=top<=520,(left,top))
+
     def test_explicit_case_insensitive_off_still_requires_exact_word(self):
         rows=[row('off')]
         self.assertEqual(find_text(rows,'Off',ignore_case=True),rows)

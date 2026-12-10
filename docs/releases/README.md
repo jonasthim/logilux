@@ -153,3 +153,26 @@ host or shipped. Offline/chroot package activation must defer before loading a
 module. Rust CI separately creates and removes a temporary hosted-runner user
 to verify an enabled systemd user unit owns the replacement service after a
 real 0.8.3 upgrade. Do not run that hosted-only check on a personal machine.
+
+Live camera-control development adds a second internal app mode,
+`camera-control-helper`, with no third packaged executable. Its worker pins the
+matching app and retains ownership through cleanup. Package lifetime acceptance
+must exercise this mode after the GUI client exits as well as the existing
+preview/audio helpers, using a fabricated missing-camera ID so no device opens.
+The preview/Discard desktop flow and its published-asset checks are release gates;
+a working backend alone is not a complete camera-preview release.
+
+`tests/appimage_lifetime.py` checks the pinned `camera-control-helper` after the
+original AppImage client exits. It submits a fabricated missing-camera identity
+for both a read and a write, requiring exact-command rejections. Neither operation
+opens a camera. They share the retained executable and cleanup owner.
+Native camera-control acceptance uses `tests/camera_live_acceptance.py --backend
+x11` and `--backend wayland` against generated frames. When Rust tests also build a
+headless variant, build and copy the complete app/helper pair to a separate private
+QA directory first; keep `LOGILUX_UI_BINARY` pointed at that stable copy.
+
+For 0.13.0, downloaded-binary acceptance runs all 12 live-control and nine preview
+flows on each backend, plus saved-revision Apply and character-voice flows. Record
+all consumed command counts, zero physical writes, removed private state and no
+active preview. Hosted source/packaging checks and actual published downloads are
+separate gates; a successful earlier candidate does not validate the final SHA.

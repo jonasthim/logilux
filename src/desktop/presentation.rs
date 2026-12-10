@@ -489,6 +489,7 @@ mod tests {
         }];
         r.observe(
             &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
                 device_id: "camera".into(),
                 controls,
             },
@@ -497,6 +498,7 @@ mod tests {
         assert!(r.verified("camera", Feature::Image));
         r.observe(
             &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
                 device_id: "camera".into(),
                 controls: vec![],
             },

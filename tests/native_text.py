@@ -22,3 +22,16 @@ def find_text(rows, text, *, ignore_case=False):
             if not needle.startswith(combined):
                 break
     return None
+
+
+def find_sparse_text(image, text, *, ignore_case=False):
+    """Find exact popup text when full-page segmentation merges overlapping rows."""
+    import csv
+    import io
+    import subprocess
+    tsv=subprocess.check_output(
+        ['tesseract',str(image),'stdout','--psm','11','-c',
+         'tessedit_create_tsv=1','-c','tessedit_create_txt=0'],
+        stderr=subprocess.DEVNULL,text=True,timeout=10)
+    rows=[row for row in csv.DictReader(io.StringIO(tsv),delimiter='\t') if row['text'].strip()]
+    return find_text(rows,text,ignore_case=ignore_case)
