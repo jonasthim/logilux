@@ -29,7 +29,8 @@ elif args.case in ('rejected','uncertain'):
   {'action':'assert_text','contains':['Camera change could not be confirmed','Retry camera read','Stop preview']},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
   {'action':'camera_live_fixture','mode':'normal'},
-  {'action':'click_text','text':'Retry camera read'},
+  {'action':'click_text','text':'Retry camera read','accent':True},
+  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls'],'counts':{'CameraControls':1}},
   {'action':'assert_text','contains':['Brightness','Stop preview']},
   discard,original,*stop]
 elif args.case=='save':
@@ -93,7 +94,8 @@ elif args.case=='missed-reconnect':
   {'action':'camera_reconnect'},{'action':'release'},original,
   {'action':'assert_camera_writes','count':0},
   {'action':'assert_text','contains':['connection changed','Retry camera read']},
-  {'action':'click_text','text':'Retry camera read'},drag,hardware,discard,original,*stop]
+  {'action':'click_text','text':'Retry camera read','accent':True},
+  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls'],'counts':{'CameraControls':1}},drag,hardware,discard,original,*stop]
 elif args.case=='close':
  commands += [drag,hardware,{'action':'chrome','button':'close'},
   {'action':'assert_text','contains':['Unsaved changes','Discard and close']},
