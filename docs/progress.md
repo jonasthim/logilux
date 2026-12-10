@@ -1476,3 +1476,13 @@ passes49 character/26 retry and221-command/80-image full matrix. README/design
 images are refreshed under v0.8.1; published0.8.0 notes/images stay unchanged.
 Authored0.8.1 notes describe connection continuity, startup rejection and current
 IPC7/schema5. One fresh review, final CI and published package acceptance follow.
+
+
+### 0.13.1 package-CI documentation filter
+
+Actual rebuilt-image runtime checks pass on Ubuntu 22.04 and 24.04 in run
+48566759228. Fedora's source-file assertion exposes its minimal image's
+`tsflags=nodocs` installation setting. Clear that container setting when installing
+the product, retaining all source/license assertions and the normal package
+payload. Corrected final CI/download gates remain open; see the
+[acceptance record](research/2026-12-10-appimage-extraction-acceptance.md).

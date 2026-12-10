@@ -49,7 +49,8 @@ for image in ubuntu:22.04 ubuntu:24.04; do
 LOGILUX_UBUNTU_QA
 done
 "$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" fedora:latest bash -exs <<'LOGILUX_FEDORA_QA'
-  dnf install -y /packages/*.rpm
+  # The minimal Fedora image excludes %doc by default; exercise our full payload.
+  dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
   logilux-audio --version
   logilux device-access status

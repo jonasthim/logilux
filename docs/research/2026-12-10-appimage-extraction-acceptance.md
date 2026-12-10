@@ -171,3 +171,26 @@ The new runtime tests and fixture tree now trigger the package workflow on PRs.
 Stale contributor fetch-path wording is corrected. Fresh 0.13.1 product/package
 CI, published assets and normal FUSE acceptance remain distinct open gates. The
 single review and its correction pass do not reopen delivered camera/audio code.
+
+
+## Actual rebuilt-package CI
+
+The first 0.13.1 package run (48566759228, source c7b0aa4) builds the actual
+AppImage and verifies its recorded runtime prefix. Both Ubuntu baselines pass
+three controlled writer overlaps, cold/warm parallel launches, two owned helper
+roots and all 11 launcher/error fixtures. Fedora then fails the installed-source
+assertion. The RPM payload already contains the files: the minimal Fedora image
+sets `tsflags=nodocs`, excluding `%doc` during installation. Package QA now clears
+that container-only flag for the product install, matching the existing Ubuntu
+container documentation inclusion. This preserves the source/notice assertions;
+it does not waive them or change the runtime. Final corrected package CI remains
+required before merge/publication.
+
+The same Fedora image digest as the failed hosted run
+(`a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c`)
+confirms `tsflags=nodocs`. In a fresh private container, the corrected command
+installs the actual downloaded c7b0aa4 RPM, retains the runtime source/notices and
+exact pinned libfuse archive, passes `rpm -V logilux` and removes the package
+cleanly. The container is removed afterward; no host packages or policy change.
+ShellCheck and relevant local documentation links pass. This isolates an
+acceptance-environment filter, not missing files in the RPM.
