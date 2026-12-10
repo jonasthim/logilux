@@ -102,7 +102,7 @@ private roots. It retains existing daemon/helper/admin lifetimes and stages the
 pinned source, patch, build recipe and original dependency notices. Runtime
 provenance checks reject changed code/inputs and official-binary identities on
 the custom record. [Candidate evidence and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md)
-are separate from published 0.13.0; rebuilt-package CI, review and delivery remain
+are separate from published 0.13.0; final rebuilt-package CI and delivery remain
 open. The pending camera-footer correction also keeps Save disabled during a
 held control drag and fixes Apply moving as live replies settle. IPC stays 13
 and saved schemas are unchanged.

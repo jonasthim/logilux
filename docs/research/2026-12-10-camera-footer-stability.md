@@ -48,8 +48,32 @@ writing zero into the fake control. Captures now observe the private pointer's
 button state and preserve it while held. The original failed attempt is retained
 and excluded; the corrected run passes without a further Rust behavior change.
 
-Broader camera regression flows, one UI-scope review and delivery remain pending. Publication of 0.13.1 is held until this correction is verified;
+All 13 camera cases pass on each backend: 26 flows / 428 commands, including
+Save, navigation, disconnect, uncertain/rejected writes, automatic-mode baseline
+restoration, late replies, missed reconnects, close and minimum-size controls.
+Every command is consumed, with no fixture errors, physical writes, retained
+private state or active preview. One fresh UI-scope review reports no Critical,
+Important or actionable Minor findings. Final hosted CI/package and publication/
+download gates remain required before delivery. Publication of 0.13.1 is held until this correction is verified;
 its unpublished notes include both this UI change and the separately reviewed
 AppImage extraction correction. Published 0.13.0 assets, tag and notes remain
 unchanged. No host camera, audio routing, service, policy or package is changed
 by this automated QA.
+
+
+## Review scope and retained checks
+
+The review covers the UI branch from merged runtime source 7727c96 to 88b6a0b.
+Runtime/DSP and the earlier camera implementation are already separate reviewed
+work; this correction does not reopen those reviews. Physical models, other
+compositors/drivers and vendor equivalence remain limited to the evidence stated
+above. Final hosted/package/download gates are not waived by the review.
+
+The reviewer inspected logs rather than rerunning shared-target builds while
+native acceptance was active. Its standalone build-log path was container-local;
+the host mapping is `target/webcam-preview-release-build/camera-footer-build.log`,
+which records successful final compilation. The implementer separately confirms
+formatting with installed Rust 1.98.1. The original published-image probe input
+still matches frozen SHA256
+`0b425b8e88a020edf05cd642ad079a24130efc9a103d32edd1d4323d1b3162f6`.
+The failed old-image and first Wayland fixture attempts remain excluded.

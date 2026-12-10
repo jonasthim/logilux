@@ -61,6 +61,6 @@ evidence are recorded in [release acceptance](research/2026-12-09-0.9.0-release-
 
 Development 0.13.1 also corrects the camera footer flashing/movement during
 held slider drags. Two failing Rust regressions become green; the held-drag native case passes
-24 commands on each backend. Broader camera acceptance, UI review and delivery
-remain pending. The [focused report](research/2026-12-10-camera-footer-stability.md)
+24 commands on each backend. All 26 camera flows / 428 commands and the one
+UI-scope review pass. Final hosted CI/package and delivery remain pending. The [focused report](research/2026-12-10-camera-footer-stability.md)
 separates the user-confirmed StreamCam result from this UI correction.

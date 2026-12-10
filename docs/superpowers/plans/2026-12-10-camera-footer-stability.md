@@ -35,5 +35,12 @@
 - [x] Add failing rendering/interaction regression for stable Apply bounds and Save eligibility during a stationary held camera drag; demonstrate failure before product edits.
 - [x] Implement the minimal scoped save gate and dimensionally stable footer controls; run the regression green. Save clicks after release must still produce exactly one confirmed revision; Ctrl+S while dragging must produce none.
 - [x] Add/run a native held-drag case with generated video on X11 and Wayland, including queued/settled captures, release/save, subsequent edit and Discard. Check unchanged Apply guards and minimum-size layout.
-- [ ] Run affected Rust/desktop tests, formatting/Clippy and relevant existing camera Save/Discard/error cases; update user-facing docs and synthetic screenshots. Record the separate 0.13.0 StreamCam user confirmation accurately.
+- [x] Run affected Rust/desktop tests, formatting/Clippy and relevant existing camera Save/Discard/error cases; update user-facing docs and synthetic screenshots. Record the separate 0.13.0 StreamCam user confirmation accurately.
 - [ ] Obtain one fresh UI-scope review, correct actionable findings with regressions, inspect final CI/package gates, merge and clean branches. Publish final 0.13.1 through Actions and verify actual downloads/runtime/core desktop behavior; document remaining full-1.0 boundaries.
+
+
+One fresh UI-scope review of 7727c96..88b6a0b finds no Critical/Important or
+actionable Minor findings. Root verification resolves its container-local
+build-log path, repeats the read-only formatting check and authenticates the
+old-image probe input. Other declined scope stays explicit in the acceptance
+record. No second UI/runtime review. Final hosted and delivery gates remain.

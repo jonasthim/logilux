@@ -123,5 +123,7 @@ it provides the source needed to rebuild and relink that static library.
 The original libfuse/squashfuse source archive URLs and hashes, library-only build
 configuration and mount patch are retained in the source/build recipe.
 
-This integration remains unreleased. Published assets are unchanged; full package
-lifecycle, runtime acceptance and final review remain delivery gates.
+This integration remains unreleased. Its separately reviewed runtime passes
+package lifecycle and runtime acceptance checks. Final hosted checks for the
+paired UI correction and publication/download verification remain delivery gates;
+published assets are unchanged.

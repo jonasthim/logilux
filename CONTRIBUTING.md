@@ -433,8 +433,8 @@ actual launch/lifetime harness or normal-FUSE acceptance. Never substitute the
 unreleased custom runtime into an earlier release's frozen acceptance artifacts.
 
 
-Development 0.13.1 changes runtime packaging while retaining the 0.13.0 Rust
-camera/audio behavior, IPC13 and saved schemas. The daemon supervisor and privileged
+Development 0.13.1 changes runtime packaging and stabilizes the live-camera
+footer while retaining camera/audio protocols, IPC13 and saved schemas. The daemon supervisor and privileged
 setup wrapper remain required with the per-launch runtime. Build/test a complete
 matching app/helper pair; never mix the frozen 0.13.0 binaries with a 0.13.1 fixture.
 

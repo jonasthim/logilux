@@ -8,7 +8,9 @@ and pass afterward; 175 desktop tests pass. Native old-image regression also
 fails at the intended geometry assertion with clean private cleanup. Full 692 /
 headless 517 checks, strict Clippy and formatting pass. The held-drag native case
 passes 24 commands on each backend after correcting a Wayland screenshot pointer
-mutation in the fixture. Broader camera cases, UI review and delivery remain pending.
+mutation in the fixture. All 26 camera flows / 428 commands now pass, and the
+one fresh UI-scope review finds no Critical/Important or actionable Minor issues.
+Final hosted CI/package and publication/download gates remain pending.
 
 Runtime PR26 separately passes its final Rust/package runs and merges as
 7727c9696389e3aa2e641189eeac4787adaeacde; feature branches are removed. Publication

@@ -360,3 +360,10 @@ defect. [Reproduction and verification](research/2026-12-10-camera-footer-stabil
 These 0.13.1 development captures use generated frames and private synthetic
 settings. Apply has the same position in both states; Save changes availability
 once the drag and live writes finish. No user camera image is included.
+
+
+![Synthetic camera footer at the minimum window size](images/v0.13.1/camera-footer-940.png)
+
+Wide and minimum-width rendered checks keep Apply inside the viewport with fixed
+bounds across live pending/idle states. All 26 native camera flows pass across
+private X11/Wayland, including minimum-size controls.
