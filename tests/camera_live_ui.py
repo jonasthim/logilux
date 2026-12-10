@@ -2,7 +2,7 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close']
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
@@ -40,6 +40,21 @@ elif args.case=='save':
   {'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[50,0]},
   {'action':'assert_camera_hardware','id':9963776,'minimum':110,'maximum':140},
   discard,hardware,{'action':'assert_camera_pixels','path':'camera-live-saved-baseline.png'},*stop]
+elif args.case=='footer':
+ commands += [{'action':'hold','ops':['SetCameraControl']},dict(drag,keep_down=True),
+  {'action':'capture','path':'camera-footer-queued.png'},
+  {'action':'release'},hardware,{'action':'wait','seconds':.3},
+  {'action':'capture','path':'camera-footer-held.png'},
+  {'action':'assert_same_crop','paths':['camera-footer-queued.png','camera-footer-held.png'],'region':[780,735,160,40]},
+  {'action':'key','keys':['Control_L','s']},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
+  {'action':'pointer_release'},
+  {'action':'capture','path':'camera-footer-released.png'},
+  {'action':'click_text','text':'Save profile','region':[300,700,980,100]},
+  {'action':'assert_camera_value','id':'9963776','minimum':150},
+  {'action':'assert_ops','sequence':['SetCameraControl','SaveProfile'],'counts':{'SaveProfile':1,'ApplyDevice':0}},
+  {'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[50,0]},
+  discard,hardware,*stop]
 elif args.case=='navigation':
  commands += [drag,hardware,{'action':'route','query':'gear'},
   {'action':'assert_preview','counts':{'active':0,'stopped':1}},

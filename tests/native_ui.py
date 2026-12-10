@@ -233,10 +233,12 @@ try:
    raise AssertionError('Clipboard reply timed out')
   finally:receiver.destroy();xc.flush()
  def capture(name):
-  # Weston renders its software pointer into the output; keep it off text before OCR.
-  if backend=='wayland':
+  # Hide Weston's software pointer for OCR only when no drag/button is held.
+  # Moving a held pointer would edit the very control this capture observes.
+  held=bool(xc.screen().root.query_pointer().mask & (X.Button1Mask|X.Button2Mask|X.Button3Mask|X.Button4Mask|X.Button5Mask))
+  if backend=='wayland' and not held:
    xtst.XTestFakeMotionEvent(display,0,2,2,0);x11.XFlush(display);time.sleep(.1)
-  subprocess.run(['import','-display',session.display,'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
+  subprocess.run(['import','-display',session.display,'-window',str(w.id),str(qa/name)],check=True);print(json.dumps({'capture':str(qa/name),'pointer_held':held,'requests':requests[-8:],'request_count':len(requests),'errors':errors}),flush=True)
  def find_app_window(parent):
   for window in parent.query_tree().children:
    try:
@@ -328,6 +330,18 @@ try:
    assert count>1000,('Camera image does not reflect verified control',value,count,color)
    continue
   if action=='camera_live_fixture':camera_live_mode=command['mode'];continue
+  if action=='assert_same_crop':
+   region=list(map(int,command['region']));assert len(region)==4 and min(region)>=0 and min(region[2:])>0
+   x,y,width,height=region;paths=command['paths'];assert len(paths)==2
+   cropped=[]
+   for index,name in enumerate(paths):
+    path=qa/f'constant-region-{index}.png'
+    subprocess.run([shutil.which('magick') or 'convert',str(qa/name),'-crop',f'{width}x{height}+{x}+{y}','+repage',str(path)],check=True)
+    cropped.append(path)
+   compare=[shutil.which('magick'),'compare'] if shutil.which('magick') else [shutil.which('compare')]
+   result=subprocess.run([*compare,'-metric','AE',*map(str,cropped),'null:'],capture_output=True,text=True)
+   assert result.returncode==0,('UI region changed',region,paths,result.stderr)
+   continue
   if action=='assert_preview_pixels':
    for name in command['paths']:
     result=subprocess.check_output([shutil.which('magick') or 'convert',str(qa/name),'-depth','8','-format','%c','histogram:info:-'],text=True)
@@ -456,6 +470,9 @@ try:
     dx,dy=command['drag_by'];time.sleep(command.get('hold_before_drag',.1))
     for step in range(1,13):
      motion(x+round(dx*step/12),y+round(dy*step/12));x11.XFlush(display);time.sleep(.025)
+   if action!='drag_from_text' or not command.get('keep_down',False):
+    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+  elif action=='pointer_release':
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])

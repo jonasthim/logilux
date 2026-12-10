@@ -342,3 +342,21 @@ The frame color follows the fixture camera's verified brightness; no user image 
 physical camera state is included.
 
 ![Live camera controls with Stop accessible at minimum size](images/v0.13.0/camera-live-compact.png)
+
+
+Development 0.13.1 stabilizes the live-camera footer. Save keeps a constant
+button size and stays disabled while an Image control is being dragged or its
+live writes are queued/in flight; releasing and confirming the write enables
+Save once. Ctrl+S uses the same condition. Apply stays at a fixed position,
+and its saved-revision/dirty-draft guards remain. The user confirms immediate
+StreamCam edits and Discard restoration in 0.13.0, while reporting this footer
+defect. [Reproduction and verification](research/2026-12-10-camera-footer-stability.md).
+
+
+![Synthetic camera footer while a slider remains held](images/v0.13.1/camera-footer-held.png)
+
+![Synthetic camera footer after release enables Save](images/v0.13.1/camera-footer-released.png)
+
+These 0.13.1 development captures use generated frames and private synthetic
+settings. Apply has the same position in both states; Save changes availability
+once the drag and live writes finish. No user camera image is included.

@@ -480,7 +480,7 @@ mod tests {
         a.editor.dirty = true;
         a.request_playback_eq();
         assert!(requests.try_recv().is_err());
-        a.save();
+        a.save(&eframe::egui::Context::default());
         let save = requests.recv().unwrap();
         let mut saved = a.editor.draft.clone().unwrap();
         saved.revision = 3;

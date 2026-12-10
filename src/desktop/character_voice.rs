@@ -106,7 +106,7 @@ mod tests {
             .character = CharacterVoice::Giant;
         a.editor.dirty = true;
         assert!(requests.try_recv().is_err());
-        a.save();
+        a.save(&eframe::egui::Context::default());
         let request = requests.try_recv().unwrap();
         let Request::SaveProfile {
             profile: submitted, ..
