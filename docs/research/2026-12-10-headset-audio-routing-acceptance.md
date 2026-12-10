@@ -207,3 +207,27 @@ out-of-root rejection and the nonempty test gate; it does not turn the failed
 hosted run into audio acceptance. Six Python driver tests pass. No Rust source
 or accepted app/helper bytes change; hosted package verification is repeated on
 the corrected head.
+
+### Private microphone fixture teardown
+
+The package run on ed7d594 passed all 34 baseline cases. On PipeWire 1.6.2 it
+passed 30 cases before the last four voice cases lost the Pulse connection.
+The session receipt recorded exit code -11 for pipewire-pulse while PipeWire,
+WirePlumber and the session bus remained running.
+[Package run](https://github.com/jonasthim/logilux/actions/runs/48641922765).
+
+The legacy microphone test retained a module ID after Logilux had confirmed its
+removal. The fixture now gives up that ID after recovery. For the two exports
+it still owns, the test waits for each node to disappear and checks that Pulse
+can report the default input before the next test. All 34 cases still share
+one private session on each stack. This corrects the duplicate cleanup request.
+The cause of the earlier service exit remains unconfirmed.
+
+The first local baseline run with the cleanup change passed legacy recovery
+and kept all four services alive. It failed the Giant preset's tone-dominance
+assertion. The previous measurement used the last half-second of the first
+second after the recorder opened, regardless of when the test tone arrived.
+The revised check records two seconds, finds the first sample above the
+existing audibility threshold, allows half a second for settling, then tests
+the next half-second. It still requires a complete recording, finite bounded
+samples, the expected tone magnitude and the same 4:1 shifted/original ratio.

@@ -1597,3 +1597,14 @@ The private harness now records server exit status even if reading the final
 default devices fails. Isolated checks exercised a passing child, a child
 exiting with status 17, and a timed-out child. Five Python checks passed,
 including simulated loss of the default-device query.
+
+## Private microphone acceptance fixes
+
+The hosted receipt identified pipewire-pulse as the service that exited. In the
+legacy microphone test, the fixture retained module IDs after successful app
+cleanup. It now releases ownership and checks the remaining exports disappear
+one at a time. The corrected cleanup passed locally on both stacks. A separate
+baseline Giant voice failure led to measuring the same half-second interval
+relative to the captured tone's onset. The frequency and amplitude requirements
+remain intact. Release and physical headset verification remain open.
+[Audio test evidence](research/2026-12-10-headset-audio-routing-acceptance.md).

@@ -97,3 +97,9 @@ status is promoted by the synthetic routing results.
 the newer-stack voice tests. The earlier 34-case passes document individual
 successful runs. Repeatable newer-stack acceptance is still open.
 [Hosted package check](https://github.com/jonasthim/logilux/actions/runs/48614633188).
+
+The legacy microphone teardown test now checks the private Pulse service after
+both retained exports are removed. The Giant voice test measures from audible
+input onset. Both changes concern synthetic verification. Physical microphone
+acceptance remains open.
+[Audio test evidence](research/2026-12-10-headset-audio-routing-acceptance.md).
