@@ -11,6 +11,8 @@ name: Release packages
       - 'scripts/*packages*'
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
+      - 'tests/private_audio.py'
+      - 'tests/test_private_audio.py'
       - 'tests/compiled_audio.py'
       - 'tests/test_compiled_audio.py'
       - 'tests/containers/audio-*'

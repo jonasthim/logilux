@@ -498,3 +498,5 @@ teardown. Inspect `server_exit_codes` for each owned service (null means still
 running), `timed_out` for the test deadline, and `defaults_error` if the final
 default-device query failed. In that case `defaults_unchanged` is null. An
 exited server, a timeout or an unreadable default fails the check.
+Pull requests changing the private server harness or its unit tests trigger the
+release package check so reviewers can inspect the resulting audio receipts.
