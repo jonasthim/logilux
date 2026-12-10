@@ -38,3 +38,14 @@ than inferred from local results.
 No UI layout changed. Existing partial/unsupported-field coverage, physical
 readback, serial operation deadlines and the rest of1.0 remain separate gates.
 Published0.10.0 notes, assets and tag are unchanged.
+
+
+Final package run48456036376 exposed a separate camera ownership-fixture signal
+race; the stronger signal-isolation test and missing-guard negative control are
+recorded in [their acceptance note](2026-12-10-camera-owner-signal-acceptance.md).
+Application code remains identical to reviewed40640f3; final-head checks must
+include the corrected fixture before integration.
+
+The subsequent native late-cancel failure and strengthened Off-before-navigation
+check are recorded [separately](2026-12-10-late-preview-fixture-acceptance.md).
+Both are QA corrections; the reviewed application implementation is unchanged.

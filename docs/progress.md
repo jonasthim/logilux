@@ -1,3 +1,23 @@
+## Native late-cancel fixture strengthened
+
+PR Rust run48456036219 recorded a second explicit preview session in the old
+late-cancel flow while its matching push run passed. The flow placed whole-window
+OCR inside the real five-second startup deadline. It now captures pending pixels,
+reuses the observed button promptly, proves Off before navigation can mask Stop,
+and checks the saved Starting/Stop image afterward. Exact one-Start, zero-open,
+lease-expiry and complete-command assertions remain. See
+[the retained failure and correction](research/2026-12-10-late-preview-fixture-acceptance.md).
+
+## Package CI ownership-fixture signal correction
+
+Package run48456036376 failed because the before-helper-guard fixture died from
+SIGHUP rather than the required SIGKILL. A controlled HUP/CONT injection reproduced
+its independent death path; the C fixture now ignores HUP and the Rust proof
+exercises survival before killing the owner, retaining exact SIGKILL/reaping.
+It passes with the production guard and fails in an isolated source copy without
+that guard. Product lifecycle code is unchanged; final checks remain gates.
+See [signal-isolation evidence](research/2026-12-10-camera-owner-signal-acceptance.md).
+
 ## Saved-revision hardware Apply in development
 
 The next existing reliability iteration binds ApplyDevice to the intended saved

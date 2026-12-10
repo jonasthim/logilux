@@ -87,11 +87,18 @@ navigation-only and close-only late replies, no-profile, unread/empty-controls
 and visibility. `--cases core recovery` selects cases during development.
 Results, logs and synthetic images stay under `target/webcam-preview-ui-*`.
 Use `--out-root target/packaged-preview` to keep packaged-binary evidence separate.
+The camera owner-death fixture explicitly survives an unrelated HUP/CONT before
+testing the production pre-exec guard; exact SIGKILL and reaping remain required.
+See [the signal control and negative guard test](docs/research/2026-12-10-camera-owner-signal-acceptance.md).
+
 Each case/backend owns its command file and records the full consumed command
 count. Native sessions set a private0700 TMPDIR, including for AppImage fallback
 extraction; inherited shared extraction caches must not overlap independent QA.
 The unread-controls case waits for the bounded failed automatic retries before
 expecting a manual header Retry, keeping those two paths distinct.
+The late-cancel case captures its Starting state, reuses the observed header
+button promptly, and proves Off before navigation; OCR of the saved image happens
+after cancellation so it cannot consume the real startup deadline.
 Core compares actual rendered generated-color regions and changing pixels at
 1280×800 and 940×640. Exact session/open/cleanup/Stop counts and zero unrelated
 writes are asserted. Compact-controls explicitly saves a synthetic Zoom edit,

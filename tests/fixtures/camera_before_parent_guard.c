@@ -15,6 +15,10 @@ int main(int argc, char **argv) {
         read_bytes += (size_t)count;
     }
     if (memcmp(hello, "LPVX", 4) || hello[4] != 1 || hello[6] != 1) return 4;
+    /* A stopped orphaned process group can receive HUP/CONT independently of
+     * the pre-exec parent-death guard. Ignore HUP so only SIGKILL can satisfy
+     * the ownership proof; this fixture never installs its own parent guard. */
+    if (signal(SIGHUP, SIG_IGN) == SIG_ERR) return 9;
     char temporary[1024], path[1024];
     int a = snprintf(temporary, sizeof(temporary), "%s/startup-helper.pid.new", argv[2]);
     int b = snprintf(path, sizeof(path), "%s/startup-helper.pid", argv[2]);

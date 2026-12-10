@@ -92,10 +92,15 @@ elif args.case=='late':
  commands += [
   {'action':'hold','ops':['StartCameraPreview']},
   {'action':'click_text','text':'Start preview'},
-  {'action':'assert_text','contains':['Starting','Stop preview']},
-  {'action':'click_text','text':'Stop preview'},
+  # Capture the pending UI, then reuse the observed header button immediately.
+  # Whole-window OCR here can outlive the real five-second startup deadline.
+  {'action':'capture','path':'preview-late-starting.png'},
+  {'action':'click_last_text_target'},
+  # Prove Stop reached Off before navigation could independently cancel it.
+  {'action':'assert_text','contains':['Start preview'],'region':[650,138,124,44]},
   {'action':'route','query':'gear'},
   {'action':'release'},
+  {'action':'assert_capture_text','path':'preview-late-starting.png','contains':['Starting','Stop preview']},
   {'action':'wait','seconds':3.5},
   {'action':'assert_preview','counts':{'leases':1,'opens':0,'expired':1,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'SaveProfile':0,'ApplyDevice':0}},
