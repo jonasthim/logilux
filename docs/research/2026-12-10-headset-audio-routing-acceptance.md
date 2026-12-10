@@ -49,7 +49,7 @@ missed one explicit test target layout initializer; that compile failure was
 corrected before the successful native run and is not counted as acceptance.
 Logs remain in `.superpowers/sdd/2026-12-10-headset-audio-routing`.
 
-## Remaining integration and delivery
+## Layout-stage validation
 
 Full validation passes 698 all-feature and 523 headless Rust tests, with 37
 explicit external/harness entry points ignored in each. Strict Clippy/fmt pass.
@@ -59,13 +59,84 @@ virtual-source PCM, stable microphone Restart, rejected replacements, service
 ownership, crash cleanup, blocked-control Stop and legacy recovery. The owned
 server receipt again reports zero hardware devices and unchanged defaults.
 
-Automatic headset
-output association, service-side owner validation, misleading hardware-Apply
-microphone wording, the fresh audio-scope review and 0.14.0 package/publication
-acceptance remain unfinished. The onboard-EQ readback mismatch remains separate;
+The following sections record the completed association/feedback correction and
+integrated source validation. Fresh audio-scope review and 0.14.0 hosted package/
+publication acceptance remain unfinished. The onboard-EQ mismatch stays separate;
 its verification is not weakened. No physical headset/camera, host audio route,
 package, policy, service or VM is modified by this automated QA.
 
 The source increment uses IPC14 because the transient output identity changes.
 Profile/database schemas are unchanged, with no development compatibility
 migration. Published 0.13.1 remains IPC13 and does not include this correction.
+
+## Output association integration
+
+The service associates outputs using reported ALSA card metadata and fresh
+canonical USB ancestry shared with the selected HID interface. It checks
+consistent card aliases, the catalogue USB ID and unique physical matches; names
+and descriptions cannot select an owner. Snapshot inventory includes the owner
+and any unsupported-layout diagnostic. One usable output is automatic; multiple
+usable outputs offer only that device's alternatives. Missing association or an
+unsupported profile stays explicit. System defaults are unchanged.
+
+The service also validates the connected device and output before creating a
+route. The already validated output identity travels into the worker: another
+name lookup cannot silently replace it. A native regression first demonstrates
+that lost serial identity; another first demonstrates a disconnected device
+starting a route. Both pass after correction. Fake-sysfs tests cover same-model
+units, misleading names, conflicting/missing metadata, card reuse/disconnect,
+root boundaries, bounded attributes and ambiguous owners. Three desktop
+regressions for unique selection, foreign targets and multiple choices fail
+first and then pass. Additional UI/inventory regressions cover a compatible
+output beside an unsupported one and retaining the latter's useful error.
+
+Embedded service tests use the parameterized platform constructor, fake USB/card
+paths and owned null outputs whose reported properties are measured in the
+private server. No product CLI or environment flag selects a fake platform. The
+fault/crash cases retain actual owned processes through a guarded test child;
+the outer suite skips that entry while its parent explicitly invokes it. Early
+prevalidation now preserves the stopped status without creating failed-start
+recovery ownership; separate postallocation failure/cleanup retry still passes.
+
+Hardware Apply now reports the hardware operations it attempts. The blanket
+message claiming software microphone effects were not connected is removed.
+The Microphone page retains explicit Start/Restart/Stop, spatial audio remains
+unimplemented, and failed onboard-EQ readback remains an error. This small text
+removal is checked by inspection and existing report/UI coverage, without a test
+that merely repeats a string.
+
+Current source checks pass 708 all-feature and 529 headless tests (41 explicitly
+ignored external/harness entries in each), strict Clippy/fmt and the GUI build.
+The first association build passes six native flows / 244 commands on private
+X11/Wayland and all 32 functional private audio cases plus one guarded outer
+entry. The extended compatible/unsupported native flows and identical-binary
+checks on the current audio stack are still in progress. These intermediate
+results are not relabelled as final delivery or physical headset acceptance.
+
+## Integrated source acceptance
+
+The final compatible-output correction passes both of its semantic RED/GREEN
+regressions. Source totals are 708 all-feature and 529 headless tests, with 41
+external/harness entries explicitly ignored in each. Strict Clippy/fmt and GUI
+build pass. Six current native flows / 252 commands pass across private X11 and
+Weston/Pixman Wayland, consuming every command with no fixture errors, physical
+writes, retained state or active preview. The earlier 244-command acceptance is
+retained as an intermediate run, not counted again. Synthetic wide/minimum/error
+images are under `docs/images/v0.14.0`.
+
+All 32 functional native/app audio cases pass on both PipeWire 0.3.48 /
+WirePlumber 0.4.8 / Pulse 15.99 and PipeWire 1.6.2 / WirePlumber 0.5.13 / Pulse 17.
+The app, helper and six test executable hashes are identical between stacks;
+the current runtime does not recompile clients. The outer guarded service entry
+is skipped by the driver while its fault/crash parent invokes it normally.
+Receipts confirm zero hardware devices, unchanged defaults and owned-server
+cleanup. Metadata, logs and matching-input receipts remain in this plan's private
+workspace. No physical headset channel-map, speech or acoustic acceptance follows
+from these generated signals.
+
+The current runtime image uses pinned Ubuntu 26 base digest
+`c098726dd9b9733f3e885f8de0ef375206a311b0a317eadc40d347b1115fb944`.
+Container package sysctl triggers are denied by read-only namespaces; no host
+policy changes. The release workflow repeats both baselines against one compiled
+client set and retains both failure logs; actionlint passes. Review and final
+hosted/package/publication acceptance remain required before release.

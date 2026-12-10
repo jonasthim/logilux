@@ -127,7 +127,7 @@ availability in the daemon's private AppImage extraction after the client exits.
 Those checks supplement actual audio-route tests; a version response does not
 establish routing compatibility.
 
-Package CI also builds the guarded Ubuntu22.04 audio image, compiles its six
+Package CI also builds the guarded Ubuntu 22.04 audio image, compiles its six
 integration targets before timing checks, and executes generated-signal capture,
 playback, source and application/service cases without network or device mounts.
 This includes live microphone buffering at forced1024/2048/4096-frame quanta.
@@ -214,3 +214,10 @@ Camera acceptance includes the stationary held-drag footer case on X11/Wayland,
 with exact Apply-region stability and no intermediate Ctrl+S save. Record the
 user-confirmed StreamCam 0.13.0 live edit/Discard separately from automated and
 other-device physical acceptance.
+
+The native audio gate compiles its test/app pair once on Ubuntu 22 and executes
+the same binaries on both the baseline and a pinned Ubuntu 26 runtime image.
+Each private server must report zero hardware devices, unchanged defaults and
+all 32 functional cases passing; the guarded child entry belongs to its parent.
+Both `compiled-inputs.json` records must identify the same bytes. Failure
+artifacts retain logs from both stacks. See [audio acceptance](../research/2026-12-10-headset-audio-routing-acceptance.md).

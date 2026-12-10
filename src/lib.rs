@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod audio_device;
 pub mod audio_layout;
 pub mod camera;
 pub mod capture;

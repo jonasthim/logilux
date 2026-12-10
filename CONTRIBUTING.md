@@ -189,7 +189,7 @@ python3 tests/private_audio.py --out target/private-playback-service -- cargo te
 
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
-integration targets in the guarded Ubuntu22.04 container, after compilation and
+integration targets in the guarded Ubuntu 22.04 container, after compilation and
 without device mounts/network, so these opt-in cases remain enforced.
 
 The helper creates a private runtime, session bus and PipeWire/Pulse/WirePlumber
@@ -202,7 +202,7 @@ Three pure configuration-guard tests run in CI with
 profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
 unset so older pulse servers do not append a second runtime subdirectory.
 
-For Ubuntu22.04, use the
+For Ubuntu 22.04, use the
 [isolated audio image](tests/containers/audio-ubuntu22.Containerfile). Legacy Lua
 setup requires `LOGILUX_QA_ISOLATED_CONTAINER=1`, a container marker and no mounted
 audio/camera devices. Run containers with network disabled and no device mounts.
@@ -463,3 +463,19 @@ LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/camera_live_acceptan
 Use separate output roots and a matching Cargo/IPC fixture. No physical camera
 is needed. The native held-drag case complements the rendered minimum-width
 geometry and saved-revision/connection tests; it does not replace them.
+
+### Current audio runtime against the same compiled clients
+
+Release CI first builds the six opt-in audio targets once in Ubuntu 22, recording
+Cargo's `--message-format=json` artifacts. Inside `tests/private_audio.py`,
+`tests/compiled_audio.py --artifacts FILE --build-root BUILD_ROOT --receipt FILE`
+runs only those known test executables and records their hashes plus the matching
+app/helper. The guarded service child entry is invoked by its parent, not counted
+as an independent functional case.
+
+The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
+then runs the identical clients read-only with hardware monitors disabled. Both
+stacks must pass 32 functional cases with unchanged defaults and zero hardware
+devices; compare `compiled-inputs.json` before claiming the same-input result.
+The [release workflow](.github/workflows/release.yml) records the exact mounts
+and commands. Never substitute host audio or install QA packages on the host.

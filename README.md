@@ -4,9 +4,9 @@ An open-source Logitech device manager for Linux, written in Rust.
 
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
-![Logilux Headphones](docs/images/v0.9.0/headphones-wide.png)
+![Logilux Headphones](docs/images/v0.14.0/headphones-wide.png)
 
-Headphones in 0.9.0, using synthetic fixture data. See Downloads below.
+Headphones in development 0.14.0, using synthetic fixture data. See Downloads below.
 
 ## Available now
 
@@ -63,7 +63,7 @@ remain open.
 
 Logilux 0.9.0 uses the paired native Rust helper for playback, raw microphone
 capture and the processed virtual input. All seventeen private application audio
-cases pass on current PipeWire and actual Ubuntu22.04's older stack, including
+cases pass on current PipeWire and actual Ubuntu 22.04's older stack, including
 idle processing, stable-source Restart, bounded Stop and scoped legacy recovery.
 Package CI installs and removes the app/helper pair and device policy on four
 distributions. Published files match their digests, frozen source and authored
@@ -108,10 +108,11 @@ held control drag and fixes Apply moving as live replies settle. IPC stays 13
 and saved schemas are unchanged.
 
 Development 0.14.0 / IPC14 retains auxiliary mono/stereo microphone and stereo
-playback channel maps through native formats and route proofs. Unknown layouts
-fail before startup; physical headset attribution and automatic output association
-are still in progress. Published 0.13.1 stays IPC13 and does not include this
-repair. [Development evidence and limits](docs/research/2026-12-10-headset-audio-routing-acceptance.md).
+playback layouts through native formats and route proofs. Headphones automatically
+uses its one compatible output; multiple compatible outputs offer only that
+device's alternatives. Unsupported profiles show their channel-layout reason.
+Published 0.13.1 stays IPC13 and does not include this repair. Physical headset
+acceptance and 0.14.0 delivery remain pending. [Development evidence and limits](docs/research/2026-12-10-headset-audio-routing-acceptance.md).
 
 ## Build and run
 
@@ -203,12 +204,17 @@ On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup,
 
 On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on a
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
-clarity**. Save the profile, choose an output, then press **Start EQ**. Select
+clarity**. In development 0.14.0, the headset's compatible output is automatic;
+choose only when that device has multiple compatible outputs. Save the profile,
+then press **Start EQ**. Select
 **Logilux Headphones** as the output in the application you want to process.
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. The running profile/revision stays visible, and **Stop EQ**
 remains in the header across navigation and pending startup. Stop before choosing
-a different running owner or output. System defaults are not changed.
+a different running owner or output. System defaults are not changed. Outputs
+are associated through ALSA card metadata and the physical USB path, not their
+names. An unavailable or unsupported profile stays explicit; use a stereo output
+profile when the current channel layout is unsupported.
 
 **Onboard EQ** remains a separate mode for supported hardware. Read badges describe
 hardware reads; **Last hardware attempt** is historical feedback, not proof that

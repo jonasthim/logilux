@@ -45,17 +45,17 @@
 
 **Interfaces:** Transient audio inventory exposes verified owner device IDs from ALSA card/USB ancestry. The GUI selects a unique matching output and offers only same-owner alternatives. Start re-resolves current device/endpoint identities before helper launch; it does not change system defaults.
 
-- [ ] Add failing ownership tests for two same-model units, conflicting/missing metadata, card reuse/reconnect, misleading descriptions and multiple outputs. Expected: current unrestricted picker/service cannot enforce the requested association.
-- [ ] Implement bounded identity resolution with a parameterized sysfs root; connect inventory and service validation. Expected: exact physical matches pass, missing/conflicting matches fail without a fallback.
-- [ ] Update automatic/ambiguous/unavailable output UI and preserve existing active-session Stop. Add native X11/Wayland fixture flows and minimum-size screenshots. Expected: unique output needs no manual picker and unrelated outputs are unavailable.
-- [ ] Replace the misleading hardware-Apply software microphone message while retaining explicit spatial-audio limits and onboard-EQ failures. Add report regression before the change. Expected: hardware results remain truthful and software Start remains discoverable.
-- [ ] Run affected service/UI tests, full suites, private audio and native desktop checks; commit code and documentation together.
+- [x] Add failing ownership tests for two same-model units, conflicting/missing metadata, card reuse/reconnect, misleading descriptions and multiple outputs. Expected: current unrestricted picker/service cannot enforce the requested association.
+- [x] Implement bounded identity resolution with a parameterized sysfs root; connect inventory and service validation. Expected: exact physical matches pass, missing/conflicting matches fail without a fallback.
+- [x] Update automatic/ambiguous/unavailable output UI and preserve existing active-session Stop. Add native X11/Wayland fixture flows and minimum-size screenshots. Expected: unique output needs no manual picker and unrelated outputs are unavailable.
+- [x] Replace the misleading hardware-Apply software microphone message while retaining explicit spatial-audio limits and onboard-EQ failures. Add report regression before the change. Expected: hardware results remain truthful and software Start remains discoverable.
+- [x] Run affected service/UI tests, full suites, private audio and native desktop checks; commit code and documentation together.
 
 ## Task 3: Integration and delivery
 
 **Files:** Cargo/protocol/fixtures version where required, authored `docs/releases/v0.14.0.md`, README/parity/design/progress and focused acceptance.
 
-- [ ] Verify combined saved-revision, Start/Restart/Stop, disconnect/recovery and owner-switch behavior on the supported private server baselines. Expected: measured PCM, bounded resources and unchanged unrelated defaults/routes.
+- [x] Verify combined saved-revision, Start/Restart/Stop, disconnect/recovery and owner-switch behavior on the supported private server baselines. Expected: measured PCM, bounded resources and unchanged unrelated defaults/routes.
 - [ ] Obtain one fresh whole-audio-branch review. Correct Critical/Important findings in one RED/GREEN pass; retain any declined scope/remaining physical limitations. Do not re-review merged runtime/footer code.
 - [ ] Inspect final hosted CI/package gates, merge and remove the feature branch remotely/locally after switching away.
 - [ ] Publish through Actions, verify actual downloaded assets/source/notes and run the relevant actual AppImage audio UI checks. Record AUR recipe versus registry outcome separately. Do not claim physical headset acceptance or 1.0 readiness from synthetic results.

@@ -68,6 +68,16 @@ separates the user-confirmed StreamCam result from this UI correction.
 Development 0.14.0 / IPC14 adds exact AUX0/AUX0-AUX1 capture and AUX0-AUX1
 playback mapping. Six semantic regressions and nine private native helper cases
 cover parsing, route proofs, measured PCM and cleanup. Full698/headless523,
-strict Clippy/fmt and all29 private audio lifecycle cases pass. Physical
-attribution, automatic output association and delivery remain in progress.
+strict Clippy/fmt and all29 private audio lifecycle cases pass for the initial
+layout correction. The integrated increment now passes 708 full/529 headless
+(41 ignored), six native flows/252 commands and 32 functional audio cases on
+both PipeWire 0.3.48 and 1.6.2 using identical clients. Automatic compatible-output
+association and service-side owner/identity checks are implemented. Physical
+acceptance, final review and delivery remain pending.
 [Audio routing acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+Development 0.14.0 hardware Apply reports attempted hardware operations without
+the blanket software-microphone/spatial unavailability message. Software effects
+retain explicit Microphone Start/Restart/Stop. Spatial audio is still unfinished
+and onboard-EQ readback mismatch remains explicit. No physical or vendor-parity
+status is promoted by the synthetic routing results.

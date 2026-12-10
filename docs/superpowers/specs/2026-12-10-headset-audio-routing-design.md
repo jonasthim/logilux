@@ -41,7 +41,9 @@ Names and descriptions cannot distinguish two identical units reliably.
    https://docs.pipewire.org/group__spa__keys.html . Conflicting keys, invalid card
    numbers, missing identities and non-USB transports cannot manufacture a match.
    Use a parameterized sysfs root for fake-card/USB tests. Keep reads bounded.
-3. If one current sink belongs to the headset, select it automatically. If more
+3. If one compatible current sink belongs to the headset, select it automatically.
+   Unsupported layouts retain their diagnostic and do not force a picker when a
+   usable stereo output exists. If more
    than one belongs to it, offer only those outputs. Missing/ambiguous ownership
    is explicit and cannot silently fall back to another device. Revalidate at
    service Start, not only in the dropdown. Preserve active-session Stop and

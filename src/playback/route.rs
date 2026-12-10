@@ -49,6 +49,7 @@ impl OwnedRoute {
         root: &Path,
         helper: &Path,
         selected: &str,
+        pinned: Option<OutputTarget>,
         gains: [f32; 10],
         deadline: Instant,
         cancel: &AtomicBool,
@@ -63,10 +64,19 @@ impl OwnedRoute {
         let mut server = Pactl;
         server::recover(&directory, &mut server, setup_end)?;
         budget(setup_end, cancel)?;
-        let target = OutputTarget::from_pactl(
-            &server.call(&["--format=json", "list", "sinks"], setup_end, cancel)?,
-            selected,
-        )?;
+        let inventory = server.call(&["--format=json", "list", "sinks"], setup_end, cancel)?;
+        let target = match pinned {
+            Some(target) => {
+                if target.name != selected {
+                    return Err(Error::Unavailable(
+                        "Selected output identity disagrees".into(),
+                    ));
+                }
+                target.require_current(&inventory)?;
+                target
+            }
+            None => OutputTarget::from_pactl(&inventory, selected)?,
+        };
         let (export, input) = directory.create()?;
         let node_name = format!("{}_playback", export.plan.sink);
         let mut route = Self {
@@ -283,7 +293,7 @@ mod tests {
             .parent()
             .unwrap()
             .join("logilux-audio");
-        OwnedRoute::start(root, &helper, selected, gains, deadline, cancel)
+        OwnedRoute::start(root, &helper, selected, None, gains, deadline, cancel)
     }
     #[test]
     fn legacy_export_metadata_retains_ownership_without_optional_device_string() {

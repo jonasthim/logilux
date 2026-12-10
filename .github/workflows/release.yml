@@ -11,6 +11,8 @@ name: Release packages
       - 'scripts/*packages*'
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
+      - 'tests/compiled_audio.py'
+      - 'tests/containers/audio-*'
       - 'tests/*appimage*'
       - 'tests/fixtures/appimage-runtime/**'
       - 'tests/device_access*'
@@ -129,11 +131,25 @@ jobs:
             -v "$PWD/target/private-audio-ci:/qa" -w /source logilux-audio-qa bash -c '
               set -e
               audio_tests=(--test native_capture_helper --test native_playback_helper --test native_source_helper --test playback_route --test playback_service --test voice_route)
-              cargo test --locked --offline --no-default-features "${audio_tests[@]}" --no-run
+              cargo test --locked --offline --no-default-features "${audio_tests[@]}" --no-run --message-format=json > /qa/compiled.jsonl
               set +e
-              python3 tests/private_audio.py --out /qa/results -- cargo test --locked --offline --no-default-features "${audio_tests[@]}" -- --ignored --test-threads=1 --nocapture
+              python3 tests/private_audio.py --out /qa/results -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /qa/results/compiled-inputs.json
               audio_status=$?
               cat /qa/results/tests.log
+              exit "$audio_status"
+            '
+      - name: Verify the identical compiled audio pair on the current stack
+        run: |
+          docker build -t logilux-audio-current-qa - < tests/containers/audio-ubuntu26.Containerfile
+          mkdir -p target/private-audio-current-ci
+          docker run --rm --network=none \
+            -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
+            -v "$PWD:/source:ro" -v "$PWD/target/private-audio-ci:/qa:ro" \
+            -v "$PWD/target/private-audio-current-ci:/results" -w /source logilux-audio-current-qa bash -c '
+              set +e
+              python3 tests/private_audio.py --out /results/tests -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/tests/compiled-inputs.json
+              audio_status=$?
+              cat /results/tests/tests.log
               exit "$audio_status"
             '
       - name: Package Debian, RPM, portable archive and AUR recipe
@@ -206,6 +222,7 @@ jobs:
           path: |
             dist/release/
             target/private-audio-ci/results/
+            target/private-audio-current-ci/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

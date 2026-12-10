@@ -1,9 +1,6 @@
 {"action": "route", "query": "pro x 2 software equalizer"}
-{"action": "assert_text", "contains": ["Headphones", "Playback EQ", "Onboard EQ", "Choose output"]}
-{"action": "click", "x": 740, "y": 756}
+{"action": "assert_text", "contains": ["Headphones", "Playback EQ", "Onboard EQ", "Headset output (fixture)"]}
 {"action": "assert_ops", "sequence": [], "counts": {"StartPlaybackEq": 0}}
-{"action": "click_text", "text": "Choose output"}
-{"action": "click_text", "text": "Headset output (fixture)"}
 {"action": "click", "x": 420, "y": 216}
 {"action": "key", "keys": ["Control_L", "s"]}
 {"action": "assert_playback_eq", "gains": [4, 3, 2, 1, 0, 0, 0, 0, 0, 0]}

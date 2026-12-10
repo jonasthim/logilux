@@ -371,5 +371,20 @@ private X11/Wayland, including minimum-size controls.
 Development 0.14.0's audio transport accepts bounded auxiliary layouts without
 changing the Headphones/Microphone controls or effects. The selected physical
 layout stays pinned through native formats and route verification; unsupported
-layouts provide an early device-profile diagnostic. Automatic output association
-is still under development. [Evidence](research/2026-12-10-headset-audio-routing-acceptance.md).
+layouts provide an early device-profile diagnostic. A unique compatible output
+belonging to the selected headset is read-only and automatic. A picker appears
+only for multiple compatible outputs belonging to it; unknown association and
+unsupported layouts do not fall back to another device. Service Start repeats
+ownership validation and retains the exact target identity into the worker.
+Global Stop and the original running owner remain intact across navigation. [Evidence](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+![Synthetic Headphones with an automatic associated output](images/v0.14.0/headphones-wide.png)
+
+![Synthetic Headphones at minimum size](images/v0.14.0/headphones-small.png)
+
+![Synthetic unsupported output diagnostic](images/v0.14.0/headphones-unsupported.png)
+
+These development 0.14.0 captures use fabricated devices/settings and private
+IPC. The six native flows / 252 commands pass on X11 and Weston Wayland, including
+unique/multiple/missing/unsupported output selection and saved-revision EQ/Stop.
+No user image, hardware state or physical audio is used.

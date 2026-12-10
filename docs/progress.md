@@ -395,12 +395,12 @@ passed; preview delivery Task4 is archived with physical and fallback-concurrenc
 
 ## Corrected preview candidate built and exercised
 
-The review-corrected d95a993 candidate builds on Ubuntu22.04 with a statically
+The review-corrected d95a993 candidate builds on Ubuntu 22.04 with a statically
 linked JPEG codec and the existing glibc2.35/2.34 app/helper baseline. All28
 optimized DSP and10 optimized headless character cases pass. The portable archive
 matches466 tracked source files and both frozen executables. Its actual AppImage
 passes all nine preview flows on both private native backends with18 completed
-results and zero physical writes. The full Ubuntu22.04/24.04, Fedora and Arch
+results and zero physical writes. The full Ubuntu 22.04/24.04, Fedora and Arch
 install/removal/setup matrix exits0, including both Ubuntu AppImage lifetimes
 and the container-only administrator path. PR16 is a draft while final CI and
 delivery gates remain open. See the [corrected candidate record](research/2026-12-10-camera-preview-corrected-delivery.md).
@@ -468,7 +468,7 @@ matrices pass on X11 and Wayland; staged-source packaging and installer contract
 Physical capture and final delivery remain open; this is not full vendor parity
 or 1.0 readiness. See [desktop acceptance](research/2026-12-10-camera-preview-ui-acceptance.md).
 
-The Ubuntu22.04-compatible local candidate also passes all twelve packaged
+The Ubuntu 22.04-compatible local candidate also passes all twelve packaged
 AppImage preview flows and a new retained-descriptor Stop-before-Hello lifetime
 check. All 28 optimized DSP cases pass; app/audio-helper ELF requirements remain
 glibc2.35/2.34. Authored 0.10.0 release notes are prepared. The four-distribution
@@ -626,10 +626,10 @@ CI, merge, immutable publication and downloaded-byte acceptance are next.
 
 ## 0.9 local delivery checks passed; final review and CI next
 
-Built the actual app/helper release pair on Ubuntu22.04 with all features and
-its PipeWire0.3.48 libraries. All28 optimized DSP cases pass; ELF inspection
+Built the actual app/helper release pair on Ubuntu 22.04 with all features and
+its PipeWire 0.3.48 libraries. All28 optimized DSP cases pass; ELF inspection
 confirms the glibc2.35 baseline. Actual deb/rpm/AUR install/UI/removal checks
-pass on Ubuntu22.04/24.04, Fedora45 and Arch, with portable daemon/helper
+pass on Ubuntu 22.04/24.04, Fedora45 and Arch, with portable daemon/helper
 lifetime, policy cancellation/repair and isolated administrator setup accepted.
 The release binary passes graph85/modes10 on private X11 and Wayland at both
 sizes, with no fixture errors, physical writes or retained private state.
@@ -689,7 +689,7 @@ modern blocked-control worker Stop near905ms; pending cleanup remains recoverabl
 Full487/headless363, Clippy/fmt, packaging4/installer3 pass. Modern playback6 /
 service3 / microphone6 pass with actual frame-progress checks.
 
-Ubuntu22.04 now passes all six playback cases and combined microphone PCM.
+Ubuntu 22.04 now passes all six playback cases and combined microphone PCM.
 Stronger service checks expose a separate legacy virtual-export failure: old
 module-pipe-source ignores source properties, does not drain while unconsumed,
 and lacks the cleanup metadata. Its runtime failures and exact source evidence
@@ -702,7 +702,7 @@ The paired Rust helper now supports pinned native capture with incoming-link
 proofs, shared-source access, finite raw mono output, normalized stereo mixing
 and64KiB bounded nonblocking backpressure. Eight route/PCM and three chunk
 regressions pass. Actual mono/stereo/monitor, same-name replacement and blocked
-parent-pipe cases pass on modern and Ubuntu22.04 stacks. A combined modern run
+parent-pipe cases pass on modern and Ubuntu 22.04 stacks. A combined modern run
 passes all12 capture/playback helper and application playback cases. Full483 /
 headless359 and strict Clippy/fmt pass. No physical capture or host changes.
 
@@ -720,7 +720,7 @@ matching-version acknowledgement and independently verify the route before
 Running. Missing/wrong helpers roll back. Native/tar/AppDir/AUR and user installer
 payloads include both executables and use the system PipeWire library/plugins.
 Full472/headless348, Clippy/fmt, packaging4/installer3 pass. Modern playback6,
-service3, helper3 and microphone5 pass. Ubuntu22.04 now measures correct processed
+service3, helper3 and microphone5 pass. Ubuntu 22.04 now measures correct processed
 stereo and passes5/6 playback cases; its combined case still fails because the
 unchanged microphone capture rejects pw-cat --raw. This failure stays open.
 Installed artifacts, capture replacement and final review remain delivery gates.
@@ -729,7 +729,7 @@ See [integration acceptance](research/2026-12-09-native-playback-integration-acc
 ## Native Rust playback helper verified on two stacks
 
 The development helper now transfers bounded raw stereo through its own verified
-PipeWire links on both modern and Ubuntu22.04 servers. Independent graph checks,
+PipeWire links on both modern and Ubuntu 22.04 servers. Independent graph checks,
 channel measurements, unrelated-client churn, same-name target replacement,
 complete/truncated EOF and missing-target failure pass. Native bindings compile
 against actual0.3.48 headers; all469/full and345/headless tests pass. A copied-file-
@@ -756,7 +756,7 @@ fix. See the [component acceptance](research/2026-12-09-playback-route-proof.md)
 The older-stack failure now has source-grounded alternatives and retained native
 probes. pacat reaches the target but identifies the Pulse bridge as native client
 owner, so it cannot preserve the current child-PID proof. A Rust helper using
-low-level PipeWire bindings compiles inside Ubuntu22.04 and passes generated
+low-level PipeWire bindings compiles inside Ubuntu 22.04 and passes generated
 stereo, ownership, explicit-link target-loss and same-name replacement probes.
 The high-level binding prototype failed against its actual older video headers.
 
@@ -771,8 +771,8 @@ the integrated release gate remains open. See the [transport investigation](rese
 
 Integration verifies443 full/319 headless tests, strict Clippy, package contracts
 and Actionlint. Host private playback/service/microphone and native microphone
-restart flows pass. An Ubuntu22.04 image and baseline-linked test binaries now
-exercise PipeWire0.3.48/WirePlumber0.4.8, without hardware mounts or host audio.
+restart flows pass. An Ubuntu 22.04 image and baseline-linked test binaries now
+exercise PipeWire 0.3.48/WirePlumber 0.4.8, without hardware mounts or host audio.
 The helper supports its inspected Lua configuration only in an explicitly
 isolated container, requires loaded guard proofs and rejects unknown layouts.
 
@@ -961,7 +961,7 @@ equivalence claim or product algorithm change follows from decompilation alone.
 
 The real enabled user-manager upgrade passes on hosted CI after removing
 unrelated fixture home/accounting initialization. The distro package matrix
-passes Ubuntu22/24, Fedora and Arch. A separate43-command Wayland clipboard
+passes Ubuntu 22/24, Fedora and Arch. A separate43-command Wayland clipboard
 flow needed the verified Copy report OCR crop and exact original-rendering
 fallback for Import; local actual clipboard assertions now pass. Final-head CI
 and public artifacts are still required.
@@ -976,7 +976,7 @@ full verification and package matrix are being rerun; this is not yet a release.
 The frozen local source passes381 Rust/269 headless tests and strict Clippy/fmt;
 actual AppImage administrator extraction and override/offline checks pass in
 disposable containers. Exact OCR targeting now also passes the prior packaged
-candidate on Ubuntu22/Tesseract4. Actual hosted-manager and fresh distro artifact
+candidate on Ubuntu 22/Tesseract4. Actual hosted-manager and fresh distro artifact
 acceptance are still required before merge/publication.
 All five opt-in microphone route/lifecycle cases passed against a private
 PipeWire/Pulse/WirePlumber server with hardware monitors disabled and no host
@@ -1360,9 +1360,9 @@ schema4 and hardware/DSP compatibility boundaries are unchanged.
 ## 0.6 — automated Linux releases
 
 GitHub Actions now builds and validates Debian, RPM, AppImage and portable
-source/binary archives on Ubuntu22.04, plus a checksum-pinned AUR recipe. Public
+source/binary archives on Ubuntu 22.04, plus a checksum-pinned AUR recipe. Public
 0.6.0 artifacts, authored notes and checksums were verified after publication.
-Clean install/GUI/removal checks pass on Ubuntu22.04/24.04, Fedora and Arch.
+Clean install/GUI/removal checks pass on Ubuntu 22.04/24.04, Fedora and Arch.
 AUR registry publication requires account/key/known-hosts setup; its recipe is
 available independently. See the [release guide](releases/README.md).
 
@@ -1523,3 +1523,22 @@ including measured auxiliary capture/stereo output and replacement cleanup.
 Full698/headless523 tests, strict Clippy/fmt and all29 private audio lifecycle
 cases pass. Automatic headset-output association remains in progress; the
 physical headset channel map is unconfirmed. See [acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+## Automatic headset output and two-stack acceptance
+
+The service maps fresh ALSA card metadata to the same canonical USB parent as the
+selected HID interface, preserving unique identities for same-model devices. A
+unique compatible output is automatic; multiple choices are limited to that
+device, and incompatible profiles retain their reason. Service prevalidation and
+a pinned Start target prevent another name lookup from replacing the selection.
+The old blanket hardware-Apply microphone/spatial message is removed without
+changing hardware readback or software Start/Restart/Stop.
+
+Source checks pass 708 full/529 headless with 41 explicit ignored entry points,
+strict Clippy/fmt and GUI build. Six native flows/252 commands pass on X11/Wayland
+with no fixture errors, physical writes or retained private state. The identical
+Ubuntu 22-built pair/test binaries pass 32 functional audio cases each on private
+PipeWire 0.3.48/WirePlumber 0.4.8 andPipeWire1.6.2/WirePlumber 0.5.13 servers.
+Receipts confirm equal input hashes, zero hardware devices and unchanged defaults.
+The release workflow now keeps this two-stack gate. Final review, hosted package
+checks, delivery and physical headset acceptance remain open.
