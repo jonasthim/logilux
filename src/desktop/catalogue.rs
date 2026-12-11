@@ -1,11 +1,36 @@
 use super::*;
+
+const MODEL_ROW_HEIGHT: f32 = 56.;
+
 impl App {
-    fn catalogue_rows(&mut self, ui: &mut egui::Ui, models: &[presentation::CatalogueModel]) {
-        ui.label(label(format!("{} MODELS", models.len())));
-        egui::ScrollArea::vertical()
+    fn catalogue_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        models: &[presentation::CatalogueModel],
+        filters_changed: bool,
+    ) {
+        let noun = if models.len() == 1 { "MODEL" } else { "MODELS" };
+        ui.label(label(format!("{} {noun}", models.len())));
+        let content_height = models.len() as f32 * (MODEL_ROW_HEIGHT + ui.spacing().item_spacing.y);
+        let mut results = egui::ScrollArea::vertical()
             .id_salt("catalogue_models")
-            .max_height((ui.available_height() - 8.).max(200.))
-            .show(ui, |ui| {
+            .auto_shrink([false, false]);
+        if content_height > ui.available_height() {
+            results = results
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
+        }
+        if filters_changed || models.is_empty() {
+            results = results.vertical_scroll_offset(0.);
+        }
+        results.show(ui, |ui| {
+            if models.is_empty() {
+                ui.label(title("No matching models", 18.));
+                ui.label("Try a model name or USB ID, or clear the type filter.");
+                if ui.button("Clear filters").clicked() {
+                    self.catalogue_query.clear();
+                    self.catalogue_kind = None;
+                }
+            } else {
                 for m in models {
                     let selected = self.catalogue_selected.as_ref() == Some(&m.model_id);
                     let text = format!(
@@ -14,11 +39,12 @@ impl App {
                         m.kind,
                         m.usb_ids.first().map(String::as_str).unwrap_or("No USB ID")
                     );
-                    if widgets::row(ui, text, selected, 56.).clicked() {
+                    if widgets::row(ui, text, selected, MODEL_ROW_HEIGHT).clicked() {
                         self.catalogue_selected = Some(m.model_id.clone());
                     }
                 }
-            });
+            }
+        });
     }
     fn catalogue_detail(&mut self, ui: &mut egui::Ui) {
         let Some(m) = self
@@ -64,11 +90,14 @@ ui.hyperlink_to("Report this device","https://github.com/jonasthim/logilux/issue
             .color(MUTED),
         );
         ui.add_space(12.);
-        ui.add(
-            egui::TextEdit::singleline(&mut self.catalogue_query)
-                .hint_text("Search models, device types, USB IDs…")
-                .desired_width(f32::INFINITY),
-        );
+        let query_changed = ui
+            .add(
+                egui::TextEdit::singleline(&mut self.catalogue_query)
+                    .hint_text("Search models, device types, USB IDs…")
+                    .desired_width(f32::INFINITY),
+            )
+            .changed();
+        let previous_kind = self.catalogue_kind.clone();
         let mut kinds = std::collections::BTreeMap::<String, usize>::new();
         for m in &self.catalogue_models {
             *kinds.entry(m.kind.clone()).or_default() += 1;
@@ -88,78 +117,82 @@ ui.hyperlink_to("Report this device","https://github.com/jonasthim/logilux/issue
                     }
                 });
         }
-        let filtered = presentation::filter_catalogue(
-            &self.catalogue_models,
-            &self.catalogue_query,
-            self.catalogue_kind.as_deref(),
-        )
-        .into_iter()
-        .cloned()
-        .collect::<Vec<_>>();
-        if !filtered
-            .iter()
-            .any(|m| Some(&m.model_id) == self.catalogue_selected.as_ref())
-        {
-            self.catalogue_selected = filtered.first().map(|m| m.model_id.clone());
-        }
-        let width = ui.available_width();
         ui.add_space(10.);
+        let size = ui.available_size();
+        let gap = ui.spacing().item_spacing.x;
+        let sidebar_width = 200.;
+        let detail_width = if wide { 316. } else { 280. };
+        let results_width =
+            size.x - detail_width - gap - if wide { sidebar_width + gap } else { 0. };
         ui.horizontal_top(|ui| {
             if wide {
                 ui.allocate_ui_with_layout(
-                    egui::vec2(200., 500.),
+                    egui::vec2(sidebar_width, size.y),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
-                        ui.set_width(200.);
-                        ui.label(label("DEVICE TYPE"));
-                        if ui
-                            .selectable_label(
-                                self.catalogue_kind.is_none(),
-                                format!("All devices · {}", self.catalogue_models.len()),
-                            )
-                            .clicked()
-                        {
-                            self.catalogue_kind = None;
-                        }
-                        for (k, n) in &kinds {
-                            if ui
-                                .selectable_label(
-                                    self.catalogue_kind.as_ref() == Some(k),
-                                    format!("{k} · {n}"),
-                                )
-                                .clicked()
-                            {
-                                self.catalogue_kind = Some(k.clone());
-                            }
-                        }
+                        ui.set_width(sidebar_width);
+                        egui::ScrollArea::vertical()
+                            .id_salt("catalogue_types")
+                            .show(ui, |ui| {
+                                ui.label(label("DEVICE TYPE"));
+                                if ui
+                                    .selectable_label(
+                                        self.catalogue_kind.is_none(),
+                                        format!("All devices · {}", self.catalogue_models.len()),
+                                    )
+                                    .clicked()
+                                {
+                                    self.catalogue_kind = None;
+                                }
+                                for (k, n) in &kinds {
+                                    if ui
+                                        .selectable_label(
+                                            self.catalogue_kind.as_ref() == Some(k),
+                                            format!("{k} · {n}"),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.catalogue_kind = Some(k.clone());
+                                    }
+                                }
+                            });
                     },
                 );
             }
-            let detail = if wide { 316. } else { 280. };
-            let results = width - detail - if wide { 220. } else { 10. };
+            let filtered = presentation::filter_catalogue(
+                &self.catalogue_models,
+                &self.catalogue_query,
+                self.catalogue_kind.as_deref(),
+            )
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>();
+            if !filtered
+                .iter()
+                .any(|m| Some(&m.model_id) == self.catalogue_selected.as_ref())
+            {
+                self.catalogue_selected = filtered.first().map(|m| m.model_id.clone());
+            }
             ui.allocate_ui_with_layout(
-                egui::vec2(results, 500.),
+                egui::vec2(results_width, size.y),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
-                    ui.set_width(results);
-                    if filtered.is_empty() {
-                        ui.label(title("No matching models", 18.));
-                        ui.label("Try a model name or USB ID, or clear the type filter.");
-                        if ui.button("Clear filters").clicked() {
-                            self.catalogue_query.clear();
-                            self.catalogue_kind = None;
-                        }
-                    } else {
-                        self.catalogue_rows(ui, &filtered);
-                    }
+                    ui.set_width(results_width);
+                    self.catalogue_rows(
+                        ui,
+                        &filtered,
+                        query_changed || previous_kind != self.catalogue_kind,
+                    );
                 },
             );
             ui.allocate_ui_with_layout(
-                egui::vec2(detail, 500.),
+                egui::vec2(detail_width, size.y),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
-                    ui.set_width(detail);
-                    self.catalogue_detail(ui);
+                    ui.set_width(detail_width);
+                    egui::ScrollArea::vertical()
+                        .id_salt(("catalogue_detail", &self.catalogue_selected))
+                        .show(ui, |ui| self.catalogue_detail(ui));
                 },
             );
         });

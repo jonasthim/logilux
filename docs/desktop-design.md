@@ -44,6 +44,15 @@ preferences, recognised models and unbuilt features. The catalogue's 150 definit
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
+Catalogue keeps search and the result count visible while the model list fills
+the available height. Scroll the model list to reach the final entry. Search
+and device-type changes start at the first matching result. The detail pane
+scrolls independently, including at the minimum window size.
+
+![Catalogue results in a tall window](images/catalogue-viewport/catalogue-tall.png)
+
+[Catalogue at 940×640 with the details scrolled](images/catalogue-viewport/catalogue-compact.png).
+
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.

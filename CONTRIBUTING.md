@@ -266,6 +266,17 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
+
+The Catalogue fixtures cover the scrolling area and search on both backends,
+and the tall and minimum-height windows on X11. Run them with the same native
+desktop dependencies as the profile checks, plus Openbox for the X11
+window-resize check. On Ubuntu, install it with `sudo apt-get install openbox`.
+
+```bash
+LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-x11" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-wayland" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
+LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
+```
 The Rust CI workflow runs the same sequence. Recovery/report clipboard acceptance
 also reads the actual selection on that isolated X11 server:
 

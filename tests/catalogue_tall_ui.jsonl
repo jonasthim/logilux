@@ -1,0 +1,11 @@
+{"action":"route","query":"catalogue"}
+{"action":"resize","width":1280,"height":960}
+{"action":"assert_text","contains":["150 models","C920"]}
+{"action":"capture","path":"catalogue-tall.png"}
+{"action":"resize","width":940,"height":640}
+{"action":"assert_text","contains":["All devices","BRIO 4K STREAM","150 models"]}
+{"action":"move","x":790,"y":540}
+{"action":"scroll","count":15}
+{"action":"assert_text","contains":["Report this device","150 models"]}
+{"action":"capture","path":"catalogue-compact.png"}
+{"action":"quit"}
