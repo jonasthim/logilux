@@ -82,3 +82,38 @@ devices. The 5.1 and 7.1 modes still need a user-selectable multichannel
 output because the associated headset exposes stereo. The existing virtual
 playback service cases and the direct stereo EQ service case also passed on
 the host's PipeWire 1.6.12.
+
+## Processing on the existing output
+
+Two LADSPA descriptors feed the same Rust renderer as the monitor route.
+The callback test matched the original stereo PCM byte for byte with
+irregular blocks and aliased input and output buffers. The PipeWire graph
+accounts for the converter's channel sorting, which places side
+channels before rear channels for 7.1.
+[PipeWire converter](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/audioconvert/audioconvert.c)
+
+In private PipeWire 1.6.12 and WirePlumber 0.5.21 sessions, a synthetic
+application sent explicit 5.1 and 7.1 streams to a stereo ALSA file sink
+with the filter attached. The captured stereo levels matched the
+frequency responses of the bundled taps and the LFE filter to within
+0.0005 at each ear for each input channel. The sink kept its ID, serial
+and advertised layout through activation and restoration of its original
+stereo input ports. The server kept its default devices and exposed no
+hardware. The file sink uses an ALSA null PCM.
+[ALSA PCM plugins](https://www.alsa-project.org/alsa-doc/alsa-lib/pcm_plugins.html)
+
+```sh
+cargo build --locked --release -p logilux-pipewire-dsp --example surround_graph
+cargo build --locked --release -p logilux-pipewire-dsp
+python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release
+```
+
+Changing the input port layout allowed an application with an explicit
+channel map to send multichannel audio. PulseAudio still reported the
+device's original stereo map. The adapter forwards native formats from its
+underlying ALSA node, and the PulseAudio compatibility server uses those
+formats for device discovery. Production surround still uses the
+multichannel export until automatic format negotiation and reversible
+handoff on supported devices are verified.
+[PipeWire adapter](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/audioconvert/audioadapter.c)
+[PulseAudio compatibility server](https://github.com/PipeWire/pipewire/blob/1.6.12/src/modules/module-protocol-pulse/collect.c)

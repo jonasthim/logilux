@@ -1,3 +1,13 @@
+## In-place surround rendering prototype
+
+The PipeWire DSP module can render explicitly routed 5.1 and 7.1 PCM
+through an existing stereo sink. A private ALSA file sink verified the
+expected level at each ear for every input channel, with stable sink
+identity and audio defaults. PulseAudio still reported the sink as stereo.
+The user-facing surround path continues to expose a multichannel output
+while application format negotiation and device handoff remain open.
+[Integration evidence](research/2026-12-11-spatial-playback-integration.md)
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio

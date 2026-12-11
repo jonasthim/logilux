@@ -1,6 +1,9 @@
 //! Control names shared by the Logilux graph builder and its LADSPA module.
 use super::{Equalizer, VoiceConfig, VoiceStream, bluevoice, character::CharacterVoice};
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    model::PlaybackLayout,
+};
 use serde_json::{Value, json};
 use std::{ffi::c_char, path::Path};
 use uuid::Uuid;
@@ -214,6 +217,40 @@ pub fn equalizer_graph(plugin: &Path, instance: Uuid, gains: [f32; 10]) -> Resul
         &equalizer_instance_name(instance),
         EQ_NAMES.into_iter().zip(gains),
     )
+}
+
+pub fn surround_graph(layout: PlaybackLayout, instance: Uuid) -> Result<Value> {
+    if instance.is_nil() {
+        return Err(Error::Protocol(
+            "PipeWire surround graph identity is absent".into(),
+        ));
+    }
+    // The converter sorts incoming SPA channels ahead of the filter stage.
+    // In 7.1, the side channels reach the graph before the rear channels.
+    let (label, inputs): (_, &[_]) = match layout {
+        PlaybackLayout::Surround51 => (
+            "logilux_surround_51",
+            &["FL", "FR", "FC", "LFE", "RL", "RR"],
+        ),
+        PlaybackLayout::Surround71 => (
+            "logilux_surround_71",
+            &["FL", "FR", "FC", "LFE", "SL", "SR", "RL", "RR"],
+        ),
+        PlaybackLayout::Stereo => {
+            return Err(Error::Protocol(
+                "PipeWire surround requires a multichannel layout".into(),
+            ));
+        }
+    };
+    let name = format!("{label}_{}", instance.simple());
+    let connections: Vec<_> = inputs.iter().map(|port| format!("{name}:{port}")).collect();
+    Ok(json!({
+        "nodes": [{"type":"ladspa", "name":name, "label":label, "plugin":"liblogilux_pipewire_dsp"}],
+        "inputs": connections,
+        "outputs": [format!("{name}:Left"), format!("{name}:Right")],
+        "inputs.audio.position": inputs,
+        "outputs.audio.position": ["FL", "FR"]
+    }))
 }
 
 fn graph(

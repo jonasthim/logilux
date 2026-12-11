@@ -1,6 +1,8 @@
 //! Convolve multichannel PCM with measured left/right ear responses at 48 kHz.
-use super::export::InputLayout;
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    model::PlaybackLayout,
+};
 
 const TAPS: usize = 256;
 const POSITIONS: usize = 9;
@@ -12,7 +14,7 @@ const BANK: &[u8; POSITIONS * 2 * TAPS * 4] =
 const SURROUND_51: &[usize] = &[0, 1, 2, 3, 4];
 const SURROUND_71: &[usize] = &[0, 1, 2, 7, 8, 5, 6];
 
-pub(super) struct SurroundStream {
+pub struct SurroundStream {
     placement: &'static [usize],
     taps: Box<[[[f32; TAPS]; 2]; POSITIONS]>,
     history: Box<[[f32; TAPS * 2]; 7]>,
@@ -23,11 +25,11 @@ pub(super) struct SurroundStream {
 }
 
 impl SurroundStream {
-    pub(super) fn for_layout(layout: InputLayout) -> Option<Self> {
+    pub fn for_layout(layout: PlaybackLayout) -> Option<Self> {
         let placement = match layout {
-            InputLayout::Stereo => return None,
-            InputLayout::Surround51 => SURROUND_51,
-            InputLayout::Surround71 => SURROUND_71,
+            PlaybackLayout::Stereo => return None,
+            PlaybackLayout::Surround51 => SURROUND_51,
+            PlaybackLayout::Surround71 => SURROUND_71,
         };
         let mut words = BANK.as_chunks::<4>().0.iter().copied();
         let taps = std::array::from_fn(|_| {
@@ -46,7 +48,7 @@ impl SurroundStream {
         })
     }
 
-    pub(super) fn process_pcm(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
+    pub fn process_pcm(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
         if bytes.len() > MAX_INPUT_BYTES {
             return Err(Error::Protocol("Surround PCM block exceeds 8 KiB".into()));
         }
@@ -72,7 +74,7 @@ impl SurroundStream {
             for (sample, &word) in channels.iter_mut().zip(frame.as_chunks::<4>().0) {
                 *sample = f32::from_le_bytes(word);
             }
-            for sample in self.render(&channels) {
+            for sample in self.render_frame(&channels) {
                 output.extend_from_slice(&sample.to_le_bytes());
             }
         }
@@ -81,7 +83,8 @@ impl SurroundStream {
         Ok(output)
     }
 
-    fn render(&mut self, input: &[f32; 8]) -> [f32; 2] {
+    /// Render one finite frame in the layout's channel order, with LFE fourth.
+    pub fn render_frame(&mut self, input: &[f32; 8]) -> [f32; 2] {
         self.cursor = (self.cursor + TAPS - 1) % TAPS;
         let mut stereo = [0.0; 2];
         for (port, &position) in self.placement.iter().enumerate() {
@@ -124,7 +127,7 @@ mod tests {
 
     #[test]
     fn fragmented_surround_and_rejected_pcm_preserve_frame_state() {
-        for layout in [InputLayout::Surround51, InputLayout::Surround71] {
+        for layout in [PlaybackLayout::Surround51, PlaybackLayout::Surround71] {
             let input: Vec<_> = (0..256 * layout.channels())
                 .flat_map(|i| (f32::from((i % 31) as u16) / 160.).to_le_bytes())
                 .collect();
