@@ -396,6 +396,7 @@ try:
    profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])
    assert profile.get('apply_on_activation',False)==command['enabled'],profile
    if 'playback' in command:assert profile.get('follow_playback_eq',False)==command['playback'],profile
+   if 'microphone' in command:assert profile.get('follow_microphone',False)==command['microphone'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']

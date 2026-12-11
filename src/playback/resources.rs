@@ -338,15 +338,7 @@ mod tests {
                     .is_empty()
             );
 
-            let foreign = recovered.marker.with_file_name(
-                recovered
-                    .marker
-                    .file_name()
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
-                    .replace(layout.suffix(), ""),
-            );
+            let foreign = recovered.plan.fifo.with_extension("owner");
             File::create_new(&foreign).unwrap();
             fs::set_permissions(&foreign, fs::Permissions::from_mode(0o600)).unwrap();
             assert!(directory.records().is_err());

@@ -173,6 +173,7 @@ impl App {
                 p.application = (!application.trim().is_empty()).then_some(application);
                 p.apply_on_activation &= p.application.is_some();
                 p.follow_playback_eq &= p.application.is_some();
+                p.follow_microphone &= p.application.is_some();
                 changed = true;
             }
             let status = match self.editor.snapshot.application_detection {
@@ -192,6 +193,9 @@ impl App {
                     .changed();
                 changed |= ui.checkbox(&mut p.follow_playback_eq, "Use saved playback EQ when active")
                     .on_hover_text("Switch a running EQ to this profile's saved curve when the output and audio format match.")
+                    .changed();
+                changed |= ui.checkbox(&mut p.follow_microphone, "Use saved microphone processing when active")
+                    .on_hover_text("Switch a running microphone to the processing saved for the same device.")
                     .changed();
             }
         });

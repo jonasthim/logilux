@@ -484,6 +484,11 @@ identifies the linked curve. When the link loses focus, the route returns to
 the last manually applied curve. A different input format needs an explicit
 Stop and Start.
 
+**Use saved microphone processing when active** changes the processing of
+an already running microphone on the same saved device. The Microphone
+page shows the linked profile. The transition keeps the current input
+and virtual output while warming and crossfading the new processing.
+
 On HID++ devices, **Apply to device** checks the current connection and
 returns individual readback results. A connection change can require a
 device refresh before sending the saved settings.

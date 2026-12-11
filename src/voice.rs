@@ -1,7 +1,10 @@
 //! Explicitly started, independent Rust microphone processing over PipeWire.
 #[path = "voice/legacy.rs"]
 mod legacy;
+#[path = "voice/processing.rs"]
+mod processing;
 use crate::{
+    audio_update,
     dsp::{VoiceConfig, VoiceStream},
     error::{Error, Result},
 };
@@ -35,6 +38,20 @@ pub struct VoiceStatus {
     pub frames: u64,
     pub peak: f32,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followed_profile: Option<VoiceProfile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceProfile {
+    pub id: uuid::Uuid,
+    pub revision: u64,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct FollowVoice {
+    pub profile: VoiceProfile,
+    pub config: VoiceConfig,
 }
 
 fn quote(value: &str) -> Result<String> {
@@ -344,10 +361,10 @@ fn replace_capture(
     processor: &mut VoiceStream,
     status: &Mutex<VoiceStatus>,
     mut replacement: Replacement,
-) {
+) -> bool {
     if let Err(error) = replacement.capture.ensure_live() {
         let _ = replacement.reply.send(Err(error));
-        return;
+        return false;
     }
     let old_capture = std::mem::replace(capture, replacement.capture);
     let old_processor = std::mem::replace(processor, replacement.processor);
@@ -358,6 +375,7 @@ fn replace_capture(
         status.error = None;
         status.frames = 0;
         status.peak = 0.;
+        status.followed_profile = None;
         previous
     });
     // The caller must receive the acknowledgement before the old
@@ -370,7 +388,9 @@ fn replace_capture(
         {
             *status = previous;
         }
+        return false;
     }
+    true
 }
 pub fn recover_orphans(state: &Path) -> Result<()> {
     recover_orphans_until(state, Instant::now() + Duration::from_secs(2))
@@ -405,9 +425,12 @@ pub struct VoiceJob {
     cancel: Arc<AtomicBool>,
     interrupt: Arc<AtomicBool>,
     updates: SyncSender<Replacement>,
+    switches: SyncSender<audio_update::Update<processing::Switch>>,
     status: Arc<Mutex<VoiceStatus>>,
     worker: Option<JoinHandle<()>>,
     helper: PathBuf,
+    baseline_config: VoiceConfig,
+    follow: audio_update::FollowState<FollowVoice>,
 }
 impl VoiceJob {
     pub fn start(state: &Path, source: &str, config: &VoiceConfig) -> Result<Self> {
@@ -458,14 +481,16 @@ impl VoiceJob {
         let cancel = Arc::new(AtomicBool::new(false));
         let interrupt = Arc::new(AtomicBool::new(false));
         let (updates, commands) = mpsc::sync_channel::<Replacement>(1);
+        let (switches, profile_commands) = mpsc::sync_channel(1);
         let (shared, stop, wake) = (status.clone(), cancel.clone(), interrupt.clone());
         let worker = std::thread::spawn(move || {
-            let mut processor = processor;
+            let mut processor = processing::Processing::new(processor);
             let result = loop {
                 let result = pump(
                     &mut capture.reader,
                     &mut export,
                     &mut processor,
+                    &profile_commands,
                     &wake,
                     &stop,
                     &shared,
@@ -477,7 +502,9 @@ impl VoiceJob {
                     break result;
                 };
                 wake.store(false, Ordering::Release);
-                replace_capture(&mut capture, &mut processor, &shared, replacement);
+                if replace_capture(&mut capture, &mut processor.current, &shared, replacement) {
+                    processor.finish_fade();
+                }
             };
             let capture_details = capture.finish();
             let source_details = export.stream.finish();
@@ -504,9 +531,12 @@ impl VoiceJob {
             cancel,
             interrupt,
             updates,
+            switches,
             status,
             worker: Some(worker),
             helper: helper.to_owned(),
+            baseline_config: config.clone(),
+            follow: Default::default(),
         })
     }
     pub fn restart(&mut self, source: &str, config: &VoiceConfig) -> Result<()> {
@@ -530,6 +560,7 @@ impl VoiceJob {
                 reply,
             })
             .map_err(|_| Error::Unavailable("Microphone worker cannot accept a restart".into()))?;
+        self.follow = Default::default();
         self.interrupt.store(true, Ordering::Release);
         acknowledged
             .recv_timeout(
@@ -542,7 +573,34 @@ impl VoiceJob {
                 mpsc::RecvTimeoutError::Disconnected => {
                     Error::Unavailable("Microphone worker stopped before restarting".into())
                 }
-            })?
+            })??;
+        self.baseline_config = config.clone();
+        Ok(())
+    }
+
+    pub(crate) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
+        let status = self.status();
+        let needs_update = matches!(status.phase.as_str(), "Waiting for audio" | "Processing")
+            && status.followed_profile.as_ref() != desired.as_ref().map(|desired| &desired.profile);
+        self.follow
+            .reconcile(desired, now, needs_update, |desired| {
+                let config = desired.map_or(&self.baseline_config, |desired| &desired.config);
+                let profile = desired.map(|desired| desired.profile.clone());
+                let (command, pending) = audio_update::pair(processing::Switch {
+                    processor: VoiceStream::new(config)?,
+                    profile,
+                });
+                self.switches.try_send(command).map_err(|_| {
+                    Error::Unavailable(
+                        "Microphone worker cannot accept a linked profile update".into(),
+                    )
+                })?;
+                Ok(pending)
+            });
+    }
+
+    pub(crate) fn follow_error(&self) -> Option<&str> {
+        self.follow.error()
     }
     pub fn status(&self) -> VoiceStatus {
         self.status
@@ -628,7 +686,8 @@ fn ready_with_check(
 fn pump(
     reader: &mut impl ReadFd,
     output: &mut SourceStream,
-    processor: &mut VoiceStream,
+    processor: &mut processing::Processing,
+    switches: &mpsc::Receiver<audio_update::Update<processing::Switch>>,
     cancel: &AtomicBool,
     stop: &AtomicBool,
     status: &Mutex<VoiceStatus>,
@@ -661,7 +720,7 @@ fn pump(
         if length == 0 {
             continue;
         }
-        let processed = processor.process_pcm(&pending[..length])?;
+        let processed = processor.process(&pending[..length], switches, status)?;
         pending.drain(..length);
         let mut written = 0;
         let deadline = Instant::now() + Duration::from_secs(1);

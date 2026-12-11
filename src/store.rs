@@ -130,6 +130,7 @@ impl Store {
         copy.persistent = false;
         copy.apply_on_activation = false;
         copy.follow_playback_eq = false;
+        copy.follow_microphone = false;
         self.save_profile(&copy, 0)
     }
     pub fn delete_profile(&mut self, id: Uuid) -> Result<()> {
@@ -226,6 +227,7 @@ impl Store {
         profile.revision = 0;
         profile.apply_on_activation = false;
         profile.follow_playback_eq = false;
+        profile.follow_microphone = false;
         self.save_profile(&profile, 0)
     }
     pub fn save_macro(&mut self, definition: &MacroDefinition) -> Result<()> {

@@ -3,6 +3,7 @@ mod application_link;
 pub mod audio;
 pub mod audio_device;
 pub mod audio_layout;
+mod audio_update;
 pub mod camera;
 pub mod capture;
 pub mod client;

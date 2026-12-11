@@ -179,6 +179,10 @@ off. Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the
 same output device and playback format. Leaving the app restores the curve
 you last applied to the running route. Use **Start EQ** to open a route.
+Enable **Use saved microphone processing when active** to switch a running
+microphone to the linked profile's saved processing for the same device.
+The selected input and the **Logilux Microphone** source stay connected.
+Leaving the app restores the last manually started or restarted processing.
 Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.

@@ -325,6 +325,11 @@ LOGILUX_QA_PLAYBACK_HELPER="$PWD/target/debug/logilux-audio" \
   --lib -- --exact service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores --ignored
 ```
 
+For the microphone route, substitute
+`service::tests::linked_microphone_changes_processing_without_replacing_capture_or_source`
+as the exact test name. This measures a generated voice-band tone and
+verifies that both native helpers and the virtual source stay connected.
+
 To check the desktop picker with installed-app fixtures, run:
 
 ```sh

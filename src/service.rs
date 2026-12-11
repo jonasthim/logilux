@@ -30,6 +30,11 @@ type MacroJob = (
 pub static TERMINATE: AtomicBool = AtomicBool::new(false);
 const PROFILE_DEVICE_INTERVAL: Duration = Duration::from_millis(250);
 const PROFILE_DEVICE_BUDGET: Duration = Duration::from_millis(300);
+struct VoiceBinding {
+    profile: crate::voice::VoiceProfile,
+    device_id: String,
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -47,7 +52,8 @@ pub struct Service {
     macro_error: Option<String>,
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
     voice_job: Option<crate::voice::VoiceJob>,
-    voice_profile_id: Option<uuid::Uuid>,
+    voice_binding: Option<VoiceBinding>,
+    voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
     playback_job: Option<crate::playback::PlaybackJob>,
     last_playback_status: crate::playback::PlaybackStatus,
@@ -194,7 +200,8 @@ impl Service {
             macro_error: None,
             macro_output: Arc::new(Mutex::new(None)),
             voice_job: None,
-            voice_profile_id: None,
+            voice_binding: None,
+            voice_follow_notice: None,
             last_voice_status: crate::voice::VoiceStatus {
                 error: cleanup_error,
                 ..Default::default()
@@ -301,7 +308,8 @@ impl Service {
         }
     }
     fn stop_voice(&mut self) {
-        self.voice_profile_id = None;
+        self.voice_binding = None;
+        self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
             self.last_voice_status = job.stop();
         } else if self.last_voice_status.error.is_some() {
@@ -386,9 +394,11 @@ impl Service {
 
         let profiles = self.store.profiles()?;
         let cache_profiles = self.profile_devices.has_work()
-            || profiles
-                .iter()
-                .any(|profile| profile.apply_on_activation || profile.follow_playback_eq);
+            || profiles.iter().any(|profile| {
+                profile.apply_on_activation
+                    || profile.follow_playback_eq
+                    || profile.follow_microphone
+            });
         let mut links = profiles
             .iter()
             .filter_map(|profile| {
@@ -419,6 +429,7 @@ impl Service {
         let profiles = &self.application_profiles;
         if profiles.is_empty() && !self.profile_devices.has_work() {
             self.reconcile_profile_playback(None, now);
+            self.reconcile_profile_microphone(None, now);
             return Ok(());
         }
         let foreground = if self.store.persistent_profile()?.is_none() {
@@ -433,11 +444,13 @@ impl Service {
         };
         self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
         self.reconcile_profile_playback(foreground, now);
+        self.reconcile_profile_microphone(foreground, now);
         if !self.profile_devices.has_work()
-            && !self
-                .application_profiles
-                .iter()
-                .any(|profile| profile.apply_on_activation || profile.follow_playback_eq)
+            && !self.application_profiles.iter().any(|profile| {
+                profile.apply_on_activation
+                    || profile.follow_playback_eq
+                    || profile.follow_microphone
+            })
         {
             self.application_profiles.clear();
         }
@@ -479,6 +492,33 @@ impl Service {
                     self.playback_follow_notice =
                         Some("The linked profile has no saved playback settings for this output.")
                 }
+            }
+        }
+        job.follow_profile(desired, now);
+    }
+
+    fn reconcile_profile_microphone(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
+        self.voice_follow_notice = None;
+        let (Some(job), Some(base)) = (&mut self.voice_job, &self.voice_binding) else {
+            return;
+        };
+        let mut desired = None;
+        if let Some(profile) = self.application_profiles.iter().find(|profile| {
+            Some(profile.id) == foreground
+                && profile.follow_microphone
+                && (profile.id != base.profile.id || profile.revision != base.profile.revision)
+        }) {
+            if let Some(settings) = profile.devices.get(&base.device_id) {
+                desired = Some(crate::voice::FollowVoice {
+                    profile: crate::voice::VoiceProfile {
+                        id: profile.id,
+                        revision: profile.revision,
+                    },
+                    config: settings.voice.clone(),
+                });
+            } else {
+                self.voice_follow_notice =
+                    Some("The linked profile has no saved processing for this microphone.");
             }
         }
         job.follow_profile(desired, now);
@@ -645,6 +685,12 @@ impl Service {
         if let Some(error) = &voice.error {
             diagnostics.push(format!("Microphone processing: {error}"));
         }
+        if let Some(message) = self.voice_follow_notice {
+            diagnostics.push(message.into());
+        }
+        if let Some(error) = self.voice_job.as_ref().and_then(|job| job.follow_error()) {
+            diagnostics.push(format!("Linked microphone processing: {error}"));
+        }
         if let Some(error) = &playback.error {
             diagnostics.push(format!("Playback EQ: {error}"));
         }
@@ -791,7 +837,12 @@ impl Service {
                 if self.store.selected_profile()? == Some(id) {
                     self.stop_macro()?;
                 }
-                if self.store.selected_profile()? == Some(id) || self.voice_profile_id == Some(id) {
+                if self.store.selected_profile()? == Some(id)
+                    || self
+                        .voice_binding
+                        .as_ref()
+                        .is_some_and(|binding| binding.profile.id == id)
+                {
                     self.stop_voice();
                 }
                 if self
@@ -1085,7 +1136,13 @@ impl Service {
                 )?;
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
-                self.voice_profile_id = Some(profile_id);
+                self.voice_binding = Some(VoiceBinding {
+                    profile: crate::voice::VoiceProfile {
+                        id: profile_id,
+                        revision: profile.revision,
+                    },
+                    device_id,
+                });
             }
             Request::RestartMicrophone {
                 source,
@@ -1108,7 +1165,13 @@ impl Service {
                     .voice;
                 job.restart(&source, config)?;
                 self.last_voice_status = job.status();
-                self.voice_profile_id = Some(profile_id);
+                self.voice_binding = Some(VoiceBinding {
+                    profile: crate::voice::VoiceProfile {
+                        id: profile_id,
+                        revision: profile.revision,
+                    },
+                    device_id,
+                });
             }
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
@@ -1319,28 +1382,21 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Child, Command, Stdio};
 
-    #[test]
-    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
-    fn linked_playback_switches_live_audio_without_recreating_route_and_restores() {
-        use crate::model::{DeviceSettings, PlaybackLayout, Profile};
-        use std::{
-            process::{Child, Command, Stdio},
-            time::Instant,
-        };
-
-        struct OwnedAudio(Vec<Child>);
-        impl Drop for OwnedAudio {
-            fn drop(&mut self) {
-                for child in &mut self.0 {
-                    if child.try_wait().ok().flatten().is_none() {
-                        let _ = child.kill();
-                    }
-                    let _ = child.wait();
+    struct OwnedAudio(Vec<Child>);
+    impl Drop for OwnedAudio {
+        fn drop(&mut self) {
+            for child in &mut self.0 {
+                if child.try_wait().ok().flatten().is_none() {
+                    let _ = child.kill();
                 }
+                let _ = child.wait();
             }
         }
+    }
 
+    fn private_sound_server() -> tempfile::TempDir {
         assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
         let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
         assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
@@ -1352,11 +1408,181 @@ mod tests {
                 .iter()
                 .any(|node| node["type"] == "PipeWire:Interface:Device")
         );
-
-        let root = tempfile::Builder::new()
+        tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(runtime)
+            .unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
+    fn linked_microphone_changes_processing_without_replacing_capture_or_source() {
+        use crate::model::{DeviceSettings, Profile};
+        let root = private_sound_server();
+        let helper =
+            fs::canonicalize(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap()).unwrap();
+        let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
+        let device = "fixture-microphone";
+        let mut baseline = Profile::new("Manual microphone").unwrap();
+        let mut settings = DeviceSettings::default();
+        settings.voice.bypass = true;
+        baseline.devices.insert(device.into(), settings.clone());
+        let baseline = service.store.save_profile(&baseline, 0).unwrap();
+        let mut game = Profile::new("Linked microphone").unwrap();
+        game.application = Some("steam:730".into());
+        game.follow_microphone = true;
+        settings.voice.bypass = false;
+        settings.voice.eq[5] = 6.;
+        settings.voice.ratio = 1.;
+        settings.voice.gate_db = -70.;
+        game.devices.insert(device.into(), settings);
+        let game = service.store.save_profile(&game, 0).unwrap();
+        service.refresh_application_focus().unwrap();
+        service.reconcile_profile_microphone(Some(game.id), Instant::now());
+        assert!(service.voice_status().output.is_empty());
+
+        let input = "logilux_profile_mic_test";
+        let source = format!("{input}.monitor");
+        let module = crate::audio::pactl(&[
+            "load-module",
+            "module-null-sink",
+            "sink_name=logilux_profile_mic_test",
+            "rate=48000",
+            "channels=1",
+            "channel_map=mono",
+        ])
+        .unwrap();
+        let module = std::str::from_utf8(&module).unwrap().trim();
+        service
+            .dispatch(Request::StartMicrophone {
+                source: source.clone(),
+                profile_id: baseline.id,
+                device_id: device.into(),
+            })
             .unwrap();
+        let output = service.voice_status().output;
+        let known_source = || {
+            let rows: Vec<serde_json::Value> = serde_json::from_slice(
+                &crate::audio::pactl(&["--format=json", "list", "sources"]).unwrap(),
+            )
+            .unwrap();
+            let row = rows.iter().find(|row| row["name"] == output).unwrap();
+            (
+                row["index"].clone(),
+                row["properties"]["object.serial"].clone(),
+            )
+        };
+        let exported = known_source();
+        let helper_pids = || {
+            let mut matching = std::collections::BTreeSet::new();
+            for entry in fs::read_dir("/proc/self/task").unwrap().flatten() {
+                let children =
+                    fs::read_to_string(entry.path().join("children")).unwrap_or_default();
+                for pid in children.split_whitespace() {
+                    if fs::read_link(format!("/proc/{pid}/exe")).ok().as_ref() == Some(&helper) {
+                        matching.insert(pid.to_owned());
+                    }
+                }
+            }
+            matching
+        };
+        let pids = helper_pids();
+        assert_eq!(pids.len(), 2);
+
+        let tone = root.path().join("voice-tone.f32");
+        let signal: Vec<u8> = (0..48000 * 10)
+            .flat_map(|frame| {
+                (0.04 * (std::f32::consts::TAU * 1000. * frame as f32 / 48000.).sin()).to_le_bytes()
+            })
+            .collect();
+        fs::write(&tone, signal).unwrap();
+        let captured = root.path().join("voice-capture.f32");
+        let consumer = Command::new("parec")
+            .args([
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=1",
+                "--latency-msec=10",
+                "--property=node.dont-reconnect=true",
+                "--device",
+            ])
+            .arg(&output)
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(File::create(&captured).unwrap()))
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut children = OwnedAudio(vec![consumer]);
+        let producer = Command::new("pacat")
+            .args([
+                "--playback",
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=1",
+                "--channel-map=mono",
+                "--latency-msec=10",
+                "--device",
+            ])
+            .arg(input)
+            .arg(&tone)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        children.0.push(producer);
+
+        let capture_len = || fs::metadata(&captured).unwrap().len() as usize;
+        let mut measure = |foreground, expected: f32, after: usize| {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            let mut last_rms = 0.;
+            loop {
+                service.reconcile_profile_microphone(foreground, Instant::now());
+                let status = service.voice_status();
+                assert!(status.error.is_none(), "{status:?}");
+                let bytes = fs::read(&captured).unwrap();
+                let total_frames = bytes.len() / 4;
+                let followed = status.followed_profile.as_ref().map(|profile| profile.id);
+                if total_frames >= after / 4 + 12000 && followed == foreground {
+                    let tail = &bytes[(total_frames - 6000) * 4..total_frames * 4];
+                    last_rms = (tail
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|frame| f32::from_le_bytes(*frame).powi(2))
+                        .sum::<f32>()
+                        / 6000.)
+                        .sqrt();
+                    if (last_rms - expected * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.006 {
+                        assert_eq!(status.input, source);
+                        assert_eq!(status.output, output);
+                        assert_eq!(known_source(), exported);
+                        assert_eq!(helper_pids(), pids);
+                        return status.frames;
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "linked microphone did not converge: {status:?}, rms {last_rms}"
+                );
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        };
+        let before = measure(None, 0.04, 0);
+        let linked = measure(Some(game.id), 0.08, capture_len());
+        let restored = measure(None, 0.04, capture_len());
+        assert!(restored > linked && linked > before);
+        service.stop_voice();
+        assert_eq!(service.voice_status().phase, "Stopped");
+        crate::audio::pactl(&["unload-module", module]).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
+    fn linked_playback_switches_live_audio_without_recreating_route_and_restores() {
+        use crate::model::{DeviceSettings, PlaybackLayout, Profile};
+        let root = private_sound_server();
         let helper = PathBuf::from(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap());
         let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
         let device_id = "fixture-headset";

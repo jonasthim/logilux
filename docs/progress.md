@@ -1806,3 +1806,14 @@ Linked profiles can follow the saved playback EQ on an active route.
 The worker changes the curve in place and preserves the virtual sink.
 Generated PCM verified the curve change and baseline restoration.
 [Playback profile evidence](research/2026-12-11-profile-playback-eq.md).
+
+An opted-in linked profile can switch the running microphone's saved
+processing on the same device. The worker keeps the capture and virtual
+source alive and crossfades at aligned PCM boundaries. A private audio
+fixture measured the changed EQ and restoration while checking the
+input, virtual source and both native helper processes.
+[Microphone profile evidence](research/2026-12-11-profile-microphone.md).
+
+The playback recovery fixture derives its duplicate stereo marker from the
+FIFO path, preserving route IDs that start with the surround suffix digits.
+The corrected fixture passed 512 consecutive runs.

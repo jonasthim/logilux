@@ -55,7 +55,19 @@ impl App {
         );
         ui.add_space(10.);
         self.microphone_transport(ui, device_id, profile_id, config, changed);
-        ui.label(RichText::new("Save, then restart the microphone to hear edited settings. Noise reduction, gate/compressor and limiting add up to 20 ms of delay.").small().color(MUTED));
+        let help = if self
+            .editor
+            .snapshot
+            .voice
+            .followed_profile
+            .as_ref()
+            .is_some_and(|profile| profile.id == profile_id)
+        {
+            "Save to update the linked microphone processing. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
+        } else {
+            "Save, then restart the microphone to hear edited settings. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
+        };
+        ui.label(RichText::new(help).small().color(MUTED));
         ui.add_space(12.);
         if self.voice_panel == VoicePanel::Character {
             ui.add_enabled_ui(!config.bypass, |ui| {
@@ -133,6 +145,11 @@ impl App {
                 if ui.add_enabled(running || self.mic_start_pending || status.error.is_some(), egui::Button::new("Stop")).clicked() { self.stop_voice(); }
             });
             if running { ui.label(mono(format!("{} frames · peak {:.3}", status.frames, status.peak), 10.5)); }
+            if let Some(profile) = status.followed_profile.as_ref().filter(|_| running) {
+                let name = self.editor.snapshot.profiles.iter().find(|saved| saved.id == profile.id)
+                    .map_or("Linked profile", |saved| saved.name.as_str());
+                ui.label(RichText::new(format!("Following {name}")).small().color(MUTED));
+            }
             if let Some(error) = &status.error { ui.colored_label(DANGER, error); }
         });
     }
