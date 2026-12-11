@@ -97,6 +97,7 @@ an AUR recipe, authored release notes and SHA-256 checksums. Packages require
 glibc 2.35 or newer and desktop graphics libraries. The workflow ships the
 AUR recipe and requires registry credentials to upload the package to AUR.
 [Release automation](docs/releases/README.md).
+[0.22.0 download verification](docs/research/2026-12-11-0.22.0-release-acceptance.md).
 
 AppImage extract-and-run launches use independent private directories. The
 download includes the pinned runtime source, patch, build recipe, dependency
