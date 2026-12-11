@@ -1,3 +1,16 @@
+## First desktop frame during a hidden startup
+
+Several hosted X11 runs reached the synthetic service but found the Logilux
+window still unmapped. The pinned eframe backend shows the window after its
+first paint and otherwise skips painting when the viewport reports it is
+hidden. Logilux now queues one hidden paint during startup. A regression test
+checks that an occluded logic-only pass emits the request once. In private
+X11, setting the minimized flag before the first paint prevented Openbox
+from receiving a new window on the baseline. With the paint request,
+Openbox took ownership and honored the injected minimized flag. Ordinary
+startup and all seven native resize and window-management checks passed on
+Openbox/X11 and Weston Wayland. The exact hosted failure remains intermittent.
+
 ## BRIO field of view
 
 BRIO cameras that expose the documented Logitech extension can show 65°,
