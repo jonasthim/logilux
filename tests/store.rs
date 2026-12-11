@@ -243,30 +243,31 @@ fn invalid_or_deleted_persistent_profile_never_leaves_a_dangling_override() {
 }
 
 #[test]
-fn new_profile_exports_and_database_refuse_older_application_writers() {
+fn surround_export_and_database_use_a_schema_older_writers_refuse() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("profiles.db");
     let mut store = Store::open(&path).unwrap();
-    let mut profile = Profile::new("High-pass").unwrap();
-    profile
-        .devices
-        .insert("headset".into(), logilux::model::DeviceSettings::default());
-    profile.devices.get_mut("headset").unwrap().voice.high_pass = logilux::dsp::HighPassConfig {
-        enabled: true,
-        cutoff_hz: 135.,
-    };
+    let mut profile = Profile::new("Surround").unwrap();
+    profile.devices.insert(
+        "headset".into(),
+        DeviceSettings {
+            playback_layout: PlaybackLayout::Surround71,
+            ..Default::default()
+        },
+    );
     let saved = store.save_profile(&profile, 0).unwrap();
     let exported: serde_json::Value =
         serde_json::from_slice(&store.export_profile(saved.id).unwrap()).unwrap();
+    assert_eq!(exported["schema_version"], 6, "0.14.2 accepts schema 5");
     assert_eq!(
-        exported["schema_version"], 5,
-        "0.2.0 accepts schema1 and silently drops new fields"
+        exported["devices"]["headset"]["playback_layout"],
+        "Surround71"
     );
     let db = rusqlite::Connection::open(&path).unwrap();
     let version: u32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5, "0.2.0 opens database version1");
+    assert_eq!(version, 6, "0.14.2 opens a schema 5 database");
 }
 
 #[test]
@@ -328,17 +329,17 @@ fn near_limit_legacy_profile_migrates_without_growth_and_its_backup_restores() {
         "legacy export grew to {} bytes",
         exported.len()
     );
-    assert_eq!(migrated.schema_version, 5);
+    assert_eq!(migrated.schema_version, PROFILE_SCHEMA);
     let duplicate = store.duplicate_profile(profile.id, "Copy").unwrap();
     assert_eq!(duplicate.devices, migrated.devices);
     let mut restore = Store::open(&t.path().join("restore.db")).unwrap();
     let restored = restore.import_profile(&exported).unwrap();
     assert_eq!(restored.id, profile.id);
     assert_eq!(restored.devices, migrated.devices);
-    assert_eq!(restored.schema_version, 5);
+    assert_eq!(restored.schema_version, PROFILE_SCHEMA);
     let mut legacy_import = Store::open(&t.path().join("legacy-import.db")).unwrap();
     let imported = legacy_import.import_profile(legacy.as_bytes()).unwrap();
     assert_eq!(imported.id, profile.id);
-    assert_eq!(imported.schema_version, 5);
+    assert_eq!(imported.schema_version, PROFILE_SCHEMA);
     assert_eq!(imported.devices, migrated.devices);
 }

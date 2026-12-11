@@ -1,4 +1,4 @@
-use crate::model::{MacroDefinition, Profile};
+use crate::model::{MacroDefinition, PROFILE_SCHEMA, Profile};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -34,7 +34,7 @@ fn validate_capacity(transaction: &rusqlite::Transaction<'_>) -> Result<()> {
 fn decode_profile(body: &str) -> Result<Profile> {
     let mut profile: Profile = serde_json::from_str(body)?;
     profile.validate()?;
-    profile.schema_version = crate::model::PROFILE_SCHEMA;
+    profile.schema_version = PROFILE_SCHEMA;
     Ok(profile)
 }
 pub struct Store {
@@ -42,21 +42,23 @@ pub struct Store {
 }
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let connection = rusqlite::Connection::open(path)?;
+        let mut connection = rusqlite::Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_secs(2))?;
         let version: u32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > 5 {
+        if version > PROFILE_SCHEMA {
             return Err(StoreError::Invalid(
                 "Database was created by a newer application".into(),
             ));
         }
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
-        connection.execute_batch("BEGIN IMMEDIATE;
-            CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);
+        let transaction =
+            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        transaction.execute_batch("CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS macros(id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            PRAGMA user_version=5; COMMIT;")?;
+            CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
+        transaction.pragma_update(None, "user_version", PROFILE_SCHEMA)?;
+        transaction.commit()?;
         Ok(Self { connection })
     }
     pub fn profiles(&self) -> Result<Vec<Profile>> {
@@ -89,7 +91,7 @@ impl Store {
             return Err(StoreError::Conflict);
         }
         let mut saved = profile.clone();
-        saved.schema_version = crate::model::PROFILE_SCHEMA;
+        saved.schema_version = PROFILE_SCHEMA;
         saved.revision = expected_revision + 1;
         let body = serde_json::to_string(&saved)?;
         if body.len() > 1048576 {

@@ -1747,3 +1747,13 @@ installed rules. The upgrade view now defers that prompt until the handoff
 finishes. On private X11 and Weston Wayland with the packaged policy hidden,
 the seven-command upgrade and eleven-command device access workflows passed.
 The setup prompt returned after the service connected.
+
+Release review found that 0.14.x shared schema 5 with the candidate and could
+silently drop a saved surround format during a downgrade. The database and
+profile exports now use schema 6. Existing rows are read through the current
+decoder, with Stereo as the default. The release notes record the backup and
+downgrade boundary.
+The downloaded 0.14.1 executable rejected both a schema 6 database and its
+7.1 profile export in private state. The candidate preserved the existing
+schema 5 profile and the older executable left the schema 6 database byte
+for byte intact.
