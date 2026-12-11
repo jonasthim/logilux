@@ -1,0 +1,11 @@
+{"action":"route","query":"g923 playstation device"}
+{"action":"assert_text","contains":["Wheel settings","Steering range","540","Accelerator and clutch combined"],"absent":["Accelerator and brake combined"]}
+{"action":"capture","path":"g923-playstation.png"}
+{"action":"route","query":"rs50 drive device"}
+{"action":"assert_text","contains":["Wheel settings","Steering range","2700"],"absent":["Accelerator and clutch combined","540"]}
+{"action":"capture","path":"rs50.png"}
+{"action":"fixture","values":{"wheels":{}}}
+{"action":"click_text","text":"Refresh wheel"}
+{"action":"assert_text","contains":["Steering range unavailable"],"absent":["2700"]}
+{"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}
+{"action":"quit"}

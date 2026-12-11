@@ -309,6 +309,15 @@ cargo test --locked --no-default-features --lib devices::sound
 QA_MODE=usb_audio_discovery python3 tests/native_ui.py < tests/usb_audio_discovery_ui.jsonl
 ```
 
+Wheel readback uses generated USB and HID paths with driver attributes.
+The desktop case shows the PlayStation G923 pedal mode and the RS50 range.
+Repeat with `LOGILUX_UI_BACKEND=wayland` for the Wayland check.
+
+```bash
+cargo test --locked --no-default-features --lib devices::wheel
+QA_MODE=wheel_driver_coverage python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
+```
+
 Run the onboard profile reader and desktop export against generated HID++
 sectors and a private service. The UI case checks the clipboard JSON and
 retires the result after a read failure or reconnect.

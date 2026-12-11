@@ -6,44 +6,88 @@ use std::{collections::BTreeMap, fs, io::Read, os::unix::fs::OpenOptionsExt, pat
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Settings {
     pub range_degrees: u16,
-    pub combined_pedals: Option<bool>,
+    pub pedal_mode: Option<PedalMode>,
 }
 
-#[derive(Clone, Copy)]
-enum Driver {
-    Lg4ff,
-    Hidpp,
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PedalMode {
+    Separate,
+    AcceleratorBrake,
+    AcceleratorClutch,
+}
+
+struct Driver {
+    binding: &'static str,
+    range_attribute: &'static str,
+    bounds: std::ops::RangeInclusive<u16>,
+    pedal_modes: bool,
 }
 
 impl Driver {
-    fn for_device(device: &Device) -> Option<Self> {
+    const LG4FF: Self = Self {
+        binding: "logitech",
+        range_attribute: "range",
+        bounds: 40..=900,
+        pedal_modes: true,
+    };
+    const HIDPP: Self = Self {
+        binding: "logitech-hidpp-device",
+        range_attribute: "range",
+        bounds: 180..=900,
+        pedal_modes: false,
+    };
+    const DIRECT_DRIVE: Self = Self {
+        binding: "logitech-dd",
+        range_attribute: "wheel_range",
+        bounds: 90..=2700,
+        pedal_modes: false,
+    };
+    const TRUEFORCE_PLAYSTATION: Self = Self {
+        binding: "logitech-dd",
+        ..Self::LG4FF
+    };
+    const TRUEFORCE_XBOX: Self = Self {
+        binding: "logitech-dd",
+        ..Self::HIDPP
+    };
+    const TRUEFORCE_XBOX_DD_ENGINE: Self = Self {
+        bounds: 180..=900,
+        ..Self::DIRECT_DRIVE
+    };
+
+    fn for_device(device: &Device) -> &'static [Self] {
         match device.usb_id.as_str() {
-            "046d:c24f" => Some(Self::Lg4ff),               // G29
-            "046d:c262" | "046d:c26e" => Some(Self::Hidpp), // G920 and Xbox G923
-            _ => None,
+            "046d:c24f" => &[Self::LG4FF],
+            "046d:c262" => &[Self::HIDPP],
+            "046d:c266" => &[Self::LG4FF, Self::TRUEFORCE_PLAYSTATION],
+            "046d:c26e" => &[
+                Self::HIDPP,
+                Self::TRUEFORCE_XBOX,
+                Self::TRUEFORCE_XBOX_DD_ENGINE,
+            ],
+            "046d:c268" | "046d:c272" | "046d:c276"
+                if matches!(
+                    device.model_id.as_str(),
+                    "pro_racing_wheel" | "rs50_base_drive"
+                ) =>
+            {
+                &[Self::DIRECT_DRIVE]
+            }
+            _ => &[],
         }
     }
 
-    fn binding(self) -> &'static str {
-        match self {
-            Self::Lg4ff => "logitech",
-            Self::Hidpp => "logitech-hidpp-device",
-        }
-    }
-
-    fn read(self, path: &Path) -> Option<Settings> {
-        let range_degrees = decimal_attribute(&path.join("range"))?;
-        let minimum = match self {
-            Self::Lg4ff => 40,
-            Self::Hidpp => 180,
-        };
-        if !(minimum..=900).contains(&range_degrees) {
+    fn read(&self, path: &Path) -> Option<Settings> {
+        let range_degrees = decimal_attribute(&path.join(self.range_attribute))?;
+        if !self.bounds.contains(&range_degrees) {
             return None;
         }
-        let combined_pedals = if matches!(self, Self::Lg4ff) {
+        let pedal_mode = if self.pedal_modes {
             match decimal_attribute(&path.join("combine_pedals")) {
-                Some(0) => Some(false),
-                Some(1) => Some(true),
+                Some(0) => Some(PedalMode::Separate),
+                Some(1) => Some(PedalMode::AcceleratorBrake),
+                Some(2) => Some(PedalMode::AcceleratorClutch),
                 _ => None,
             }
         } else {
@@ -51,14 +95,14 @@ impl Driver {
         };
         Some(Settings {
             range_degrees,
-            combined_pedals,
+            pedal_mode,
         })
     }
 }
 
 #[cfg(feature = "desktop")]
 pub(crate) fn supported(device: &Device) -> bool {
-    Driver::for_device(device).is_some()
+    !Driver::for_device(device).is_empty()
 }
 
 pub(crate) fn readbacks(
@@ -69,10 +113,15 @@ pub(crate) fn readbacks(
     devices
         .iter()
         .filter_map(|device| {
-            let driver = Driver::for_device(device)?;
-            let mut readings = connections
-                .physical_interfaces(&device.id)
-                .filter_map(|(node, observed)| read_interface(sysfs, node, observed, driver));
+            let drivers = Driver::for_device(device);
+            let mut readings =
+                connections
+                    .physical_interfaces(&device.id)
+                    .flat_map(|(node, observed)| {
+                        drivers
+                            .iter()
+                            .filter_map(move |driver| read_interface(sysfs, node, observed, driver))
+                    });
             let settings = readings.next()?;
             readings
                 .all(|other| other == settings)
@@ -81,7 +130,7 @@ pub(crate) fn readbacks(
         .collect()
 }
 
-fn read_interface(sysfs: &Path, node: &Path, observed: &Hid, driver: Driver) -> Option<Settings> {
+fn read_interface(sysfs: &Path, node: &Path, observed: &Hid, driver: &Driver) -> Option<Settings> {
     observed.usb_path()?;
     if !observed
         .text
@@ -98,7 +147,7 @@ fn read_interface(sysfs: &Path, node: &Path, observed: &Hid, driver: Driver) -> 
         .canonicalize()
         .ok()?
         .join("bus/hid/drivers")
-        .join(driver.binding());
+        .join(driver.binding);
     let driver_link = observed.path().join("driver");
     let current = || {
         fs::canonicalize(&driver_link).as_deref().ok() == Some(binding.as_path())
@@ -181,19 +230,98 @@ mod tests {
             fs::write(path.join("combine_pedals"), "1\n").unwrap();
         }
         fs::write(other_g29.join("combine_pedals"), "0\n").unwrap();
+        fs::write(playstation_g923.join("combine_pedals"), "2\n").unwrap();
         let (devices, settings) = discover(sysfs);
         let at_port = |port: &str| {
             let id = &devices.iter().find(|d| d.id.ends_with(port)).unwrap().id;
-            settings
-                .get(id)
-                .map(|s| (s.range_degrees, s.combined_pedals))
+            settings.get(id).map(|s| (s.range_degrees, s.pedal_mode))
         };
-        assert_eq!(settings.len(), 4);
-        assert_eq!(at_port("/1-1"), Some((540, Some(true))));
-        assert_eq!(at_port("/1-2"), Some((720, Some(false))));
+        assert_eq!(settings.len(), 5);
+        assert_eq!(
+            at_port("/1-1"),
+            Some((540, Some(PedalMode::AcceleratorBrake)))
+        );
+        assert_eq!(at_port("/1-2"), Some((720, Some(PedalMode::Separate))));
         assert_eq!(at_port("/1-3"), Some((900, None)));
         assert_eq!(at_port("/1-4"), Some((360, None)));
+        assert_eq!(
+            at_port("/1-5"),
+            Some((450, Some(PedalMode::AcceleratorClutch)))
+        );
+    }
+
+    #[test]
+    fn reads_direct_drive_only_after_identification_and_with_the_right_range_attribute() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let pro = interface(sysfs, "hidraw1", "1-1", "C272", "logitech-dd");
+        let compat = interface(sysfs, "hidraw2", "1-2", "C272", "logitech-dd");
+        let rs50 = interface(sysfs, "hidraw3", "1-3", "C276", "logitech-dd");
+        let unknown = interface(sysfs, "hidraw4", "1-4", "C272", "logitech-dd");
+        let wrong_driver = interface(sysfs, "hidraw5", "1-5", "C268", "logitech-hidpp-device");
+        for (path, name, range) in [
+            (&pro, "Logitech PRO Racing Wheel", "1080"),
+            (&compat, "Logitech RS50 Base for PlayStation/PC", "90"),
+            (&rs50, "RS50 Base for PlayStation/PC", "2700"),
+            (&unknown, "USB Racing Device", "540"),
+            (&wrong_driver, "Logitech PRO Racing Wheel", "900"),
+        ] {
+            fs::write(path.parent().unwrap().join("product"), name).unwrap();
+            fs::write(path.join("wheel_range"), range).unwrap();
+            fs::write(path.join("range"), "360").unwrap();
+            fs::write(path.join("combine_pedals"), "2").unwrap();
+        }
+        let (devices, settings) = discover(sysfs);
+        let at_port = |port: &str| {
+            let device = devices.iter().find(|d| d.id.ends_with(port)).unwrap();
+            settings
+                .get(&device.id)
+                .map(|s| (s.range_degrees, s.pedal_mode))
+        };
+        assert_eq!(settings.len(), 3);
+        assert_eq!(at_port("/1-1"), Some((1080, None)));
+        assert_eq!(at_port("/1-2"), Some((90, None)));
+        assert_eq!(at_port("/1-3"), Some((2700, None)));
+        assert_eq!(at_port("/1-4"), None);
         assert_eq!(at_port("/1-5"), None);
+        fs::write(rs50.join("wheel_range"), "2701").unwrap();
+        assert_eq!(discover(sysfs).1.len(), 2);
+    }
+
+    #[test]
+    fn accepts_the_appropriate_trueforce_g923_engine_and_recognises_boot_modes() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let playstation = interface(sysfs, "hidraw1", "1-1", "C266", "logitech-dd");
+        let xbox = interface(sysfs, "hidraw2", "1-2", "C26E", "logitech-dd");
+        let xbox_dd = interface(sysfs, "hidraw3", "1-3", "C26E", "logitech-dd");
+        interface(sysfs, "hidraw4", "1-4", "C267", "logitech-dd");
+        interface(sysfs, "hidraw5", "1-5", "C26D", "logitech-hidpp-device");
+        fs::write(playstation.join("range"), "40").unwrap();
+        fs::write(playstation.join("combine_pedals"), "2").unwrap();
+        fs::write(xbox.join("range"), "440").unwrap();
+        fs::write(xbox_dd.join("wheel_range"), "900").unwrap();
+        let (devices, settings) = discover(sysfs);
+        assert_eq!(devices.len(), 5);
+        assert_eq!(settings.len(), 3);
+        assert_eq!(
+            devices.iter().filter(|d| d.model_id == "g923_ps4").count(),
+            2
+        );
+        assert_eq!(devices.iter().filter(|d| d.model_id == "g923").count(), 3);
+        let at_port = |port: &str| {
+            let id = &devices.iter().find(|d| d.id.ends_with(port)).unwrap().id;
+            settings.get(id).map(|s| (s.range_degrees, s.pedal_mode))
+        };
+        assert_eq!(
+            at_port("/1-1"),
+            Some((40, Some(PedalMode::AcceleratorClutch)))
+        );
+        assert_eq!(at_port("/1-2"), Some((440, None)));
+        assert_eq!(at_port("/1-3"), Some((900, None)));
+        fs::write(xbox.join("wheel_range"), "700").unwrap();
+        fs::write(xbox_dd.join("wheel_range"), "901").unwrap();
+        assert_eq!(discover(sysfs).1.len(), 1);
     }
 
     #[test]
@@ -219,11 +347,8 @@ mod tests {
         assert!(discover(sysfs).1.is_empty());
         fs::remove_file(wheel.join("range")).unwrap();
         fs::write(wheel.join("range"), "540\n").unwrap();
-        fs::write(wheel.join("combine_pedals"), "2\n").unwrap();
-        assert_eq!(
-            discover(sysfs).1.values().next().unwrap().combined_pedals,
-            None
-        );
+        fs::write(wheel.join("combine_pedals"), "3\n").unwrap();
+        assert_eq!(discover(sysfs).1.values().next().unwrap().pedal_mode, None);
         let second = interface(sysfs, "hidraw2", "1-1", "C24F", "logitech");
         fs::write(second.join("range"), "360\n").unwrap();
         assert!(discover(sysfs).1.is_empty());

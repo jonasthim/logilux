@@ -1,3 +1,12 @@
+## Wheel driver coverage
+
+The existing readback panel now supports steering range on the PlayStation
+G923 and the identified G PRO and RS50 bases when their Linux drivers expose
+the documented attributes. It reads classic and direct-drive driver paths
+with independent bounds. The catalogue also recognises G923 alternate-mode
+USB IDs. IPC 17 carries a typed pedal mode and the profile schema stays at 7.
+[Wheel verification](research/2026-12-11-wheel-driver-coverage.md)
+
 ## USB audio discovery
 
 Gear can discover catalogue microphones, headsets and speakers from a USB

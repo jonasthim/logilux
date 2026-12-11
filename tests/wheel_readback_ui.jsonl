@@ -6,7 +6,7 @@
 {"action":"fixture","values":{"wheels":{}}}
 {"action":"click_text","text":"Refresh wheel"}
 {"action":"assert_text","contains":["Steering range unavailable"],"absent":["900","540"]}
-{"action":"fixture","values":{"wheels":{"qa-g920":{"range_degrees":360,"combined_pedals":null}}}}
+{"action":"fixture","values":{"wheels":{"qa-g920":{"range_degrees":360,"pedal_mode":null}}}}
 {"action":"click_text","text":"Refresh wheel"}
 {"action":"assert_text","contains":["Steering range","360"],"absent":["unavailable","Accelerator and brake"]}
 {"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}

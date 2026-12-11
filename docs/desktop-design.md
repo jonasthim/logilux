@@ -64,11 +64,13 @@ source matches. Processing still starts when you choose **Start microphone**.
 
 [Catalogue at 940×640 with the details scrolled](images/catalogue-viewport/catalogue-compact.png).
 
-On a connected G29, G920 or Xbox G923, **Device** shows the steering
-range reported by the Linux driver. The G29 also shows whether the accelerator
-and brake report a combined axis when that value is available. The read-only
+On a connected G29, G920, G923, G PRO or RS50, **Device** shows the steering
+range when the bound Linux driver exposes it. For G29 and PlayStation G923,
+the pedal label shows separate axes, accelerator and brake combined, or
+accelerator and clutch combined when the driver reports a mode. The read-only
 panel marks missing observations as unavailable and offers **Refresh wheel**.
-The screenshot uses a synthetic G29. [Wheel settings](images/wheel-readback/wheel-readback.png)
+[Synthetic PlayStation G923](images/wheel-driver-coverage/g923-playstation.png)
+· [Synthetic RS50](images/wheel-driver-coverage/rs50.png)
 
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number

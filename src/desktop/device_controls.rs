@@ -115,11 +115,12 @@ impl App {
             ui.label("Waiting for device inventory…");
         } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id) {
             ui.label(format!("Steering range: {}°", settings.range_degrees));
-            if let Some(combined) = settings.combined_pedals {
-                ui.label(if combined {
-                    "Accelerator and brake combined"
-                } else {
-                    "Accelerator and brake separate"
+            if let Some(mode) = settings.pedal_mode {
+                use crate::devices::wheel::PedalMode;
+                ui.label(match mode {
+                    PedalMode::Separate => "Pedal axes separate",
+                    PedalMode::AcceleratorBrake => "Accelerator and brake combined",
+                    PedalMode::AcceleratorClutch => "Accelerator and clutch combined",
                 });
             }
         } else {

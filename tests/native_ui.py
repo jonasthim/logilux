@@ -48,8 +48,16 @@ if os.environ.get('QA_MODE')=='wheel_readback':
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
-  g29['id']:{'range_degrees':540,'combined_pedals':True},
-  g920['id']:{'range_degrees':900,'combined_pedals':None},
+  g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
+  g920['id']:{'range_degrees':900,'pedal_mode':None},
+ })
+if os.environ.get('QA_MODE')=='wheel_driver_coverage':
+ g923=device('046d:c266','STEERING_WHEEL','G923 PlayStation')
+ rs50=dict(device('046d:c272','STEERING_WHEEL','RS50 DRIVE'),id='qa-rs50',
+  model_id='rs50_base_drive',capabilities=[])
+ snapshot.update(devices=[g923,rs50],wheels={
+  g923['id']:{'range_degrees':540,'pedal_mode':'accelerator_clutch'},
+  rs50['id']:{'range_degrees':2700,'pedal_mode':None},
  })
 if os.environ.get('QA_MODE')=='shared_usb_identity':
  confirmed=device('046d:c24f','STEERING_WHEEL','G29')
