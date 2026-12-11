@@ -17,6 +17,8 @@ pub struct Profile {
     pub application: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub apply_on_activation: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_playback_eq: bool,
     pub persistent: bool,
     pub revision: u64,
     pub devices: BTreeMap<String, DeviceSettings>,
@@ -31,6 +33,7 @@ impl Profile {
             name: name.trim().into(),
             application: None,
             apply_on_activation: false,
+            follow_playback_eq: false,
             persistent: false,
             revision: 0,
             devices: BTreeMap::new(),

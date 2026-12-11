@@ -12,6 +12,7 @@ mod spatial;
 pub mod target;
 mod transfer;
 mod updates;
+pub(crate) use job::FollowProfile;
 pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, recover_orphans};
 
 #[derive(Clone, Copy, Default)]

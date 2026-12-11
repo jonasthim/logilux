@@ -172,6 +172,7 @@ impl App {
             if link_changed {
                 p.application = (!application.trim().is_empty()).then_some(application);
                 p.apply_on_activation &= p.application.is_some();
+                p.follow_playback_eq &= p.application.is_some();
                 changed = true;
             }
             let status = match self.editor.snapshot.application_detection {
@@ -188,6 +189,9 @@ impl App {
             if p.application.is_some() {
                 changed |= ui.checkbox(&mut p.apply_on_activation, "Apply mouse and keyboard settings when active")
                     .on_hover_text("Switch HID++ DPI, polling rate and lighting for devices saved in this profile and the fallback profile.")
+                    .changed();
+                changed |= ui.checkbox(&mut p.follow_playback_eq, "Use saved playback EQ when active")
+                    .on_hover_text("Switch a running EQ to this profile's saved curve when the output and audio format match.")
                     .changed();
             }
         });

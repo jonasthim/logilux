@@ -314,6 +314,17 @@ cargo test --locked --no-default-features --lib profile_device_settings
 cargo test --locked --no-default-features --lib foreground_profile_applies_only
 ```
 
+The linked playback check uses the private PipeWire server and a generated
+tone to verify the running curve and unchanged virtual sink:
+
+```sh
+cargo build --locked --no-default-features --bin logilux-audio
+LOGILUX_QA_PLAYBACK_HELPER="$PWD/target/debug/logilux-audio" \
+  python3 tests/private_audio.py --out target/profile-playback-audio -- \
+  cargo --config profile.test.package.logilux.opt-level=3 test --locked --no-default-features \
+  --lib -- --exact service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores --ignored
+```
+
 To check the desktop picker with installed-app fixtures, run:
 
 ```sh

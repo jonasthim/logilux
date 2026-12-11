@@ -250,6 +250,7 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
     let mut profile = Profile::new("Surround").unwrap();
     profile.application = Some("steam:730".into());
     profile.apply_on_activation = true;
+    profile.follow_playback_eq = true;
     profile.devices.insert(
         "headset".into(),
         DeviceSettings {
@@ -262,6 +263,7 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
         serde_json::from_slice(&store.export_profile(saved.id).unwrap()).unwrap();
     assert_eq!(exported["schema_version"], 7, "0.16.0 accepts schema 6");
     assert_eq!(exported["apply_on_activation"], true);
+    assert_eq!(exported["follow_playback_eq"], true);
     assert_eq!(
         exported["devices"]["headset"]["playback_layout"],
         "Surround71"
@@ -272,17 +274,14 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
         .unwrap();
     assert_eq!(version, 7, "0.16.0 opens a schema 6 database");
     assert!(store.profile(saved.id).unwrap().apply_on_activation);
-    assert!(
-        !store
-            .duplicate_profile(saved.id, "Copy")
-            .unwrap()
-            .apply_on_activation
-    );
+    let copy = store.duplicate_profile(saved.id, "Copy").unwrap();
+    assert!(!copy.apply_on_activation && !copy.follow_playback_eq);
     let mut import = Store::open(std::path::Path::new(":memory:")).unwrap();
     let imported = import
         .import_profile(&serde_json::to_vec(&exported).unwrap())
         .unwrap();
     assert!(!imported.apply_on_activation);
+    assert!(!imported.follow_playback_eq);
     assert_eq!(imported.devices, saved.devices);
 }
 

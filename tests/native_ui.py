@@ -49,7 +49,7 @@ if os.environ.get('QA_MODE')=='application_focus':
  profile['devices'][mouse['id']]=copy.deepcopy(settings)
  linked=copy.deepcopy(profile)
  linked.update(id=str(uuid.uuid4()),name='Example Game',application='/usr/bin/example-game')
- linked['devices']={mouse['id']:copy.deepcopy(settings)}
+ linked['devices']={mouse['id']:copy.deepcopy(settings),headset['id']:copy.deepcopy(settings)}
  snapshot.update(profiles=[profile,linked],devices=[headset,camera,mouse],foreground_profile=linked['id'],application_detection='ready')
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
@@ -395,6 +395,7 @@ try:
   if action=='assert_profile_activation':
    profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])
    assert profile.get('apply_on_activation',False)==command['enabled'],profile
+   if 'playback' in command:assert profile.get('follow_playback_eq',False)==command['playback'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']

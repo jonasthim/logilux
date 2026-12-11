@@ -175,8 +175,11 @@ fallback with **Make active**, then enable **Apply mouse and keyboard settings w
 on the linked profile and save. This applies differences in DPI, polling rate and
 lighting after focus settles, and restores the fallback values when leaving the
 linked app. Imported and duplicated profiles start with automatic application
-off. Audio jobs and the editor continue
-to use the profiles they were opened with. Other Wayland desktops use **Make
+off. Enable **Use saved playback EQ when active** to switch a running EQ to
+that linked profile's saved curve. The linked profile needs settings for the
+same output device and playback format. Leaving the app restores the curve
+you last applied to the running route. Use **Start EQ** to open a route.
+Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.
 

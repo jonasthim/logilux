@@ -13,6 +13,7 @@ pub fn edited_copy(draft: &Profile, name: &str) -> Result<Profile> {
     copy.revision = 0;
     copy.persistent = false;
     copy.apply_on_activation = false;
+    copy.follow_playback_eq = false;
     copy.schema_version = PROFILE_SCHEMA;
     copy.validate()?;
     Ok(copy)

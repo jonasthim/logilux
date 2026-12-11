@@ -36,7 +36,7 @@ pub struct Service {
     state_dir: PathBuf,
     _lock: File,
     application_focus: Option<application_focus::Monitor>,
-    device_application_profiles: Vec<crate::model::Profile>,
+    application_profiles: Vec<crate::model::Profile>,
     profile_devices: profile_device_settings::Controller,
     profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
@@ -51,6 +51,7 @@ pub struct Service {
     last_voice_status: crate::voice::VoiceStatus,
     playback_job: Option<crate::playback::PlaybackJob>,
     last_playback_status: crate::playback::PlaybackStatus,
+    playback_follow_notice: Option<&'static str>,
     audio_helper: PathBuf,
     sysfs: PathBuf,
     previews: crate::camera::preview::PreviewSessions,
@@ -182,7 +183,7 @@ impl Service {
             state_dir: state.into(),
             _lock: lock,
             application_focus: None,
-            device_application_profiles: Vec::new(),
+            application_profiles: Vec::new(),
             profile_devices: Default::default(),
             profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
@@ -199,6 +200,7 @@ impl Service {
                 ..Default::default()
             },
             playback_job: None,
+            playback_follow_notice: None,
             last_playback_status: crate::playback::PlaybackStatus {
                 phase: if playback_cleanup_error.is_some() {
                     "Failed"
@@ -228,7 +230,7 @@ impl Service {
             }
             if now >= next_profile_update {
                 next_profile_update = now + PROFILE_DEVICE_INTERVAL;
-                if let Err(error) = self.update_profile_devices(now) {
+                if let Err(error) = self.update_application_profiles(now) {
                     eprintln!("Application device settings: {error}");
                 }
             }
@@ -322,6 +324,7 @@ impl Service {
             .unwrap_or_else(|| self.last_voice_status.clone())
     }
     fn stop_playback(&mut self) {
+        self.playback_follow_notice = None;
         if let Some(mut job) = self.playback_job.take() {
             self.last_playback_status = job.stop();
         } else if self.last_playback_status.error.is_some() {
@@ -383,7 +386,9 @@ impl Service {
 
         let profiles = self.store.profiles()?;
         let cache_profiles = self.profile_devices.has_work()
-            || profiles.iter().any(|profile| profile.apply_on_activation);
+            || profiles
+                .iter()
+                .any(|profile| profile.apply_on_activation || profile.follow_playback_eq);
         let mut links = profiles
             .iter()
             .filter_map(|profile| {
@@ -406,13 +411,14 @@ impl Service {
                     application_focus::Monitor::start(&self.state_dir, read_steam_ids);
             }
         }
-        self.device_application_profiles = if cache_profiles { profiles } else { Vec::new() };
+        self.application_profiles = if cache_profiles { profiles } else { Vec::new() };
         Ok(())
     }
 
-    fn update_profile_devices(&mut self, now: Instant) -> Result<()> {
-        let profiles = &self.device_application_profiles;
+    fn update_application_profiles(&mut self, now: Instant) -> Result<()> {
+        let profiles = &self.application_profiles;
         if profiles.is_empty() && !self.profile_devices.has_work() {
+            self.reconcile_profile_playback(None, now);
             return Ok(());
         }
         let foreground = if self.store.persistent_profile()?.is_none() {
@@ -426,15 +432,56 @@ impl Service {
             None
         };
         self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
+        self.reconcile_profile_playback(foreground, now);
         if !self.profile_devices.has_work()
             && !self
-                .device_application_profiles
+                .application_profiles
                 .iter()
-                .any(|profile| profile.apply_on_activation)
+                .any(|profile| profile.apply_on_activation || profile.follow_playback_eq)
         {
-            self.device_application_profiles.clear();
+            self.application_profiles.clear();
         }
         Ok(())
+    }
+
+    fn reconcile_profile_playback(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
+        self.playback_follow_notice = None;
+        let Some(job) = &mut self.playback_job else {
+            return;
+        };
+        let status = job.status();
+        let mut desired = None;
+        if status.phase == "Running"
+            && let Some(base) = &status.owner
+            && let Some(profile) = self.application_profiles.iter().find(|profile| {
+                Some(profile.id) == foreground
+                    && profile.follow_playback_eq
+                    && (profile.id != base.profile_id || profile.revision != base.revision)
+            })
+        {
+            match profile.devices.get(&base.device_id) {
+                Some(settings) if settings.playback_layout == status.layout => {
+                    desired = Some(crate::playback::FollowProfile {
+                        owner: crate::playback::PlaybackOwner {
+                            profile_id: profile.id,
+                            device_id: base.device_id.clone(),
+                            revision: profile.revision,
+                        },
+                        gains: settings.eq,
+                    });
+                }
+                Some(_) => {
+                    self.playback_follow_notice = Some(
+                        "The linked profile uses a different playback format. Keep the current format or stop and restart playback with the linked profile.",
+                    )
+                }
+                None => {
+                    self.playback_follow_notice =
+                        Some("The linked profile has no saved playback settings for this output.")
+                }
+            }
+        }
+        job.follow_profile(desired, now);
     }
 
     fn reconcile_profile_devices(
@@ -448,7 +495,7 @@ impl Service {
         ) -> profile_device_settings::Outcome,
     ) -> Result<()> {
         let fallback_id = self.store.selected_profile()?;
-        let profiles = &self.device_application_profiles;
+        let profiles = &self.application_profiles;
         let fallback = profiles
             .iter()
             .find(|profile| Some(profile.id) == fallback_id);
@@ -600,6 +647,16 @@ impl Service {
         }
         if let Some(error) = &playback.error {
             diagnostics.push(format!("Playback EQ: {error}"));
+        }
+        if let Some(message) = self.playback_follow_notice {
+            diagnostics.push(message.into());
+        }
+        if let Some(error) = self
+            .playback_job
+            .as_ref()
+            .and_then(|job| job.follow_error())
+        {
+            diagnostics.push(format!("Linked playback EQ: {error}"));
         }
         for device in &mut devices {
             if let Some(state) = self.headset_states.get(&device.id) {
@@ -1262,6 +1319,186 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
+    fn linked_playback_switches_live_audio_without_recreating_route_and_restores() {
+        use crate::model::{DeviceSettings, PlaybackLayout, Profile};
+        use std::{
+            process::{Child, Command, Stdio},
+            time::Instant,
+        };
+
+        struct OwnedAudio(Vec<Child>);
+        impl Drop for OwnedAudio {
+            fn drop(&mut self) {
+                for child in &mut self.0 {
+                    if child.try_wait().ok().flatten().is_none() {
+                        let _ = child.kill();
+                    }
+                    let _ = child.wait();
+                }
+            }
+        }
+
+        assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
+        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+        assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
+        let dump = Command::new("pw-dump").output().unwrap();
+        assert!(dump.status.success());
+        let nodes: Vec<serde_json::Value> = serde_json::from_slice(&dump.stdout).unwrap();
+        assert!(
+            !nodes
+                .iter()
+                .any(|node| node["type"] == "PipeWire:Interface:Device")
+        );
+
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(runtime)
+            .unwrap();
+        let helper = PathBuf::from(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap());
+        let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
+        let device_id = "fixture-headset";
+        let mut desktop = Profile::new("Playback baseline").unwrap();
+        desktop
+            .devices
+            .insert(device_id.into(), DeviceSettings::default());
+        let desktop = service.store.save_profile(&desktop, 0).unwrap();
+        let mut game = Profile::new("Playback linked app").unwrap();
+        game.application = Some("steam:730".into());
+        game.follow_playback_eq = true;
+        game.devices = desktop.devices.clone();
+        game.devices.get_mut(device_id).unwrap().eq[5] = 6.;
+        let game = service.store.save_profile(&game, 0).unwrap();
+        let mut surround = Profile::new("Different format").unwrap();
+        surround.application = Some("steam:440".into());
+        surround.follow_playback_eq = true;
+        surround.devices = desktop.devices.clone();
+        surround.devices.get_mut(device_id).unwrap().playback_layout = PlaybackLayout::Surround51;
+        let surround = service.store.save_profile(&surround, 0).unwrap();
+        service.refresh_application_focus().unwrap();
+        let (baseline, owner) = service
+            .playback_settings(desktop.id, device_id, desktop.revision)
+            .unwrap();
+        service.playback_job = Some(
+            crate::playback::PlaybackJob::start_with_helper(
+                root.path(),
+                "logilux_qa_baseline",
+                baseline.gains,
+                owner.clone(),
+                &helper,
+            )
+            .unwrap(),
+        );
+        let first = service.playback_status();
+        let endpoint = || {
+            let rows: Vec<serde_json::Value> = serde_json::from_slice(
+                &crate::audio::pactl(&["--format=json", "list", "sinks"]).unwrap(),
+            )
+            .unwrap();
+            let row = rows.iter().find(|row| row["name"] == first.output).unwrap();
+            (
+                row["index"].clone(),
+                row["properties"]["object.serial"].clone(),
+            )
+        };
+        let sink_identity = endpoint();
+
+        let tone = root.path().join("tone.f32");
+        let samples: Vec<u8> = (0..48000 * 10)
+            .flat_map(|frame| {
+                let value = 0.08 * (std::f32::consts::TAU * 1000. * frame as f32 / 48000.).sin();
+                [value, value].into_iter().flat_map(f32::to_le_bytes)
+            })
+            .collect();
+        fs::write(&tone, samples).unwrap();
+        let captured = root.path().join("capture.f32");
+        let consumer = Command::new("parec")
+            .args([
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--device=logilux_qa_baseline.monitor",
+                "--latency-msec=10",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(File::create(&captured).unwrap()))
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut children = OwnedAudio(vec![consumer]);
+        let producer = Command::new("pacat")
+            .args([
+                "--playback",
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--channel-map=front-left,front-right",
+                "--latency-msec=10",
+                "--device",
+            ])
+            .arg(&first.output)
+            .arg(&tone)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        children.0.push(producer);
+
+        let capture_len = || fs::metadata(&captured).unwrap().len() as usize;
+        let mut wait_gain = |foreground, expected: f32, after: usize| {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            loop {
+                service.reconcile_profile_playback(foreground, Instant::now());
+                let status = service.playback_status();
+                assert!(status.error.is_none(), "{status:?}");
+                let bytes = fs::read(&captured).unwrap();
+                let total_frames = bytes.len() / 8;
+                let expected_profile = foreground.filter(|id| *id == game.id);
+                let followed = status
+                    .followed_profile
+                    .as_ref()
+                    .map(|profile| profile.profile_id);
+                if total_frames >= after / 8 + 12000 && followed == expected_profile {
+                    let start = (total_frames - 6000) * 8;
+                    let tail = &bytes[start..total_frames * 8];
+                    let rms = (tail
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .map(|frame| f32::from_le_bytes(frame[..4].try_into().unwrap()).powi(2))
+                        .sum::<f32>()
+                        / 6000.)
+                        .sqrt();
+                    let reference = expected * std::f32::consts::FRAC_1_SQRT_2;
+                    if (rms - reference).abs() < 0.008 {
+                        assert_eq!(status.owner.as_ref(), Some(&owner));
+                        assert_eq!(status.output, first.output);
+                        assert_eq!(status.target, first.target);
+                        assert_eq!(endpoint(), sink_identity);
+                        return status.frames;
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "linked EQ did not converge: {status:?}"
+                );
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        };
+        let before = wait_gain(None, 0.08, 0);
+        let following = wait_gain(Some(game.id), 0.16, capture_len());
+        assert!(following > before);
+        let fallback = wait_gain(Some(surround.id), 0.08, capture_len());
+        assert!(fallback > following);
+        assert!(service.playback_follow_notice.is_some());
+        service.stop_playback();
+        assert_eq!(service.playback_status().phase, "Stopped");
+    }
 
     #[test]
     fn foreground_profile_applies_only_the_difference_and_restores_saved_fallback() {

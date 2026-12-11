@@ -478,6 +478,12 @@ edits the draft. Save the profile to enable automatic changes to supported
 HID++ mouse and keyboard settings. Both profiles need saved values for the
 device. A brief focus change leaves the hardware alone.
 
+**Use saved playback EQ when active** follows a linked profile on an already
+running playback route for the same device and format. The playback status
+identifies the linked curve. When the link loses focus, the route returns to
+the last manually applied curve. A different input format needs an explicit
+Stop and Start.
+
 On HID++ devices, **Apply to device** checks the current connection and
 returns individual readback results. A connection change can require a
 device refresh before sending the saved settings.

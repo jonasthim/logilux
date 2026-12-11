@@ -1801,3 +1801,8 @@ service applies DPI, polling rate and lighting differences and restores
 saved fallback values on exit. Private focus and recording-backend
 fixtures verify scheduling, restoration and reconnect invalidation.
 [Apply evidence](research/2026-12-11-hidpp-profile-apply.md).
+
+Linked profiles can follow the saved playback EQ on an active route.
+The worker changes the curve in place and preserves the virtual sink.
+Generated PCM verified the curve change and baseline restoration.
+[Playback profile evidence](research/2026-12-11-profile-playback-eq.md).

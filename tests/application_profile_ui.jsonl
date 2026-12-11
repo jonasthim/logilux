@@ -1,11 +1,12 @@
 {"action":"click_text","text":"Profiles"}
 {"action":"click_text","text":"Example Game"}
-{"action":"assert_text","contains":["Example Game","Active","foreground app","Application executable","Make active sets the fallback","Apply mouse and keyboard settings when active"]}
+{"action":"assert_text","contains":["Example Game","Active","foreground app","Application executable","Make active sets the fallback","Apply mouse and keyboard settings when active","Use saved playback EQ when active"]}
 {"action":"capture","path":"application-profile.png"}
 {"action":"assert_ops","sequence":[],"counts":{"SelectProfile":0,"SaveProfile":0,"ApplyDevice":0,"StartMicrophone":0,"StopMicrophone":0,"StartPlaybackEq":0,"StopPlaybackEq":0}}
 {"action":"click_text","text":"Apply mouse and keyboard settings when active"}
-{"action":"assert_profile_activation","name":"Example Game","enabled":false}
+{"action":"click_text","text":"Use saved playback EQ when active"}
+{"action":"assert_profile_activation","name":"Example Game","enabled":false,"playback":false}
 {"action":"click_text","text":"Save profile"}
-{"action":"assert_profile_activation","name":"Example Game","enabled":true}
+{"action":"assert_profile_activation","name":"Example Game","enabled":true,"playback":true}
 {"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
 {"action":"quit"}
