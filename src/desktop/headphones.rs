@@ -1,5 +1,5 @@
 use super::*;
-use presentation::{Feature, Support};
+use presentation::Feature;
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Mode {
     #[default]
@@ -208,10 +208,6 @@ impl App {
                 }
             });
         }
-        ui.add_space(16.);
-        ui.separator();
-        ui.label("Surround sound");
-        widgets::badge(ui, Support::NotBuilt);
     }
     fn headphone_inspector(
         &mut self,
@@ -382,10 +378,36 @@ impl App {
                     }
                 }
             });
-        if ui.button("Reset curve").clicked() {
-            s.eq = [0.; 10];
-            *changed = true;
-        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Reset curve").clicked() {
+                s.eq = [0.; 10];
+                *changed = true;
+            }
+            if self
+                .current_device()
+                .is_some_and(|device| device.kind == "HEADSET")
+            {
+                use crate::model::PlaybackLayout;
+                let previous = s.playback_layout;
+                ui.label(label("PLAYBACK FORMAT"));
+                egui::ComboBox::from_id_salt("playback-format")
+                    .selected_text(super::playback::layout_label(s.playback_layout))
+                    .show_ui(ui, |ui| {
+                        for layout in [
+                            PlaybackLayout::Stereo,
+                            PlaybackLayout::Surround51,
+                            PlaybackLayout::Surround71,
+                        ] {
+                            ui.selectable_value(
+                                &mut s.playback_layout,
+                                layout,
+                                super::playback::layout_label(layout),
+                            );
+                        }
+                    });
+                *changed |= previous != s.playback_layout;
+            }
+        });
         ui.label(RichText::new("After Start, select Logilux Headphones in your app or sound settings. System defaults stay unchanged.").small().color(MUTED));
     }
 }

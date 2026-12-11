@@ -118,6 +118,7 @@ pub(super) fn recover(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::playback::export::InputLayout;
     use std::{collections::VecDeque, fs, os::unix::fs::PermissionsExt, time::Duration};
     struct Script(VecDeque<(Vec<String>, Result<Vec<u8>>)>);
     impl Control for Script {
@@ -140,7 +141,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
         let directory = RouteDirectory::open(root.path()).unwrap();
-        let (record, reader) = directory.create().unwrap();
+        let (record, reader) = directory.create(InputLayout::Stereo).unwrap();
         drop(reader);
         (root, directory, record)
     }
@@ -285,8 +286,8 @@ mod tests {
             .unwrap();
         let a = RouteDirectory::open(first.path()).unwrap();
         let b = RouteDirectory::open(second.path()).unwrap();
-        let (export_a, reader_a) = a.create().unwrap();
-        let (export_b, reader_b) = b.create().unwrap();
+        let (export_a, reader_a) = a.create(InputLayout::Stereo).unwrap();
+        let (export_b, reader_b) = b.create(InputLayout::Stereo).unwrap();
         let loaded_a = load(&export_a, &mut server, end(), &cancel);
         if loaded_a.is_err() {
             eprintln!(

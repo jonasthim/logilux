@@ -45,7 +45,28 @@ impl Inspection {
                 (false, format!("A newer Logilux service ({}) is running. Reopen the newer installed app; this window cannot downgrade it.",info.build_version)),
             Kind::Modern(info) if compare_version(&info.build_version,BUILD_VERSION).is_none() =>
                 (false,"The service build is unknown. Reopen the installed app; this window cannot safely replace it.".into()),
-            Kind::Modern(info) => (true, if !info.idle() { "The older service has microphone audio, playback EQ, a macro, camera preview or camera adjustment reserved. Restart service to stop that work and finish upgrading." } else { "The older service is idle and needs upgrading." }.into()),
+            Kind::Modern(info) => {
+                let active: Vec<_> = [
+                    (info.voice_active, "microphone processing"),
+                    (info.playback_active, "playback EQ"),
+                    (info.macro_active, "macro playback"),
+                    (info.preview_active, "camera preview"),
+                    (info.camera_control_active, "camera adjustment"),
+                ]
+                .into_iter()
+                .filter_map(|(reserved, name)| reserved.then_some(name))
+                .collect();
+                let reason = if active.is_empty() {
+                    format!("The older service ({}) is idle and needs upgrading.", info.build_version)
+                } else {
+                    format!(
+                        "The older service ({}) still has {} reserved. Restarting ends that work and finishes the upgrade.",
+                        info.build_version,
+                        active.join(", ")
+                    )
+                };
+                (true, reason)
+            }
             Kind::Legacy {activity,..} => (true,format!("The older service has {activity}. Restart service to stop any microphone or macro work and finish upgrading.")),
         };
         UpgradeNotice {

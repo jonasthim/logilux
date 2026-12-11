@@ -1,5 +1,5 @@
 //! Bounded nonblocking transfer from the virtual sink to its playback child.
-use super::processor::StereoEqStream;
+use super::{export::InputLayout, processor::StereoEqStream, spatial::SurroundStream};
 use crate::error::{Error, Result};
 use std::{
     io::{self, Read, Write},
@@ -13,8 +13,9 @@ pub(super) struct Progress {
     pub(super) frames: u64,
     pub(super) peak: f32,
 }
-pub(super) struct StereoTransfer {
+pub(super) struct PlaybackTransfer {
     processor: StereoEqStream,
+    surround: Option<SurroundStream>,
     pending: Vec<u8>,
     written: usize,
 }
@@ -45,10 +46,11 @@ fn ready(fd: i32, events: i16, cancel: &AtomicBool) -> Result<bool> {
     }
     Ok(poll.revents & events != 0)
 }
-impl StereoTransfer {
-    pub(super) fn new(gains: [f32; 10]) -> Result<Self> {
+impl PlaybackTransfer {
+    pub(super) fn new(layout: InputLayout, gains: [f32; 10]) -> Result<Self> {
         Ok(Self {
             processor: StereoEqStream::new(gains)?,
+            surround: SurroundStream::for_layout(layout),
             pending: Vec::new(),
             written: 0,
         })
@@ -72,7 +74,12 @@ impl StereoTransfer {
             match input.read(&mut bytes) {
                 Ok(0) => return Err(Error::Unavailable("Playback input closed".into())),
                 Ok(count) => {
-                    self.pending = self.processor.process_pcm(&bytes[..count])?;
+                    self.pending = if let Some(surround) = &mut self.surround {
+                        let stereo = surround.process_pcm(&bytes[..count])?;
+                        self.processor.process_pcm(&stereo)?
+                    } else {
+                        self.processor.process_pcm(&bytes[..count])?
+                    };
                     self.written = 0;
                 }
                 Err(e)
@@ -136,7 +143,7 @@ mod tests {
     fn fragmented_stereo_is_transferred_exactly_with_complete_frame_accounting() {
         let (mut input, mut producer) = endpoints();
         let (mut output, mut consumer) = endpoints();
-        let mut pump = StereoTransfer::new([0.; 10]).unwrap();
+        let mut pump = PlaybackTransfer::new(InputLayout::Stereo, [0.; 10]).unwrap();
         let bytes: Vec<u8> = [0.25f32, -0.5, -0., 2., 0.125, -0.25]
             .into_iter()
             .flat_map(f32::to_le_bytes)
@@ -167,7 +174,7 @@ mod tests {
         let (mut input, mut producer) = endpoints();
         let (mut output, _consumer) = endpoints();
         let stop = AtomicBool::new(false);
-        let mut pump = StereoTransfer::new([0.; 10]).unwrap();
+        let mut pump = PlaybackTransfer::new(InputLayout::Stereo, [0.; 10]).unwrap();
         let now = Instant::now();
         assert_eq!(pump.tick(&mut input, &mut output, &stop).unwrap().frames, 0);
         assert!(now.elapsed() < Duration::from_millis(100));
@@ -194,7 +201,7 @@ mod tests {
     fn invalid_pcm_and_gain_updates_do_not_emit_or_replace_the_valid_configuration() {
         let (mut input, mut producer) = endpoints();
         let (mut output, mut consumer) = endpoints();
-        let mut pump = StereoTransfer::new([0.; 10]).unwrap();
+        let mut pump = PlaybackTransfer::new(InputLayout::Stereo, [0.; 10]).unwrap();
         let stop = AtomicBool::new(false);
         assert!(pump.update([f32::NAN; 10]).is_err());
         producer.write_all(&f32::NAN.to_le_bytes()).unwrap();
@@ -216,7 +223,7 @@ mod tests {
     fn closed_output_rejects_pending_pcm_before_reporting_frames() {
         let (mut input, mut producer) = endpoints();
         let (mut output, consumer) = endpoints();
-        let mut pump = StereoTransfer::new([0.; 10]).unwrap();
+        let mut pump = PlaybackTransfer::new(InputLayout::Stereo, [0.; 10]).unwrap();
         let stop = AtomicBool::new(false);
         producer.write_all(&[0; 8]).unwrap();
         assert_eq!(pump.tick(&mut input, &mut output, &stop).unwrap().frames, 0);

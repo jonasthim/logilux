@@ -1,11 +1,12 @@
 //! Owned playback route factory and teardown, run on the persistent worker thread.
 use super::{
-    export::ExportPlan,
+    PlaybackConfig,
+    export::InputLayout,
     process::PlaybackChild,
     resources::{ExportRecord, RouteDirectory},
     server::{self, Control, Pactl},
     target::OutputTarget,
-    transfer::{Progress, StereoTransfer},
+    transfer::{PlaybackTransfer, Progress},
 };
 use crate::error::{Error, Result};
 use std::{
@@ -26,7 +27,7 @@ pub(super) struct OwnedRoute {
     export: ExportRecord,
     input: File,
     child: Option<PlaybackChild>,
-    transfer: StereoTransfer,
+    transfer: PlaybackTransfer,
     pub(super) target: OutputTarget,
     module: Option<u32>,
     export_identity: Option<ExportIdentity>,
@@ -51,12 +52,12 @@ impl OwnedRoute {
         helper: &Path,
         selected: &str,
         pinned: Option<OutputTarget>,
-        gains: [f32; 10],
+        config: PlaybackConfig,
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<Self> {
         budget(deadline, cancel)?;
-        let transfer = StereoTransfer::new(gains)?;
+        let transfer = PlaybackTransfer::new(config.layout, config.gains)?;
         let setup_end = deadline
             .checked_sub(Duration::from_secs(1))
             .ok_or(Error::Timeout)?;
@@ -78,7 +79,7 @@ impl OwnedRoute {
             }
             None => OutputTarget::from_pactl(&inventory, selected)?,
         };
-        let (export, input) = directory.create()?;
+        let (export, input) = directory.create(config.layout)?;
         let node_name = format!("{}_playback", export.plan.sink);
         let mut route = Self {
             directory,
@@ -134,6 +135,7 @@ impl OwnedRoute {
             self.module
                 .ok_or_else(|| Error::Unavailable("Playback module is absent".into()))?,
             &self.export.plan.fifo,
+            self.export.plan.layout,
         )
     }
     pub(super) fn observer(&self) -> Result<RouteObserver> {
@@ -141,6 +143,7 @@ impl OwnedRoute {
             target: self.target.clone(),
             sink: self.export.plan.sink.clone(),
             fifo: self.export.plan.fifo.clone(),
+            layout: self.export.plan.layout,
             module: self
                 .module
                 .ok_or_else(|| Error::Unavailable("Playback module is absent".into()))?,
@@ -201,7 +204,13 @@ impl OwnedRoute {
         result
     }
 }
-fn read_export(bytes: &[u8], sink: &str, module: u32, fifo: &Path) -> Result<ExportIdentity> {
+fn read_export(
+    bytes: &[u8],
+    sink: &str,
+    module: u32,
+    fifo: &Path,
+    layout: InputLayout,
+) -> Result<ExportIdentity> {
     // target.require_current has already bounded and validated the complete
     // sink inventory, including distinct indices/names/serials.
     let sinks: Vec<serde_json::Value> = serde_json::from_slice(bytes)?;
@@ -228,7 +237,7 @@ fn read_export(bytes: &[u8], sink: &str, module: u32, fifo: &Path) -> Result<Exp
             "Playback export ownership changed".into(),
         ));
     }
-    ExportPlan::verify_input_format(row)?;
+    layout.verify(row)?;
     let index = row["index"]
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
@@ -245,6 +254,7 @@ pub(super) struct RouteObserver {
     target: OutputTarget,
     sink: String,
     fifo: PathBuf,
+    layout: InputLayout,
     module: u32,
     identity: ExportIdentity,
     node_name: String,
@@ -256,7 +266,7 @@ impl RouteObserver {
         let mut server = Pactl;
         let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
         self.target.require_current(&sinks)?;
-        if read_export(&sinks, &self.sink, self.module, &self.fifo)? != self.identity {
+        if read_export(&sinks, &self.sink, self.module, &self.fifo, self.layout)? != self.identity {
             return Err(Error::Unavailable("Playback export was replaced".into()));
         }
         let streams = server.call(&["--format=json", "list", "sink-inputs"], deadline, cancel)?;
@@ -295,7 +305,18 @@ mod tests {
             .parent()
             .unwrap()
             .join("logilux-audio");
-        OwnedRoute::start(root, &helper, selected, None, gains, deadline, cancel)
+        OwnedRoute::start(
+            root,
+            &helper,
+            selected,
+            None,
+            PlaybackConfig {
+                gains,
+                ..Default::default()
+            },
+            deadline,
+            cancel,
+        )
     }
     #[test]
     fn legacy_export_metadata_retains_ownership_without_optional_device_string() {
@@ -307,6 +328,7 @@ mod tests {
             "logilux_headphones_fixture",
             536870914,
             Path::new("/tmp/owned/playback-fixture.fifo"),
+            InputLayout::Stereo,
         )
         .unwrap();
         assert_eq!(
@@ -331,7 +353,8 @@ mod tests {
                     &serde_json::to_vec(&row).unwrap(),
                     "logilux_headphones_fixture",
                     536870914,
-                    Path::new("/tmp/owned/playback-fixture.fifo")
+                    Path::new("/tmp/owned/playback-fixture.fifo"),
+                    InputLayout::Stereo,
                 )
                 .is_err()
             );
@@ -342,7 +365,8 @@ mod tests {
                 &serde_json::to_vec(&row).unwrap(),
                 "logilux_headphones_fixture",
                 536870914,
-                Path::new("/tmp/owned/playback-fixture.fifo")
+                Path::new("/tmp/owned/playback-fixture.fifo"),
+                InputLayout::Stereo,
             )
             .is_err()
         );
@@ -363,6 +387,7 @@ mod tests {
                 "logilux_headphones_fixture",
                 536870914,
                 Path::new("/tmp/owned/playback-fixture.fifo"),
+                InputLayout::Stereo,
             )
         };
         assert!(observe(&baseline).is_ok());

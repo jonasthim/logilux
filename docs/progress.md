@@ -1719,3 +1719,45 @@ The downloaded binaries also passed the 34-case private audio suite on
 all three PipeWire versions. The release image passed twelve additional
 native flows with 422 commands across X11 and Weston Wayland. Both camera
 recovery flows completed all six manual reads.
+
+The spatial implementation branch extends the playback export with typed stereo,
+5.1 and 7.1 input layouts. Its private owner marker retains enough information
+to reconstruct the expected module arguments after a crash. Existing stereo
+markers retain the same name and behavior. Conflicting markers for one FIFO
+stop recovery before any module is unloaded. The normal playback entry still
+uses stereo while the spatial signal path and application controls are in work.
+
+
+The headset now exposes saved 5.1 and 7.1 playback formats. Both render
+in Rust through the existing equalizer and the proven stereo output
+route. The first private service test used real multichannel PCM and an
+owned stereo recorder on three PipeWire versions. It also checked that
+changing the saved layout requires Stop and Start, and that stopping
+removes the export.
+[Surround playback verification](research/2026-12-11-spatial-playback-integration.md).
+
+
+The active-work upgrade screen now shows the older version and the
+specific reservation, with a single notice on the page. X11 and Weston
+Wayland each completed the seven-command synthetic microphone handoff.
+They verified one explicit Shutdown and zero profile or hardware writes.
+The application test confirms that unsaved profile edits survive the handoff.
+Hosted CI exposed a competing device access prompt on machines without
+installed rules. The upgrade view now defers that prompt until the handoff
+finishes. On private X11 and Weston Wayland with the packaged policy hidden,
+the seven-command upgrade and eleven-command device access workflows passed.
+The setup prompt returned after the service connected.
+
+Release review found that 0.14.x shared schema 5 with the candidate and could
+silently drop a saved surround format during a downgrade. The database and
+profile exports now use schema 6. Existing rows are read through the current
+decoder, with Stereo as the default. The release notes record the backup and
+downgrade boundary.
+The downloaded 0.14.1 executable rejected both a schema 6 database and its
+7.1 profile export in private state. The candidate preserved the existing
+schema 5 profile and the older executable left the schema 6 database byte
+for byte intact.
+
+Published 0.14.2 passed all nine public downloads, 34 audio cases on each of
+three Linux stacks and 14 native desktop flows. The checks include normal
+AppImage mounts and extraction mode. [Release acceptance](research/2026-12-11-0.14.2-release-acceptance.md).

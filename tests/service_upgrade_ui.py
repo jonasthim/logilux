@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 commands=[
- {'action':'assert_text','contains':['Service upgrade required','older service','microphone']},
+ {'action':'assert_text','contains':['Service upgrade required','older service','microphone processing'],
+  'absent':['camera preview','playback EQ','macro playback','device access']},
  {'action':'capture','path':'service-upgrade-active.png'},
  {'action':'click_text','text':'stops active work'},
  {'action':'assert_text','contains':['Your gear','PRO X 2','StreamCam']},

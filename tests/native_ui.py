@@ -18,13 +18,14 @@ root=Path(__file__).resolve().parents[1]
 import re
 build_version=re.search(r'^version = "([0-9.]+)"', (root/'Cargo.toml').read_text(), re.M)[1]
 protocol_version=int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (root/'src/protocol.rs').read_text(), re.M)[1])
+profile_schema=int(re.search(r"^pub const PROFILE_SCHEMA: u32 = ([0-9]+);", (root/'src/model.rs').read_text(), re.M)[1])
 # Explicit reference overrides belong only to this private QA server.
 build_version=os.environ.get('LOGILUX_UI_FIXTURE_VERSION',build_version)
 protocol_version=int(os.environ.get('LOGILUX_UI_FIXTURE_IPC',protocol_version))
 qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
 snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False,'device_id':'qa-headset'}],'macro_status':None}
-profile={'schema_version':5,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
+profile={'schema_version':profile_schema,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
 settings={'dpi':[400,800,1600,3200],'active_dpi':1,'report_rate':1000,'lighting':{'effect':'Static','color':[210,246,90],'brightness':100,'period_ms':3000},'headset':{'sidetone':40,'sleep_minutes':15,'volume':70,'microphone_gain':70,'microphone_muted':False},'eq':[0.]*10,'onboard_eq':[0]*5,'camera':{},'voice':{'blue_voice':next(p['settings'] for p in json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text()) if p['name']=='Broadcaster 1'),'high_pass':{'enabled':False,'cutoff_hz':60.},'eq':[0.]*10,'gate_db':-48.,'threshold_db':-18.,'ratio':3.,'bypass':False}}
 models=json.loads((root/'data/device-catalog.json').read_text())['models']
 def device(usb,kind,name):
@@ -132,14 +133,17 @@ def serve():
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])
      owner={'profile_id':saved['id'],'device_id':data['device_id'],'revision':saved['revision']}
-     gains=saved['devices'].get(data['device_id'],{}).get('eq',[0.]*10)
+     device_settings=saved['devices'].get(data['device_id'],{})
+     gains=device_settings.get('eq',[0.]*10)
+     layout=device_settings.get('playback_layout','Stereo')
      if op=='StartPlaybackEq':
       assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
       assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
       snapshot['playback'].update(output='logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'})
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
-     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),error=None)
+      assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'
+     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),layout=layout,error=None)
      result={'Playback':snapshot['playback']}
     elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
@@ -385,6 +389,7 @@ try:
    del expected['voice']['high_pass']
    assert snapshot['profiles'][0]['devices']['qa-camera']==expected
    expected['eq']=command['gains']
+   if 'layout' in command:expected['playback_layout']=command['layout']
    assert actual==expected,actual
    continue
   if action=='assert_playback':
@@ -392,6 +397,7 @@ try:
    if 'target' in command:assert active['target']['name']==command['target'],active
    if 'revision' in command:assert active['owner']['revision']==command['revision'],active
    if 'gains' in command:assert active['gains']==command['gains'],active
+   if 'layout' in command:assert active.get('layout','Stereo')==command['layout'],active
    if 'voice_phase' in command:assert snapshot['voice']['phase']==command['voice_phase'],snapshot['voice']
    for expected in command.get('requests',[]):
     actual=[r for r in request_details if r['op']==expected['op']]

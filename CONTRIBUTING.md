@@ -470,17 +470,20 @@ geometry and saved-revision/connection tests; it does not replace them.
 
 ### Current audio runtime against the same compiled clients
 
-Release CI first builds the six opt-in audio targets once in Ubuntu 22, recording
-Cargo's `--message-format=json` artifacts. Inside `tests/private_audio.py`,
+Release CI builds the six opt-in audio targets once in Ubuntu 22.04 and records
+Cargo's `--message-format=json` artifacts. The build sets
+`profile.test.package.logilux.opt-level=3` because several tests run a real-time
+service inside the test process. Inside `tests/private_audio.py`,
 `tests/compiled_audio.py --artifacts FILE --build-root BUILD_ROOT --receipt FILE`
 runs only those known test executables and records their hashes plus the matching
 app/helper. The guarded service child entry is invoked by its parent, not counted
 as an independent functional case.
 
 The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
-then runs the identical clients read-only with hardware monitors disabled. Both
-stacks must pass 34 functional cases with unchanged defaults and zero hardware
-devices; compare `compiled-inputs.json` before claiming the same-input result.
+and the Arch image run the identical clients read-only with hardware monitors
+disabled. All three stacks must pass 35 functional cases with their original
+defaults and zero hardware devices. Compare `compiled-inputs.json` before
+claiming the same-input result.
 The [release workflow](.github/workflows/release.yml) records the exact mounts
 and commands. Never substitute host audio or install QA packages on the host.
 

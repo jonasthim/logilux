@@ -1905,6 +1905,7 @@ mod tests {
         a.receive();
         assert!(!a.connected);
         assert!(a.upgrade.as_ref().is_some_and(|n| n.can_restart));
+        assert!(a.notice.is_none());
         assert!(a.editor.dirty);
         assert_eq!(a.editor.draft, draft);
         let snapshot = a.editor.snapshot.clone();
