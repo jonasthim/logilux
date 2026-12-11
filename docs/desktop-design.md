@@ -355,6 +355,9 @@ The Assignments page reads the button table on a compatible HID++ mouse
 or keyboard when opened, including before a profile exists. The page shows
 the number of physical controls the device marks as reprogrammable.
 Expand **Reported physical controls** for IDs, default tasks and capabilities.
+Choose **Read current mapping** on a row to see its remap target and active
+temporary, persistent or raw movement diversion. A failed mapping read stays
+on its row so the physical control list remains available.
 **Refresh buttons** retries a failed read. A reconnect invalidates readings
 from the previous connection. The saved assignment editor still uses Linux
 key codes. [Verification and limits](research/2026-12-11-assignment-controls.md)

@@ -113,6 +113,7 @@ struct App {
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
     assignment_inventory:
         device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
+    assignment_reporting: assignments::ReportingRead,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
@@ -366,6 +367,36 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::AssignmentReporting {
+                device_id,
+                connection_epoch,
+                control_id,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let reporting = match &result {
+                        Ok(Response::AssignmentReporting {
+                            device_id: returned,
+                            reporting,
+                        }) if returned == device_id && reporting.control_id == *control_id => {
+                            Ok(reporting.clone())
+                        }
+                        Ok(_) => Err("The mapping response did not match this button".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.assignment_reporting.complete(
+                        &assignments::ReportingQuery {
+                            device_id: device_id.clone(),
+                            epoch: *connection_epoch,
+                            control_id: *control_id,
+                        },
+                        reporting,
+                    );
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             if let Some(Request::HeadsetMic {
                 device_id,
                 connection_epoch,
@@ -571,7 +602,8 @@ impl App {
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
                         | Response::OnboardProfiles { .. }
-                        | Response::AssignmentControls { .. } => {}
+                        | Response::AssignmentControls { .. }
+                        | Response::AssignmentReporting { .. } => {}
                         Response::Playback(_) => {
                             self.notice = Some((
                                 "Unexpected playback status reply. Refresh the service status."

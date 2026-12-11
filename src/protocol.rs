@@ -112,6 +112,11 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    AssignmentReporting {
+        device_id: String,
+        connection_epoch: u64,
+        control_id: u16,
+    },
     HeadsetMic {
         device_id: String,
         connection_epoch: u64,
@@ -236,6 +241,10 @@ pub enum Response {
     AssignmentControls {
         device_id: String,
         inventory: Option<crate::devices::assignment_controls::Inventory>,
+    },
+    AssignmentReporting {
+        device_id: String,
+        reporting: crate::devices::assignment_controls::Reporting,
     },
     HeadsetMic {
         device_id: String,

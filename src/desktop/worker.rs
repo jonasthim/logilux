@@ -295,6 +295,7 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::FirmwareVersions { .. }
                     | Request::OnboardProfiles { .. }
                     | Request::AssignmentControls { .. }
+                    | Request::AssignmentReporting { .. }
                     | Request::HeadsetMic { .. }
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
@@ -618,6 +619,11 @@ mod tests {
                 device_id: "fixture".into(),
                 connection_epoch: 1,
             },
+            Request::AssignmentReporting {
+                device_id: "fixture".into(),
+                connection_epoch: 1,
+                control_id: 0xc3,
+            },
             headset_mic_request(None),
         ] {
             blocked_device_operation_is_fenced(request);
@@ -679,6 +685,7 @@ mod tests {
                             | Request::FirmwareVersions { .. }
                             | Request::OnboardProfiles { .. }
                             | Request::AssignmentControls { .. }
+                            | Request::AssignmentReporting { .. }
                             | Request::HeadsetMic { .. }
                             | Request::SetCameraControl(_)
                             | Request::AdjustWheel { .. }

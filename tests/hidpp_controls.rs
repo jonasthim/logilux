@@ -148,6 +148,43 @@ fn button_inventory_distinguishes_unsupported_and_older_features() {
 }
 
 #[test]
+fn current_button_reporting_reads_only_the_requested_control() {
+    let active = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 2]),
+        (9, 2, vec![0, 0xc3], vec![0, 0xc3, 0x11, 0, 0x50, 0x01]),
+    ])
+    .assignment_reporting(0xc3)
+    .unwrap();
+    assert_eq!(active.control_id, 0xc3);
+    assert_eq!(active.mapped_to, Some(0x50));
+    assert_eq!(active.flags, 0x111);
+    assert!(active.temporarily_diverted() && active.raw_movement_diverted());
+    assert!(!active.persistently_diverted());
+
+    let default = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 1]),
+        (9, 2, vec![0, 0xc3], vec![0, 0xc3, 4, 0, 0]),
+    ])
+    .assignment_reporting(0xc3)
+    .unwrap();
+    assert_eq!(default.mapped_to, None);
+    assert!(default.persistently_diverted());
+    assert!(!default.temporarily_diverted());
+}
+
+#[test]
+fn current_button_reporting_rejects_another_controls_reply() {
+    let error = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 2]),
+        (9, 2, vec![0, 0xc3], vec![0, 0xc4, 0, 0, 0x50, 0]),
+    ])
+    .assignment_reporting(0xc3)
+    .unwrap_err();
+    assert!(error.to_string().contains("different control ID"));
+    assert!(device(vec![]).assignment_reporting(0).is_err());
+}
+
+#[test]
 fn dpi_ranges_expand_steps_but_preserve_discrete_holes() {
     assert_eq!(
         parse_dpi_list(&[0, 100, 0xe0, 50, 1, 44, 0, 0]).unwrap(),

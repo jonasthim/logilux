@@ -1,4 +1,41 @@
 use super::*;
+use crate::devices::assignment_controls::Reporting;
+
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct ReportingQuery {
+    pub device_id: String,
+    pub epoch: u64,
+    pub control_id: u16,
+}
+
+#[derive(Default)]
+pub(super) struct ReportingRead {
+    query: Option<ReportingQuery>,
+    result: Option<std::result::Result<Reporting, String>>,
+}
+
+impl ReportingRead {
+    fn start(&mut self, query: ReportingQuery) {
+        self.query = Some(query);
+        self.result = None;
+    }
+
+    pub fn complete(
+        &mut self,
+        query: &ReportingQuery,
+        result: std::result::Result<Reporting, String>,
+    ) {
+        if self.query.as_ref() == Some(query) {
+            self.result = Some(result);
+        }
+    }
+
+    fn shows(&self, device_id: &str, epoch: u64, control_id: u16) -> bool {
+        self.query.as_ref().is_some_and(|query| {
+            query.device_id == device_id && query.epoch == epoch && query.control_id == control_id
+        })
+    }
+}
 #[derive(Clone)]
 pub(super) struct AssignmentDraft {
     pub kind: usize,
@@ -91,6 +128,7 @@ impl App {
         let ready = self.connected && !self.topology_pending && self.pending == 0;
         let reading = self.assignment_inventory.result(&device.id, epoch);
         let mut refresh = false;
+        let mut inspect = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Device buttons", 14.));
             refresh = ui
@@ -124,7 +162,23 @@ impl App {
                                 if control.can_divert() {
                                     ui.label("Temporary software reporting");
                                 }
+                                if (control.can_reprogram() || control.can_divert())
+                                    && ui
+                                        .add_enabled(
+                                            ready,
+                                            egui::Button::new("Read current mapping"),
+                                        )
+                                        .clicked()
+                                {
+                                    inspect = Some(control.id);
+                                }
                             });
+                            if self
+                                .assignment_reporting
+                                .shows(&device.id, epoch, control.id)
+                            {
+                                show_reporting(ui, self.assignment_reporting.result.as_ref());
+                            }
                         }
                     });
             }
@@ -139,9 +193,21 @@ impl App {
             }
         }
         if refresh {
+            self.assignment_reporting = ReportingRead::default();
             self.send(Request::AssignmentControls {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
+            });
+        } else if let Some(control_id) = inspect {
+            self.assignment_reporting.start(ReportingQuery {
+                device_id: device.id.clone(),
+                epoch,
+                control_id,
+            });
+            self.send(Request::AssignmentReporting {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                control_id,
             });
         }
     }
@@ -261,6 +327,35 @@ impl App {
                 }
             }
         });
+    }
+}
+
+fn show_reporting(ui: &mut egui::Ui, result: Option<&std::result::Result<Reporting, String>>) {
+    match result {
+        Some(Ok(reporting)) => {
+            let mapping = reporting.mapped_to.map_or_else(
+                || "Default control".into(),
+                |target| format!("Mapped to control 0x{target:04X}"),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(mapping);
+                if reporting.temporarily_diverted() {
+                    ui.label("Temporarily diverted");
+                }
+                if reporting.persistently_diverted() {
+                    ui.label("Persistently diverted");
+                }
+                if reporting.raw_movement_diverted() {
+                    ui.label("Raw movement diverted");
+                }
+            });
+        }
+        Some(Err(message)) => {
+            ui.colored_label(CAUTION, message);
+        }
+        None => {
+            ui.label("Reading mapping…");
+        }
     }
 }
 #[cfg(test)]

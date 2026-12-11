@@ -16,6 +16,7 @@ use std::{
 const REPROGRAMMABLE_CONTROLS: u16 = 0x1b04;
 const GET_COUNT: u8 = 0;
 const GET_CONTROL_INFO: u8 = 1;
+const GET_CONTROL_REPORTING: u8 = 2;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Inventory {
@@ -31,6 +32,28 @@ pub struct Control {
     pub position: u8,
     pub group: Option<u8>,
     pub remap_group_mask: Option<u8>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Reporting {
+    pub control_id: u16,
+    pub flags: u16,
+    /// The firmware reports zero when the control acts as itself.
+    pub mapped_to: Option<u16>,
+}
+
+impl Reporting {
+    pub fn temporarily_diverted(&self) -> bool {
+        self.flags & 0x01 != 0
+    }
+
+    pub fn persistently_diverted(&self) -> bool {
+        self.flags & 0x04 != 0
+    }
+
+    pub fn raw_movement_diverted(&self) -> bool {
+        self.flags & 0x10 != 0
+    }
 }
 
 impl Control {
@@ -60,6 +83,26 @@ pub(crate) fn read(
     connections: &Connections,
     device: &Device,
 ) -> Result<Option<Inventory>> {
+    read_current(sysfs, connections, device, Hidpp::assignment_controls)
+}
+
+pub(crate) fn read_reporting(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    control_id: u16,
+) -> Result<Reporting> {
+    read_current(sysfs, connections, device, |client| {
+        client.assignment_reporting(control_id)
+    })
+}
+
+fn read_current<R>(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    read: impl FnOnce(&mut Hidpp<super::transport::Hidraw>) -> Result<R>,
+) -> Result<R> {
     let address = device
         .hidpp
         .as_ref()
@@ -67,14 +110,14 @@ pub(crate) fn read(
         .ok_or_else(|| Error::Unavailable("This connection has no HID++ button reader".into()))?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
-    let inventory = client.assignment_controls()?;
+    let result = read(&mut client)?;
     registry::verify_identity(&mut client, address)?;
     if !connections.owns_hid(sysfs, device) {
         return Err(Error::Unavailable(
             "Device connection changed during the button read".into(),
         ));
     }
-    Ok(inventory)
+    Ok(result)
 }
 
 impl<T: Transport> Hidpp<T> {
@@ -105,6 +148,51 @@ impl<T: Transport> Hidpp<T> {
             controls,
         }))
     }
+
+    pub fn assignment_reporting(&mut self, control_id: u16) -> Result<Reporting> {
+        if control_id == 0 {
+            return Err(malformed(
+                "Choose a device control before reading its mapping",
+            ));
+        }
+        let feature = self.feature(REPROGRAMMABLE_CONTROLS)?.ok_or_else(|| {
+            Error::Unavailable("The device did not advertise a button table".into())
+        })?;
+        let reply = self.request(
+            feature.index,
+            GET_CONTROL_REPORTING,
+            &control_id.to_be_bytes(),
+        )?;
+        parse_reporting(feature.version, control_id, &reply)
+    }
+}
+
+fn parse_reporting(version: u8, control_id: u16, reply: &[u8]) -> Result<Reporting> {
+    let &[id_hi, id_lo, flags, ..] = reply else {
+        return Err(malformed("Incomplete HID++ button reporting response"));
+    };
+    if u16::from_be_bytes([id_hi, id_lo]) != control_id {
+        return Err(malformed("The device returned a different control ID"));
+    }
+    let mapped_to = if version >= 1 {
+        let Some(&[target_hi, target_lo]) = reply.get(3..5) else {
+            return Err(malformed("Incomplete HID++ button remap target"));
+        };
+        let target = u16::from_be_bytes([target_hi, target_lo]);
+        (target != 0 && target != control_id).then_some(target)
+    } else {
+        None
+    };
+    let extended = if version >= 2 {
+        reply.get(5).copied().unwrap_or_default()
+    } else {
+        0
+    };
+    Ok(Reporting {
+        control_id,
+        flags: u16::from_le_bytes([flags, extended]),
+        mapped_to,
+    })
 }
 
 fn parse_row(version: u8, reply: &[u8]) -> Result<Control> {

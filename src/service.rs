@@ -1220,6 +1220,25 @@ impl Service {
                     inventory,
                 });
             }
+            Request::AssignmentReporting {
+                device_id,
+                control_id,
+                ..
+            } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                let reporting = crate::devices::assignment_controls::read_reporting(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    control_id,
+                )?;
+                return Ok(Response::AssignmentReporting {
+                    device_id,
+                    reporting,
+                });
+            }
             Request::HeadsetMic {
                 device_id, change, ..
             } => {

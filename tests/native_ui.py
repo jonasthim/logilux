@@ -173,6 +173,9 @@ def serve():
       {'id':0xc3,'default_task':0x48,'flags':0x31,'position':0,'group':2,'remap_group_mask':3},
       {'id':0xc4,'default_task':0x4a,'flags':0x80,'position':0,'group':2,'remap_group_mask':0},
      ]}}}
+    elif op=='AssignmentReporting':
+     target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0 and target['control_id']==0xc3
+     result={'AssignmentReporting':{'device_id':mouse['id'],'reporting':{'control_id':0xc3,'flags':1,'mapped_to':0x50}}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
