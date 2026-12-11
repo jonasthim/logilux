@@ -349,16 +349,25 @@ do
     }
   end
 
+  local function report_attachment(state)
+    if receipt.state ~= state then
+      marker:set(0, receipt.key, nil, state and state .. ":" .. receipt.target or nil)
+      receipt.state = state
+    end
+  end
+
   local function claim(client)
     local props = client.properties
     local owner = props["object.serial"]
     local serial, name = props["logilux.surround.serial"], props["logilux.surround.sink"]
     local instance, layout = props["logilux.surround.instance"], props["logilux.surround.layout"]
     local request = props["logilux.surround.request"]
+    local challenge = props["logilux.surround.challenge"]
     local raw = props["logilux.surround.gains"]
     if lease or receipt or not owner or (next(applied) and prior ~= owner)
         or not valid_serial(serial) or not valid_endpoint(name)
-        or not valid_instance(instance) or not valid_instance(request) or not layouts[layout]
+        or not valid_instance(instance) or not valid_instance(request) or not valid_instance(challenge)
+        or not layouts[layout]
         or not raw or #raw > 1024
         or not find_sink(serial, name) then
       return
@@ -378,8 +387,11 @@ do
       lease = nil
       return
     end
-    receipt = "logilux.surround." .. request
-    marker:set(0, receipt, nil, "ready")
+    receipt = {
+      key = "logilux.surround." .. request,
+      target = instance .. ":" .. serial .. ":" .. layout .. ":" .. challenge,
+    }
+    report_attachment("ready")
   end
 
   local schedule
@@ -402,17 +414,21 @@ do
         end
       end
     end
+    local attached = false
     for node in streams:iterate { type = "node" } do
       local serial = node.properties["object.serial"]
       local destination = destinations[node["bound-id"]]
       local enabled = target_id and destination == target_id
           and supports_format(node, lease.positions)
+      local graph_matches = enabled and applied[serial] == lease.instance
+          and has_surround_graph(node, lease.instance)
       if recovering[serial] and enabled then
         recovering[serial] = nil
-        if applied[serial] == lease.instance and not has_surround_graph(node, lease.instance) then
+        if applied[serial] == lease.instance and not graph_matches then
           applied[serial] = nil
         end
       end
+      attached = attached or graph_matches
       -- When WirePlumber restarts it may need to restore the playback links.
       -- The same owner can keep its existing graph until the route is known.
       local awaiting_route = recovering[serial] and lease and applied[serial] == lease.instance
@@ -439,9 +455,13 @@ do
         end)
       end
     end
-    if receipt and not lease and not next(applied) then
-      marker:set(0, receipt, nil, nil)
+    if lease then
+      report_attachment(attached and "attached" or "ready")
+    elseif receipt and not next(applied) then
+      report_attachment(nil)
       receipt = nil
+    elseif receipt then
+      report_attachment("ready")
     end
   end
 
@@ -493,7 +513,9 @@ do
   end
   streams:connect("object-added", function (_, node)
     node:connect("params-changed", function (_, param)
-      if param == "Format" then schedule() end
+      if param == "Format" or param == "Props" and applied[node.properties["object.serial"]] then
+        schedule()
+      end
     end)
     schedule()
   end)

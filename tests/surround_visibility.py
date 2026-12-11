@@ -214,6 +214,8 @@ def main(snapshot, client_binary, audio_helper, stage_owner):
         rejected(spec, "Surround staging requires the private audio fixture", LOGILUX_PRIVATE_AUDIO="")
         rejected({**spec, "serial": 1}, "Selected PipeWire sink disappeared")
         rejected({**spec, "layout": "Stereo"}, "PipeWire surround requires a multichannel layout")
+        status_spec = {**spec, "request": uuid.uuid4().hex}
+        assert command(audio_helper, "status-surround", json.dumps(status_spec)) == "unavailable"
     print("Explicit read/execute access restored. Denied and inherited entries stayed unchanged.")
     print("A different per-object permission written while hidden survived fixture cleanup.")
     print("The 5.1 and 7.1 staged sinks matched the original access while playback stayed unlinked.")

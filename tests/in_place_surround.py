@@ -467,7 +467,7 @@ def verify_stream_policy(layout, channels, output, helper, restart):
     assert all(sinks[name][2] == "front-left,front-right" for name in (SINK, other_name)), sinks
     tones = range(600, 600 + 300 * channels, 300)
     instance = uuid.uuid4().hex
-    spec = {"sink": SINK, "serial": int(sinks[SINK][1]), "graph": instance,
+    spec = {"sink": SINK, "serial": int(sinks[SINK][1]), "graph": instance, "request": uuid.uuid4().hex,
             "layout": "Surround51" if channels == 6 else "Surround71",
             "gains": [0.0] * 5 + [STREAM_EQ_BOOST] + [0.0] * 4}
     label = "logilux_surround_51" if channels == 6 else "logilux_surround_71"
@@ -480,6 +480,12 @@ def verify_stream_policy(layout, channels, output, helper, restart):
 
     def policy_serial():
         return object_serial("Metadata", 'metadata.name = "logilux-in-place-surround-v1"')
+
+    def policy_status(request=spec):
+        return command(helper, "status-surround", json.dumps(request))
+
+    def expect_status(expected):
+        wait_for(lambda: policy_status() == expected, f"Surround lease did not report {expected}")
 
     def after(path):
         start = path.stat().st_size if path.exists() else 0
@@ -495,11 +501,14 @@ def verify_stream_policy(layout, channels, output, helper, restart):
         wait_for(received, f"The stereo capture at {path.name} did not receive enough fresh audio")
         return path.read_bytes()
 
+    expect_status("inactive")
     with effect_lease(helper, "start-surround", spec):
         with play_tones(output, PULSE_POSITIONS[:2], 5, remix=True):
             baseline = spectrum(after(output), (600, 900))
             assert all(abs(result - expected) < 0.0005
                        for result, expected in zip(sum(baseline, []), (0.1, 0.0, 0.0, 0.1))), baseline
+            expect_status("ready")
+    expect_status("inactive")
 
     with play_tones(output, PULSE_POSITIONS[:channels], 36, remix=True) as player:
         stream = wait_for(lambda: next((entry for entry in pulse_entries("sink-inputs")
@@ -528,6 +537,11 @@ def verify_stream_policy(layout, channels, output, helper, restart):
         with effect_lease(helper, "start-surround", spec) as active:
             measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
             verify_target(SINK)
+            expect_status("attached")
+            assert policy_status({**spec, "graph": uuid.uuid4().hex}) == "inactive"
+            assert policy_status({**spec, "request": uuid.uuid4().hex}) == "inactive"
+            assert policy_status({**spec, "layout": "Surround71" if channels == 6 else "Surround51"}) == "inactive"
+            assert policy_status({**spec, "sink": other_name, "serial": int(sinks[other_name][1])}) == "inactive"
             assert not other_pcm.exists() or other_pcm.stat().st_size == 0
             rejected(spec, "did not accept the direct surround request")
 
@@ -538,10 +552,12 @@ def verify_stream_policy(layout, channels, output, helper, restart):
             command("pactl", "move-sink-input", str(index), other_name)
             verify_target(other_name)
             verify_downmix(after(other_pcm), dry, tones)
+            expect_status("ready")
 
             command("pactl", "move-sink-input", str(index), SINK)
             verify_target(SINK)
             measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            expect_status("attached")
 
             flatten_eq()
             measure(after(output), tones, channels)
@@ -550,19 +566,24 @@ def verify_stream_policy(layout, channels, output, helper, restart):
             wait_for(lambda: (serial := policy_serial()) and serial != old_policy, "WirePlumber did not re-register")
             verify_target(SINK)
             measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            expect_status("attached")
             assert active.poll() is None, active.returncode
 
         verify_downmix(after(output), dry, tones)
         verify_target(SINK)
+        expect_status("inactive")
 
         rejected({**spec, "serial": 1}, "Selected PipeWire sink disappeared")
         verify_downmix(after(output), dry, tones)
         with effect_lease(helper, "start-surround", spec, crash=True):
             measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            expect_status("attached")
         verify_downmix(after(output), dry, tones)
         verify_target(SINK)
+        expect_status("inactive")
         assert player.poll() is None, player.returncode
     print(f"{layout} restored the owned surround effect on restart and removed it on Stop and owner loss.")
+    print(f"{layout} status reflected the graph and selected sink through moves, restart and release.")
 
 
 def chain_config(graph, layout, transparent=False):

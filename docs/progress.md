@@ -1,3 +1,15 @@
+## Direct surround attachment status
+
+The direct surround helper distinguishes a ready WirePlumber lease from a
+verified graph on a matching stream. It binds the reply to the request,
+graph and sink. Startup additionally checks a fresh challenge from the
+owning connection so a duplicate request cannot adopt the first receipt.
+The private 5.1 and 7.1 tests check attachment, ready status on stereo or
+the other sink, restart recovery, Stop and owner loss while measuring the
+routed audio. The desktop still uses the existing surround export.
+
+[Direct surround evidence](research/2026-12-11-spatial-playback-integration.md#processing-inside-the-application-stream)
+
 ## Rust ownership of staged surround activation
 
 The private visibility fixture uses the Rust audio worker's child ownership

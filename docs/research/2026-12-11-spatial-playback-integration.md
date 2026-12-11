@@ -323,6 +323,17 @@ format on the selected output. The helper confirms policy cleanup on
 normal Stop. Killing the helper closes the controlling connection and
 also releases the effect.
 
+The internal status command distinguishes a ready lease from an attached
+surround graph. Policy reports attachment only after reading back the
+graph on a compatible stream connected to the selected sink. The helper
+checks the request, graph, channel layout and sink identities in that
+report. Each owning connection also supplies a fresh challenge so repeating a
+request cannot satisfy a second helper's startup. A stereo stream
+leaves the lease ready. Moving the surround stream off the selected sink
+returns it to ready, and returning the stream restores attachment.
+Stop and owner loss clear the status. The independent PCM measurements
+verify that the reported attachments actually process generated audio.
+
 The private runner exercises the packaged policy and helper with generated
 PCM and two synthetic outputs. The desktop continues to offer the
 multichannel export for surround. Its channel map remains discoverable by

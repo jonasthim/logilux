@@ -47,13 +47,24 @@ pub(super) struct SurroundSpec {
     graph: Uuid,
     gains: [f32; 10],
     layout: PlaybackLayout,
+    request: Option<Uuid>,
+}
+
+#[derive(Clone, Copy)]
+enum SurroundReceipt {
+    Ready,
+    Attached,
 }
 
 #[derive(Clone, Copy)]
 enum Kind {
     Playback,
     Microphone(SourceLayout),
-    Surround { layout: &'static str, request: Uuid },
+    Surround {
+        layout: &'static str,
+        request: Uuid,
+        challenge: Option<Uuid>,
+    },
 }
 
 impl Kind {
@@ -88,7 +99,7 @@ struct Watch {
     target: Option<(u32, u32)>,
     policy: Option<(u32, u32, u64)>,
     receipt_key: Option<CString>,
-    receipt: bool,
+    receipt: Option<SurroundReceipt>,
     lease: bool,
     bound: bool,
     audio_convert: bool,
@@ -134,7 +145,11 @@ impl Effect {
         })
     }
 
-    fn surround(spec: SurroundSpec) -> Result<Self> {
+    fn surround(spec: SurroundSpec, challenge: Option<Uuid>) -> Result<Self> {
+        let request = spec.request.unwrap_or_else(Uuid::new_v4);
+        if request.is_nil() {
+            return Err(Error::Protocol("Invalid direct surround request ID".into()));
+        }
         let layout = match spec.layout {
             PlaybackLayout::Surround51 => "5.1",
             PlaybackLayout::Surround71 => "7.1",
@@ -150,7 +165,8 @@ impl Effect {
         })?;
         effect.kind = Kind::Surround {
             layout,
-            request: Uuid::new_v4(),
+            request,
+            challenge,
         };
         Ok(effect)
     }
@@ -210,7 +226,14 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
                     .to_string(),
             ),
         ])?),
-        (true, Kind::Surround { layout, request }) => Some(Properties::new(&[
+        (
+            true,
+            Kind::Surround {
+                layout,
+                request,
+                challenge: Some(challenge),
+            },
+        ) => Some(Properties::new(&[
             ("application.name", "Logilux surround".into()),
             ("logilux.surround.sink", effect.name.clone()),
             ("logilux.surround.serial", effect.serial.to_string()),
@@ -220,11 +243,22 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             ),
             ("logilux.surround.layout", layout.into()),
             ("logilux.surround.request", request.simple().to_string()),
+            ("logilux.surround.challenge", challenge.simple().to_string()),
             (
                 "logilux.surround.gains",
                 serde_json::to_string(&effect.expected)?,
             ),
         ])?),
+        (
+            true,
+            Kind::Surround {
+                challenge: None, ..
+            },
+        ) => {
+            return Err(Error::Protocol(
+                "Missing direct surround lease challenge".into(),
+            ));
+        }
     };
     let receipt_key = match effect.kind {
         Kind::Surround { request, .. } => {
@@ -239,7 +273,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             target: None,
             policy: None,
             receipt_key,
-            receipt: false,
+            receipt: None,
             lease,
             bound: false,
             audio_convert: false,
@@ -301,7 +335,7 @@ pub(super) fn start_microphone(spec: MicrophoneSpec) -> Result<()> {
 }
 
 pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
-    let effect = Effect::surround(spec)?;
+    let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;
     session.bind_target()?;
     if !session.policy_available() {
@@ -321,6 +355,31 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     drop(session);
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.wait_for_receipt(false)
+}
+
+pub(super) fn surround_status(spec: SurroundSpec) -> Result<()> {
+    if spec.request.is_none() {
+        return Err(Error::Protocol("Missing direct surround request ID".into()));
+    }
+    let mut session = connect(Effect::surround(spec, None)?, false)?;
+    session.bind_target()?;
+    if session.policy_available() {
+        session.watch_receipt()?;
+        session.sync()?;
+    }
+    let status = match (session.state.policy, session.state.receipt) {
+        (None, _) => "unavailable",
+        (Some((_, _, serial)), _) if session.metadata_serial != Some(serial) => {
+            return Err(unavailable(
+                "WirePlumber changed during the surround status check",
+            ));
+        }
+        (_, Some(SurroundReceipt::Attached)) => "attached",
+        (_, Some(SurroundReceipt::Ready)) => "ready",
+        (_, None) => "inactive",
+    };
+    println!("{status}");
+    Ok(())
 }
 
 pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
@@ -376,7 +435,7 @@ pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
     let mut module_hook: spa::spa_hook = unsafe { zeroed() };
     let mut module_events: pw::pw_impl_module_events = unsafe { zeroed() };
     module_events.destroy = Some(staged_module_destroyed);
-    let mut session = connect(Effect::surround(spec)?, false)?;
+    let mut session = connect(Effect::surround(spec, None)?, false)?;
     session.state.receipt_key = None;
     session.bind_target()?;
     unsafe {
@@ -762,7 +821,7 @@ impl Session {
             *self.metadata_hook = unsafe { zeroed() };
         }
         self.metadata_serial = None;
-        self.state.receipt = false;
+        self.state.receipt = None;
     }
 
     fn watch_receipt(&mut self) -> Result<()> {
@@ -817,7 +876,7 @@ impl Session {
             })?;
             if self.metadata_serial.is_some()
                 && self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
-                && self.state.receipt == accepted
+                && self.state.receipt.is_some() == accepted
             {
                 return Ok(());
             }
@@ -846,7 +905,7 @@ impl Session {
             }
             if self.state.receipt_key.is_some() {
                 self.watch_receipt()?;
-                if self.state.receipt {
+                if self.state.receipt.is_some() {
                     receipt_missing_since = None;
                 } else {
                     // The policy can restart while the PipeWire owner remains connected.
@@ -1134,7 +1193,7 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     }
     if state.policy.is_some_and(|(policy, _, _)| policy == id) {
         state.policy = None;
-        state.receipt = false;
+        state.receipt = None;
         if state.lease && state.receipt_key.is_none() {
             state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
         }
@@ -1151,12 +1210,45 @@ unsafe extern "C" fn receipt_property(
     if subject == pw::PW_ID_CORE {
         let state = unsafe { &mut *data.cast::<Watch>() };
         if key.is_null() {
-            state.receipt = false;
+            state.receipt = None;
         } else if Some(unsafe { CStr::from_ptr(key) }) == state.receipt_key.as_deref() {
-            state.receipt = !value.is_null() && unsafe { CStr::from_ptr(value) } == c"ready";
+            state.receipt = if value.is_null() {
+                None
+            } else {
+                let value = unsafe { CStr::from_ptr(value) };
+                parse_surround_receipt(value, &state.effect)
+            };
         }
     }
     0
+}
+
+fn parse_surround_receipt(value: &CStr, effect: &Effect) -> Option<SurroundReceipt> {
+    let Kind::Surround {
+        layout, challenge, ..
+    } = effect.kind
+    else {
+        return None;
+    };
+    let mut fields = value.to_str().ok()?.split(':');
+    let phase = fields.next()?;
+    let instance = Uuid::try_parse(fields.next()?).ok()?;
+    let serial = fields.next()?.parse::<u64>().ok()?;
+    let received_layout = fields.next()?;
+    let reply = Uuid::try_parse(fields.next()?).ok()?;
+    if fields.next().is_some()
+        || effect.graph != instance
+        || effect.serial != serial
+        || layout != received_layout
+        || challenge.is_some_and(|expected| reply != expected)
+    {
+        return None;
+    }
+    match phase {
+        "ready" => Some(SurroundReceipt::Ready),
+        "attached" => Some(SurroundReceipt::Attached),
+        _ => None,
+    }
 }
 
 unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
