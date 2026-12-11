@@ -1757,3 +1757,7 @@ The downloaded 0.14.1 executable rejected both a schema 6 database and its
 7.1 profile export in private state. The candidate preserved the existing
 schema 5 profile and the older executable left the schema 6 database byte
 for byte intact.
+
+Published 0.14.2 passed all nine public downloads, 34 audio cases on each of
+three Linux stacks and 14 native desktop flows. The checks include normal
+AppImage mounts and extraction mode. [Release acceptance](research/2026-12-11-0.14.2-release-acceptance.md).

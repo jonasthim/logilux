@@ -832,6 +832,7 @@ fn saved_surround_formats_render_directional_pcm_and_require_restart() {
         );
 
         let deadline = Instant::now() + Duration::from_secs(3);
+        let mut last_levels = Vec::new();
         loop {
             let captured = fs::read(&capture).unwrap();
             let frames = captured.as_chunks::<8>().0;
@@ -849,22 +850,25 @@ fn saved_surround_formats_render_directional_pcm_and_require_restart() {
                     }
                     2. * real.hypot(imag) / steady.len() as f64
                 };
-                if frequencies[..count - 4]
+                last_levels = frequencies[..count - 4]
                     .iter()
                     .enumerate()
-                    .all(|(port, &hz)| {
-                        let near = level(port % 2, hz);
-                        let far = level(1 - port % 2, hz);
-                        near > 0.020 && far > 0.004 && near > 1.6 * far
-                    })
+                    .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
+                    .collect();
+                if last_levels
+                    .iter()
+                    .all(|&(_, near, far)| near > 0.020 && far > 0.004 && near > 1.6 * far)
                 {
                     break;
                 }
             }
-            assert!(
-                Instant::now() < deadline,
-                "Missing directional {layout:?} audio"
-            );
+            if Instant::now() >= deadline {
+                let status = snapshot(&client).playback;
+                panic!(
+                    "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Playback status: {status:?}",
+                    frames.len()
+                );
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
 

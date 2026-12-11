@@ -45,3 +45,11 @@ tests, formatting and strict Clippy. The same six functional test
 executables and app/helper pair passed all 35 private audio cases on
 Ubuntu 22.04, Ubuntu 26.04, and Arch. The installed sound defaults stayed
 in place and the private servers reported zero hardware devices.
+
+A later hosted preview missed the 7.1 signal in the embedded service test.
+The test compiled its renderer without optimization. Local timing of two
+seconds of 7.1 PCM took 2.24 to 2.45 seconds in that build mode and 32 to 34
+milliseconds with optimization. The package workflow now optimizes the
+Logilux test package so the embedded renderer runs under conditions closer to
+the shipped app. The PCM check retains its level, direction and timing
+requirements and reports measured levels if a future run fails.
