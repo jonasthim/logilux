@@ -324,6 +324,9 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   python3 tests/microphone_leases.py "$PWD/target/release/logilux-audio"
 ```
 
+Pass `--aux` after the helper path to exercise the one-channel AUX0 profile
+reported by the PRO X 2 receiver.
+
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Measure microphone DSP with the original capture stream still connected."""
+import argparse
 import copy
 import json
 import os
@@ -26,14 +27,15 @@ def voice_config(boost):
                 bypass=False, blue_voice=blue_voice)
 
 
-def main(helper):
+def main(helper, auxiliary):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
     source = "logilux_input_fixture"
     fifo = runtime / "input.fifo"
+    channel_map = "aux0" if auxiliary else "mono"
     module = command("pactl", "load-module", "module-pipe-source", f"source_name={source}",
-                     f"file={fifo}", "rate=48000", "channels=1", "channel_map=mono",
+                     f"file={fifo}", "rate=48000", "channels=1", f"channel_map={channel_map}",
                      "source_properties=priority.session=-200 media.class=Audio/Source")
     writer = '''import array, math, sys
 pcm = array.array("h", (int(8000 * math.sin(2 * math.pi * i / 384)) for i in range(384))).tobytes() * 32
@@ -43,7 +45,8 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
 '''
     try:
         serial = int(node_record(source)["info"]["props"]["object.serial"])
-        spec = dict(source=dict(source=source, node=source, serial=serial, monitor=False, layout="Mono"),
+        spec = dict(source=dict(source=source, node=source, serial=serial, monitor=False,
+                                layout="AuxMono" if auxiliary else "Mono"),
                     graph=uuid.uuid4().hex, config=voice_config(6.))
         devices = endpoints()
         assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 1 yes")
@@ -51,7 +54,8 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
             with effect_lease(helper, "start-mic", spec):
                 assert endpoints() == devices
             stream_name = "logilux_retained_capture_fixture"
-            recorder = [*capture_command(source), f"--property=node.name={stream_name}"]
+            recorder = [*capture_command(source), f"--channel-map={channel_map}",
+                        f"--property=node.name={stream_name}"]
             with tempfile.TemporaryFile(dir=runtime) as recording, running_client(recorder, stdout=recording):
                 def sample():
                     deadline = time.monotonic() + 4
@@ -101,11 +105,15 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                     assert 0.90 < sample() / baseline < 1.10
                 assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
                 assert endpoints() == devices
-        print(json.dumps(dict(baseline=baseline, boosted=boosted, flat=flat, restored=restored,
+        print(json.dumps(dict(layout=channel_map, baseline=baseline, boosted=boosted, flat=flat, restored=restored,
                               retained_capture=first_stream, unchanged_devices=True)))
     finally:
         command("pactl", "unload-module", module)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("helper")
+    parser.add_argument("--aux", action="store_true", help="Use a one-channel AUX0 capture profile")
+    args = parser.parse_args()
+    main(args.helper, args.aux)

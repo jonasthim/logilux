@@ -146,3 +146,8 @@ missing input and cleanup when deleting the controlling profile. The
 virtual-source path still passes its saved-profile Restart and rejection
 test. Native applications see the current input and its existing channel
 count. In-place metering and physical headset acceptance remain open.
+
+Read-only inspection identified the physical PRO X 2 receiver's running
+PipeWire source as a 48 kHz one-channel AUX0 adapter. The same generated
+capture test passed on an AUX0 fixture, including gain changes and cleanup.
+The physical check used the reported format and adapter properties.
