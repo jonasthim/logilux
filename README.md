@@ -195,7 +195,10 @@ On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup,
 If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
 of the desktop session and sign back in. Logilux can then clear the stale FIFO.
 This applies to a microphone export left by an older build. Current microphone
-sessions use native PipeWire sources.
+sessions use native PipeWire sources. In 0.14.2, live recording buffers a small
+reserve to absorb short scheduling delays. Start, Restart and Stop stay in the
+Microphone page.
+[Microphone measurements](docs/research/2026-12-11-native-microphone-quantum.md).
 
 
 On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on a

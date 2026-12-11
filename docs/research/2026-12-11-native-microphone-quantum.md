@@ -38,3 +38,10 @@ the first 12,000 frames. The smallest measured steady level was
 the longest quiet span as well as mean amplitude. The measurements use
 a private audio graph and generated signals. Physical recordings and
 scheduler delays beyond the reserve remain separate validation items.
+
+The combined microphone and playback candidate then passed the 34-case
+private audio suite on Ubuntu 22.04 (PipeWire 0.3.48), Ubuntu 26.04 (1.6.2)
+and Arch (1.6.12). All three stacks used the same six test executables and
+the same candidate app/helper pair. The private sessions kept both defaults
+unchanged and exposed zero physical devices. This matrix used locally built
+binaries, with hosted package and public download checks still pending.
