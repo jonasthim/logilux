@@ -63,6 +63,7 @@ pub struct Service {
     previews: crate::camera::preview::PreviewSessions,
     camera_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     camera_controls: crate::camera::control_helper::ControlHelpers,
+    profile_cameras: crate::camera::profile::Controller,
     control_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     shutdown_requested: bool,
 }
@@ -191,6 +192,7 @@ impl Service {
             application_focus: None,
             application_profiles: Vec::new(),
             profile_devices: Default::default(),
+            profile_cameras: Default::default(),
             profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
             device_registry: Default::default(),
@@ -253,6 +255,7 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.restore_profile_cameras();
         self.restore_profile_devices();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
@@ -394,10 +397,12 @@ impl Service {
 
         let profiles = self.store.profiles()?;
         let cache_profiles = self.profile_devices.has_work()
+            || self.profile_cameras.has_work()
             || profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
                     || profile.follow_microphone
+                    || profile.follow_camera
             });
         let mut links = profiles
             .iter()
@@ -430,6 +435,7 @@ impl Service {
         if profiles.is_empty() && !self.profile_devices.has_work() {
             self.reconcile_profile_playback(None, now);
             self.reconcile_profile_microphone(None, now);
+            self.reconcile_profile_cameras(None, now);
             return Ok(());
         }
         let foreground = if self.store.persistent_profile()?.is_none() {
@@ -445,16 +451,46 @@ impl Service {
         self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
         self.reconcile_profile_playback(foreground, now);
         self.reconcile_profile_microphone(foreground, now);
+        self.reconcile_profile_cameras(foreground, now);
         if !self.profile_devices.has_work()
+            && !self.profile_cameras.has_work()
             && !self.application_profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
                     || profile.follow_microphone
+                    || profile.follow_camera
             })
         {
             self.application_profiles.clear();
         }
         Ok(())
+    }
+
+    fn reconcile_profile_cameras(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
+        let profile =
+            foreground.and_then(|id| self.application_profiles.iter().find(|p| p.id == id));
+        self.profile_cameras.update(profile, now);
+        self.profile_cameras.tick(&mut self.camera_controls, now);
+    }
+
+    fn restore_profile_cameras(&mut self) {
+        let start = Instant::now();
+        self.profile_cameras.stop(start);
+        while self.profile_cameras.has_work() && start.elapsed() < Duration::from_secs(4) {
+            self.profile_cameras
+                .tick(&mut self.camera_controls, Instant::now());
+            if self.profile_cameras.has_work() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
+    fn camera_profile_idle(&self, device: &str) -> Result<()> {
+        if self.profile_cameras.busy(device) {
+            Err(Error::Unavailable("The linked camera profile is releasing its settings. Wait for the controls to refresh.".into()))
+        } else {
+            Ok(())
+        }
     }
 
     fn reconcile_profile_playback(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
@@ -663,6 +699,11 @@ impl Service {
                 .diagnostics()
                 .map(|message| format!("Profile device settings: {message}")),
         );
+        diagnostics.extend(
+            self.profile_cameras
+                .diagnostics()
+                .map(|message| format!("Profile camera settings: {message}")),
+        );
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
         }
@@ -776,7 +817,18 @@ impl Service {
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         match request {
+            Request::CameraEditing { session, devices } => {
+                if session.is_nil()
+                    || devices.len() > 256
+                    || devices.iter().any(|id| id.is_empty() || id.len() > 4096)
+                {
+                    return Err(Error::Protocol("Invalid camera editing session".into()));
+                }
+                let ready = self.profile_cameras.edit(session, devices, Instant::now());
+                return Ok(Response::CameraEditing { session, ready });
+            }
             Request::SetCameraControl(command) => {
+                self.camera_profile_idle(&command.device_id)?;
                 let devices = (self.control_inventory)();
                 let mut matching = devices.iter().filter(|d| d.id == command.device_id);
                 let device = matching
@@ -800,6 +852,7 @@ impl Service {
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
                 self.previews.stop_all(Duration::from_secs(1))?;
                 self.shutdown_requested = true;
@@ -909,6 +962,7 @@ impl Service {
                     .any(|device| device.id == device_id && device.kind == "CAMERA")
                 {
                     crate::camera::control_helper::selected_camera(&cameras, &device_id)?;
+                    self.camera_profile_idle(&device_id)?;
                     return Ok(Response::Applied(crate::protocol::AppliedDevice {
                         profile_id,
                         revision: profile.revision,
@@ -1412,6 +1466,139 @@ impl Drop for Service {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn foreground_camera_restores_before_editing_and_guards_restoration() {
+        use crate::camera::control_helper::{ControlSourceFactory, spawn_command};
+        use crate::devices::Device;
+        let root = tempfile::tempdir().unwrap();
+        let image = root.path().join("camera.json");
+        let set = |connection: &str, value: i32| {
+            fs::write(
+                &image,
+                serde_json::json!({"connection":connection, "value":value}).to_string(),
+            )
+            .unwrap();
+        };
+        let current = || {
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&image).unwrap())
+            .unwrap()["value"].as_i64().unwrap() as i32
+        };
+        set("camera-1", 10);
+        let source = image.clone();
+        let factory: Arc<dyn ControlSourceFactory> = Arc::new(move || {
+            let mut command = Command::new("python3");
+            command.arg("-c").arg(r#"
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+camera = json.loads(p.read_text())
+request = json.load(sys.stdin)
+def control():
+    return dict(id=123, name='Brightness', kind=1, minimum=0, maximum=100,
+                step=1, default=10, current=camera['value'], flags=0, menu={})
+if 'saved_controls' not in request:
+    outcome = dict(status='verified', connection=camera['connection'], controls=[control()])
+else:
+    guard = request['guard']
+    if guard['connection'] != camera['connection'] or guard['expected'] != [[123, camera['value']]]:
+        outcome = dict(status='rejected', message='Fixture camera changed')
+    else:
+        assert len(request['saved_controls']) == 1 and request['saved_controls'][0][0] == 123
+        value = request['saved_controls'][0][1]
+        written = [123] if value != camera['value'] else []
+        camera['value'] = value
+        p.write_text(json.dumps(camera))
+        report = dict(device_id=request['device_id'], applied=['Brightness'], unavailable=[], errors=[])
+        outcome = dict(status='verified', report=report, controls=[control()], written=written)
+print(json.dumps(dict(command=request, outcome=outcome)))
+"#).arg(&source);
+            spawn_command(command)
+        });
+        let mut service = Service::bind_with_camera_control_backend(
+            &root.path().join("service"),
+            "/unused-audio-helper",
+            || {
+                vec![Device {
+                    id: "fixture-camera".into(),
+                    model_id: "fixture".into(),
+                    name: "Fixture camera".into(),
+                    kind: "CAMERA".into(),
+                    usb_id: "046d:0893".into(),
+                    hid_path: None,
+                    capabilities: vec![],
+                    status: "Connected".into(),
+                    battery: None,
+                    hidpp: None,
+                }]
+            },
+            factory,
+        )
+        .unwrap();
+
+        let mut profile = crate::model::Profile::new("Camera profile").unwrap();
+        profile.follow_camera = true;
+        profile.application = Some("/fixture/call".into());
+        profile
+            .devices
+            .entry("fixture-camera".into())
+            .or_default()
+            .camera
+            .insert(123, 80);
+        let id = profile.id;
+        service.application_profiles = vec![profile];
+        let time = Instant::now();
+        let settle = |service: &mut Service, foreground, now, value| {
+            service.reconcile_profile_cameras(foreground, now);
+            let stop = Instant::now() + Duration::from_secs(3);
+            loop {
+                service.reconcile_profile_cameras(foreground, now + Duration::from_millis(500));
+                if current() == value && service.camera_controls.active_count() == 0 {
+                    service.reconcile_profile_cameras(foreground, now + Duration::from_millis(550));
+                    break;
+                }
+                assert!(
+                    Instant::now() < stop,
+                    "camera stayed at {}, diagnostics: {:?}",
+                    current(),
+                    service.profile_cameras.diagnostics().collect::<Vec<_>>()
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        settle(&mut service, Some(id), time, 80);
+        let session = uuid::Uuid::new_v4();
+        let lease = |service: &mut Service, devices| {
+            let Response::CameraEditing { ready, .. } = service
+                .dispatch(Request::CameraEditing { session, devices })
+                .unwrap()
+            else {
+                panic!("expected editing receipt")
+            };
+            ready
+        };
+        assert!(lease(&mut service, vec!["fixture-camera".into()]).is_empty());
+        settle(&mut service, Some(id), time + Duration::from_secs(1), 10);
+        assert_eq!(
+            lease(&mut service, vec!["fixture-camera".into()]),
+            ["fixture-camera"]
+        );
+        set("camera-1", 55);
+        settle(&mut service, Some(id), time + Duration::from_secs(2), 55);
+        assert!(lease(&mut service, vec![]).is_empty());
+        settle(&mut service, Some(id), time + Duration::from_secs(3), 80);
+        settle(&mut service, None, time + Duration::from_secs(4), 55);
+
+        settle(&mut service, Some(id), time + Duration::from_secs(5), 80);
+        set("replacement", 80);
+        settle(&mut service, None, time + Duration::from_secs(6), 80);
+        assert!(!service.profile_cameras.busy("fixture-camera"));
+        assert!(
+            service
+                .profile_cameras
+                .diagnostics()
+                .any(|message| message == "Fixture camera changed")
+        );
+    }
 
     struct OwnedAudio(Vec<Child>);
     impl Drop for OwnedAudio {

@@ -1,5 +1,5 @@
 //! A single hardware adjustment distinguishes rejection from an uncertain write.
-use super::control_helper::ApplyOutcome;
+use super::control_helper::{ApplyGuard, ApplyOutcome};
 use super::{CameraControl, Control, SET_CONTROL, controls_on_file, ioctl};
 use crate::devices::{ApplyReport, Device};
 use crate::error::{Error, Result};
@@ -196,7 +196,11 @@ pub fn adjust_device(
     }
 }
 
-pub(super) fn apply_saved(device: &Device, desired: &BTreeMap<u32, i32>) -> ApplyOutcome {
+pub(super) fn apply_saved(
+    device: &Device,
+    desired: &BTreeMap<u32, i32>,
+    guard: Option<&ApplyGuard>,
+) -> ApplyOutcome {
     let (path, file) = match super::open_capture_node(device) {
         Ok(source) => source,
         Err(error) => {
@@ -206,21 +210,78 @@ pub(super) fn apply_saved(device: &Device, desired: &BTreeMap<u32, i32>) -> Appl
         }
     };
     let mut io = NativeControlIo { file, path };
-    match apply_controls(&mut io, &device.id, desired) {
-        Ok(report) => ApplyOutcome::Verified { report },
+    if let Some(guard) = guard
+        && let Err(error) = check_guard(&mut io, guard)
+    {
+        return ApplyOutcome::Rejected {
+            message: error.to_string(),
+        };
+    }
+    match apply_controls(&mut io, &device.id, desired, guard) {
+        Ok(batch) => ApplyOutcome::Verified {
+            report: batch.report,
+            controls: if guard.is_some() {
+                batch.controls
+            } else {
+                Vec::new()
+            },
+            written: if guard.is_some() {
+                batch.written
+            } else {
+                Vec::new()
+            },
+        },
         Err(error) => ApplyOutcome::Uncertain {
             message: error.to_string(),
         },
     }
 }
 
+fn check_guard(io: &mut impl ControlIo, guard: &ApplyGuard) -> Result<()> {
+    if io.connection()? != guard.connection {
+        return Err(Error::Unavailable(
+            "Camera connection changed before the profile could be applied".into(),
+        ));
+    }
+    let controls = io.controls()?;
+    for (id, value) in &guard.expected {
+        if !controls
+            .iter()
+            .any(|control| control.id == *id && control.current == Some(*value))
+        {
+            return Err(Error::Unavailable(
+                "Camera values changed since the foreground profile was prepared".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn camera_dependency(id: u32) -> Option<u32> {
+    match id {
+        0x0098091a => Some(0x0098090c), // White balance temperature.
+        0x009a0902 => Some(0x009a0901), // Exposure time.
+        0x009a090a => Some(0x009a090c), // Focus distance.
+        _ => None,
+    }
+}
+
+pub(super) const VOLATILE: u32 = 0x0080;
 const MODE_CONTROLS: [u32; 3] = [0x0098090c, 0x009a0901, 0x009a090c];
+
+#[derive(Debug)]
+struct BatchResult {
+    report: ApplyReport,
+    controls: Vec<CameraControl>,
+    written: Vec<u32>,
+}
 
 fn apply_controls(
     io: &mut impl ControlIo,
     device_id: &str,
     desired: &BTreeMap<u32, i32>,
-) -> Result<ApplyReport> {
+    guard: Option<&ApplyGuard>,
+) -> Result<BatchResult> {
     let mut report = ApplyReport {
         device_id: device_id.into(),
         ..Default::default()
@@ -229,7 +290,11 @@ fn apply_controls(
         report
             .unavailable
             .push("No camera controls have been changed in this profile.".into());
-        return Ok(report);
+        return Ok(BatchResult {
+            report,
+            controls: vec![],
+            written: vec![],
+        });
     }
 
     let connection = io.connection()?;
@@ -237,7 +302,11 @@ fn apply_controls(
     requests.sort_by_key(|(id, _)| (!MODE_CONTROLS.contains(id), **id));
     let changed =
         || Error::Unavailable("Camera connection changed while applying saved settings".into());
+    if guard.is_some_and(|guard| guard.connection != connection) {
+        return Err(changed());
+    }
     let mut verify = Vec::new();
+    let mut written = Vec::new();
     for (&id, &value) in requests {
         let live = io.controls()?;
         if io.connection()? != connection {
@@ -249,14 +318,31 @@ fn apply_controls(
                 .push(format!("Control {id:08x} is no longer available"));
             continue;
         };
+        if let Some(guard) = guard
+            && let Some((_, expected)) = guard.expected.iter().find(|(target, _)| *target == id)
+            && !camera_dependency(id).is_some_and(|mode| written.contains(&mode))
+            && control.current != Some(*expected)
+        {
+            report.errors.push(format!(
+                "{} changed during the camera application",
+                control.name
+            ));
+            continue;
+        }
         let matching = control.current == Some(value);
         if !matching {
+            if guard.is_some() && control.flags & VOLATILE != 0 {
+                report
+                    .errors
+                    .push(format!("{} is changing automatically", control.name));
+                continue;
+            }
             let result = control
                 .validate_value(value)
                 .and_then(|_| io.set(id, value))
                 .and_then(|_| io.current(id));
             match result {
-                Ok(current) if current == value => {}
+                Ok(current) if current == value => written.push(id),
                 Ok(_) => {
                     report.errors.push(format!(
                         "{} readback did not match the saved setting",
@@ -293,7 +379,11 @@ fn apply_controls(
                 .push(format!("{name} readback did not match the saved setting"));
         }
     }
-    Ok(report)
+    Ok(BatchResult {
+        report,
+        controls: final_controls,
+        written,
+    })
 }
 
 // Every operation uses the same validated file object. No control operation
@@ -401,7 +491,9 @@ mod tests {
     #[test]
     fn saved_modes_enable_controls_before_values_are_applied() {
         let mut driver = BatchCamera::new();
-        let report = apply_controls(&mut driver, "synthetic-camera", &saved()).unwrap();
+        let report = apply_controls(&mut driver, "synthetic-camera", &saved(), None)
+            .unwrap()
+            .report;
         assert_eq!(driver.changes, [AUTO_EXPOSURE, BRIGHTNESS, EXPOSURE]);
         assert_eq!(driver.values, saved());
         assert_eq!(report.applied.len(), 3);
@@ -412,7 +504,7 @@ mod tests {
     fn replacement_stops_the_remaining_writes() {
         let mut driver = BatchCamera::new();
         driver.replace_at = 3;
-        let error = apply_controls(&mut driver, "synthetic-camera", &saved()).unwrap_err();
+        let error = apply_controls(&mut driver, "synthetic-camera", &saved(), None).unwrap_err();
         assert_eq!(driver.changes, [AUTO_EXPOSURE]);
         assert!(error.to_string().contains("Camera connection changed"));
     }
@@ -421,7 +513,9 @@ mod tests {
     fn later_control_side_effect_invalidates_an_earlier_result() {
         let mut driver = BatchCamera::new();
         driver.drift = true;
-        let report = apply_controls(&mut driver, "synthetic-camera", &saved()).unwrap();
+        let report = apply_controls(&mut driver, "synthetic-camera", &saved(), None)
+            .unwrap()
+            .report;
         assert_eq!(driver.values[&BRIGHTNESS], 45);
         assert_eq!(report.applied.len(), 2);
         assert_eq!(report.errors.len(), 1);

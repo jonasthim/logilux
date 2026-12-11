@@ -38,6 +38,7 @@ impl App {
             playback_ui: Default::default(),
             preview,
             camera_live: Default::default(),
+            camera_editing: Default::default(),
             headphone_mode: Default::default(),
             microphone_selection: String::new(),
             presets_voice: true,

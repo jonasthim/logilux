@@ -213,9 +213,14 @@ impl App {
             return;
         };
         let context = self.camera_context(&d.id);
-        let editable = context
-            .as_ref()
-            .is_some_and(|c| self.camera_live.editable(c));
+        let edit_ready = self.camera_edit_ready(&d.id);
+        let editable = edit_ready
+            && context
+                .as_ref()
+                .is_some_and(|c| self.camera_live.editable(c));
+        if !edit_ready {
+            ui.label("Waiting for linked camera settings to release…");
+        }
         let s = profile.devices.entry(d.id.clone()).or_default();
         let mut changed = false;
         let mut edits = Vec::new();

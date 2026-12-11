@@ -117,6 +117,10 @@ pub enum Request {
         device_id: String,
     },
     SetCameraControl(crate::camera::control_helper::ControlCommand),
+    CameraEditing {
+        session: Uuid,
+        devices: Vec<String>,
+    },
     StartCameraPreview {
         device_id: String,
         session_id: Uuid,
@@ -207,6 +211,10 @@ pub enum Response {
     },
     CameraPreviewSession(crate::camera::preview::SessionDescriptor),
     CameraControl(crate::camera::control_helper::ControlReply),
+    CameraEditing {
+        session: Uuid,
+        ready: Vec<String>,
+    },
     Message(String),
     HeadsetState {
         device_id: String,

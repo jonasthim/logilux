@@ -15,6 +15,7 @@ pub fn edited_copy(draft: &Profile, name: &str) -> Result<Profile> {
     copy.apply_on_activation = false;
     copy.follow_playback_eq = false;
     copy.follow_microphone = false;
+    copy.follow_camera = false;
     copy.schema_version = PROFILE_SCHEMA;
     copy.validate()?;
     Ok(copy)

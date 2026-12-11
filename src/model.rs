@@ -21,6 +21,8 @@ pub struct Profile {
     pub follow_playback_eq: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_microphone: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_camera: bool,
     pub persistent: bool,
     pub revision: u64,
     pub devices: BTreeMap<String, DeviceSettings>,
@@ -37,6 +39,7 @@ impl Profile {
             apply_on_activation: false,
             follow_playback_eq: false,
             follow_microphone: false,
+            follow_camera: false,
             persistent: false,
             revision: 0,
             devices: BTreeMap::new(),

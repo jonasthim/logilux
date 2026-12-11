@@ -1830,3 +1830,15 @@ mode-first writes, immediate verification and final readback. Fixtures
 exercise a replacement connection, a later control changing an earlier
 value and an Apply reply that belongs to a different device.
 [Camera Apply acceptance](research/2026-12-11-camera-apply.md).
+
+Foreground camera profiles now use the same owned helper as Image edits.
+The service applies an opted-in linked preset after focus settles and releases
+it before a live editor can change controls. Private tests cover the original
+baseline, preserving a new manual baseline, rejected restoration onto a
+replacement connection and operating without a video capture session.
+[Camera profile verification](research/2026-12-11-foreground-camera.md).
+
+Published 0.15.1 passed all nine downloads, 35 audio cases per private
+PipeWire stack and 19 native desktop flows. The downloaded Catalogue cases
+include the final result and window size changes.
+[Download verification](research/2026-12-11-0.15.1-release-acceptance.md).

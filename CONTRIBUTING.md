@@ -605,3 +605,17 @@ The desktop scenario uses a synthetic receiver, an offline headset and a
 failed refresh followed by recovery. Use `logilux devices` and
 `logilux firmware DEVICE_ID` for a physical read. Record the component,
 protocol and result when adding hardware acceptance.
+
+### Foreground camera controls
+
+```sh
+cargo test --locked --lib camera::profile
+cargo test --locked --lib foreground_camera_restores_before_editing_and_guards_restoration
+cargo build --locked --bin logilux
+QA_MODE=camera_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/camera-profile-x11" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
+QA_MODE=camera_profile LOGILUX_UI_BACKEND=wayland LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/camera-profile-wayland" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
+```
+
+The service fixture uses Python 3 and a private generated camera backend.
+The desktop fixture delays the editor's reservation, then checks live
+editing and Discard after the camera is released.

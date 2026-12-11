@@ -184,6 +184,12 @@ Enable **Use saved microphone processing when active** to switch a running
 microphone to the linked profile's saved processing for the same device.
 The selected input and the **Logilux Microphone** source stay connected.
 Leaving the app restores the last manually started or restarted processing.
+For a linked app that needs a camera preset, save its image settings, enable
+**Apply saved camera settings when active** and save the profile. Logilux
+captures the connected camera's current values, applies the preset after
+focus settles and restores those values when you leave the app. Opening
+**Image** to edit the camera releases the profile's settings first. The editor keeps control while focused or while live edits are unsaved. Camera profiles leave
+capture running and require a readable baseline on the current connection.
 Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.

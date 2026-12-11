@@ -69,7 +69,48 @@ pub(super) struct State {
     edit_sequence: u64,
     pub error: Option<String>,
 }
+pub(super) struct EditSession {
+    key: Uuid,
+    last_request: Option<Instant>,
+    last_confirmed: Option<Instant>,
+    pub pending: bool,
+    requested: BTreeSet<String>,
+    ready: BTreeSet<String>,
+    refreshed: BTreeSet<String>,
+}
+
+impl Default for EditSession {
+    fn default() -> Self {
+        Self {
+            key: Uuid::new_v4(),
+            last_request: None,
+            last_confirmed: None,
+            pending: false,
+            requested: BTreeSet::new(),
+            ready: BTreeSet::new(),
+            refreshed: BTreeSet::new(),
+        }
+    }
+}
+
 impl State {
+    fn editing_devices(&self) -> impl Iterator<Item = &String> {
+        self.history
+            .iter()
+            .map(|undo| &undo.context.device)
+            .chain(self.flight.iter().map(|flight| &flight.context.device))
+            .chain(self.queue.iter().map(|step| &step.context.device))
+    }
+
+    fn next_device(&self) -> Option<&str> {
+        if self.restoring() {
+            self.restore_target()
+                .map(|undo| undo.context.device.as_str())
+        } else {
+            self.queue.front().map(|step| step.context.device.as_str())
+        }
+    }
+
     pub fn select(&mut self, context: Option<Context>) {
         if self.selected != context {
             self.queue.clear();
@@ -554,15 +595,126 @@ impl super::App {
             self.notice = Some((message.clone(), true));
         }
     }
+    fn camera_profile_configured(&self, device: &str) -> bool {
+        self.editor.snapshot.profiles.iter().any(|profile| {
+            profile.application.is_some()
+                && profile.follow_camera
+                && profile
+                    .devices
+                    .get(device)
+                    .is_some_and(|settings| !settings.camera.is_empty())
+        })
+    }
+
+    pub(super) fn camera_edit_ready(&self, device: &str) -> bool {
+        !self.camera_profile_configured(device)
+            || (self.camera_editing.refreshed.contains(device)
+                && self
+                    .camera_editing
+                    .last_confirmed
+                    .is_some_and(|sent| sent.elapsed() < Duration::from_secs(3)))
+    }
+
+    fn drive_camera_editing(&mut self, ctx: &eframe::egui::Context, now: Instant) {
+        let focused_camera = ctx
+            .input(|input| input.focused)
+            .then(|| self.camera_preview_device(ctx))
+            .flatten();
+        let wanted = self
+            .camera_live
+            .editing_devices()
+            .cloned()
+            .chain(focused_camera)
+            .filter(|device| self.camera_profile_configured(device))
+            .collect::<BTreeSet<_>>();
+        let edit = &mut self.camera_editing;
+        if !self.connected {
+            edit.last_request = None;
+            edit.last_confirmed = None;
+            edit.pending = false;
+            edit.requested.clear();
+            edit.ready.clear();
+            edit.refreshed.clear();
+            return;
+        }
+        let due = edit
+            .last_request
+            .is_none_or(|sent| now.saturating_duration_since(sent) >= Duration::from_secs(1));
+        if self.pending == 0
+            && !edit.pending
+            && !self.topology_pending
+            && (edit.requested != wanted || (!wanted.is_empty() && due))
+        {
+            edit.ready.retain(|device| wanted.contains(device));
+            edit.refreshed.retain(|device| wanted.contains(device));
+            if edit
+                .last_confirmed
+                .is_none_or(|sent| now.saturating_duration_since(sent) >= Duration::from_secs(3))
+            {
+                edit.refreshed.clear();
+            }
+            edit.requested = wanted;
+            edit.last_request = Some(now);
+            let session = edit.key;
+            let devices = edit.requested.iter().cloned().collect();
+            edit.pending = self
+                .tx
+                .send(crate::protocol::Request::CameraEditing { session, devices })
+                .is_ok();
+            if !edit.pending {
+                edit.requested.clear();
+                edit.last_request = None;
+            }
+        }
+        if !self.camera_editing.requested.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+    }
+
+    pub(super) fn camera_editing_reply(&mut self, session: Uuid, ready: Vec<String>) {
+        let edit = &mut self.camera_editing;
+        if session != edit.key {
+            return;
+        }
+        edit.last_confirmed = Some(Instant::now());
+        edit.ready = ready
+            .into_iter()
+            .filter(|device| edit.requested.contains(device))
+            .collect();
+        edit.refreshed.retain(|device| edit.ready.contains(device));
+        if let Some(device_id) = edit
+            .ready
+            .iter()
+            .find(|id| !edit.refreshed.contains(*id))
+            .cloned()
+        {
+            self.send(crate::protocol::Request::CameraControls { device_id });
+        }
+    }
+
+    pub(super) fn camera_editing_fresh(&mut self, device: &str) {
+        if self.camera_editing.ready.contains(device) {
+            self.camera_editing.refreshed.insert(device.into());
+        }
+    }
+
     pub(super) fn drive_camera_live(&mut self, ctx: &eframe::egui::Context, now: Instant) {
         let selected = self
             .camera_preview_device(ctx)
             .and_then(|device| self.camera_context(&device));
         self.camera_live.select(selected);
+        self.drive_camera_editing(ctx, now);
         if self.camera_live.restoring() && self.pending == 0 && !self.connected {
             self.camera_live.error=Some("The device service is unavailable. Reconnect before restoring camera values; your draft is kept.".into());
         }
-        if self.pending == 0 && self.connected && !self.topology_pending {
+        if self.pending == 0
+            && self.connected
+            && !self.topology_pending
+            && self
+                .camera_live
+                .next_device()
+                .is_none_or(|device| self.camera_edit_ready(device))
+        {
             let readings = &self.readings;
             let devices = &self.editor.snapshot.devices;
             if let Some(command) = self.camera_live.next(now, |context| {

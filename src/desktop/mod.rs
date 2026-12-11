@@ -98,6 +98,7 @@ struct App {
     playback_ui: playback::State,
     preview: camera_preview::State,
     camera_live: camera_live::State,
+    camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
     microphone_selection: String,
     presets_voice: bool,
@@ -284,7 +285,9 @@ impl App {
                     continue;
                 }
             }
-            if request.is_some() {
+            if matches!(request, Some(Request::CameraEditing { .. })) {
+                self.camera_editing.pending = false;
+            } else if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
             }
             if let Some(Request::FirmwareVersions {
@@ -680,6 +683,7 @@ impl App {
                             controls,
                             ..
                         } => {
+                            self.camera_editing_fresh(&device_id);
                             if let Some(context) = self.camera_context(&device_id) {
                                 self.camera_live.fresh_read(&context, &controls);
                             }
@@ -690,6 +694,12 @@ impl App {
                         // Only the dedicated preview controller may subscribe.
                         // An unexpected ordinary-queue descriptor expires unused.
                         Response::CameraPreviewSession(_) => {}
+                        Response::CameraEditing { session, ready } => {
+                            if matches!(request, Some(Request::CameraEditing { session: expected, .. }) if expected == session)
+                            {
+                                self.camera_editing_reply(session, ready);
+                            }
+                        }
                         Response::CameraControl(reply) => {
                             self.camera_control_reply(&reply);
                         }

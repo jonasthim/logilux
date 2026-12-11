@@ -7,6 +7,7 @@ pub mod helper;
 pub mod native;
 pub mod preview;
 pub mod preview_client;
+pub(crate) mod profile;
 pub(crate) mod transport;
 
 use crate::{

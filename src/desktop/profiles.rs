@@ -174,6 +174,7 @@ impl App {
                 p.apply_on_activation &= p.application.is_some();
                 p.follow_playback_eq &= p.application.is_some();
                 p.follow_microphone &= p.application.is_some();
+                p.follow_camera &= p.application.is_some();
                 changed = true;
             }
             let status = match self.editor.snapshot.application_detection {
@@ -196,6 +197,9 @@ impl App {
                     .changed();
                 changed |= ui.checkbox(&mut p.follow_microphone, "Use saved microphone processing when active")
                     .on_hover_text("Switch a running microphone to the processing saved for the same device.")
+                    .changed();
+                changed |= ui.checkbox(&mut p.follow_camera, "Apply saved camera settings when active")
+                    .on_hover_text("Use saved camera settings while this app is in the foreground. Leaving it restores the previous camera values.")
                     .changed();
             }
         });

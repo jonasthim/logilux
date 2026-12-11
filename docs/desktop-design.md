@@ -503,6 +503,12 @@ On HID++ devices, **Apply to device** checks the current connection and
 returns individual readback results. A connection change can require a
 device refresh before sending the saved settings.
 
+**Apply saved camera settings when active** uses the linked profile's saved
+image settings. When you focus the Image page, the service releases the
+automatic settings and refreshes the controls before enabling sliders.
+Pending live edits keep the camera reserved for Save or Discard when the
+desktop moves to another window. This also applies when preview is stopped.
+
 Camera **Apply to device** also uses one bounded device session. Camera mode
 settings are applied before their dependent values. A final read checks the
 whole batch, so a later control change can mark an earlier value as
