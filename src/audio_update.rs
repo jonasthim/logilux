@@ -9,6 +9,7 @@ use std::{
 };
 enum State {
     Pending,
+    Executing(Instant),
     Cancelled,
     Complete(std::result::Result<(), String>),
 }
@@ -50,6 +51,30 @@ impl<T> Update<T> {
         }
         let _ = self.ready.try_send(());
     }
+
+    /// Once the worker claims an external update, its deadline bounds the
+    /// exchange. A waiter may cancel a queued update, but cannot undo a write
+    /// that has already started on another process.
+    pub(crate) fn execute_bounded(
+        self,
+        budget: Duration,
+        apply: impl FnOnce(T, Instant) -> Result<()>,
+    ) {
+        let deadline = Instant::now() + budget;
+        if let Ok(mut state) = self.state.lock() {
+            if !matches!(*state, State::Pending) {
+                return;
+            }
+            *state = State::Executing(deadline);
+        } else {
+            return;
+        }
+        let result = apply(self.payload, deadline).map_err(|error| error.to_string());
+        if let Ok(mut state) = self.state.lock() {
+            *state = State::Complete(result);
+        }
+        let _ = self.ready.try_send(());
+    }
 }
 impl PendingUpdate {
     pub(crate) fn poll(&mut self, deadline: Instant) -> Option<Result<()>> {
@@ -61,6 +86,12 @@ impl PendingUpdate {
         };
         match &*state {
             State::Complete(result) => Some(result.clone().map_err(Error::Unavailable)),
+            State::Executing(_) if notification == Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Err(Error::Unavailable(
+                    "Audio worker ended during the update".into(),
+                )))
+            }
+            State::Executing(_) => None,
             _ if notification == Err(mpsc::TryRecvError::Disconnected) => {
                 *state = State::Cancelled;
                 Some(Err(Error::Unavailable(
@@ -77,21 +108,37 @@ impl PendingUpdate {
 
     pub(crate) fn wait(self, duration: Duration) -> Result<()> {
         let notification = self.ready.recv_timeout(duration);
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| Error::Unavailable("Audio update state is unavailable".into()))?;
-        match &*state {
-            State::Complete(result) => result.clone().map_err(Error::Unavailable),
-            _ => {
-                *state = State::Cancelled;
-                match notification {
-                    Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::Unavailable(
-                        "Audio worker ended before the update".into(),
-                    )),
-                    _ => Err(Error::Timeout),
+        let until = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| Error::Unavailable("Audio update state is unavailable".into()))?;
+            match &*state {
+                State::Complete(result) => return result.clone().map_err(Error::Unavailable),
+                State::Executing(deadline) => *deadline,
+                _ => {
+                    *state = State::Cancelled;
+                    return match notification {
+                        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::Unavailable(
+                            "Audio worker ended before the update".into(),
+                        )),
+                        _ => Err(Error::Timeout),
+                    };
                 }
             }
+        };
+        let _ = self.ready.recv_timeout(
+            until.saturating_duration_since(Instant::now()) + Duration::from_millis(100),
+        );
+        match &*self
+            .state
+            .lock()
+            .map_err(|_| Error::Unavailable("Audio update state is unavailable".into()))?
+        {
+            State::Complete(result) => result.clone().map_err(Error::Unavailable),
+            _ => Err(Error::Unavailable(
+                "Audio update could not be confirmed".into(),
+            )),
         }
     }
 }
@@ -207,6 +254,34 @@ mod tests {
             Ok(())
         });
         assert_eq!(count.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn claimed_external_update_reports_the_real_result_after_the_queue_wait_expires() {
+        let (command, waiter) = pair(());
+        let claimed = Arc::new(Barrier::new(2));
+        let worker_claimed = claimed.clone();
+        let worker = std::thread::spawn(move || {
+            command.execute_bounded(Duration::from_secs(1), |(), _| {
+                worker_claimed.wait();
+                Err(Error::Unavailable("external write failed".into()))
+            })
+        });
+        claimed.wait();
+        assert!(
+            waiter
+                .wait(Duration::ZERO)
+                .unwrap_err()
+                .to_string()
+                .contains("external write failed")
+        );
+        worker.join().unwrap();
+
+        let (queued, waiter) = pair(());
+        assert!(matches!(waiter.wait(Duration::ZERO), Err(Error::Timeout)));
+        queued.execute_bounded(Duration::from_secs(1), |(), _| {
+            panic!("cancelled external update ran")
+        });
     }
     // The returned result must describe the actual worker commit, including errors.
     #[test]

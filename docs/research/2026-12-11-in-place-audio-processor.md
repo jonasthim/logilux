@@ -73,9 +73,21 @@ effect retained its gain. The optimized helper passed on WirePlumber 0.5.19
 and the Ubuntu 22.04 build passed on WirePlumber 0.5.21 under Arch. The fixture
 loads the extension alongside the
 distribution's policy inside a temporary WirePlumber data directory. Desktop
-ownership of the helper, installation of the policy, recovery across a
-WirePlumber restart, and physical headset acceptance remain open.
+installation of the policy, recovery across a WirePlumber restart, and
+physical headset acceptance remain open.
 [WirePlumber rule allocator](https://github.com/PipeWire/wireplumber/blob/0.5.19/src/scripts/node/filter-graph.lua)
+
+The service selects the in-place helper for stereo when WirePlumber
+advertises the compatible policy. In the private service test it started EQ
+with no playing client, applied a newer saved gain after the sink suspended,
+stopped and restarted on the same sink, and stopped when the owner profile
+was deleted. The list of sinks stayed unchanged. A temporary silent stream
+negotiates the adapter when necessary so the helper can verify the controls.
+The usual virtual route remains available on systems without the policy and
+for surround playback. A second private service run verified the virtual
+route with an independent running microphone and profile-owner cleanup.
+The native X11 and Wayland fixtures both exercised Start and Stop and
+checked the selected-output status on the Headphones page.
 
 The candidate packaging puts the Rust module in the default LADSPA search
 path with Debian, RPM and AUR. AppImage and the portable archive carry it in

@@ -72,5 +72,7 @@ do
   end)
 
   clients:activate()
+  logilux_eq_policy = ImplMetadata("logilux-in-place-eq-v1")
+  logilux_eq_policy:activate(Features.ALL)
   lease_log:info("Logilux EQ lease policy loaded")
 end

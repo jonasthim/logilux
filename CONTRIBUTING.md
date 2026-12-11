@@ -263,10 +263,10 @@ filter-graph support. The private server starts with hardware monitors off.
 
 ```sh
 cargo test --locked -p logilux-pipewire-dsp
-cargo build --locked -p logilux-pipewire-dsp
-cargo run --locked -p logilux-pipewire-dsp --example verification_graphs -- \
-  "$PWD/target/debug/liblogilux_pipewire_dsp.so" > target/in-place-graphs.jsonl
-LADSPA_PATH="$PWD/target/debug" python3 tests/private_audio.py --out target/in-place-audio -- \
+cargo build --release --locked -p logilux-pipewire-dsp
+cargo run --release --locked -p logilux-pipewire-dsp --example verification_graphs -- \
+  "$PWD/target/release/liblogilux_pipewire_dsp.so" > target/in-place-graphs.jsonl
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/in-place-audio -- \
   python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl"
 ```
 
@@ -281,16 +281,26 @@ WirePlumber script inside the private data directory. It checks Start, Stop,
 restart, duplicate Start, forced termination and removal of the selected sink.
 
 ```sh
-cargo build --locked --no-default-features --example pipewire_policy_client
-cargo build --locked --no-default-features --bin logilux-audio
+cargo build --release --locked --no-default-features --example pipewire_policy_client
+cargo build --release --locked --no-default-features --bin logilux-audio
 python3 tests/in_place_audio.py target/in-place-graphs.jsonl \
   --write-policy target/in-place-policy.json --eq-leases
-LADSPA_PATH="$PWD/target/debug" python3 tests/private_audio.py \
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   --out target/in-place-policy --wireplumber-filter-rules target/in-place-policy.json \
   --wireplumber-eq-leases -- \
   python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl" \
-  --policy-client "$PWD/target/debug/examples/pipewire_policy_client" \
-  --eq-helper "$PWD/target/debug/logilux-audio" --eq-leases
+  --policy-client "$PWD/target/release/examples/pipewire_policy_client" \
+  --eq-helper "$PWD/target/release/logilux-audio" --eq-leases
+```
+
+Run the same policy with the actual profile store and service socket to
+verify that Start and saved-curve updates work on an idle stereo sink:
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-service --wireplumber-eq-leases -- \
+  cargo test --locked --no-default-features --test playback_service \
+  service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output -- --ignored
 ```
 
 For the native profile-switch interaction check, install the QA tools and run:

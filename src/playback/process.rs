@@ -98,7 +98,7 @@ fn configure(command: &mut Command) {
 
 pub(super) struct PlaybackChild {
     process: Owned,
-    pub(super) writer: std::process::ChildStdin,
+    writer: Option<std::process::ChildStdin>,
     errors: std::process::ChildStderr,
     diagnostics: Vec<u8>,
     readiness: std::process::ChildStdout,
@@ -128,7 +128,7 @@ impl PlaybackChild {
         nonblocking(&readiness)?;
         Ok(Self {
             process,
-            writer,
+            writer: Some(writer),
             errors,
             diagnostics: Vec::new(),
             readiness,
@@ -137,6 +137,11 @@ impl PlaybackChild {
     }
     pub(super) fn pid(&self) -> u32 {
         self.process.0.as_ref().map(Child::id).unwrap_or(0)
+    }
+    pub(super) fn writer(&mut self) -> Result<&mut std::process::ChildStdin> {
+        self.writer
+            .as_mut()
+            .ok_or_else(|| Error::Unavailable("Playback child input is closed".into()))
     }
     pub(super) fn ensure_live(&mut self) -> Result<()> {
         read(&mut self.errors, &mut self.diagnostics, 8192)?;
@@ -167,6 +172,26 @@ impl PlaybackChild {
     pub(super) fn stop(&mut self) -> Result<()> {
         if self.process.0.is_some() {
             self.process.finish()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn release(&mut self, deadline: Instant) -> Result<()> {
+        self.writer.take();
+        while !exited(self.pid())? {
+            if Instant::now() >= deadline {
+                self.stop()?;
+                return Err(Error::Timeout);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let result = self.process.0.take().unwrap().wait()?;
+        if !result.success() {
+            read(&mut self.errors, &mut self.diagnostics, 8192)?;
+            return Err(Error::Unavailable(format!(
+                "Playback graph release failed: {}",
+                String::from_utf8_lossy(&self.diagnostics).trim()
+            )));
         }
         Ok(())
     }
@@ -419,7 +444,7 @@ mod tests {
         )
         .unwrap();
         let pid = child.pid();
-        child.writer.write_all(&[0x25; 8]).unwrap();
+        child.writer().unwrap().write_all(&[0x25; 8]).unwrap();
         let end = Instant::now() + Duration::from_secs(1);
         while std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != 8 {
             child.ensure_live().unwrap();

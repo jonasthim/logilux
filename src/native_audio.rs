@@ -46,14 +46,14 @@ pub fn run() -> Result<()> {
     }
     let usage = || {
         Error::Protocol(
-            "Usage: logilux-audio playback|capture|source|set-eq|start-eq SPEC_JSON (internal helper)"
+            "Usage: logilux-audio playback|capture|source|probe-eq|set-eq|start-eq SPEC_JSON (internal helper)"
                 .into(),
         )
     };
     if args.len() != 2
         || !matches!(
             args[0].as_str(),
-            "playback" | "capture" | "source" | "set-eq" | "start-eq"
+            "playback" | "capture" | "source" | "probe-eq" | "set-eq" | "start-eq"
         )
         || args[1].len() > 8192
     {
@@ -70,6 +70,9 @@ pub fn run() -> Result<()> {
     }
     if args[0] == "start-eq" {
         return eq_controls::start(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "probe-eq" {
+        return eq_controls::probe(serde_json::from_str(&args[1])?);
     }
     let spec: Spec = serde_json::from_str(&args[1])?;
     if spec.target.name.is_empty()

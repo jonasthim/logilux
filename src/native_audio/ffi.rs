@@ -229,6 +229,7 @@ pub unsafe fn dictionary(dict: *const spa::spa_dict) -> Result<Map<String, Value
                 | b"node.id"
                 | b"node.name"
                 | b"media.class"
+                | b"metadata.name"
                 | b"port.direction"
                 | b"port.monitor"
                 | b"audio.channel"

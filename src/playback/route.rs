@@ -180,8 +180,7 @@ impl OwnedRoute {
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?;
         child.ensure_live()?;
-        self.transfer
-            .tick(&mut self.input, &mut child.writer, cancel)
+        self.transfer.tick(&mut self.input, child.writer()?, cancel)
     }
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
         if self.closed {

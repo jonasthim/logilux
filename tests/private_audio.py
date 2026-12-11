@@ -162,6 +162,9 @@ def main():
                    XDG_DATA_HOME=str(root / "data"),
                    XDG_CACHE_HOME=str(root / "cache"), WIREPLUMBER_CONFIG_DIR=str(root / "wp"),
                    LOGILUX_PRIVATE_AUDIO="1")
+        env.pop("LOGILUX_PRIVATE_EQ_LEASES", None)
+        if args.wireplumber_eq_leases:
+            env["LOGILUX_PRIVATE_EQ_LEASES"] = "1"
         # Do not let inherited host client/session configuration select a server.
         for key in ("PIPEWIRE_CONFIG_DIR", "PIPEWIRE_CONFIG_NAME", "PIPEWIRE_NODE",
                     "PIPEWIRE_PROPS", "PULSE_CLIENTCONFIG", "PULSE_COOKIE",

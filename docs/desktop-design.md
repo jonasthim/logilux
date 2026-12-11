@@ -320,6 +320,13 @@ gains to copy the last device read.
 [Saved revision awaiting Update](images/v0.9.0/headphones-update-ready.png) ·
 [Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
 
+With the development WirePlumber policy active, stereo Playback EQ displays
+“EQ is active on your selected output.” The current system and app output
+selections continue to work. A running virtual route displays the guidance for
+selecting Logilux Headphones.
+
+![Synthetic stereo EQ running on the existing output](images/in-place-playback/headphones-in-place.png)
+
 These use private fake inventory and IPC. The
 [Headphones acceptance](research/2026-12-09-headphones-ui-acceptance.md) records
 exact saved values, explicit request counts and the separate audio evidence.

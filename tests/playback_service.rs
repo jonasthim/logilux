@@ -326,6 +326,81 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
     client.request(Request::StopMicrophone).unwrap();
 }
 
+#[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output() {
+    if std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() != Ok("1") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let server = RunningService::start();
+    let client = server.client();
+    let mut profile = Profile::new("In-place playback").unwrap();
+    profile
+        .devices
+        .insert(DEVICE_ID.into(), DeviceSettings::default());
+    let mut profile = save(&client, profile);
+    let outputs = || {
+        let mut names: Vec<_> = logilux::audio::sinks()
+            .unwrap()
+            .into_iter()
+            .map(|sink| sink.name)
+            .collect();
+        names.sort();
+        names
+    };
+    let before = outputs();
+    let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    assert_eq!(active.phase, "Running");
+    assert!(active.in_place);
+    assert_eq!(active.output, server.output());
+    assert_eq!(outputs(), before);
+    assert!(start(&client, &profile, DEVICE_ID, server.output()).is_err());
+    let original = profile.clone();
+    profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
+    profile = save(&client, profile);
+    assert!(update(&client, &original, DEVICE_ID).is_err());
+    // Verify that the edit below actually exercises a suspended adapter.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let output = std::process::Command::new("pw-dump").output().unwrap();
+        assert!(output.status.success());
+        let nodes: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let sink = nodes
+            .iter()
+            .find(|node| node["info"]["props"]["node.name"].as_str() == Some(server.output()))
+            .expect("selected PipeWire sink");
+        if sink["info"]["state"] == "suspended" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected the selected sink to suspend after setup, got {}",
+            sink["info"]["state"]
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let updated = playback(update(&client, &profile, DEVICE_ID).unwrap());
+    assert_eq!(updated.phase, "Running");
+    assert!(updated.in_place);
+    assert_eq!(updated.output, server.output());
+    assert_eq!(updated.gains[5], 6.);
+    assert_eq!(updated.owner.unwrap().revision, profile.revision);
+    assert_eq!(outputs(), before);
+    let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
+    assert_eq!(outputs(), before);
+    let restarted = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    assert!(restarted.in_place);
+    assert_eq!(restarted.gains[5], 6.);
+    client
+        .request(Request::DeleteProfile { id: profile.id })
+        .unwrap();
+    assert_eq!(snapshot(&client).playback.phase, "Stopped");
+    assert_eq!(outputs(), before);
+}
+
 fn assert_private_audio() {
     assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
     let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();

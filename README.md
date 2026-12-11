@@ -254,6 +254,9 @@ If another app changes the level or the receiver reconnects, use
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 
+The virtual microphone publishes the processed signal as an input that other
+apps can select. The original microphone carries the direct capture.
+
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
 input in the list. You can choose a different microphone explicitly, and
@@ -273,8 +276,12 @@ On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
 clarity**. In 0.14.0, the headset's compatible output is automatic.
 Choose only when that device has multiple compatible outputs. Save the profile,
-then press **Start EQ**. Select
-**Logilux Headphones** as the output in the application you want to process.
+then press **Start EQ**. With the Logilux WirePlumber policy active, stereo EQ
+runs on the selected output and apps keep their current device selection.
+Otherwise the Headphones page displays **Logilux Headphones** when the
+virtual playback route starts. Select it as the output in the application
+you want to process. The in-place policy is currently enabled in private
+development tests.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game

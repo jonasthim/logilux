@@ -159,6 +159,7 @@ def native_gain(helper, sink, serial, graph_name, gain, expect=None):
 @contextmanager
 def playback_lease(helper, sink, serial, graph_name, crash=False, disconnected=False):
     spec = eq_spec(sink, serial, graph_name, 6.0)
+    version = command(helper, "--version").split()[1]
     with subprocess.Popen([helper, "start-eq", json.dumps(spec)],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True) as client:
@@ -166,7 +167,7 @@ def playback_lease(helper, sink, serial, graph_name, crash=False, disconnected=F
             ready, _, _ = select.select([client.stdout], [], [], 5)
             assert ready, "WirePlumber EQ lease did not acknowledge Start"
             reply = client.stdout.readline().strip()
-            if reply != "Verified":
+            if reply != f"READY {version} 1":
                 client.wait(timeout=2)
                 raise AssertionError(f"WirePlumber EQ lease failed: {client.stderr.read()}")
             yield client

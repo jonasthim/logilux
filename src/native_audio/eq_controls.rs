@@ -16,7 +16,7 @@ use std::{
 };
 use uuid::Uuid;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Spec {
     sink: String,
@@ -29,7 +29,10 @@ struct Watch {
     spec: Spec,
     controls: [CString; 10],
     target: Option<(u32, u32)>,
+    policy: Option<u32>,
+    lease: bool,
     bound: bool,
+    playing: bool,
     values: [Option<f32>; 10],
     done: Option<i32>,
     error: Option<Error>,
@@ -62,37 +65,84 @@ fn connect(spec: Spec, lease: bool) -> Result<Session> {
     } else {
         None
     };
-    let mut session = Session::connect(
+    Session::connect(
         Watch {
             spec,
             controls,
             target: None,
+            policy: None,
+            lease,
             bound: false,
+            playing: false,
             values: [None; 10],
             done: None,
             error: None,
         },
         properties,
-    )?;
-    session.bind_target()?;
-    Ok(session)
+    )
+}
+
+pub(super) fn probe(spec: Spec) -> Result<()> {
+    let mut session = connect(spec, false)?;
+    session.sync()?;
+    let available = if session.state.policy.is_some() {
+        "yes"
+    } else {
+        "no"
+    };
+    println!("{} {available}", logilux::playback::EQ_POLICY);
+    Ok(())
 }
 
 pub(super) fn set(spec: Spec) -> Result<()> {
     let mut session = connect(spec, false)?;
-    session.require_graph()?;
+    session.bind_target()?;
+    let warmup = if session.policy_available() {
+        // A suspended adapter withdraws the control values until it is
+        // negotiated again. The verified graph keeps its sink and instance.
+        session.wait_for_graph("Selected sink has no matching Logilux EQ graph")?
+    } else {
+        session.require_graph()?;
+        None
+    };
     session.apply_curve()?;
+    drop(warmup);
     println!("Verified");
     Ok(())
 }
 
 pub(super) fn start(spec: Spec) -> Result<()> {
-    let mut session = connect(spec, true)?;
-    session.wait_for_graph()?;
+    let mut session = connect(spec.clone(), true)?;
+    session.bind_target()?;
+    if session.state.policy.is_none() {
+        return Err(unavailable("WirePlumber in-place EQ policy is unavailable"));
+    }
+    let warmup = session.wait_for_graph("WirePlumber did not attach the Logilux EQ graph")?;
     session.apply_curve()?;
-    writeln!(std::io::stdout(), "Verified")?;
+    drop(warmup);
+    write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease()
+    session.hold_lease()?;
+    drop(session);
+    let mut detached = connect(spec, false)?;
+    detached.deadline = Instant::now() + Duration::from_millis(650);
+    detached.sync()?;
+    if detached.state.target.is_some() {
+        detached.bind_target()?;
+        loop {
+            detached.read_curve()?;
+            if detached.state.values.iter().all(Option::is_none) {
+                break;
+            }
+            if Instant::now() >= detached.deadline {
+                return Err(unavailable(
+                    "WirePlumber did not release the Logilux EQ graph",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    Ok(())
 }
 
 struct Session {
@@ -114,6 +164,10 @@ struct Session {
 }
 
 impl Session {
+    fn policy_available(&self) -> bool {
+        self.state.policy.is_some()
+    }
+
     fn connect(state: Watch, mut properties: Option<Properties>) -> Result<Self> {
         let mut client = Self {
             state: Box::new(state),
@@ -244,17 +298,22 @@ impl Session {
         Ok(())
     }
 
-    fn wait_for_graph(&mut self) -> Result<()> {
+    fn wait_for_graph(&mut self, unavailable_message: &str) -> Result<Option<SilentPlayback>> {
+        // A suspended sink can retain the previous Props snapshot. Require
+        // the adapter to be running before trusting those control values.
+        let warmup = if self.state.playing && self.read_curve()? {
+            return Ok(None);
+        } else {
+            SilentPlayback::start(self.core, self.state.spec.serial)?
+        };
         loop {
-            match self.read_curve() {
-                Ok(true) => return Ok(()),
+            match self.read_curve().map(|valid| valid && self.state.playing) {
+                Ok(true) => return Ok(Some(warmup)),
                 Ok(false) if Instant::now() < self.deadline => {
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 Ok(false) | Err(Error::Timeout) => {
-                    return Err(unavailable(
-                        "WirePlumber did not attach the Logilux EQ graph",
-                    ));
+                    return Err(unavailable(unavailable_message));
                 }
                 Err(error) => return Err(error),
             }
@@ -364,6 +423,113 @@ impl Drop for Session {
     }
 }
 
+/// An idle sink negotiates the filter only once a stream is linked. A short
+/// silent stream starts it on the already selected output and releases it
+/// once the requested controls have been read back.
+struct SilentPlayback {
+    stream: Box<*mut pw::pw_stream>,
+    hook: Box<spa::spa_hook>,
+    _events: Box<pw::pw_stream_events>,
+}
+
+impl SilentPlayback {
+    fn start(core: *mut pw::pw_core, serial: u64) -> Result<Self> {
+        let mut properties = Properties::new(&[
+            ("media.type", "Audio".into()),
+            ("media.category", "Playback".into()),
+            ("media.name", "Logilux EQ setup".into()),
+            ("target.object", serial.to_string()),
+            ("node.dont-fallback", "true".into()),
+            ("node.dont-reconnect", "true".into()),
+            ("node.dont-move", "true".into()),
+            ("node.follow-default-target", "false".into()),
+        ])?;
+        let stream =
+            unsafe { pw::pw_stream_new(core, c"Logilux EQ setup".as_ptr(), properties.take()) };
+        if stream.is_null() {
+            return Err(unavailable("Cannot prepare the selected PipeWire sink"));
+        }
+        let mut playback = Self {
+            stream: Box::new(stream),
+            hook: Box::new(unsafe { zeroed() }),
+            _events: Box::new(unsafe { zeroed() }),
+        };
+        playback._events.process = Some(silence);
+        let mut format: spa::spa_audio_info_raw = unsafe { zeroed() };
+        format.format = spa::SPA_AUDIO_FORMAT_F32_LE;
+        format.rate = 48000;
+        format.channels = 2;
+        format.position[..2]
+            .copy_from_slice(&[spa::SPA_AUDIO_CHANNEL_FL, spa::SPA_AUDIO_CHANNEL_FR]);
+        let mut storage = [0u64; 64];
+        let mut builder = unsafe { zeroed() };
+        unsafe {
+            pw::pw_stream_add_listener(
+                stream,
+                &mut *playback.hook,
+                &*playback._events,
+                (&mut *playback.stream as *mut *mut pw::pw_stream).cast(),
+            );
+            spa::spa_pod_builder_init(&mut builder, storage.as_mut_ptr().cast(), 512);
+            let format = spa::spa_format_audio_raw_build(
+                &mut builder,
+                spa::SPA_PARAM_EnumFormat,
+                // PipeWire 0.3 headers use a mutable pointer here.
+                std::ptr::addr_of_mut!(format),
+            );
+            if format.is_null() {
+                return Err(unavailable("Cannot create the EQ setup stream format"));
+            }
+            ffi::checked(pw::pw_stream_connect(
+                stream,
+                spa::SPA_DIRECTION_OUTPUT,
+                u32::MAX,
+                pw::pw_stream_flags_PW_STREAM_FLAG_AUTOCONNECT
+                    | pw::pw_stream_flags_PW_STREAM_FLAG_MAP_BUFFERS
+                    | pw::pw_stream_flags_PW_STREAM_FLAG_DONT_RECONNECT,
+                [format.cast_const()].as_mut_ptr(),
+                1,
+            ))?;
+        }
+        Ok(playback)
+    }
+}
+
+impl Drop for SilentPlayback {
+    fn drop(&mut self) {
+        unsafe {
+            ffi::remove_hook(&mut self.hook);
+            pw::pw_stream_destroy(*self.stream);
+        }
+    }
+}
+
+unsafe extern "C" fn silence(data: *mut c_void) {
+    let stream = unsafe { *data.cast::<*mut pw::pw_stream>() };
+    let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
+    if buffer.is_null() {
+        return;
+    }
+    unsafe {
+        if let Some(raw) = (*buffer).buffer.as_mut()
+            && raw.n_datas == 1
+            && let Some(audio) = raw.datas.as_mut()
+            && !audio.data.is_null()
+            && let Some(chunk) = audio.chunk.as_mut()
+        {
+            const STRIDE: u32 = 8;
+            let frames = (audio.maxsize / STRIDE).min(1_024);
+            let size = frames * STRIDE;
+            std::ptr::write_bytes(audio.data.cast::<u8>(), 0, size as usize);
+            chunk.offset = 0;
+            chunk.size = size;
+            chunk.stride = STRIDE as i32;
+            (*buffer).size = u64::from(frames);
+        }
+        pw::pw_stream_queue_buffer(stream, buffer);
+    }
+}
+
 unsafe extern "C" fn done(data: *mut c_void, id: u32, seq: i32) {
     if id == pw::PW_ID_CORE {
         unsafe { &mut *data.cast::<Watch>() }.done = Some(seq);
@@ -384,10 +550,22 @@ unsafe extern "C" fn global(
     version: u32,
     props: *const spa::spa_dict,
 ) {
-    if kind.is_null() || unsafe { CStr::from_ptr(kind) } != c"PipeWire:Interface:Node" {
+    if kind.is_null() {
         return;
     }
+    let kind = unsafe { CStr::from_ptr(kind) };
     let state = unsafe { &mut *data.cast::<Watch>() };
+    if kind == c"PipeWire:Interface:Metadata" {
+        if unsafe { ffi::dictionary(props) }.is_ok_and(|values| {
+            values.get("metadata.name").and_then(|v| v.as_str()) == Some("logilux-in-place-eq-v1")
+        }) {
+            state.policy = Some(id);
+        }
+        return;
+    }
+    if kind != c"PipeWire:Interface:Node" {
+        return;
+    }
     match unsafe { ffi::dictionary(props) } {
         Ok(props) if serial(&props) == Some(state.spec.serial) => {
             if state.target.is_some() {
@@ -406,6 +584,12 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     if state.target.is_some_and(|(target, _)| target == id) {
         state.error = Some(unavailable("Selected PipeWire sink disappeared"));
     }
+    if state.policy == Some(id) {
+        state.policy = None;
+        if state.lease {
+            state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
+        }
+    }
 }
 
 unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
@@ -413,6 +597,9 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
     let Some(info) = (unsafe { info.as_ref() }) else {
         return;
     };
+    if info.change_mask & u64::from(pw::PW_NODE_CHANGE_MASK_STATE) != 0 {
+        state.playing = info.state == pw::pw_node_state_PW_NODE_STATE_RUNNING;
+    }
     if info.change_mask & u64::from(pw::PW_NODE_CHANGE_MASK_PROPS) == 0 {
         return;
     }

@@ -1,0 +1,9 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","layout":"Stereo"}
+{"action":"assert_text","contains":["EQ is active on your selected output."]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"headphones-in-place.png"}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"quit"}

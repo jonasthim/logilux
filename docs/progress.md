@@ -1,3 +1,13 @@
+## In-place stereo EQ through the service
+
+The existing Playback EQ controls prefer the physical stereo sink when the
+compatible WirePlumber policy is present. Start and Update also work while
+the sink is idle. Stop closes the policy lease and checks for remaining EQ
+controls. The private service
+test checks the saved profile revision, idle startup and updates, Stop,
+restart and profile removal. The desktop identifies the active output path.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## Start and stop for in-place playback EQ
 
 The Rust helper holds the selected sink's graph through a PipeWire client
