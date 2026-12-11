@@ -6,7 +6,8 @@ AUR recipe and `.SRCINFO` are included. Every package uses the same tested
 Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
 
 1. Update `Cargo.toml` and `Cargo.lock`, and author `docs/releases/vX.Y.Z.md`.
-   Describe shipped behavior, upgrades and known limits. Merge after CI/review.
+   Describe shipped behavior, upgrades and known limits. Use absolute URLs
+   in release notes so links resolve on the GitHub release page. Merge after CI/review.
 2. For a prerelease, push an annotated `vX.Y.Z` tag pointing to that main commit.
    Tag pushes build, validate and publish automatically as prereleases.
 3. For a stable release, run **Release packages** manually on **main**, with

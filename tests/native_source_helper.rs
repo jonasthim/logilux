@@ -205,9 +205,16 @@ fn record(name: &str, root: &std::path::Path) {
     let frames = pcm.as_chunks::<4>().0;
     let steady = &frames[frames.len() - 12000..];
     let (mut re, mut im) = (0., 0.);
+    let (mut quiet_frames, mut longest_gap) = (0, 0);
     for (i, &word) in steady.iter().enumerate() {
         let sample = f32::from_le_bytes(word);
         assert!(sample.is_finite());
+        quiet_frames = if sample.abs() < 1e-8 {
+            quiet_frames + 1
+        } else {
+            0
+        };
+        longest_gap = longest_gap.max(quiet_frames);
         let phase = std::f64::consts::TAU * 750. * i as f64 / 48000.;
         re += f64::from(sample) * phase.cos();
         im += f64::from(sample) * phase.sin();
@@ -218,6 +225,12 @@ fn record(name: &str, root: &std::path::Path) {
         pcm.len()
     );
     assert!((amplitude - 0.12).abs() < 0.005, "{amplitude}");
+    // A real PCM dropout can pass the average level check. A 750 Hz sine
+    // crosses zero at individual samples and never stays there for 32 frames.
+    assert!(
+        longest_gap < 32,
+        "steady PCM contains {longest_gap} quiet frames"
+    );
 }
 
 #[test]

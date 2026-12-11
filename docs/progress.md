@@ -1675,3 +1675,47 @@ requests and retries only while its request is absent. Both private native
 backends passed all 41 commands, including automatic reconnect recovery and
 the original six-manual-read assertion.
 [Earlier CI result](https://github.com/jonasthim/logilux/actions/runs/48728264322).
+
+## Virtual microphone scheduling reserve
+
+A failed 0.14.1 release run exposed short interruptions in sustained
+generated audio on PipeWire 0.3.48. Capturing the raw signal and tracing
+the source queue reproduced the failure. The candidate keeps a small
+reserve for active recordings, holds input while recovering and still
+drains end-of-input. The amplitude acceptance window remains in place
+and now also checks for continuous PCM.
+[Focused comparison](research/2026-12-11-native-microphone-quantum.md).
+
+## Playback export PCM format proof
+
+The stereo playback worker used to trust the export's ownership and identity
+without reading back its input channel map or sample format. The failing
+same-identity reversed-channel fixture now passes. Playback verifies the
+ordered map, 48 kHz rate, two channels and float32 format at startup and
+during route monitoring. Modules are still removed using exact ownership
+fingerprints. Private PipeWire 0.3.48, 1.6.2 and 1.6.12 all report the same
+stereo PCM description. This is the format check for the existing route.
+
+## PRO X 2 spatial render reference
+
+REA and controlled Wine runs identified and exercised the installed PRO X 2
+renderer on 48 kHz stereo, six-channel, and eight-channel synthetic input.
+Two matching 32-case state measurements and a 71-case streaming matrix
+captured explicit bypass and processing differences. Private Linux export
+tests and a standalone Rust binaural prototype establish the transport and
+directional rendering boundaries for integration.
+[Reference and remaining checks](research/2026-12-11-pro-x2-spatial-reference.md).
+
+## 0.14.1 publication
+
+The stable release shipped the PRO X 2 receiver and live EQ corrections
+on 11 December. The second stable build passed all hosted gates. All nine
+public assets, the exact source archive, runtime and normal FUSE mount
+passed independent checks. The release-page link now points to the tagged
+EQ transaction report.
+[Download and hardware evidence](research/2026-12-11-0.14.1-release-acceptance.md).
+
+The downloaded binaries also passed the 34-case private audio suite on
+all three PipeWire versions. The release image passed twelve additional
+native flows with 422 commands across X11 and Weston Wayland. Both camera
+recovery flows completed all six manual reads.
