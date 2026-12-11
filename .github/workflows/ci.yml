@@ -115,6 +115,8 @@ jobs:
         run: |
           LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
+          QA_MODE=usb_audio_discovery LOGILUX_UI_OUT="$PWD/target/usb-audio-x11" python3 tests/native_ui.py < tests/usb_audio_discovery_ui.jsonl
+          QA_MODE=usb_audio_discovery LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/usb-audio-wayland" python3 tests/native_ui.py < tests/usb_audio_discovery_ui.jsonl
       - name: Exercise native Wayland rendering and real clipboard copy/paste
         run: |
           python3 tests/test_native_session.py

@@ -54,6 +54,12 @@ is visible and the exact catalogue model is unresolved. The device overview's
 **Open catalogue** button searches all device types for its USB ID.
 [Shared USB ID example](images/shared-usb-model-identity/shared-usb-device.png)
 
+A catalogue USB audio device can appear in Gear through its ALSA card.
+Choose **Microphone** or **Headphones** for the relevant software controls.
+The input chooser selects an associated PipeWire source when one compatible
+source matches. Processing still starts when you choose **Start microphone**.
+[Synthetic Yeti microphone](images/usb-audio-discovery/yeti-microphone.png)
+
 ![Catalogue results in a tall window](images/catalogue-viewport/catalogue-tall.png)
 
 [Catalogue at 940×640 with the details scrolled](images/catalogue-viewport/catalogue-compact.png).

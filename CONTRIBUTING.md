@@ -299,6 +299,16 @@ cargo test --locked --no-default-features --test discovery
 QA_MODE=shared_usb_identity python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
 ```
 
+USB audio discovery uses generated ALSA class links, card directories and
+PCM nodes. The desktop case exercises the existing microphone path for a
+Yeti with no HID interface. Run the desktop case again with
+`LOGILUX_UI_BACKEND=wayland` for the Wayland check.
+
+```bash
+cargo test --locked --no-default-features --lib devices::sound
+QA_MODE=usb_audio_discovery python3 tests/native_ui.py < tests/usb_audio_discovery_ui.jsonl
+```
+
 Run the onboard profile reader and desktop export against generated HID++
 sectors and a private service. The UI case checks the clipboard JSON and
 retires the result after a read failure or reconnect.

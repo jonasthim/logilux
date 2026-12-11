@@ -994,7 +994,7 @@ impl Service {
                     device_id: device_id.clone(),
                     ..Default::default()
                 };
-                if device.usb_id == "046d:0af7" {
+                if device.has_pro_x2_hid() {
                     let mut headset = crate::devices::centurion::Centurion::open(
                         device
                             .hid_path
@@ -1074,7 +1074,7 @@ impl Service {
                 if device.kind == "CAMERA" {
                     return self.dispatch(Request::CameraControls { device_id });
                 }
-                if device.usb_id == "046d:0af7"
+                if device.has_pro_x2_hid()
                     || device
                         .hidpp
                         .as_ref()
@@ -1089,7 +1089,7 @@ impl Service {
             Request::ProbeDevice { device_id } => {
                 let devices = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
-                if device.usb_id != "046d:0af7" {
+                if !device.has_pro_x2_hid() {
                     let entries = crate::devices::registry::probe(&device)?;
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));

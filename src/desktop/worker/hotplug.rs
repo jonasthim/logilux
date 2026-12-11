@@ -14,6 +14,7 @@ impl Monitor {
             udev::MonitorBuilder::new()?
                 .match_subsystem("usb")?
                 .match_subsystem("hidraw")?
+                .match_subsystem("sound")?
                 .match_subsystem("video4linux")?
                 .listen()?,
         ))

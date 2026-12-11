@@ -1,5 +1,5 @@
 //! Associate reported ALSA card metadata with the selected physical USB device.
-use crate::devices::Device;
+use crate::devices::{Device, sound::Direction};
 use serde_json::Value;
 use std::{
     fs,
@@ -66,7 +66,7 @@ pub fn sink_owner(
         devices,
         connections,
         sink,
-        "Audio/Sink",
+        Direction::Playback,
         &["HEADSET", "SPEAKER"],
     )
 }
@@ -82,7 +82,7 @@ pub(crate) fn source_owner(
         devices,
         connections,
         source,
-        "Audio/Source",
+        Direction::Capture,
         &["HEADSET", "MICROPHONE"],
     )
 }
@@ -92,10 +92,14 @@ fn usb_audio_owner(
     devices: &[Device],
     connections: &crate::devices::Connections,
     row: &Value,
-    media_class: &str,
+    direction: Direction,
     kinds: &[&str],
 ) -> Option<String> {
     let properties = row.get("properties")?.as_object()?;
+    let media_class = match direction {
+        Direction::Capture => "Audio/Source",
+        Direction::Playback => "Audio/Sink",
+    };
     if properties.get("media.class")?.as_str() != Some(media_class)
         || properties.get("device.api")?.as_str() != Some("alsa")
     {
@@ -124,10 +128,8 @@ fn usb_audio_owner(
         }
     }
     let root = fs::canonicalize(sysfs).ok()?;
-    let usb = usb_parent(
-        &root,
-        &root.join(format!("class/sound/card{}/device", card?)),
-    )?;
+    let card = card?;
+    let usb = usb_parent(&root, &root.join(format!("class/sound/card{card}/device")))?;
     let usb_id = format!(
         "{:04x}:{:04x}",
         usb_word(&usb.join("idVendor"))?,
@@ -138,7 +140,7 @@ fn usb_audio_owner(
         if !kinds.contains(&device.kind.as_str()) || device.usb_id != usb_id {
             continue;
         }
-        if !connections.owns_usb(&root, device, &usb) {
+        if !connections.owns_audio(&root, device, &usb, card, direction) {
             continue;
         }
         if owner.replace(device.id.clone()).is_some() {

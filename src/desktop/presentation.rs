@@ -67,7 +67,7 @@ pub(super) fn feature_support(
         Feature::Image if d.kind == "CAMERA" => Support::Implemented,
         Feature::Preview if d.kind == "CAMERA" => Support::Implemented,
         Feature::Battery | Feature::Sidetone | Feature::Sleep | Feature::OnboardEq
-            if d.usb_id == "046d:0af7" =>
+            if d.has_pro_x2_hid() =>
         {
             Support::Implemented
         }
@@ -90,7 +90,7 @@ pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support 
     if r.proof.get(&d.id).is_some_and(|f| !f.is_empty()) {
         return Support::VerifiedRead;
     }
-    if d.usb_id == "046d:0af7"
+    if d.has_pro_x2_hid()
         || d.usb_id == "046d:0893"
         || s.hidpp_states.get(&d.id).is_some_and(|h| {
             h.dpi.is_some()

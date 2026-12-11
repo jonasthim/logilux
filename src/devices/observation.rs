@@ -15,13 +15,17 @@ pub(crate) struct Directory {
     ino: u64,
 }
 impl Directory {
-    fn read(path: PathBuf) -> Option<Self> {
+    pub(super) fn read(path: PathBuf) -> Option<Self> {
         let meta = fs::metadata(&path).ok()?;
         meta.is_dir().then_some(Self {
             path,
             dev: meta.dev(),
             ino: meta.ino(),
         })
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,12 +96,45 @@ impl Hid {
     }
 }
 
-/// Connections captured atomically with the HID identity used by discovery.
+/// Physical connections observed during device discovery.
 #[derive(Default)]
-pub struct Connections(BTreeMap<PathBuf, (String, Hid)>);
+pub struct Connections {
+    hid: BTreeMap<PathBuf, (String, Hid)>,
+    sound: BTreeMap<String, BTreeMap<u32, super::sound::Card>>,
+}
 impl Connections {
     pub(crate) fn insert(&mut self, path: PathBuf, id: String, hid: Hid) {
-        self.0.insert(path, (id, hid));
+        self.hid.insert(path, (id, hid));
+    }
+
+    pub(super) fn record_sound_card(&mut self, id: &str, number: u32, card: super::sound::Card) {
+        self.sound
+            .entry(id.into())
+            .or_default()
+            .insert(number, card);
+    }
+
+    pub(crate) fn owns_audio(
+        &self,
+        sysfs: &Path,
+        device: &Device,
+        usb: &Path,
+        number: u32,
+        direction: super::sound::Direction,
+    ) -> bool {
+        if device.hid_path.is_some() {
+            return self.owns_usb(sysfs, device, usb);
+        }
+        let Some(card) = self
+            .sound
+            .get(&device.id)
+            .and_then(|cards| cards.get(&number))
+        else {
+            return false;
+        };
+        card.usb_path() == usb
+            && card.supports(direction)
+            && super::sound::Card::read(sysfs, number).as_ref() == Some(card)
     }
     pub(crate) fn owns_usb(&self, sysfs: &Path, device: &Device, usb: &Path) -> bool {
         self.current_hid(sysfs, device)
@@ -122,13 +159,13 @@ impl Connections {
         &'a self,
         device_id: &'a str,
     ) -> impl Iterator<Item = (&'a Path, &'a Hid)> + 'a {
-        self.0
+        self.hid
             .iter()
             .filter_map(move |(path, (id, hid))| (id == device_id).then_some((path.as_path(), hid)))
     }
 
     pub(crate) fn observed_hid(&self, device: &Device) -> Option<&Hid> {
-        let (id, observed) = self.0.get(device.hid_path.as_ref()?)?;
+        let (id, observed) = self.hid.get(device.hid_path.as_ref()?)?;
         let physical_id = device
             .hidpp
             .as_ref()

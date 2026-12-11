@@ -1,3 +1,11 @@
+## USB audio discovery
+
+Gear can discover catalogue microphones, headsets and speakers from a USB
+ALSA card. The fallback uses the card's PCM direction and keeps its identity
+with the USB port. Composite devices retain the HID entry. The existing
+microphone and playback routers return to the same USB ancestry to validate
+the selected endpoint. [USB audio verification](research/2026-12-11-usb-audio-discovery.md)
+
 ## Shared USB model identity
 
 Seven USB IDs are listed under more than one model in the pinned catalogue.

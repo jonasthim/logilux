@@ -221,7 +221,7 @@ impl App {
                 );
             });
         });
-        if d.usb_id == "046d:0af7" || d.kind == "CAMERA" || d.hidpp.is_some() {
+        if d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
             let saved = self
                 .editor
                 .draft

@@ -62,7 +62,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 6.;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Headphones");
-            if d.usb_id == "046d:0af7"
+            if d.has_pro_x2_hid()
                 && ui
                     .add_enabled(self.pending == 0, egui::Button::new("Refresh headset"))
                     .clicked()
@@ -196,10 +196,10 @@ impl App {
             card().show(ui, |ui| {
                 ui.set_min_height(210.);
                 ui.label(title(if self.readings.status(&d.id).is_some_and(|s|s.starts_with("Reading")){"Reading headset settings…"}else{"Headset settings unavailable"},18.));
-                ui.label(if d.usb_id == "046d:0af7" { "Logilux reads this headset's band frequencies and current gains automatically. Refresh headset to retry." } else { "This model has no implemented onboard EQ adapter. Playback EQ runs independently in Logilux." });
+                ui.label(if d.has_pro_x2_hid() { "Logilux reads this headset's band frequencies and current gains automatically. Refresh headset to retry." } else { "This model has no implemented onboard EQ adapter. Playback EQ runs independently in Logilux." });
                 if widgets::action(
                     ui,
-                    d.usb_id == "046d:0af7" && self.pending == 0,
+                    d.has_pro_x2_hid() && self.pending == 0,
                     "Refresh headset",
                 )
                 .clicked()
@@ -231,7 +231,7 @@ impl App {
                 .small()
                 .color(MUTED),
         );
-        ui.add_enabled_ui(d.usb_id == "046d:0af7", |ui| {
+        ui.add_enabled_ui(d.has_pro_x2_hid(), |ui| {
             *changed |= widgets::value_slider(ui, &mut s.headset.sidetone, 0..=100, " %", false);
         });
         ui.separator();
@@ -245,7 +245,7 @@ impl App {
                 .small()
                 .color(MUTED),
         );
-        ui.add_enabled_ui(d.usb_id == "046d:0af7", |ui| {
+        ui.add_enabled_ui(d.has_pro_x2_hid(), |ui| {
             *changed |=
                 widgets::value_slider(ui, &mut s.headset.sleep_minutes, 0..=60, " min", false);
         });

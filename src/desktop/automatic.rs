@@ -125,7 +125,7 @@ impl AutomaticReads {
 pub(super) fn supported(device: &crate::devices::Device) -> bool {
     device.kind == "CAMERA"
         || (device.hid_path.is_some()
-            && (device.usb_id == "046d:0af7"
+            && (device.has_pro_x2_hid()
                 || device
                     .hidpp
                     .as_ref()

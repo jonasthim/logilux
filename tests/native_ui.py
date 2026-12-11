@@ -56,6 +56,14 @@ if os.environ.get('QA_MODE')=='shared_usb_identity':
  uncertain=dict(device('046d:c272','UNKNOWN','Test Controller'),
   model_id='',capabilities=[],status='Shared USB ID; exact model unconfirmed')
  snapshot.update(devices=[uncertain,confirmed])
+if os.environ.get('QA_MODE')=='usb_audio_discovery':
+ yeti=dict(device('b58e:9e84','MICROPHONE','Yeti'),hid_path=None,status='USB audio device detected through ALSA')
+ profile['devices'][yeti['id']]=copy.deepcopy(settings)
+ snapshot.update(devices=[yeti,camera],audio_sources=[
+  {'name':'qa_camera','description':'Camera microphone','monitor':False,'processed':False,'target':'qa_camera'},
+  {'name':'qa_yeti','description':'Yeti USB input','monitor':False,'processed':False,'target':'qa_yeti',
+   'association':{'device_id':yeti['id'],'serial':52}},
+ ])
 if os.environ.get('QA_MODE')=='gnome_setup':
  snapshot.update(application_detection='unavailable')
 if os.environ.get('QA_MODE')=='camera_profile':

@@ -9,7 +9,7 @@ impl App {
             self.send(Request::CameraControls {
                 device_id: d.id.clone(),
             });
-        } else if d.usb_id == "046d:0af7" || d.hidpp.is_some() {
+        } else if d.has_pro_x2_hid() || d.hidpp.is_some() {
             self.send(Request::ProbeDevice {
                 device_id: d.id.clone(),
             });
@@ -40,7 +40,7 @@ impl App {
                 ))
                 .truncate(),
             );
-            let can_read = d.usb_id == "046d:0af7" || d.kind == "CAMERA" || d.hidpp.is_some();
+            let can_read = d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some();
             if ui
                 .add_enabled(
                     can_read && self.pending == 0,
