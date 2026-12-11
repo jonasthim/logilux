@@ -22,6 +22,8 @@ Discovery now leaves that model unresolved unless it has supporting evidence.
 USB captures document exact product names for the PRO Racing Wheel and RS50
 base, including RS50 compatibility mode on a shared ID. Gear labels unresolved
 models and links to the catalogue search for their USB ID.
+Release review added the Xbox RS50 product name in PC mode. Generated
+discovery and steering-range tests verify that identity and driver readback.
 [Shared USB verification](research/2026-12-11-shared-usb-model-identity.md)
 
 ## Microphone input association

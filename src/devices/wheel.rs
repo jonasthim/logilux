@@ -259,12 +259,14 @@ mod tests {
         let rs50 = interface(sysfs, "hidraw3", "1-3", "C276", "logitech-dd");
         let unknown = interface(sysfs, "hidraw4", "1-4", "C272", "logitech-dd");
         let wrong_driver = interface(sysfs, "hidraw5", "1-5", "C268", "logitech-hidpp-device");
+        let xbox_rs50 = interface(sysfs, "hidraw6", "1-6", "C276", "logitech-dd");
         for (path, name, range) in [
             (&pro, "Logitech PRO Racing Wheel", "1080"),
             (&compat, "Logitech RS50 Base for PlayStation/PC", "90"),
             (&rs50, "RS50 Base for PlayStation/PC", "2700"),
             (&unknown, "USB Racing Device", "540"),
             (&wrong_driver, "Logitech PRO Racing Wheel", "900"),
+            (&xbox_rs50, "RS50 Base for PC", "1440"),
         ] {
             fs::write(path.parent().unwrap().join("product"), name).unwrap();
             fs::write(path.join("wheel_range"), range).unwrap();
@@ -278,14 +280,15 @@ mod tests {
                 .get(&device.id)
                 .map(|s| (s.range_degrees, s.pedal_mode))
         };
-        assert_eq!(settings.len(), 3);
+        assert_eq!(settings.len(), 4);
         assert_eq!(at_port("/1-1"), Some((1080, None)));
         assert_eq!(at_port("/1-2"), Some((90, None)));
         assert_eq!(at_port("/1-3"), Some((2700, None)));
         assert_eq!(at_port("/1-4"), None);
         assert_eq!(at_port("/1-5"), None);
+        assert_eq!(at_port("/1-6"), Some((1440, None)));
         fs::write(rs50.join("wheel_range"), "2701").unwrap();
-        assert_eq!(discover(sysfs).1.len(), 2);
+        assert_eq!(discover(sysfs).1.len(), 3);
     }
 
     #[test]

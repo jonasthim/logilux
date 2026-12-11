@@ -11,6 +11,11 @@ physical USB product name. The PRO Racing Wheel reports `046d:c268` or
 mode and `046d:c272` in PRO compatibility mode.
 [Pinned capture analysis, sections 1 and 5.1](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/PROTOCOL_SPECIFICATION.md#51-g-pro-pid-feature-set-rs50-in-compat-mode-and-real-g-pro)
 
+The Xbox RS50 also uses `046d:c276` in PC mode, with the product name
+`RS50 Base for PC`. A generated fixture verifies identification and
+steering-range readback for that exact combination.
+[Pinned driver hardware evidence](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/udev/73-logitech-xbox-modeswitch.rules#L19-L22)
+
 Discovery only uses these exact product names from a USB parent whose
 vendor and product IDs match the HID device. The result must also be a
 candidate for that USB ID in the catalogue. When a shared ID remains

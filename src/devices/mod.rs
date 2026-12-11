@@ -61,7 +61,9 @@ fn shared_usb_model(pid: u16, product: &str) -> Option<&'static str> {
     let product = product.strip_prefix("Logitech ").unwrap_or(product);
     match (pid, product) {
         (0xc268 | 0xc272, "PRO Racing Wheel") => Some("pro_racing_wheel"),
-        (0xc272 | 0xc276, "RS50 Base for PlayStation/PC") => Some("rs50_base_drive"),
+        (0xc272 | 0xc276, "RS50 Base for PlayStation/PC") | (0xc276, "RS50 Base for PC") => {
+            Some("rs50_base_drive")
+        }
         _ => None,
     }
 }
