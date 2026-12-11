@@ -1,3 +1,9 @@
+## Rust CI dependency sources
+
+The Ubuntu 24.04 check uses the runner's signed Ubuntu package archive for
+both dependency index refresh and installation. This avoids failures caused
+by an unrelated preinstalled repository returning HTTP 403.
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio

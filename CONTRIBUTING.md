@@ -579,6 +579,10 @@ python3 tests/character_voice_ui.py
 LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
 ```
 
+Rust CI installs its build dependencies from the Ubuntu 24.04 runner's
+`/etc/apt/sources.list.d/ubuntu.sources`. This keeps the build independent
+of preinstalled vendor repositories.
+
 Rust CI caches build artifacts by Ubuntu 24/toolchain/Cargo.lock and saves
 successful compilation before GUI acceptance, with a same-toolchain/distro
 fallback for older dependency caches. Locked builds revalidate changed
