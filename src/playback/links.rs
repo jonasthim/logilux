@@ -190,6 +190,31 @@ impl RoutePlan {
     pub fn ready_from_dump(&self, bytes: &[u8]) -> Result<Option<ReadyRoute>> {
         self.ready(&Graph::parse(bytes)?)
     }
+    pub fn require_unlinked(&self, bytes: &[u8]) -> Result<()> {
+        let graph = Graph::parse(bytes)?;
+        if Self::from_graph(&graph, &self.target, &self.name, self.pid)? != *self {
+            return Err(invalid(
+                "Pinned audio node, client or channel ports changed",
+            ));
+        }
+        if self.outgoing(&graph).next().is_some() {
+            return Err(invalid("Staged playback was linked before activation"));
+        }
+        Ok(())
+    }
+
+    fn outgoing<'a>(&'a self, graph: &'a Graph) -> impl Iterator<Item = &'a Value> {
+        graph.rows.values().filter(|row| {
+            let info = &row["info"];
+            kind(row, "Link")
+                && (id(&info["output-node-id"]) == Some(self.source.id)
+                    || self
+                        .outputs
+                        .iter()
+                        .any(|port| Some(port.id) == id(&info["output-port-id"])))
+        })
+    }
+
     fn ready(&self, graph: &Graph) -> Result<Option<ReadyRoute>> {
         if Self::from_graph(graph, &self.target, &self.name, self.pid)? != *self {
             return Err(invalid(
@@ -198,14 +223,9 @@ impl RoutePlan {
         }
         let mut links = [None; 2];
         let mut active = true;
-        for row in graph.rows.values().filter(|row| kind(row, "Link")) {
+        for row in self.outgoing(graph) {
             let info = &row["info"];
             let output_port = id(&info["output-port-id"]);
-            if id(&info["output-node-id"]) != Some(self.source.id)
-                && !self.outputs.iter().any(|port| Some(port.id) == output_port)
-            {
-                continue;
-            }
             let channel = self
                 .outputs
                 .iter()

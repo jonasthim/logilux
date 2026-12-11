@@ -508,6 +508,53 @@ impl Drop for Binding {
     }
 }
 
+/// Refresh subscriptions on the entered loop. The caller keeps state pinned
+/// and drops the bindings before releasing either state or the registry.
+pub(super) unsafe fn refresh_bindings(
+    registry: *mut pw::pw_registry,
+    state: *mut State,
+    bindings: &mut HashMap<u32, Binding>,
+    relevant: &HashSet<u32>,
+) -> Result<()> {
+    let removed: Vec<_> = bindings
+        .iter()
+        .filter(|(id, binding)| {
+            let state = unsafe { &*state };
+            state
+                .globals
+                .get(id)
+                .is_none_or(|g| g.generation != binding.generation)
+                || state.subscription_errors.contains(id)
+                || !relevant.contains(id)
+        })
+        .map(|(&id, _)| id)
+        .collect();
+    for id in removed {
+        bindings.remove(&id);
+        let state = unsafe { &mut *state };
+        if state.rows.remove(&id).is_some() {
+            state.revision = state.revision.wrapping_add(1);
+        }
+    }
+    unsafe { &mut *state }.subscription_errors.clear();
+    let pending: Vec<_> = unsafe { &*state }
+        .globals
+        .iter()
+        .filter(|(id, _)| relevant.contains(id) && !bindings.contains_key(id))
+        .map(|(&id, global)| (id, global.clone()))
+        .collect();
+    for (id, global) in pending {
+        let binding = unsafe { Binding::new(registry, state, id, &global)? };
+        bindings.insert(id, binding);
+    }
+    unsafe { &mut *state }.needed_resources = bindings
+        .iter()
+        .filter(|(id, _)| relevant.contains(id))
+        .map(|(&id, binding)| (binding.resource_id(), id))
+        .collect();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

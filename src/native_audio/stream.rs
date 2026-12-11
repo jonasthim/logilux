@@ -93,6 +93,26 @@ fn nonblocking(fd: i32) -> Result<()> {
     }
     Ok(())
 }
+
+pub(super) unsafe fn create_owned_link(
+    core: *mut pw::pw_core,
+    output: u32,
+    input: u32,
+) -> Result<*mut pw::pw_proxy> {
+    // Without node properties, link-factory resolves these as global port IDs.
+    let props = Properties::new(&[
+        ("link.output.port", output.to_string()),
+        ("link.input.port", input.to_string()),
+        ("object.linger", "false".into()),
+        ("link.passive", "false".into()),
+    ])?;
+    let proxy = unsafe { ffi::create_link(core, &(*props.0).dict)? };
+    if proxy.is_null() {
+        return Err(Error::Unavailable("Native link creation failed".into()));
+    }
+    Ok(proxy)
+}
+
 pub struct Native {
     state: Box<UnsafeCell<State>>,
     mainloop: *mut pw::pw_main_loop,
@@ -360,45 +380,14 @@ impl Native {
         // unrelated registry global can vanish before a bind reaches the server.
         let mut relevant = self.state().relevant_ids(&self.names.0, &self.names.1);
         relevant.extend(self.owned_link_ids());
-        let removed: Vec<_> = self
-            .bindings
-            .iter()
-            .filter(|(id, b)| {
-                self.state()
-                    .globals
-                    .get(id)
-                    .is_none_or(|g| g.generation != b.generation)
-                    || self.state().subscription_errors.contains(id)
-                    || !relevant.contains(id)
-            })
-            .map(|(&id, _)| id)
-            .collect();
-        for id in removed {
-            self.bindings.remove(&id);
-            if self.state_mut().rows.remove(&id).is_some() {
-                self.state_mut().revision = self.state().revision.wrapping_add(1);
-            }
+        unsafe {
+            graph::refresh_bindings(
+                self.registry,
+                self.state.get(),
+                &mut self.bindings,
+                &relevant,
+            )
         }
-        self.state_mut().subscription_errors.clear();
-        let pending: Vec<_> = self
-            .state()
-            .globals
-            .iter()
-            .filter(|(id, _)| relevant.contains(id) && !self.bindings.contains_key(id))
-            .map(|(&id, g)| (id, g.clone()))
-            .collect();
-        for (id, global) in pending {
-            let binding = unsafe { Binding::new(self.registry, self.state.get(), id, &global)? };
-            self.bindings.insert(id, binding);
-        }
-        let resources = self
-            .bindings
-            .iter()
-            .filter(|(id, _)| relevant.contains(id))
-            .map(|(&id, b)| (b.resource_id(), id))
-            .collect();
-        self.state_mut().needed_resources = resources;
-        Ok(())
     }
     pub fn owned_link_ids(&self) -> Vec<u32> {
         self.links
@@ -409,18 +398,7 @@ impl Native {
     }
     pub fn create_links(&mut self, pairs: impl IntoIterator<Item = (u32, u32)>) -> Result<()> {
         for (output, input) in pairs {
-            // With no node property, link-factory resolves these as GLOBAL port
-            // IDs. Node-local port.id and global IDs must not be interchanged.
-            let props = Properties::new(&[
-                ("link.output.port", output.to_string()),
-                ("link.input.port", input.to_string()),
-                ("object.linger", "false".into()),
-                ("link.passive", "false".into()),
-            ])?;
-            let proxy = unsafe { ffi::create_link(self.core, &(*props.0).dict)? };
-            if proxy.is_null() {
-                return Err(Error::Unavailable("Native link creation failed".into()));
-            }
+            let proxy = unsafe { create_owned_link(self.core, output, input)? };
             self.links.push(proxy);
             let resource = unsafe { pw::pw_proxy_get_id(proxy) };
             self.state_mut().link_resources.insert(resource);

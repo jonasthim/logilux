@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import tempfile
@@ -37,9 +38,7 @@ def effective(rows, node):
     return rows[INHERITED] if explicit == INHERITED else explicit
 
 
-def verify_render(runtime, sink_name, frontend_name, render_name, channel_map, channels):
-    for channel in ("FL", "FR"):
-        command("pw-link", f"{render_name}:output_{channel}", f"{sink_name}:playback_{channel}")
+def verify_render(runtime, sink_name, frontend_name, channel_map, channels):
     recorder = ["parec", "--raw", f"--rate={RATE}", "--format=s16le", "--channels=2",
                 f"--device={sink_name}.monitor"]
     with tempfile.TemporaryDirectory(dir=runtime) as directory:
@@ -147,12 +146,19 @@ def main(snapshot, client_binary, audio_helper):
         assert permissions(restricted) == restricted_before | {sink: LINK}
         write(restricted, sink, restricted_before[sink])
 
-        for layout, channels, crash in (("Surround51", 6, False), ("Surround71", 8, True)):
+        for layout, channels, exit_case in (
+            ("Surround51", 6, "close"),
+            ("Surround71", 8, "crash"),
+            ("Surround51", 6, "lost-link"),
+            ("Surround71", 8, "prelinked"),
+        ):
             graph = uuid.uuid4().hex
             frontend_name = f"logilux_qa_surround_staged_{graph}"
             render_name = f"logilux_qa_surround_render_{graph}"
             spec = {"sink": sink_name, "serial": serial, "layout": layout, "graph": graph, "gains": [0.0] * 10}
-            with effect_lease(audio_helper, "stage-surround", spec, crash=crash):
+            with effect_lease(audio_helper, "stage-surround", spec,
+                              crash=exit_case == "crash",
+                              disconnected=exit_case in ("lost-link", "prelinked")) as owner:
                 frontend = wait_for(lambda: sink_id(frontend_name), "The staged surround sink did not register")
                 render = wait_for(lambda: sink_id(render_name), "The staged playback node did not register")
                 advertised = wait_for(lambda: sink_inventory().get(frontend_name),
@@ -172,7 +178,29 @@ def main(snapshot, client_binary, audio_helper):
                 assert not any(obj["type"] == "PipeWire:Interface:Link"
                                and obj["info"]["output-node-id"] == render for obj in objects)
                 assert command("pactl", "get-default-sink") == default_sink
-                verify_render(runtime, sink_name, frontend_name, render_name, advertised[2].split(","), channels)
+                if exit_case == "prelinked":
+                    command("pw-link", f"{render_name}:output_FL", f"{sink_name}:playback_FL")
+                owner.stdin.write("A")
+                owner.stdin.flush()
+                ready, _, _ = select.select([owner.stdout], [], [], 5)
+                assert ready, "The helper did not report surround activation"
+                reply = owner.stdout.readline().strip()
+                if exit_case == "prelinked":
+                    assert not reply and owner.wait(timeout=3) == 1
+                    assert "linked before activation" in owner.stderr.read()
+                elif reply != "ACTIVE":
+                    owner.wait(timeout=2)
+                    raise AssertionError(f"Native surround activation failed: {owner.stderr.read()}")
+                else:
+                    verify_render(runtime, sink_name, frontend_name, advertised[2].split(","), channels)
+                if exit_case == "lost-link":
+                    links = [obj["id"] for obj in pipewire_objects()
+                             if obj["type"] == "PipeWire:Interface:Link"
+                             and obj["info"]["output-node-id"] == render]
+                    assert len(links) == 2, links
+                    command("pw-link", "-d", str(links[0]))
+                    assert owner.wait(timeout=4) == 1
+                    assert "Playback links are no longer active" in owner.stderr.read()
             wait_for(lambda: sink_id(frontend_name) is None and sink_id(render_name) is None,
                      "The helper left a staged surround endpoint behind")
             wait_for(lambda: sink_inventory() == original_inventory,
@@ -183,8 +211,9 @@ def main(snapshot, client_binary, audio_helper):
     print("Explicit read/execute access restored. Denied and inherited entries stayed unchanged.")
     print("A different per-object permission written while hidden survived fixture cleanup.")
     print("The 5.1 and 7.1 staged sinks matched the original access while playback stayed unlinked.")
-    print("Explicit links delivered verified binaural PCM to the original sink.")
+    print("The helper's owned links delivered verified binaural PCM to the original sink.")
     print("Normal stop and forced helper exit removed both owned nodes.")
+    print("A pre-existing link blocked activation, and losing an active link shut the route down.")
 
 
 if __name__ == "__main__":

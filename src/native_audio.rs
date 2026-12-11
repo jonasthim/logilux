@@ -7,6 +7,8 @@ mod effect_controls;
 mod ffi;
 #[path = "native_audio/graph.rs"]
 mod graph;
+#[path = "native_audio/staged_links.rs"]
+mod staged_links;
 #[path = "native_audio/stream.rs"]
 mod stream;
 #[path = "native_audio/timing.rs"]

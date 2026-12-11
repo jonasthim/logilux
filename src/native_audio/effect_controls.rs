@@ -1,5 +1,5 @@
 //! Hold or update an in-place effect on a verified PipeWire device.
-use super::{ffi, stream::Properties};
+use super::{ffi, staged_links::StagedLinks, stream::Properties};
 use libspa_sys as spa;
 use logilux::{
     capture::{SourceLayout, SourceTarget},
@@ -9,12 +9,13 @@ use logilux::{
     },
     error::{Error, Result},
     model::PlaybackLayout,
+    playback::target::OutputTarget,
 };
 use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    io::Write,
+    io::{Read, Write},
     mem::zeroed,
     ptr::{null, null_mut},
     time::{Duration, Instant},
@@ -347,6 +348,7 @@ pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
         .ok_or_else(|| Error::Protocol("Surround graph has no input positions".into()))?
         .len();
     let suffix = spec.graph.simple().to_string();
+    let render = format!("logilux_qa_surround_render_{suffix}");
     let config = serde_json::json!({
         "filter.graph": graph,
         "capture.props": {
@@ -361,7 +363,7 @@ pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
             "audio.rate": 48000
         },
         "playback.props": {
-            "node.name": format!("logilux_qa_surround_render_{suffix}"),
+            "node.name": render,
             "node.autoconnect": false,
             "node.dont-fallback": true,
             "audio.position": ["FL", "FR"],
@@ -397,7 +399,57 @@ pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
     session.sync()?;
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease()
+    session.hold_lease()?;
+    let mut request = [0];
+    if std::io::stdin().read(&mut request)? == 0 {
+        return Ok(());
+    }
+    if request != *b"A" {
+        return Err(Error::Protocol("Invalid staged surround activation".into()));
+    }
+    let index = unsafe { pw::pw_proxy_get_bound_id(session.node) };
+    let target = OutputTarget {
+        name: session.state.effect.name.clone(),
+        serial: session.state.effect.serial,
+        index,
+        layout: logilux::audio_layout::ChannelLayout::Stereo,
+    };
+    let mut route = unsafe { StagedLinks::new(session.core, render, target)? };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !route.check()? {
+        if control_ready()? {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(unavailable(
+                "The staged surround playback links did not become active",
+            ));
+        }
+        session.iterate()?;
+    }
+    writeln!(std::io::stdout(), "ACTIVE")?;
+    std::io::stdout().flush()?;
+    while !control_ready()? {
+        session.iterate()?;
+        route.check()?;
+    }
+    Ok(())
+}
+
+fn control_ready() -> Result<bool> {
+    let mut stdin = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let result = unsafe { libc::poll(&mut stdin, 1, 0) };
+    if result < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error.into());
+        }
+    }
+    Ok(result > 0)
 }
 
 unsafe extern "C" fn staged_module_destroyed(data: *mut c_void) {
@@ -773,28 +825,24 @@ impl Session {
         }
     }
 
+    fn iterate(&mut self) -> Result<()> {
+        ffi::checked(unsafe { ffi::iterate(self.loop_)? })?;
+        if let Some(error) = self.state.error.take() {
+            return Err(error);
+        }
+        Ok(())
+    }
+
     fn hold_lease(&mut self) -> Result<()> {
-        let mut stdin = libc::pollfd {
-            fd: libc::STDIN_FILENO,
-            events: libc::POLLIN,
-            revents: 0,
-        };
         let mut receipt_missing_since = None;
         loop {
             if let Some(error) = self.state.error.take() {
                 return Err(error);
             }
-            let result = unsafe { libc::poll(&mut stdin, 1, 0) };
-            if result > 0 {
+            if control_ready()? {
                 // The caller holds stdin open for the life of the effect.
                 // EOF or an unexpected message closes this connection.
                 return Ok(());
-            }
-            if result < 0 {
-                let error = std::io::Error::last_os_error();
-                if error.kind() != std::io::ErrorKind::Interrupted {
-                    return Err(error.into());
-                }
             }
             if self.state.receipt_key.is_some() {
                 self.watch_receipt()?;

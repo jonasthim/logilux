@@ -230,11 +230,20 @@ The private `logilux-audio` helper stages the actual 5.1 and 7.1 graphs in
 its own PipeWire context. It verifies the original sink's name and serial
 before loading the graph. The staged sink advertises the requested layout
 and its playback node has no links while the fixture checks client
-access. The fixture then adds explicit stereo links to the original sink.
-Generated audio captured on its monitor matches the binaural reference
-for both layouts. Closing the helper's input and forcibly terminating it
-both remove the staged sink and render node. Requests outside the fixture,
+access. The fixture sends an activation byte after those checks. The
+helper verifies the renderer's owning process, the original sink serial
+and exact FL and FR port identities before creating its own stereo links.
+It acknowledges activation after both links become active. Generated
+audio captured on the original monitor matches the binaural reference
+for both layouts.
+
+The helper rejects a renderer with a pre-existing link and shuts down
+if an active link disappears. Closing its input and forcibly terminating
+it both remove the links and staged graph. Requests outside the fixture,
 with an unknown sink serial or with a stereo layout fail before staging.
+Desktop authorization and rollback for client visibility changes remain
+separate from this routing proof.
+[PipeWire link ownership](https://docs.pipewire.org/page_module_link_factory.html)
 
 ```sh
 cargo build --locked --release -p logilux-pipewire-dsp

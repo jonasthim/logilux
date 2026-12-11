@@ -1,11 +1,13 @@
-## Native surround graph staging
+## Native surround graph activation
 
 The Rust audio helper can stage a 5.1 or 7.1 graph on an identified
 fixture sink before the graph is able to send audio to it. The private
 visibility test verifies the staged channel map, projects the original
-sink's client access and confirms there are no playback links. Explicit
-links created by the test then deliver the expected binaural PCM.
-Both normal stop and forced helper exit clean up the staged graph.
+sink's client access and confirms there are no playback links. On
+activation the native helper checks the renderer owner and exact stereo
+ports, creates its own links and delivers the expected binaural PCM.
+The helper rejects a pre-linked renderer and exits if an active link
+disappears. Both normal stop and forced exit clean up the staged graph.
 Desktop activation and reversible client access remain open.
 [Staging evidence](research/2026-12-11-spatial-playback-integration.md#preserving-device-visibility-for-different-clients)
 

@@ -99,6 +99,23 @@ fn readiness_requires_both_active_links_and_actual_channel_endpoints() {
     assert_eq!(ready.link_ids(), [67, 68]);
     ready.verify_dump(&bytes(&rows)).unwrap();
 }
+
+#[test]
+fn staged_route_rejects_a_paused_link_and_replaced_ports() {
+    let mut rows = graph();
+    let plan = pinned_plan(&rows);
+    plan.require_unlinked(&bytes(&rows)).unwrap();
+    let mut paused = link(67, 80, 58, 47);
+    paused["info"]["state"] = json!("paused");
+    rows.push(paused);
+    assert!(plan.ready_from_dump(&bytes(&rows)).unwrap().is_none());
+    assert!(plan.require_unlinked(&bytes(&rows)).is_err());
+    rows.pop();
+    rows.iter_mut().find(|row| row["id"] == 47).unwrap()["info"]["props"]["object.serial"] =
+        json!(3002);
+    assert!(plan.require_unlinked(&bytes(&rows)).is_err());
+}
+
 #[test]
 fn auxiliary_playback_uses_exact_auxiliary_ports_and_keeps_channel_order() {
     let inventory = json!([{"name":"speakers","index":59,"channel_map":"aux0,aux1","properties":{"object.serial":"59","media.class":"Audio/Sink"}}]);
