@@ -472,7 +472,8 @@ service answers with an inventory.
 ## Application profiles
 
 In Profiles, save an absolute executable path or a Steam App ID to link a
-profile on X11 or KDE Plasma 6 Wayland. **Steam library** searches the local
+profile on X11, KDE Plasma 6 Wayland or supported GNOME Wayland versions.
+**Steam library** searches the local
 installation by title or App ID. Choosing a result updates the open draft.
 Use **Save profile** to keep it. The picker can refresh its list and can be
 cancelled without altering the draft.
@@ -482,6 +483,10 @@ and the persistent selector holds its profile through focus changes.
 The service monitors configured links even while the desktop window is
 closed.
 The executable field reports when the desktop session lacks detection.
+On GNOME Wayland, **Install GNOME integration** installs the bundled
+per-user extension. The confirmation explains how to activate it after signing
+in again. When the service detects foreground apps, the setup button is hidden.
+[GNOME profile setup with synthetic data](images/gnome-foreground/gnome-setup.png)
 
 Linked profiles offer **Apply mouse and keyboard settings when active**. The checkbox
 edits the draft. Save the profile to enable automatic changes to supported

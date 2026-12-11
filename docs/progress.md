@@ -1,3 +1,14 @@
+## GNOME Wayland application profiles
+
+The Profiles editor installs the optional per-user Logilux Shell extension
+from the app binary. Both GNOME Shell 46.0 and 50.1 passed native Wayland and
+Xwayland focus matching, synthetic Steam metadata, overview and persistent
+profile behavior, extension disable and re-enable, rejection of another
+display and Shell restart. A separate 12-command Weston case verified the
+embedded installer, exact installed bytes and temporary state cleanup.
+The [verification record](research/2026-12-11-gnome-foreground.md) explains
+the Shell boundary and physical acceptance still needed.
+
 ## Hosted Cargo artifact location correction
 
 The first 0.14.0 package run stops before executing audio tests because the driver

@@ -1,3 +1,4 @@
+pub(crate) mod gnome;
 mod kwin;
 
 use crate::{
@@ -92,7 +93,11 @@ impl Monitor {
                 let state_dir = state_dir.to_path_buf();
                 move || {
                     if wayland_session() {
-                        kwin::watch(&state_dir, &sample, &stop, &steam_links);
+                        if gnome::is_desktop() {
+                            gnome::watch(&sample, &stop, &steam_links);
+                        } else {
+                            kwin::watch(&state_dir, &sample, &stop, &steam_links);
+                        }
                     } else {
                         watch_x11(&sample, &stop, &steam_links);
                     }
@@ -156,7 +161,7 @@ fn publish(
     }
 }
 
-fn wayland_session() -> bool {
+pub(crate) fn wayland_session() -> bool {
     // Xwayland has only X11 surfaces. Its foreground can outlast Wayland focus.
     std::env::var_os("WAYLAND_DISPLAY").is_some()
         || std::env::var_os("WAYLAND_SOCKET").is_some()
