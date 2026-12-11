@@ -212,3 +212,391 @@ node_manager:connect("installed", function ()
   end)
 end)
 node_manager:activate()
+
+-- Surround runs on the converters of streams directed to the selected sink.
+do
+  local state = State("logilux-surround-leases")
+  local saved = state:load()
+  local prior = saved.cookie == cookie and saved.owner or nil
+  local remembered = saved.cookie == cookie and saved.graphs and Json.Raw(saved.graphs)
+  local applied = remembered and remembered:is_object() and remembered:parse() or {}
+  local recovering = {}
+  for serial in pairs(applied) do recovering[serial] = true end
+  local removing = {}
+  local programmed = {}
+  local lease, receipt
+  local marker = ImplMetadata("logilux-in-place-surround-v1")
+  local installed = 0
+  local ready, scheduled = false, false
+  local eq_names = {
+    "eq_31", "eq_62", "eq_125", "eq_250", "eq_500", "eq_1000",
+    "eq_2000", "eq_4000", "eq_8000", "eq_16000",
+  }
+  local layouts = {
+    ["5.1"] = { "FL", "FR", "FC", "LFE", "RL", "RR" },
+    ["7.1"] = { "FL", "FR", "FC", "LFE", "SL", "SR", "RL", "RR" },
+  }
+  local streams = ObjectManager { Interest {
+    type = "node",
+    Constraint { "media.class", "=", "Stream/Output/Audio", type = "pw-global" },
+    Constraint { "library.name", "=", "audioconvert/libspa-audioconvert", type = "pw" },
+  } }
+  local sinks = ObjectManager { Interest {
+    type = "node",
+    Constraint { "media.class", "=", "Audio/Sink", type = "pw-global" },
+  } }
+  local links = ObjectManager { Interest { type = "link" } }
+  local clients = ObjectManager { Interest {
+    type = "client",
+    Constraint { "logilux.surround.instance", "+", type = "pw" },
+  } }
+
+  local function save()
+    local ok, err = state:save {
+      cookie = cookie,
+      owner = lease and lease.owner or prior or "",
+      graphs = Json.Object(applied):get_data(),
+    }
+    if not ok then log:warning("Cannot store Logilux surround leases: " .. tostring(err)) end
+    return ok
+  end
+
+  local function fixed(value)
+    if type(value) ~= "table" then return value end
+    for _, candidate in ipairs(value) do
+      if candidate ~= value[1] then return nil end
+    end
+    return value[1]
+  end
+
+  local function supports_format(node, positions)
+    for pod in node:iterate_params("Format") do
+      local parsed = pod:parse()
+      local format = parsed and parsed.properties
+      if format and fixed(format.mediaSubtype) == "raw" and fixed(format.rate) == 48000
+          and fixed(format.channels) == #positions and type(format.position) == "table"
+          and #format.position == #positions then
+        local seen = {}
+        for _, channel in ipairs(format.position) do seen[channel] = true end
+        for _, channel in ipairs(positions) do
+          if not seen[channel] then return false end
+        end
+        return true
+      end
+    end
+    return false
+  end
+
+  local function build_graph(layout, instance, gains)
+    local positions = layouts[layout]
+    local label = #positions == 6 and "logilux_surround_51" or "logilux_surround_71"
+    local name = label .. "_" .. instance
+    local left, right = name .. "_left_eq", name .. "_right_eq"
+    local plugin = "liblogilux_pipewire_dsp"
+    local controls, inputs = {}, {}
+    for index, key in ipairs(eq_names) do controls[key] = gains[index] end
+    for index, channel in ipairs(positions) do inputs[index] = name .. ":" .. channel end
+    return Json.Object {
+      nodes = Json.Array {
+        Json.Object { type = "ladspa", name = name, label = label, plugin = plugin },
+        Json.Object { type = "ladspa", name = left, label = "logilux_equalizer",
+          plugin = plugin, control = Json.Object(controls) },
+        Json.Object { type = "ladspa", name = right, label = "logilux_equalizer",
+          plugin = plugin, control = Json.Object(controls) },
+      },
+      links = Json.Array {
+        Json.Object { output = name .. ":Left", input = left .. ":In" },
+        Json.Object { output = name .. ":Right", input = right .. ":In" },
+      },
+      inputs = Json.Array(inputs),
+      outputs = Json.Array { left .. ":Out", right .. ":Out" },
+      ["inputs.audio.position"] = Json.Array(positions),
+      ["outputs.audio.position"] = Json.Array { "FL", "FR" },
+    }:get_data()
+  end
+
+  local function set_graph(node, instance, graph)
+    -- Reserve a separate range from EQ and microphone leases.
+    local order = -536870912 - tonumber(instance:sub(1, 7), 16)
+    node:set_params("Props", Pod.Object {
+      "Spa:Pod:Object:Param:Props", "Props",
+      params = Pod.Struct { "audioconvert.filter-graph." .. order, graph or Pod.None() },
+    })
+  end
+
+  local function read_curve(props)
+    local raw = props["logilux.surround.curve"]
+    if not raw or #raw > 1024 then return nil end
+    local object = Json.Raw(raw)
+    if not object:is_object() then return nil end
+    local curve = object:parse()
+    if not valid_instance(curve.revision) or type(curve.gains) ~= "table"
+        or #curve.gains ~= #eq_names then return nil end
+    for _, gain in ipairs(curve.gains) do
+      if type(gain) ~= "number" or not (gain >= -12 and gain <= 12) then return nil end
+    end
+    return curve
+  end
+
+  local function curve_controls(lease)
+    local label = #lease.positions == 6 and "logilux_surround_51" or "logilux_surround_71"
+    local controls = {}
+    for _, side in ipairs({ "left", "right" }) do
+      local prefix = label .. "_" .. lease.instance .. "_" .. side .. "_eq:"
+      for index, key in ipairs(eq_names) do controls[prefix .. key] = lease.curve.gains[index] end
+    end
+    return controls
+  end
+
+  local function write_curve(node, controls)
+    local values = {}
+    for key, gain in pairs(controls) do
+      values[#values + 1] = key
+      values[#values + 1] = Pod.Float(gain)
+    end
+    node:set_params("Props", Pod.Object {
+      "Spa:Pod:Object:Param:Props", "Props", params = Pod.Struct(values),
+    })
+  end
+
+  local function graph_readback(node, controls)
+    for pod in node:iterate_params("Props") do
+      local parsed = pod:parse()
+      local params = parsed and parsed.properties and parsed.properties.params
+      if type(params) == "table" then
+        local found, seen, verified = 0, {}, true
+        for index = 1, #params, 2 do
+          local name = params[index]
+          local expected = controls[name]
+          if expected ~= nil and not seen[name] then
+            seen[name] = true
+            found = found + 1
+            local value = fixed(params[index + 1])
+            verified = verified and type(value) == "number" and math.abs(value - expected) < 0.0001
+          end
+        end
+        if found == 2 * #eq_names then return true, verified end
+      end
+    end
+    return false, false
+  end
+
+  local function find_sink(serial, name)
+    return sinks:lookup {
+      Constraint { "object.serial", "=", serial, type = "pw-global" },
+      Constraint { "node.name", "=", name, type = "pw-global" },
+    }
+  end
+
+  local function report_attachment(state, revision)
+    if receipt.state ~= state or receipt.revision ~= revision then
+      marker:set(0, receipt.key, nil, state and state .. ":" .. receipt.target .. ":" .. revision or nil)
+      receipt.state = state
+      receipt.revision = revision
+    end
+  end
+
+  local function claim(client)
+    local props = client.properties
+    local owner = props["object.serial"]
+    local serial, name = props["logilux.surround.serial"], props["logilux.surround.sink"]
+    local instance, layout = props["logilux.surround.instance"], props["logilux.surround.layout"]
+    local request = props["logilux.surround.request"]
+    local challenge = props["logilux.surround.challenge"]
+    local curve = read_curve(props)
+    if lease or receipt or not owner or (next(applied) and prior ~= owner)
+        or not valid_serial(serial) or not valid_endpoint(name)
+        or not valid_instance(instance) or not valid_instance(request) or not valid_instance(challenge)
+        or not layouts[layout] or not curve
+        or not find_sink(serial, name) then
+      return
+    end
+    lease = {
+      owner = owner, sink = serial, name = name, instance = instance,
+      layout = layout, positions = layouts[layout], curve = curve,
+    }
+    lease.controls = curve_controls(lease)
+    if not save() then
+      lease = nil
+      return
+    end
+    receipt = {
+      key = "logilux.surround." .. request,
+      target = instance .. ":" .. serial .. ":" .. layout .. ":" .. challenge,
+    }
+    report_attachment("ready", curve.revision)
+  end
+
+  local schedule
+  local function reconcile()
+    local sink = lease and find_sink(lease.sink, lease.name)
+    if lease and not sink then
+      lease = nil
+      save()
+    end
+    local target_id = sink and sink["bound-id"]
+    local destinations = {}
+    for link in links:iterate { type = "link" } do
+      local source = tonumber(link.properties["link.output.node"])
+      local target = tonumber(link.properties["link.input.node"])
+      if source and target then
+        if destinations[source] and destinations[source] ~= target then
+          destinations[source] = -1
+        else
+          destinations[source] = target
+        end
+      end
+    end
+    local attached, verified = false, true
+    for node in streams:iterate { type = "node" } do
+      local serial = node.properties["object.serial"]
+      local destination = destinations[node["bound-id"]]
+      local enabled = target_id and destination == target_id
+          and supports_format(node, lease.positions)
+      local graph_matches, curve_matches = false, false
+      if enabled and applied[serial] == lease.instance then
+        graph_matches, curve_matches = graph_readback(node, lease.controls)
+      end
+      if recovering[serial] and enabled then
+        recovering[serial] = nil
+        if applied[serial] == lease.instance and not graph_matches then
+          applied[serial] = nil
+        end
+      end
+      attached = attached or graph_matches
+      verified = verified and (not enabled or curve_matches)
+      -- When WirePlumber restarts it may need to restore the playback links.
+      -- The same owner can keep its existing graph until the route is known.
+      local awaiting_route = recovering[serial] and lease and applied[serial] == lease.instance
+          and not destination
+      if enabled and not applied[serial] then
+        applied[serial] = lease.instance
+        if save() then
+          set_graph(node, lease.instance, build_graph(lease.layout, lease.instance, lease.curve.gains))
+          programmed[serial] = lease.curve.revision
+        else
+          applied[serial] = nil
+        end
+      elseif applied[serial] and not removing[serial] and not awaiting_route
+          and (not enabled or applied[serial] ~= lease.instance) then
+        removing[serial] = true
+        set_graph(node, applied[serial])
+        Core.sync(function (err)
+          removing[serial] = nil
+          if not err then
+            applied[serial] = nil
+            programmed[serial] = nil
+            recovering[serial] = nil
+            save()
+            schedule()
+          end
+        end)
+      elseif graph_matches and not curve_matches and programmed[serial] ~= lease.curve.revision then
+        programmed[serial] = lease.curve.revision
+        write_curve(node, lease.controls)
+      end
+    end
+    if lease then
+      local gains_verified = attached and verified
+      report_attachment(gains_verified and "attached" or "ready",
+          gains_verified and lease.curve.revision or receipt.revision)
+    elseif receipt and not next(applied) then
+      report_attachment(nil)
+      receipt = nil
+    elseif receipt then
+      report_attachment("ready", receipt.revision)
+    end
+  end
+
+  schedule = function ()
+    if not ready or scheduled or (not lease and not receipt and not next(applied)) then return end
+    scheduled = true
+    Core.sync(function (err)
+      scheduled = false
+      if not err then reconcile() end
+    end)
+  end
+
+  local function initial_inventory()
+    installed = installed + 1
+    if installed ~= 4 then return end
+    local present = {}
+    for node in streams:iterate { type = "node" } do
+      present[node.properties["object.serial"]] = true
+    end
+    for serial, instance in pairs(applied) do
+      if not present[serial] or not valid_instance(instance) then
+        applied[serial] = nil
+        recovering[serial] = nil
+      end
+    end
+    Core.sync(function (err)
+      if err then return end
+      if not save() then return end
+      marker:activate(Features.ALL, function (_, activation_error)
+        if activation_error then return end
+        if prior and prior ~= "" then
+          local client = clients:lookup {
+            Constraint { "object.serial", "=", prior, type = "pw-global" },
+          }
+          if client then claim(client) end
+        elseif not next(applied) then
+          for client in clients:iterate { type = "client" } do claim(client) end
+        end
+        prior = nil
+        ready = save()
+        schedule()
+      end)
+    end)
+  end
+
+  for _, manager in ipairs({sinks, links}) do
+    manager:connect("object-added", schedule)
+    manager:connect("object-removed", schedule)
+  end
+  streams:connect("object-added", function (_, node)
+    node:connect("params-changed", function (_, param)
+      if param == "Format" or param == "Props" and applied[node.properties["object.serial"]] then
+        schedule()
+      end
+    end)
+    schedule()
+  end)
+  streams:connect("object-removed", function (_, node)
+    local serial = node.properties["object.serial"]
+    if applied[serial] then
+      applied[serial] = nil
+      programmed[serial] = nil
+      recovering[serial] = nil
+      save()
+      schedule()
+    end
+  end)
+  clients:connect("object-added", function (_, client)
+    client:connect("notify::properties", function ()
+      if not lease or client.properties["object.serial"] ~= lease.owner then return end
+      local curve = read_curve(client.properties)
+      if curve and curve.revision ~= lease.curve.revision then
+        lease.curve = curve
+        lease.controls = curve_controls(lease)
+        schedule()
+      end
+    end)
+    if ready then claim(client) end
+    schedule()
+  end)
+  clients:connect("object-removed", function (_, client)
+    if lease and client.properties["object.serial"] == lease.owner then
+      lease = nil
+      save()
+      schedule()
+    end
+  end)
+
+  logilux_surround_component = { streams, sinks, links, clients }
+  for _, manager in ipairs(logilux_surround_component) do
+    manager:connect("installed", initial_inventory)
+    manager:activate()
+  end
+  logilux_surround_component[5] = marker
+end

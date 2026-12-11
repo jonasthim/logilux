@@ -14,6 +14,7 @@ pub mod target;
 mod transfer;
 pub(crate) use job::FollowProfile;
 pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, recover_orphans};
+pub use spatial::SurroundStream;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PlaybackConfig {
@@ -23,6 +24,8 @@ pub(crate) struct PlaybackConfig {
 
 /// Internal wire acknowledgement. Packages must ship the matching helper.
 pub const HELPER_READY: &str = concat!("READY ", env!("CARGO_PKG_VERSION"), " 1\n");
+#[doc(hidden)]
+pub const SURROUND_CURVE_VERIFIED: &str = "Curve verified\n";
 pub const EQ_POLICY: &str = concat!("EQ_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
 
 /// Installed binaries and the portable AppDir keep the helper beside the app.
