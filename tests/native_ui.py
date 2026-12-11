@@ -168,7 +168,7 @@ def serve():
       expected, change=target['change'];assert expected==receiver_mic
       if 'Mute' in change:receiver_mic['muted']=change['Mute']
       elif 'Gain' in change:
-       gain=change['Gain'];assert 0<=gain<100
+       gain=change['Gain'];assert 0<=gain<=100
        raw=(gain*74+50)//100
        receiver_mic.update(raw_gain=raw,gain=(raw*100+37)//74)
       else:raise RuntimeError('Unknown receiver microphone change')

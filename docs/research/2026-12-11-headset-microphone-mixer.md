@@ -26,6 +26,10 @@ device. Physical write, audio, and boom-mute acceptance remain open.
 The scripted ALSA fixture covers read only, individual gain and mute writes,
 duplicate serials, reconnection, wrong layout, stale updates, failed readback
 and operation timeout. A C fixture checks sizes, offsets and ioctl numbers
-against the installed Linux headers. X11 and Wayland each passed 22 native
-commands with synthetic receiver state and no physical writes. This change
+against the installed Linux headers. The X11 and Wayland flow covers
+restoring input gain to 100% with synthetic receiver state. This change
 uses IPC 16 and retains saved-data schema 7.
+
+The desktop worker discards replies from a receiver that reconnects during
+a read or update. If the reconnect is already queued, the worker prevents
+the old edit from reaching the service.
