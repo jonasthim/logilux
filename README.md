@@ -189,7 +189,9 @@ For a linked app that needs a camera preset, save its image settings, enable
 captures the connected camera's current values, applies the preset after
 focus settles and restores those values when you leave the app. Opening
 **Image** to edit the camera releases the profile's settings first. The editor keeps control while focused or while live edits are unsaved. Camera profiles leave
-capture running and require a readable baseline on the current connection.
+capture running and require a readable baseline on the current connection. A USB camera that connects or
+reconnects while its linked app is already active picks up the saved settings
+after the service sees the new connection.
 Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.

@@ -64,6 +64,7 @@ pub struct Service {
     camera_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     camera_controls: crate::camera::control_helper::ControlHelpers,
     profile_cameras: crate::camera::profile::Controller,
+    observe_native_cameras: bool,
     control_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     shutdown_requested: bool,
 }
@@ -77,6 +78,7 @@ impl Service {
     ) -> Result<Self> {
         let mut service = Self::bind_with_audio_helper(state, audio_helper)?;
         service.control_inventory = Box::new(inventory);
+        service.observe_native_cameras = false;
         service.camera_controls =
             crate::camera::control_helper::ControlHelpers::with_factory(factory)?;
         Ok(service)
@@ -193,6 +195,7 @@ impl Service {
             application_profiles: Vec::new(),
             profile_devices: Default::default(),
             profile_cameras: Default::default(),
+            observe_native_cameras: true,
             profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
             device_registry: Default::default(),
@@ -642,6 +645,16 @@ impl Service {
     }
 
     fn refresh_profile_connections(&mut self, now: Instant) {
+        if self.observe_native_cameras
+            && (self.profile_cameras.has_work()
+                || self
+                    .application_profiles
+                    .iter()
+                    .any(|profile| profile.follow_camera))
+        {
+            self.profile_cameras
+                .observe(crate::devices::video::instances(&self.sysfs));
+        }
         let tracked = self.profile_devices.tracked_devices();
         if tracked.is_empty() {
             self.profile_connections.clear();
@@ -1565,6 +1578,25 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
+        // A saved camera stays dormant while absent, then follows the same
+        // foreground profile as soon as its USB instance appears.
+        let usb = root.path().join("camera-usb");
+        fs::create_dir(&usb).unwrap();
+        fs::write(usb.join("busnum"), "5").unwrap();
+        let observe = |service: &mut Service, devnum: &str| {
+            fs::write(usb.join("devnum"), devnum).unwrap();
+            let instance = crate::devices::video::UsbInstance::read(&usb).unwrap();
+            service
+                .profile_cameras
+                .observe([("fixture-camera".into(), instance)].into());
+        };
+        service.profile_cameras.observe(Default::default());
+        service.reconcile_profile_cameras(Some(id), time - Duration::from_secs(2));
+        service.reconcile_profile_cameras(Some(id), time - Duration::from_secs(1));
+        assert_eq!(service.camera_controls.active_count(), 0);
+        assert!(service.profile_cameras.diagnostics().next().is_none());
+        assert_eq!(current(), 10);
+        observe(&mut service, "10");
         settle(&mut service, Some(id), time, 80);
         let session = uuid::Uuid::new_v4();
         let lease = |service: &mut Service, devices| {
@@ -1598,6 +1630,18 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 .diagnostics()
                 .any(|message| message == "Fixture camera changed")
         );
+
+        // No empty inventory is observed between these USB generations.
+        // The new connection gets the same foreground preset, while its
+        // own current value is the one restored on exit.
+        observe(&mut service, "11");
+        set("camera-3", 15);
+        settle(&mut service, Some(id), time + Duration::from_secs(7), 80);
+        observe(&mut service, "12");
+        set("camera-4", 63);
+        settle(&mut service, Some(id), time + Duration::from_secs(8), 80);
+        assert!(service.profile_cameras.diagnostics().next().is_none());
+        settle(&mut service, None, time + Duration::from_secs(9), 63);
     }
 
     struct OwnedAudio(Vec<Child>);

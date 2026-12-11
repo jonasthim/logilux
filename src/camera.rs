@@ -385,19 +385,8 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
     let interface = sysfs.join("class/video4linux").join(name).join("device");
     let usb = crate::devices::video::usb_parent(&interface)
         .ok_or_else(|| Error::Unavailable("Camera USB connection is missing".into()))?;
-    let before = fs::metadata(&usb)?;
-    let bus = fs::read_to_string(usb.join("busnum"))?
-        .trim()
-        .parse::<u32>()
-        .map_err(|_| Error::Unavailable("Camera USB bus is invalid".into()))?;
-    let number = fs::read_to_string(usb.join("devnum"))?
-        .trim()
-        .parse::<u32>()
-        .map_err(|_| Error::Unavailable("Camera USB enumeration is invalid".into()))?;
-    let after = fs::metadata(&usb)?;
-    let stamp = |m: &fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
-    if stamp(&before) != stamp(&after)
-        || crate::devices::video::usb_parent(&interface).as_ref() != Some(&usb)
+    let generation = crate::devices::video::UsbInstance::read(&usb)?;
+    if crate::devices::video::usb_parent(&interface).as_ref() != Some(&usb)
         || !opened_node_is_current(file, path)?
     {
         return Err(Error::Unavailable(
@@ -406,14 +395,10 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
     }
     let node = file.metadata()?;
     Ok(format!(
-        "{}:{}:{}:{bus}:{number}:{}:{}:{}:{}",
+        "{}:{}:{}:{generation}",
         node.dev(),
         node.ino(),
-        node.rdev(),
-        after.dev(),
-        after.ino(),
-        after.ctime(),
-        after.ctime_nsec()
+        node.rdev()
     ))
 }
 /// Run only in an owned deadline-bounded child; never on the service thread.
@@ -445,8 +430,10 @@ mod node_identity_tests {
         let file = File::open(&path).unwrap();
         let id = crate::devices::discover(t.path()).remove(0).id;
         let first = connection_in(&file, &path, t.path()).unwrap();
+        let first_usb = crate::devices::video::instances(t.path())[&id];
         fs::write(usb.join("devnum"), "11").unwrap();
         let second = connection_in(&file, &path, t.path()).unwrap();
+        assert_ne!(first_usb, crate::devices::video::instances(t.path())[&id]);
         assert_eq!(crate::devices::discover(t.path()).remove(0).id, id);
         assert_ne!(
             first, second,

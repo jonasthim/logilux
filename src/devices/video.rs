@@ -1,7 +1,8 @@
 //! Sysfs USB video identities. Enumeration never opens or starts a video stream.
 use std::{
     collections::BTreeMap,
-    fs,
+    fmt, fs, io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -11,6 +12,72 @@ pub(crate) struct UsbVideo {
     pub usb_id: String,
     pub serial: Option<String>,
     pub product: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UsbInstance {
+    bus: u32,
+    number: u32,
+    filesystem: u64,
+    inode: u64,
+    changed_seconds: i64,
+    changed_nanos: i64,
+}
+
+impl UsbInstance {
+    pub fn read(path: &Path) -> io::Result<Self> {
+        let stamp = |m: &fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
+        let before = stamp(&fs::metadata(path)?);
+        let number = |name| -> io::Result<u32> {
+            fs::read_to_string(path.join(name))?
+                .trim()
+                .parse()
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        };
+        let bus = number("busnum")?;
+        let number = number("devnum")?;
+        let (filesystem, inode, changed_seconds, changed_nanos) = stamp(&fs::metadata(path)?);
+        if before != (filesystem, inode, changed_seconds, changed_nanos) {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "USB enumeration changed while reading it",
+            ));
+        }
+        Ok(Self {
+            bus,
+            number,
+            filesystem,
+            inode,
+            changed_seconds,
+            changed_nanos,
+        })
+    }
+}
+
+impl fmt::Display for UsbInstance {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            out,
+            "{}:{}:{}:{}:{}:{}",
+            self.bus,
+            self.number,
+            self.filesystem,
+            self.inode,
+            self.changed_seconds,
+            self.changed_nanos
+        )
+    }
+}
+
+/// A change is a scheduling hint. Only the camera helper authorizes an open node.
+pub(crate) fn instances(sysfs: &Path) -> BTreeMap<String, UsbInstance> {
+    enumerate(sysfs)
+        .into_iter()
+        .filter_map(|camera| {
+            let instance = UsbInstance::read(&camera.path).ok()?;
+            Some((camera.path_id(sysfs), instance))
+        })
+        .collect()
 }
 
 pub(crate) fn usb_parent(interface: &Path) -> Option<PathBuf> {

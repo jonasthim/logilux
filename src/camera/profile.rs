@@ -7,7 +7,7 @@ use super::{
         ControlResult, ReadCommand, ReadOutcome, ReadReply,
     },
 };
-use crate::model::Profile;
+use crate::{devices::video::UsbInstance, model::Profile};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::mpsc::{Receiver, TryRecvError},
@@ -41,6 +41,7 @@ struct Held {
     restore: Values,
     expected: Values,
     applied: Values,
+    connection_changed: bool,
 }
 
 enum Task {
@@ -54,6 +55,7 @@ struct Flight {
     device: String,
     task: Task,
     reply: Receiver<ControlResult>,
+    connection_changed: bool,
 }
 
 #[derive(Default)]
@@ -62,6 +64,7 @@ pub(crate) struct Controller {
     ready_at: Option<Instant>,
     leases: BTreeMap<Uuid, Lease>,
     attempted: BTreeSet<String>,
+    observed: Option<BTreeMap<String, UsbInstance>>,
     prepared: Option<(String, Uuid, Plan)>,
     recovering: Option<(String, Plan, String)>,
     held: BTreeMap<String, (Uuid, Held)>,
@@ -112,6 +115,39 @@ impl Controller {
             self.prepared = None;
             self.notices.clear();
         }
+    }
+
+    pub fn observe(&mut self, cameras: BTreeMap<String, UsbInstance>) {
+        let previous = self.observed.take().unwrap_or_default();
+        let changed = previous
+            .keys()
+            .chain(cameras.keys())
+            .filter(|id| previous.get(*id) != cameras.get(*id))
+            .collect::<BTreeSet<_>>();
+        for device in changed {
+            self.attempted.remove(device);
+            self.notices.remove(device);
+            if self
+                .prepared
+                .as_ref()
+                .is_some_and(|(id, _, _)| id == device)
+            {
+                self.prepared = None;
+            }
+            // The old record leaves through a guarded restore. This hint by
+            // itself never proves that a control write can target a device.
+            if let Some((_, held)) = self.held.get_mut(device) {
+                held.connection_changed = true;
+            }
+            if let Some(flight) = self
+                .flight
+                .as_mut()
+                .filter(|flight| &flight.device == device)
+            {
+                flight.connection_changed = true;
+            }
+        }
+        self.observed = Some(cameras);
     }
 
     pub fn edit(&mut self, session: Uuid, devices: Vec<String>, now: Instant) -> Vec<String> {
@@ -182,6 +218,7 @@ impl Controller {
             .iter()
             .find(|(device, (profile_id, held))| {
                 self.editing(device)
+                    || held.connection_changed
                     || (settled && !self.still_requested(*profile_id, device, &held.applied))
             })
             .map(|(device, _)| device.clone());
@@ -219,7 +256,10 @@ impl Controller {
         }
         let Some(target) = &self.target else { return };
         let next = target.devices.iter().find(|(device, _)| {
-            !self.attempted.contains(*device)
+            self.observed
+                .as_ref()
+                .is_none_or(|current| current.contains_key(*device))
+                && !self.attempted.contains(*device)
                 && !self.editing(device)
                 && !self.held.contains_key(*device)
         });
@@ -275,6 +315,7 @@ impl Controller {
                     device,
                     task,
                     reply,
+                    connection_changed: false,
                 })
             }
             Err(error) => {
@@ -288,6 +329,7 @@ impl Controller {
             device,
             task,
             reply,
+            connection_changed,
         } = flight;
         match (task, result) {
             (
@@ -301,7 +343,10 @@ impl Controller {
                     ..
                 }),
             ) => {
-                if self.still_requested(profile, &device, &desired) {
+                if !connection_changed
+                    && self.attempted.contains(&device)
+                    && self.still_requested(profile, &device, &desired)
+                {
                     let plan = Plan {
                         connection,
                         desired,
@@ -327,10 +372,13 @@ impl Controller {
                     ..
                 }),
             ) => {
-                if let Some(held) = plan.held(&controls, Some(&written)) {
+                if let Some(mut held) = plan.held(&controls, Some(&written)) {
+                    held.connection_changed = connection_changed;
                     self.held.insert(device.clone(), (profile, held));
                 }
-                if !report.errors.is_empty() {
+                if report.errors.is_empty() {
+                    self.notices.remove(&device);
+                } else {
                     self.notices.insert(device, report.errors.join("\n"));
                 }
             }
@@ -388,6 +436,7 @@ impl Controller {
                         device,
                         task,
                         reply,
+                        connection_changed,
                     },
                     message,
                 );
@@ -508,6 +557,7 @@ impl Plan {
             restore,
             expected,
             applied: self.desired.clone(),
+            connection_changed: false,
         })
     }
 }
@@ -531,6 +581,21 @@ mod tests {
             flags,
             menu: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn first_observation_rearms_a_previously_unavailable_camera() {
+        let usb = tempfile::tempdir().unwrap();
+        std::fs::write(usb.path().join("busnum"), "5").unwrap();
+        std::fs::write(usb.path().join("devnum"), "12").unwrap();
+        let instance = UsbInstance::read(usb.path()).unwrap();
+        let mut controller = Controller::default();
+        controller.attempted.insert("camera".into());
+        controller.observe([("camera".into(), instance)].into());
+        assert!(!controller.attempted.contains("camera"));
+        controller.attempted.insert("camera".into());
+        controller.observe([("camera".into(), instance)].into());
+        assert!(controller.attempted.contains("camera"));
     }
 
     #[test]

@@ -30,3 +30,12 @@ profile opt-in and 14 for the edit handoff. They verified that a pending
 reservation keeps the controls unavailable, successful release refreshes
 them, and Discard restores the fixture values. The test recorded no
 hardware writes. The profile screenshot uses synthetic data.
+
+The service samples USB video inventory alongside its existing one-second
+device connection check. A camera appearing or re-enumerating while the
+app stays focused gets a fresh read and a new baseline. The inventory
+observation schedules the work and the helper still checks the exact open
+connection. The synthetic service test covers initial absence and direct
+replacement on the same port between observations. On focus loss, the
+replacement restores its own baseline. A USB fixture separately verifies
+that an unchanged saved device ID can have a different connection token.

@@ -1874,3 +1874,9 @@ resize test fixes. The distribution audio matrix includes the linked
 microphone and playback tests in addition to the 35 existing functional cases.
 Each stack identifies and evaluates the same compiled test and package
 executables.
+
+Linked camera profiles now pick up USB cameras that attach after the app
+has gained focus. A same-port reconnect uses a new baseline and preserves
+the manual editor reservation. The synthetic service fixture verifies
+attachment, replacement between inventory observations and restoration on
+exit with the new baseline.

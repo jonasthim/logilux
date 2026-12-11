@@ -618,6 +618,7 @@ QA_MODE=camera_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_
 QA_MODE=camera_profile LOGILUX_UI_BACKEND=wayland LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/camera-profile-wayland" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
 ```
 
-The service fixture uses Python 3 and a private generated camera backend.
+The service fixture uses Python 3 and a private generated camera backend. It also verifies late USB
+attachment and same-port re-enumeration while focus remains active.
 The desktop fixture delays the editor's reservation, then checks live
 editing and Discard after the camera is released.
