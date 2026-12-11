@@ -2022,3 +2022,9 @@ game and desktop ranges before the service takes ownership. The generated
 G920 test exercised manual Apply, focus changes and safe fallback handling.
 The desktop workflow passed on private X11 and Weston Wayland.
 [Wheel range profile evidence](research/2026-12-11-wheel-range-profiles.md).
+
+The Macro editor captures timed shortcuts while focused and appends
+the finished recording to the draft. Private X11 and Weston Wayland
+fixtures verified cancellation, exact saved steps and normal clipboard
+shortcuts outside recording. Device-selected capture and hardware
+triggers remain open. [Recording evidence](research/2026-12-11-focused-macro-recording.md).

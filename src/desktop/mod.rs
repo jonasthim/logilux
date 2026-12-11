@@ -12,6 +12,7 @@ mod device_results;
 mod devices;
 mod graphs;
 mod headphones;
+mod macro_recording;
 mod macro_save;
 mod macros;
 mod overview;
@@ -81,6 +82,7 @@ struct App {
     notice: Option<(String, bool)>,
     new_profile: String,
     macro_draft: Option<MacroDefinition>,
+    macro_recording: Option<macro_recording::Recording>,
     macro_dirty: bool,
     key_code: u16,
     assignment_draft: assignments::AssignmentDraft,
@@ -138,6 +140,7 @@ struct App {
 }
 pub fn run(state: PathBuf) -> Result<()> {
     let options = eframe::NativeOptions {
+        clipboard_shortcuts: false,
         viewport: egui::ViewportBuilder::default()
             .with_title("Logilux")
             .with_inner_size([1280., 800.])
@@ -870,6 +873,7 @@ impl eframe::App for App {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // eframe also runs logic while minimized/occluded, without a UI pass.
         self.receive();
+        self.check_macro_recording(ctx);
         self.reconcile_camera_preview(ctx);
         self.drive_camera_live(ctx, std::time::Instant::now());
     }
@@ -881,6 +885,10 @@ impl eframe::App for App {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.receive();
+        self.record_macro_input(ui.ctx());
+        if self.macro_recording.is_none() {
+            macro_recording::clipboard_shortcuts(ui.ctx());
+        }
         self.reconcile_camera_preview(ui.ctx());
         self.poll_device_access();
         if let Some(d) = self

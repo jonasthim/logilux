@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub const PROFILE_SCHEMA: u32 = 8;
+pub(crate) const MAX_MACRO_STEPS: usize = 4096;
 
 pub type Result<T> = std::result::Result<T, ModelError>;
 #[derive(Debug, thiserror::Error)]
@@ -261,7 +262,7 @@ impl MacroDefinition {
         validate_name(&self.name)?;
         require(!self.id.is_nil(), "Macro identity is missing")?;
         require(
-            !self.steps.is_empty() && self.steps.len() <= 4096,
+            !self.steps.is_empty() && self.steps.len() <= MAX_MACRO_STEPS,
             "A macro requires 1–4096 steps",
         )?;
         if let RepeatMode::Count(count) = self.mode {

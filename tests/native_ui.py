@@ -663,6 +663,11 @@ try:
    if 'saved' in command:
     expected=command['saved'];actual=next(m for m in snapshot['macros'] if m['name']==expected['name'])
     for key_name,value in expected.items():assert actual[key_name]==value,(key_name,actual)
+  elif action=='assert_recorded_macro':
+   steps=next(m['steps'] for m in snapshot['macros'] if m['name']==command['name'])
+   keys=[step for step in steps if 'Delay' not in step]
+   assert keys==command['keys'],(keys,command['keys'])
+   assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
   elif action=='devices':
    snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)

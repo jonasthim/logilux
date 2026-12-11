@@ -1,0 +1,17 @@
+{"action":"click","x":625,"y":110}
+{"action":"route","query":"profiles"}
+{"action":"click","x":560,"y":183}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"Clipboard shortcut check"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"key","keys":["Control_L","x"]}
+{"action":"assert_text","contains":["Profiles"],"absent":["Clipboard shortcut check"]}
+{"action":"key","keys":["Control_L","v"]}
+{"action":"assert_text","contains":["Clipboard shortcut check"]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"key","keys":["Control_L","c"]}
+{"action":"key","keys":["BackSpace"]}
+{"action":"key","keys":["Control_L","v"]}
+{"action":"assert_text","contains":["Clipboard shortcut check"]}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"SaveMacro":0,"ApplyDevice":0}}
+{"action":"quit"}

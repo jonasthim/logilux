@@ -269,6 +269,16 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 
 This checks private synthetic profiles and writes screenshots under `target/`.
 
+The macro recording fixture sends synthetic keyboard events to a private
+window. It checks cancel, a modifier chord, timed steps and the exact saved
+sequence. Repeat with `LOGILUX_UI_BACKEND=wayland` for Weston.
+
+```sh
+cargo test --locked --all-features macro_recording
+cargo build --locked --all-features --bins
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/macro_recording_ui.jsonl
+```
+
 The HID++ profile-application checks cover connection reuse, the complete
 transaction deadline and readback using synthetic devices and scripted
 transport replies:

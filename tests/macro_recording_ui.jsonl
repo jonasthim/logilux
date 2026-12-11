@@ -1,0 +1,23 @@
+{"action":"click","x":625,"y":110}
+{"action":"route","query":"push to mute"}
+{"action":"assert_text","contains":["Push to mute","Record","Run saved macro"]}
+{"action":"click_text","text":"Record","region":[556,71,72,35],"hold_before_release":0.12}
+{"action":"assert_text","contains":["Recording keyboard input","Finish recording","Cancel recording"]}
+{"action":"key","keys":["x"]}
+{"action":"click_text","text":"Cancel recording","hold_before_release":0.12}
+{"action":"assert_text","contains":["Push to mute","Recording discarded","No unsaved edits"]}
+{"action":"click_text","text":"Record","region":[556,71,72,35],"hold_before_release":0.12}
+{"action":"key","keys":["Control_L","k"]}
+{"action":"wait","seconds":0.22}
+{"action":"key","keys":["Control_L","v"]}
+{"action":"key","keys":["a"]}
+{"action":"assert_text","contains":["Recording keyboard input","Finish recording","steps captured"],"absent":["Recording discarded","Search devices"]}
+{"action":"assert_ops","sequence":[],"counts":{"SaveMacro":0,"RunMacro":0}}
+{"action":"capture","path":"macro-recording.png"}
+{"action":"click_text","text":"Finish recording","hold_before_release":0.12}
+{"action":"assert_text","contains":["Unsaved macro edits","Save macro"]}
+{"action":"assert_ops","sequence":[],"counts":{"SaveMacro":0,"RunMacro":0}}
+{"action":"click_text","text":"Save macro","hold_before_release":0.12}
+{"action":"assert_ops","sequence":["SaveMacro"],"counts":{"SaveMacro":1,"RunMacro":0}}
+{"action":"assert_recorded_macro","name":"Push to mute","keys":[{"KeyDown":57},{"KeyUp":57},{"KeyDown":29},{"KeyDown":37},{"KeyUp":37},{"KeyUp":29},{"KeyDown":29},{"KeyDown":47},{"KeyUp":47},{"KeyUp":29},{"KeyDown":30},{"KeyUp":30}],"minimum_gap":150}
+{"action":"quit"}

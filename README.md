@@ -25,7 +25,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
-- Macro editing and cancellable Linux key-code playback; audio output volume controls.
+- Record timed shortcuts in the Macro editor, edit their steps and play saved macros with cancellable Linux key-code playback. Audio output volume controls are also available.
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
@@ -395,7 +395,15 @@ all ordinary app processes unprivileged. Its repair/status commands are
 `logilux device-access setup` and `logilux device-access status`; normal onboarding
 uses the installer or GUI.
 
-Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.
+In **Macros**, select or create a macro and choose **Record**. Type the
+shortcut while the Logilux window has focus, then choose **Finish recording**
+to append its keys and delays to the draft. Inspect the steps and use
+**Save macro** to keep them. Cancel, losing focus, or reaching the 60-second
+limit discards the recording. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
+
+Macro playback requires access to `/dev/uinput`. Device-selected recording,
+hardware triggers, while-held playback and text/layout conversion remain open.
+Playback automation uses fake event sinks and physical acceptance remains open.
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular

@@ -21,6 +21,7 @@ impl App {
             notice: None,
             new_profile: "Desktop".into(),
             macro_draft: None,
+            macro_recording: None,
             macro_dirty: false,
             key_code: 57,
             assignment_draft: Default::default(),
@@ -164,6 +165,7 @@ impl App {
         };
     }
     pub(super) fn navigate(&mut self, destination: Destination) {
+        self.cancel_macro_recording();
         match destination {
             Destination::Gear => self.page = Page::Devices,
             Destination::Profiles => self.page = Page::Profiles,
@@ -204,10 +206,12 @@ impl App {
         }
     }
     pub(super) fn request_minimize(&mut self, ctx: &egui::Context) {
+        self.cancel_macro_recording();
         self.preview.stop();
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
     }
     pub(super) fn request_close(&mut self, ctx: &egui::Context) {
+        self.cancel_macro_recording();
         self.preview.stop();
         if self.profile_switch.is_some() {
             return;
