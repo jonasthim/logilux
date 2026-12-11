@@ -833,6 +833,10 @@ impl eframe::App for App {
                     self.device(ui);
                     return;
                 }
+                if self.page == Page::Catalogue {
+                    self.catalogue(ui);
+                    return;
+                }
                 egui::ScrollArea::vertical()
                     .id_salt((
                         "page_scroll",
@@ -847,7 +851,7 @@ impl eframe::App for App {
                         Page::Profiles => self.profiles(ui),
                         Page::Macros => self.macro_editor(ui),
                         Page::Presets => self.presets(ui),
-                        Page::Catalogue => self.catalogue(ui),
+                        Page::Catalogue => unreachable!("Catalogue owns its scroll panes"),
                         Page::Settings => self.settings(ui),
                     });
             });

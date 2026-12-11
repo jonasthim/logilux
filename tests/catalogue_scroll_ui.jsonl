@@ -1,0 +1,13 @@
+{"action":"route","query":"catalogue"}
+{"action":"assert_text","contains":["150 models","BRIO 4K STREAM"]}
+{"action":"move","x":505,"y":744}
+{"action":"scroll","count":360}
+{"action":"assert_text","contains":["150 models","Yeti X WoW"]}
+{"action":"capture","path":"catalogue-last-model.png"}
+{"action":"click","x":465,"y":164}
+{"action":"text","text":"046d:086b"}
+{"action":"assert_text","contains":["1 model","BRIO 4K STREAM"]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"key","keys":["BackSpace"]}
+{"action":"assert_text","contains":["150 models","BRIO 500"]}
+{"action":"quit"}

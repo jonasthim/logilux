@@ -1761,3 +1761,9 @@ for byte intact.
 Published 0.14.2 passed all nine public downloads, 34 audio cases on each of
 three Linux stacks and 14 native desktop flows. The checks include normal
 AppImage mounts and extraction mode. [Release acceptance](research/2026-12-11-0.14.2-release-acceptance.md).
+
+Catalogue previously capped its results at 500 pixels. The viewport check
+reproduced the missing lower rows in a 1280×960 window. The revised layout
+shows those rows and keeps model details reachable at 940×640. X11 and
+Wayland checks scrolled from the lower area to the 150th model, found the
+BRIO by USB ID, and returned to the top after clearing search.
