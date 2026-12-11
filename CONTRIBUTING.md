@@ -628,7 +628,7 @@ editing and Discard after the camera is released.
 
 ```sh
 cargo test --locked --lib devices::wheel::tests
-cargo build --locked --bin logilux
+cargo build --release --locked --bin logilux
 QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
 QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
 ```
@@ -643,7 +643,7 @@ evidence](docs/research/2026-12-11-linux-wheel-readback.md).
 
 ```sh
 cargo test --locked --lib application_focus
-cargo build --locked --bin logilux --bin logilux-audio
+cargo build --release --locked --bin logilux --bin logilux-audio
 QA_MODE=gnome_setup LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/gnome-setup" python3 tests/native_ui.py < tests/gnome_setup_ui.jsonl
 ```
 
