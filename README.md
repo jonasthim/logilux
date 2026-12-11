@@ -137,6 +137,14 @@ sh scripts/install-user.sh
 
 The installer adds the binary, desktop entry, original icon, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
 
+The portable archive installer also registers the bundled audio component
+for your systemd user session. With compatible PipeWire and WirePlumber,
+sign out and back in to use stereo EQ and microphone effects on your
+existing audio devices. Audio setup runs as your normal user. The
+installer keeps existing LADSPA search paths and gives a native
+Logilux package precedence. Direct AppImage launches can use the
+component when a native or portable installation has already enabled it.
+
 ## Editing profiles
 
 Choose a profile in the title bar or Profiles list to open its editor. If there
@@ -286,8 +294,8 @@ On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
 clarity**. In 0.14.0, the headset's compatible output is automatic.
 Choose only when that device has multiple compatible outputs. Save the profile,
-then press **Start EQ**. The development DEB, RPM and AUR packages install
-the Logilux WirePlumber component. With PipeWire 1.6 and compatible
+then press **Start EQ**. The DEB, RPM and AUR packages and the portable
+archive installer install the Logilux WirePlumber component. With PipeWire 1.6 and compatible
 WirePlumber policy, stereo EQ runs on the selected output and apps keep
 their device selection. The component loads when a new audio session starts,
 such as after signing out and back in. AppImage and portable launches can
@@ -488,7 +496,7 @@ and use the paired device's returned ID for `logilux onboard-profiles`.
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 
-To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
+To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. This removes the installer’s audio component and environment link. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
 
 ## Contributing
 

@@ -105,10 +105,16 @@ starts, changes and stops EQ on one with the installed audio helper and
 measures both before removing the package. The test verifies cleanup after
 the helper is killed and when the selected sink disappears. Its WirePlumber
 extension is loaded in the private session's temporary data directory.
-AppImage and portable tar carry the module inside their payloads. Direct
-stereo EQ and microphone effects use a compatible component already loaded
-by the host's WirePlumber session. Portable launches use virtual audio
-devices when that component is unavailable.
+AppImage and portable tar carry the module inside their payloads.
+`scripts/install-user.sh` from the tar archive installs the module
+and WirePlumber component under the user's prefix. Its
+`environment.d` link adds those directories after the existing
+LADSPA and XDG data locations. A fresh systemd user audio session
+activates the component on a compatible stack. The installer does
+not restart the audio server. Check install, replacement and ownership
+preservation with `python3 tests/device_access_install.py`.
+AppImage launches can use the compatible component already loaded by
+the host's WirePlumber session.
 
 Camera preview uses an internal mode of `logilux`, rather than a third packaged
 executable. The native factory pins the running app before an upgrade can replace

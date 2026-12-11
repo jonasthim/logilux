@@ -151,3 +151,24 @@ Read-only inspection identified the physical PRO X 2 receiver's running
 PipeWire source as a 48 kHz one-channel AUX0 adapter. The same generated
 capture test passed on an AUX0 fixture, including gain changes and cleanup.
 The physical check used the reported format and adapter properties.
+
+## Portable archive installation
+
+The archive installer stages the bundled module and the same WirePlumber
+component as the native packages under the user's prefix. A single
+`environment.d` link adds the payload to the next systemd user session's
+existing search paths. An upgrade publishes a complete replacement
+directory, and removal only clears the environment link when it still
+points to that installation.
+[User service environment](https://www.freedesktop.org/software/systemd/man/latest/environment.d.html)
+· [WirePlumber lookup order](https://pipewire.pages.freedesktop.org/wireplumber/daemon/locations.html)
+
+An initial private test declared a second provider for the native
+component's feature and WirePlumber rejected the resulting configuration.
+The installer now appends a directory containing the same fragment and
+script names. The private test used the real systemd environment generator
+with a space in the installation path and with an existing LADSPA path.
+With only the portable payload, the portable policy loaded. With a native
+policy already present, the native policy loaded. Stereo EQ and microphone
+effects passed the measured service tests in both sessions. Each kept the
+original devices and defaults, with zero physical devices available.

@@ -1,3 +1,12 @@
+## Direct audio setup from the portable archive
+
+The ordinary portable installer now stages its Rust audio module and
+WirePlumber component for the next systemd user audio session. The
+environment configuration appends the portable paths, preserving any
+existing LADSPA search path and giving the native component precedence.
+Installer tests cover replacement and removal of the owned files and
+preserve a user-modified configuration file. [Portable audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## Combined 0.22.0 candidate
 
 The candidate combines direct PipeWire stereo EQ and microphone effects,
