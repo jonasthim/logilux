@@ -24,7 +24,7 @@ The servers had no actual hardware.
 
 The renderer is independent. The filter selection, data conversion and
 license are recorded beside the [bundled measurements](../../assets/audio/README.md).
-The [Windows reference](https://github.com/jonasthim/logilux/blob/e4d63c62500c5338a219fcb679f13e4ed6e72264/docs/research/2026-12-11-pro-x2-spatial-reference.md) records
+The [Windows reference](2026-12-11-pro-x2-spatial-reference.md) records
 measurements used to scope the work. Physical headset listening, game
 routing compatibility and complete vendor behavior equivalence remain open.
 
