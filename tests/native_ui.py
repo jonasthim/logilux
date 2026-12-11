@@ -105,7 +105,7 @@ request_details=[]
 if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
-assignment_mapping={'observation':None,'target':None,'writes':[]}
+assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
 if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse]
@@ -179,12 +179,12 @@ def serve():
      change=target.get('change')
      remap=os.environ.get('QA_MODE')=='assignment_remap'
      if change:
-      assert remap and change['observation']==assignment_mapping['observation']
+      assert remap and not assignment_mapping['flags'] and change['observation']==assignment_mapping['observation']
       assert change['target_id'] in (0x50,0xc3)
       assignment_mapping['target']=None if change['target_id']==0xc3 else change['target_id']
       assignment_mapping['writes'].append(change['target_id'])
      assignment_mapping['observation']=str(uuid.uuid4())
-     state={'control_id':0xc3,'flags':0 if remap else 1,'mapped_to':assignment_mapping['target'] if remap else 0x50}
+     state={'control_id':0xc3,'flags':assignment_mapping['flags'] if remap else 1,'mapped_to':assignment_mapping['target'] if remap else 0x50}
      result={'AssignmentReporting':{'device_id':mouse['id'],'mapping':{'observation':assignment_mapping['observation'],'reporting':state}}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
@@ -528,6 +528,9 @@ try:
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
+   continue
+  if action=='button_reporting_flags':
+   assignment_mapping['flags']=command['flags']
    continue
   if action=='assert_button_writes':
    assert assignment_mapping["writes"]==command["targets"],assignment_mapping

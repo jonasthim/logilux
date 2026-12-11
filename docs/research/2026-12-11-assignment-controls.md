@@ -30,8 +30,11 @@ For feature versions that support native remapping, the app offers targets
 in the groups reported by the selected control. The default action maps
 back to that control. Only the default action is available for primary and
 secondary click. Receiver-connected devices require an identified logical
-endpoint. Active temporary, persistent or raw movement diversion prevents
-a write.
+endpoint. The app preserves active reporting by declining remaps while the
+button uses temporary or persistent diversion, raw or forced raw movement,
+or raw wheel reports. Analytics reporting flags are preserved through the
+setter and readback.
+[Extended HID++ reporting flags in Solaar](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py)
 
 An explicit **Apply button mapping** consumes the selected row's read
 observation. The service checks the Linux HID connection, receiver address
@@ -59,10 +62,13 @@ The desktop worker invalidates in-flight replies when the device reconnects.
 The 20-command desktop fixture passed on X11 and Weston Wayland. It covers
 automatic inventory, mapping and read failures, plus read on reconnect
 without writing settings or profiles.
-The 19-command remapping fixture passed on both desktops. It confirms no
+The 27-command remapping fixture passed on both desktops. It confirms no
 write while selecting an action, one explicit apply, one default restore
-and zero profile writes. The workspace passed 814 tests with 48 explicit
-ignores. Strict Clippy passed across all targets and features. Both desktop
-flows use simulated devices.
+and zero profile writes. In the forced movement and raw wheel cases it
+confirms the row explains the active reporting mode and offers no Apply.
+The original workspace check passed 814 tests with 48 explicit ignores.
+The reporting guard also passed all four assignment unit tests, 23 HID++
+transport tests and strict library Clippy. Both desktop flows use simulated
+devices.
 [Mapping read screenshot](../images/assignment-device-buttons.png) ·
 [Applied mapping screenshot](../images/assignment-native-remap.png).

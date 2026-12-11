@@ -373,6 +373,9 @@ fn show_reporting(
                 if reporting.raw_movement_diverted() {
                     ui.label("Raw movement diverted");
                 }
+                if reporting.raw_wheel_reported() {
+                    ui.label("Raw wheel reporting");
+                }
             });
             let source = reporting.control_id;
             let mut available = inventory.targets(source).peekable();

@@ -54,11 +54,18 @@ impl Reporting {
     }
 
     pub fn raw_movement_diverted(&self) -> bool {
-        self.flags & 0x10 != 0
+        self.flags & (0x10 | 0x40) != 0
+    }
+
+    pub fn raw_wheel_reported(&self) -> bool {
+        self.flags & 0x0400 != 0
     }
 
     pub fn is_diverted(&self) -> bool {
-        self.temporarily_diverted() || self.persistently_diverted() || self.raw_movement_diverted()
+        self.temporarily_diverted()
+            || self.persistently_diverted()
+            || self.raw_movement_diverted()
+            || self.raw_wheel_reported()
     }
 }
 
@@ -475,8 +482,14 @@ mod tests {
         ]
     }
 
-    fn current(flags: u8, target: u8) -> Step {
-        (7, 2, vec![0, 0xc3], vec![0, 0xc3, flags, 0, target, 1])
+    fn current(flags: u16, target: u8) -> Step {
+        let [flags, extended] = (0x100 | flags).to_le_bytes();
+        (
+            7,
+            2,
+            vec![0, 0xc3],
+            vec![0, 0xc3, flags, 0, target, extended],
+        )
     }
 
     fn report(flags: u16, mapped_to: Option<u16>) -> Reporting {
@@ -537,7 +550,9 @@ mod tests {
 
     #[test]
     fn stale_or_diverted_button_is_left_alone_and_a_mismatch_is_uncertain() {
-        for (baseline, flags) in [(report(0, Some(0x50)), 0), (report(1, None), 1)] {
+        let stale = (report(0, Some(0x50)), 0);
+        let diverted = [0x01, 0x04, 0x10, 0x40, 0x400].map(|flags| (report(flags, None), flags));
+        for (baseline, flags) in std::iter::once(stale).chain(diverted) {
             let mut steps = buttons();
             steps.push(current(flags, 0));
             let mut client = client(steps);

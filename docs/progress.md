@@ -12,6 +12,10 @@ Wayland fixtures confirm apply and restore. Saved assignments retain their
 existing key codes. Physical testing remains open. The foreground camera
 regression test now waits for the controller to consume the worker reply
 before asserting restoration status.
+Generated HID++ replies now cover forced raw movement and raw wheel
+reporting. The native remap path leaves controls using either mode alone,
+and the desktop explains why the current mapping is read-only.
+
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
 ## Direct audio setup in the AppImage

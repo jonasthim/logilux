@@ -356,8 +356,9 @@ or keyboard when opened, including before a profile exists. The page shows
 the number of physical controls the device marks as reprogrammable.
 Expand **Reported physical controls** for IDs, default tasks and capabilities.
 Choose **Read current mapping** on a row to see its remap target and active
-temporary, persistent or raw movement diversion. A failed mapping read stays
-on its row so the physical control list remains available.
+temporary or persistent diversion, raw movement diversion and raw wheel
+reporting. The mapping is read-only while any of these modes is active. A failed
+mapping read stays on its row so the physical control list remains available.
 **Refresh buttons** retries a failed read. A reconnect invalidates readings
 from the previous connection. When a compatible native action is available,
 choose it from the row and select **Apply button mapping**. The row shows
@@ -367,6 +368,8 @@ defaults. The saved assignment editor still uses Linux key codes.
 [Verification and limits](research/2026-12-11-assignment-controls.md)
 
 ![Assignments page with a native mapping read back from a simulated HID++ device](images/assignment-native-remap.png)
+
+![Read-only assignment on a simulated HID++ control using raw wheel reports](images/assignment-raw-wheel.png)
 
 ## Automatic controls (0.8.4)
 
