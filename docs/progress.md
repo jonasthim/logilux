@@ -1,3 +1,11 @@
+## Verify the late surround fallback through the service
+
+A private service test withheld the direct helper's readiness message
+and observed it exit before the export helper started. Both exported
+layouts delivered measured directional PCM. Stop restored the original
+output inventory. The release acceptance runner includes this test.
+[Surround evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
 ## BRIO field of view
 
 BRIO cameras that expose the documented Logitech extension can show 65°,
