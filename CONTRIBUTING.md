@@ -548,7 +548,8 @@ geometry and saved-revision/connection tests; it does not replace them.
 
 ### Current audio runtime against the same compiled clients
 
-Release CI builds the six opt-in audio targets once in Ubuntu 22.04 and records
+Release CI builds the six integration targets and the linked-profile library
+tests once in Ubuntu 22.04 and records
 Cargo's `--message-format=json` artifacts. The build sets
 `profile.test.package.logilux.opt-level=3` because several tests run a real-time
 service inside the test process. Inside `tests/private_audio.py`,
@@ -559,7 +560,7 @@ as an independent functional case.
 
 The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
 and the Arch image run the identical clients read-only with hardware monitors
-disabled. All three stacks must pass 35 functional cases with their original
+disabled. All three stacks must pass 37 functional cases with their original
 defaults and zero hardware devices. Compare `compiled-inputs.json` before
 claiming the same-input result.
 The [release workflow](.github/workflows/release.yml) records the exact mounts

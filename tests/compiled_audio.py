@@ -43,7 +43,11 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                  'service_restart_tracks_saved_profile_and_preserves_output_on_rejection',
                  'native_source_loss_fails_the_job_and_backpressure_stop_reaps_both_helpers',
                  'legacy_export_recovery_does_not_depend_on_optional_source_properties',
-                 'blocked_control_server_keeps_voice_stop_bounded_and_removes_native_source']}
+                 'blocked_control_server_keeps_voice_stop_bounded_and_removes_native_source'],
+ 'linked_audio_profiles': [
+    'service::tests::linked_microphone_changes_processing_without_replacing_capture_or_source',
+    'service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores',
+ ]}
 SUITES = tuple(EXPECTED)
 
 def compare_inputs(inputs, reference):
@@ -70,7 +74,11 @@ def main():
         row = json.loads(line)
         target = row.get('target', {})
         name = target.get('name')
-        if row.get('reason') != 'compiler-artifact' or target.get('kind') != ['test'] or name not in SUITES:
+        if row.get('reason') != 'compiler-artifact' or not row.get('executable'):
+            continue
+        if target.get('kind') == ['lib'] and name == 'logilux' and row.get('profile', {}).get('test'):
+            name = 'linked_audio_profiles'
+        elif target.get('kind') != ['test'] or name not in SUITES or name == 'linked_audio_profiles':
             continue
         assert name not in binaries, ('Duplicate compiled test', name)
         path = Path(row['executable'])
@@ -92,11 +100,17 @@ def main():
     results = []
     args.receipt.parent.mkdir(parents=True, exist_ok=True)
     for name in SUITES:
-        command = [str(binaries[name]), '--ignored', '--skip', 'embedded_audio_service_entry']
-        listing = subprocess.run(command + ['--list', '--format', 'terse'], capture_output=True, text=True, check=True)
+        command = [str(binaries[name]), '--ignored']
+        env = os.environ.copy()
+        if name == 'linked_audio_profiles':
+            command += ['service::tests::linked_']
+            env['LOGILUX_QA_PLAYBACK_HELPER'] = inputs['logilux-audio']['path']
+        else:
+            command += ['--skip', 'embedded_audio_service_entry']
+        listing = subprocess.run(command + ['--list', '--format', 'terse'], capture_output=True, text=True, check=True, env=env)
         names = [line.removesuffix(': test') for line in listing.stdout.splitlines() if line.endswith(': test')]
         assert len(names) == len(set(names)) and set(names) == set(EXPECTED[name]), ('Incorrect functional test inventory', name, names)
-        result = subprocess.run(command + ['--test-threads=1', '--nocapture', '--format', 'pretty'], capture_output=True, text=True)
+        result = subprocess.run(command + ['--test-threads=1', '--nocapture', '--format', 'pretty'], capture_output=True, text=True, env=env)
         print(result.stdout, end='', flush=True)
         print(result.stderr, end='', flush=True)
         row = {'suite': name, 'exit_code': result.returncode, 'expected': len(names), 'tests': sorted(names), 'passed': 0}

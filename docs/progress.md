@@ -1868,3 +1868,9 @@ Published 0.15.1 passed all nine downloads, 35 audio cases per private
 PipeWire stack and 19 native desktop flows. The downloaded Catalogue cases
 include the final result and window size changes.
 [Download verification](research/2026-12-11-0.15.1-release-acceptance.md).
+
+The combined 0.17 candidate carries forward the 0.16 Unix deadline and native
+resize test fixes. The distribution audio matrix includes the linked
+microphone and playback tests in addition to the 35 existing functional cases.
+Each stack identifies and evaluates the same compiled test and package
+executables.

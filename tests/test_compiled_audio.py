@@ -9,19 +9,22 @@ import compiled_audio
 
 
 class CompiledGate(unittest.TestCase):
-    def run_stub(self, output, *, build_layout=False):
+    def run_stub(self, output, *, build_layout=False, include_profiles=True):
         with tempfile.TemporaryDirectory(prefix='compiled-audio-gate-') as name:
             root = Path(name)
             deps = root / ('debug/build/logilux/owned-fixture/out' if build_layout else 'debug/deps')
             deps.mkdir(parents=True)
             artifacts = []
             for suite in compiled_audio.SUITES:
+                if suite == 'linked_audio_profiles' and not include_profiles:
+                    continue
                 path = deps / suite
                 listing = '\n'.join(name + ': test' for name in compiled_audio.EXPECTED[suite])
                 run_output = output or f"test result: ok. {len(compiled_audio.EXPECTED[suite])} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
                 path.write_text('#!/usr/bin/env python3\nimport sys\nprint(' + repr(listing) + " if '--list' in sys.argv else " + repr(run_output) + ')\n')
                 path.chmod(0o700)
-                artifacts.append({'reason': 'compiler-artifact', 'target': {'kind': ['test'], 'name': suite}, 'executable': str(path)})
+                target = {'kind': ['lib'], 'name': 'logilux'} if suite == 'linked_audio_profiles' else {'kind': ['test'], 'name': suite}
+                artifacts.append({'reason': 'compiler-artifact', 'target': target, 'profile': {'test': True}, 'executable': str(path)})
             for executable in ('logilux', 'logilux-audio'):
                 (root / 'debug' / executable).write_bytes(b'owned fixture')
             manifest = root / 'artifacts.jsonl'
@@ -41,6 +44,12 @@ class CompiledGate(unittest.TestCase):
     def test_cargo_build_directory_artifacts_inside_the_selected_root_are_valid(self):
         result = self.run_stub(None, build_layout=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_linked_profile_tests_are_required_in_the_compiled_inventory(self):
+        result = self.run_stub(None, include_profiles=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing compiled tests", result.stderr)
+        self.assertIn("linked_audio_profiles", result.stderr)
 
     def test_incomplete_execution_of_a_correct_inventory_is_rejected(self):
         with self.assertRaises(AssertionError):

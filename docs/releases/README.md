@@ -214,13 +214,15 @@ checks and the runtime packaging evidence.
 [Published acceptance](../research/2026-12-10-0.13.1-release-acceptance.md).
 
 
-The native audio gate compiles six integration tests on Ubuntu 22.04 with
-optimization enabled for the embedded Logilux service. It places the app and
-audio helper from the packaging build at the paths those tests launch and
-checks both files byte for byte. Ubuntu 22.04, Ubuntu 26.04 and Arch run the
-same six tests and two executables. Each private session must pass all 35
-functional cases, report zero hardware devices and retain its audio defaults.
-The guarded daemon child runs as part of its parent case.
+The native audio gate compiles six integration suites and the linked-profile
+library tests on Ubuntu 22.04. It optimizes the embedded Logilux service and
+checks byte-for-byte copies of the packaged app and audio helper before
+launch. Ubuntu 22.04, Ubuntu 26.04 and Arch run the identical test binaries
+and packaged executables. Each private session must pass 37 functional cases,
+report zero hardware devices and retain its audio defaults. The linked
+microphone and playback tests measure the processing change and restoration
+while retaining the audio endpoints. The guarded daemon child runs as part
+of its parent case.
 
 The Ubuntu 26.04 and Arch runs each pass the baseline `compiled-inputs.json`
 to `--compare-receipt`. A changed app, helper or test hash fails the check.

@@ -134,7 +134,7 @@ jobs:
             -v "$HOME/.cargo/registry:/cargo/registry:ro" \
             -v "$PWD/target/private-audio-ci:/qa" -w /source logilux-audio-qa bash -c '
               set -e
-              audio_tests=(--test native_capture_helper --test native_playback_helper --test native_source_helper --test playback_route --test playback_service --test voice_route)
+              audio_tests=(--lib --test native_capture_helper --test native_playback_helper --test native_source_helper --test playback_route --test playback_service --test voice_route)
               # Embedded services render real-time PCM inside an integration test.
               cargo --config profile.test.package.logilux.opt-level=3 test --locked --offline --no-default-features "${audio_tests[@]}" --no-run --message-format=json > /qa/compiled.jsonl
               # The fixtures launch binaries from the Cargo integration-test paths.
