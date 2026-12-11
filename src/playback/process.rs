@@ -1,7 +1,7 @@
 //! Deadline/cancellation-bound audio control commands, including inherited pipes.
 use crate::error::{Error, Result};
 use std::{
-    io::{self, Read},
+    io::{self, Read, Write},
     os::{fd::AsRawFd, unix::process::CommandExt},
     process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
@@ -102,6 +102,7 @@ pub(crate) struct AudioHelper {
     errors: std::process::ChildStderr,
     diagnostics: Vec<u8>,
     readiness: std::process::ChildStdout,
+    expected: &'static [u8],
     acknowledgement: Vec<u8>,
 }
 impl AudioHelper {
@@ -159,6 +160,7 @@ impl AudioHelper {
             errors,
             diagnostics: Vec::new(),
             readiness,
+            expected: super::HELPER_READY.as_bytes(),
             acknowledgement: Vec::new(),
         })
     }
@@ -170,21 +172,31 @@ impl AudioHelper {
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child input is closed".into()))
     }
-    pub(crate) fn ensure_live(&mut self) -> Result<()> {
+    fn ensure_process_live(&mut self) -> Result<()> {
         read(&mut self.errors, &mut self.diagnostics, 8192)?;
         if self.pid() == 0 || exited(self.pid())? {
+            read(&mut self.errors, &mut self.diagnostics, 8192)?;
             return Err(Error::Unavailable(format!(
                 "Audio helper ended: {}",
                 String::from_utf8_lossy(&self.diagnostics).trim()
             )));
         }
-        let expected = super::HELPER_READY.as_bytes();
+        Ok(())
+    }
+
+    pub(crate) fn ensure_live(&mut self) -> Result<()> {
+        self.ensure_process_live()?;
         let eof = read(
             &mut self.readiness,
             &mut self.acknowledgement,
-            expected.len(),
+            self.expected.len(),
         )?;
-        if !expected.starts_with(&self.acknowledgement) || eof && self.acknowledgement != expected {
+        if eof {
+            self.ensure_process_live()?;
+        }
+        if !self.expected.starts_with(&self.acknowledgement)
+            || eof && self.acknowledgement != self.expected
+        {
             return Err(Error::Protocol(
                 "Audio helper acknowledgement is invalid; reinstall the matching app and helper"
                     .into(),
@@ -194,7 +206,36 @@ impl AudioHelper {
     }
     pub(crate) fn is_ready(&mut self) -> Result<bool> {
         self.ensure_live()?;
-        Ok(self.acknowledgement == super::HELPER_READY.as_bytes())
+        Ok(self.acknowledgement == self.expected)
+    }
+
+    pub(super) fn wait_ready(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+        loop {
+            check(deadline, cancel)?;
+            if self.is_ready()? {
+                return Ok(());
+            }
+            std::thread::sleep(
+                Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
+            );
+        }
+    }
+
+    pub(super) fn activate_surround(
+        &mut self,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
+        check(deadline, cancel)?;
+        if self.expected != super::HELPER_READY.as_bytes() || !self.is_ready()? {
+            return Err(Error::Protocol(
+                "Surround helper must be staged before activation".into(),
+            ));
+        }
+        self.writer()?.write_all(&super::SURROUND_ACTIVATE)?;
+        self.expected = super::SURROUND_ACTIVE.as_bytes();
+        self.acknowledgement.clear();
+        self.wait_ready(deadline, cancel)
     }
     pub(super) fn stop(&mut self) -> Result<()> {
         if self.process.0.is_some() {
@@ -328,6 +369,67 @@ mod tests {
             child.stop().unwrap();
         }
     }
+    #[test]
+    fn surround_activation_waits_for_the_second_acknowledgement() {
+        let cancel = AtomicBool::new(false);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut child = AudioHelper::spawn(
+            script(&format!(
+                "printf '{}'; [ \"$(dd bs=1 count=1 status=none)\" = A ] || exit 1; \
+                 printf ACT; sleep 0.02; printf 'IVE\n'; cat",
+                super::super::HELPER_READY
+            )),
+            deadline,
+            &cancel,
+        )
+        .unwrap();
+        child.wait_ready(deadline, &cancel).unwrap();
+        child.activate_surround(deadline, &cancel).unwrap();
+        assert!(child.activate_surround(deadline, &cancel).is_err());
+        child.release(deadline).unwrap();
+    }
+
+    #[test]
+    fn surround_activation_rejects_premature_malformed_and_missing_replies() {
+        let cancel = AtomicBool::new(false);
+        let mut child = AudioHelper::spawn(
+            script("exec sleep 60"),
+            Instant::now() + Duration::from_secs(1),
+            &cancel,
+        )
+        .unwrap();
+        assert!(matches!(
+            child.activate_surround(Instant::now() + Duration::from_secs(1), &cancel),
+            Err(Error::Protocol(_))
+        ));
+        child.stop().unwrap();
+
+        for reply in ["printf 'WRONG\n'", "printf 'ACTIVE\nextra'", ":"] {
+            let deadline = Instant::now() + Duration::from_secs(1);
+            let mut child = AudioHelper::spawn(
+                script(&format!(
+                    "printf '{}'; dd bs=1 count=1 of=/dev/null status=none; {}; cat",
+                    super::super::HELPER_READY,
+                    reply
+                )),
+                deadline,
+                &cancel,
+            )
+            .unwrap();
+            child.wait_ready(deadline, &cancel).unwrap();
+            let result =
+                child.activate_surround(Instant::now() + Duration::from_millis(500), &cancel);
+            if reply == ":" {
+                assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
+            } else {
+                assert!(matches!(result, Err(Error::Protocol(_))), "{result:?}");
+            }
+            child
+                .release(Instant::now() + Duration::from_secs(1))
+                .unwrap();
+        }
+    }
+
     #[test]
     fn bounded_command_returns_actual_output_and_rejects_failure_or_flood() {
         let cancel = AtomicBool::new(false);

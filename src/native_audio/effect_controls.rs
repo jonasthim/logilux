@@ -404,7 +404,7 @@ pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
     if std::io::stdin().read(&mut request)? == 0 {
         return Ok(());
     }
-    if request != *b"A" {
+    if request != logilux::playback::SURROUND_ACTIVATE {
         return Err(Error::Protocol("Invalid staged surround activation".into()));
     }
     let index = unsafe { pw::pw_proxy_get_bound_id(session.node) };
@@ -427,7 +427,7 @@ pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
         }
         session.iterate()?;
     }
-    writeln!(std::io::stdout(), "ACTIVE")?;
+    write!(std::io::stdout(), "{}", logilux::playback::SURROUND_ACTIVE)?;
     std::io::stdout().flush()?;
     while !control_ready()? {
         session.iterate()?;

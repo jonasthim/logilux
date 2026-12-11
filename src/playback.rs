@@ -10,6 +10,8 @@ mod resources;
 mod route;
 mod server;
 mod spatial;
+#[doc(hidden)]
+pub mod staged_surround;
 pub mod target;
 mod transfer;
 pub(crate) use job::FollowProfile;
@@ -24,6 +26,10 @@ pub(crate) struct PlaybackConfig {
 
 /// Internal wire acknowledgement. Packages must ship the matching helper.
 pub const HELPER_READY: &str = concat!("READY ", env!("CARGO_PKG_VERSION"), " 1\n");
+#[doc(hidden)]
+pub const SURROUND_ACTIVATE: [u8; 1] = *b"A";
+#[doc(hidden)]
+pub const SURROUND_ACTIVE: &str = "ACTIVE\n";
 pub const EQ_POLICY: &str = concat!("EQ_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
 
 /// Installed binaries and the portable AppDir keep the helper beside the app.

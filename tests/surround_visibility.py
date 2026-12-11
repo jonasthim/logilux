@@ -73,7 +73,7 @@ def client_fixture(binary, lease):
             process.wait(timeout=4)
 
 
-def main(snapshot, client_binary, audio_helper):
+def main(snapshot, client_binary, audio_helper, stage_owner):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == "1"
@@ -156,7 +156,7 @@ def main(snapshot, client_binary, audio_helper):
             frontend_name = f"logilux_qa_surround_staged_{graph}"
             render_name = f"logilux_qa_surround_render_{graph}"
             spec = {"sink": sink_name, "serial": serial, "layout": layout, "graph": graph, "gains": [0.0] * 10}
-            with effect_lease(audio_helper, "stage-surround", spec,
+            with effect_lease(stage_owner, audio_helper, spec,
                               crash=exit_case == "crash",
                               disconnected=exit_case in ("lost-link", "prelinked")) as owner:
                 frontend = wait_for(lambda: sink_id(frontend_name), "The staged surround sink did not register")
@@ -180,7 +180,7 @@ def main(snapshot, client_binary, audio_helper):
                 assert command("pactl", "get-default-sink") == default_sink
                 if exit_case == "prelinked":
                     command("pw-link", f"{render_name}:output_FL", f"{sink_name}:playback_FL")
-                owner.stdin.write("A")
+                owner.stdin.write("activate\n")
                 owner.stdin.flush()
                 ready, _, _ = select.select([owner.stdout], [], [], 5)
                 assert ready, "The helper did not report surround activation"
@@ -190,7 +190,7 @@ def main(snapshot, client_binary, audio_helper):
                     assert "linked before activation" in owner.stderr.read()
                 elif reply != "ACTIVE":
                     owner.wait(timeout=2)
-                    raise AssertionError(f"Native surround activation failed: {owner.stderr.read()}")
+                    raise AssertionError(f"Rust surround owner failed to activate: {owner.stderr.read()}")
                 else:
                     verify_render(runtime, sink_name, frontend_name, advertised[2].split(","), channels)
                 if exit_case == "lost-link":
@@ -205,14 +205,20 @@ def main(snapshot, client_binary, audio_helper):
                      "The helper left a staged surround endpoint behind")
             wait_for(lambda: sink_inventory() == original_inventory,
                      "PulseAudio kept a staged surround endpoint after helper exit")
+        with effect_lease(stage_owner, audio_helper, spec):
+            wait_for(lambda: sink_id(frontend_name), "The staged sink did not return")
+        wait_for(lambda: sink_id(frontend_name) is None and sink_id(render_name) is None,
+                 "Releasing the staged owner left a surround endpoint behind")
+        wait_for(lambda: sink_inventory() == original_inventory,
+                 "PulseAudio kept a staged surround endpoint after release")
         rejected(spec, "Surround staging requires the private audio fixture", LOGILUX_PRIVATE_AUDIO="")
         rejected({**spec, "serial": 1}, "Selected PipeWire sink disappeared")
         rejected({**spec, "layout": "Stereo"}, "PipeWire surround requires a multichannel layout")
     print("Explicit read/execute access restored. Denied and inherited entries stayed unchanged.")
     print("A different per-object permission written while hidden survived fixture cleanup.")
     print("The 5.1 and 7.1 staged sinks matched the original access while playback stayed unlinked.")
-    print("The helper's owned links delivered verified binaural PCM to the original sink.")
-    print("Normal stop and forced helper exit removed both owned nodes.")
+    print("The Rust owner activated helper links that delivered binaural PCM to the original sink.")
+    print("Stop before or after activation and forced Rust owner exit removed both owned nodes.")
     print("A pre-existing link blocked activation, and losing an active link shut the route down.")
 
 

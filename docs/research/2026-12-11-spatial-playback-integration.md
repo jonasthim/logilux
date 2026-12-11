@@ -230,16 +230,20 @@ The private `logilux-audio` helper stages the actual 5.1 and 7.1 graphs in
 its own PipeWire context. It verifies the original sink's name and serial
 before loading the graph. The staged sink advertises the requested layout
 and its playback node has no links while the fixture checks client
-access. The fixture sends an activation byte after those checks. The
-helper verifies the renderer's owning process, the original sink serial
+access. The fixture requests activation from a Rust owner after those
+checks. The owner waits for the matching helper's versioned readiness
+reply, sends the activation byte and waits for a separate, bounded
+activation acknowledgement. The helper verifies the renderer's owning
+process, the original sink serial
 and exact FL and FR port identities before creating its own stereo links.
 It acknowledges activation after both links become active. Generated
 audio captured on the original monitor matches the binaural reference
 for both layouts.
 
 The helper rejects a renderer with a pre-existing link and shuts down
-if an active link disappears. Closing its input and forcibly terminating
-it both remove the links and staged graph. Requests outside the fixture,
+if an active link disappears. Releasing the Rust owner before or after
+activation removes the staged graph. Forcibly terminating the owner also
+removes the links and graph. Requests outside the fixture,
 with an unknown sink serial or with a stereo layout fail before staging.
 Desktop authorization and rollback for client visibility changes remain
 separate from this routing proof.
@@ -247,8 +251,8 @@ separate from this routing proof.
 
 ```sh
 cargo build --locked --release -p logilux-pipewire-dsp
-cargo build --locked --no-default-features --bin logilux-audio --example pipewire_permission_snapshot --example pipewire_policy_client
-LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/surround-visibility -- python3 tests/surround_visibility.py target/debug/examples/pipewire_permission_snapshot target/debug/examples/pipewire_policy_client target/debug/logilux-audio
+cargo build --locked --no-default-features --bin logilux-audio --example pipewire_permission_snapshot --example pipewire_policy_client --example staged_surround_owner
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/surround-visibility -- python3 tests/surround_visibility.py target/debug/examples/pipewire_permission_snapshot target/debug/examples/pipewire_policy_client target/debug/logilux-audio target/debug/examples/staged_surround_owner
 ```
 
 ## Smart filter with the original output left visible

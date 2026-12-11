@@ -1,3 +1,14 @@
+## Rust ownership of staged surround activation
+
+The private visibility fixture uses the Rust audio worker's child ownership
+and deadline checks. The owner stages the matching helper, waits while the
+fixture checks client permissions, then asks it to activate. Readiness and
+activation use separate replies. Missing or invalid replies fail, and the
+private graph is released before activation, after activation, or on owner
+loss. Client policy and desktop activation still need integration.
+
+[Staging evidence](research/2026-12-11-spatial-playback-integration.md#preserving-device-visibility-for-different-clients)
+
 ## Native surround graph activation
 
 The Rust audio helper can stage a 5.1 or 7.1 graph on an identified
