@@ -226,9 +226,20 @@ same mask. Desktop integration still needs restoration of inherited entries
 and a way to apply the policy before a new endpoint becomes usable. The
 fixture leaves the test sink unrouted while it checks those restrictions.
 
+The private `logilux-audio` helper stages the actual 5.1 and 7.1 graphs in
+its own PipeWire context. It verifies the original sink's name and serial
+before loading the graph. The staged sink advertises the requested layout
+and its playback node has no links while the fixture checks client
+access. The fixture then adds explicit stereo links to the original sink.
+Generated audio captured on its monitor matches the binaural reference
+for both layouts. Closing the helper's input and forcibly terminating it
+both remove the staged sink and render node. Requests outside the fixture,
+with an unknown sink serial or with a stereo layout fail before staging.
+
 ```sh
-cargo build --locked --no-default-features --example pipewire_permission_snapshot --example pipewire_policy_client
-python3 tests/private_audio.py --out target/surround-visibility -- python3 tests/surround_visibility.py target/debug/examples/pipewire_permission_snapshot target/debug/examples/pipewire_policy_client
+cargo build --locked --release -p logilux-pipewire-dsp
+cargo build --locked --no-default-features --bin logilux-audio --example pipewire_permission_snapshot --example pipewire_policy_client
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/surround-visibility -- python3 tests/surround_visibility.py target/debug/examples/pipewire_permission_snapshot target/debug/examples/pipewire_policy_client target/debug/logilux-audio
 ```
 
 ## Smart filter with the original output left visible

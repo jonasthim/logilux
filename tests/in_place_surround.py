@@ -127,7 +127,7 @@ def measure(data, frequencies, channels, *, eq_boost=0.0):
 
 
 @contextmanager
-def play_tones(output, channel_map, seconds, *, remix=False, native=False, default_output=False, fresh=False):
+def play_tones(output, channel_map, seconds, *, remix=False, native=False, default_output=False, fresh=False, sink=SINK):
     channels = len(channel_map)
     positions = [PULSE_POSITIONS.index(position) for position in channel_map]
     frequencies = [600 + 300 * index for index in positions]
@@ -142,13 +142,13 @@ def play_tones(output, channel_map, seconds, *, remix=False, native=False, defau
                 f"--channels={channels}", "--channel-map=" + ",".join(POSITIONS[i] for i in positions),
                 "-P", "node.name=logilux_qa_player"]
         if not default_output:
-            play.append("--target=" + SINK)
+            play.append("--target=" + sink)
         play.append("-")
     else:
         play = ["pacat", "--raw", f"--rate={RATE}", "--format=float32le", f"--channels={channels}",
                 "--channel-map=" + ",".join(channel_map)]
         if not default_output:
-            play.append("--device=" + SINK)
+            play.append("--device=" + sink)
     if not remix and not native:
         play.extend(("--no-remap", "--no-remix"))
     start = output.stat().st_size if fresh and output.exists() else 0

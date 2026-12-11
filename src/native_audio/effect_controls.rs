@@ -322,6 +322,90 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     detached.wait_for_receipt(false)
 }
 
+pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
+    let runtime = std::env::var_os("PIPEWIRE_RUNTIME_DIR").map(std::path::PathBuf::from);
+    let fixture = runtime.as_deref().is_some_and(|path| {
+        path.parent()
+            .and_then(std::path::Path::file_name)
+            .is_some_and(|name| name.to_string_lossy().starts_with("logilux-audio-qa-"))
+            && std::env::var_os("XDG_RUNTIME_DIR").as_deref() == Some(path.as_os_str())
+    });
+    if !fixture
+        || std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref() != Ok("1")
+        || std::env::var("PIPEWIRE_REMOTE").as_deref() != Ok("pipewire-0")
+        || !spec.sink.starts_with("logilux_qa_")
+    {
+        return Err(unavailable(
+            "Surround staging requires the private audio fixture",
+        ));
+    }
+
+    let graph = pipewire::surround_graph(spec.layout, spec.graph, spec.gains)?;
+    let positions = &graph["inputs.audio.position"];
+    let channels = positions
+        .as_array()
+        .ok_or_else(|| Error::Protocol("Surround graph has no input positions".into()))?
+        .len();
+    let suffix = spec.graph.simple().to_string();
+    let config = serde_json::json!({
+        "filter.graph": graph,
+        "capture.props": {
+            "node.name": format!("logilux_qa_surround_staged_{suffix}"),
+            "node.description": "Logilux surround setup",
+            "media.class": "Audio/Sink",
+            "node.virtual": true,
+            "node.autoconnect": false,
+            "priority.session": -200,
+            "audio.position": positions,
+            "audio.channels": channels,
+            "audio.rate": 48000
+        },
+        "playback.props": {
+            "node.name": format!("logilux_qa_surround_render_{suffix}"),
+            "node.autoconnect": false,
+            "node.dont-fallback": true,
+            "audio.position": ["FL", "FR"],
+            "audio.channels": 2,
+            "audio.rate": 48000
+        }
+    });
+    let args = CString::new(serde_json::to_string(&config)?)
+        .map_err(|_| Error::Protocol("Invalid surround module arguments".into()))?;
+    let mut module_hook: spa::spa_hook = unsafe { zeroed() };
+    let mut module_events: pw::pw_impl_module_events = unsafe { zeroed() };
+    module_events.destroy = Some(staged_module_destroyed);
+    let mut session = connect(Effect::surround(spec)?, false)?;
+    session.state.receipt_key = None;
+    session.bind_target()?;
+    unsafe {
+        let module = pw::pw_context_load_module(
+            session.context,
+            c"libpipewire-module-filter-chain".as_ptr(),
+            args.as_ptr(),
+            null_mut(),
+        );
+        if module.is_null() {
+            return Err(unavailable("Could not stage the PipeWire surround graph"));
+        }
+        pw::pw_impl_module_add_listener(
+            module,
+            &mut module_hook,
+            &module_events,
+            (&mut *session.state as *mut Watch).cast(),
+        );
+    }
+    session.sync()?;
+    write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
+    std::io::stdout().flush()?;
+    session.hold_lease()
+}
+
+unsafe extern "C" fn staged_module_destroyed(data: *mut c_void) {
+    unsafe { &mut *data.cast::<Watch>() }.error = Some(unavailable(
+        "The staged PipeWire surround graph disappeared",
+    ));
+}
+
 pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     let mut session = connect(Effect::microphone(spec)?, false)?;
     session.bind_target()?;
