@@ -347,7 +347,9 @@ impl<T: Transport> Centurion<T> {
                 "This headset does not advertise the supported five-band hardware EQ",
             ));
         }
-        parse_eq_bands(&self.request(feature.index, 1, &[0])?)
+        // G HUB's live EQ route reads with 0x80 and writes with 0x00.
+        // The reply's first byte is not the request selector.
+        parse_eq_bands(&self.request(feature.index, 1, &[0x80])?)
     }
     pub fn set_equalizer(&mut self, gains: [i8; 5]) -> Result<()> {
         let mut bands = self.equalizer()?;

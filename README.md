@@ -81,31 +81,25 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[0.13.1](https://github.com/jonasthim/logilux/releases/tag/v0.13.1) fixes concurrent
-AppImage fallback launches and stabilizes Save/Apply while camera sliders are
-held. Immediate camera preview, readback and Discard restoration remain.
-[Published-artifact acceptance](docs/research/2026-12-10-0.13.1-release-acceptance.md)
-records all nine actual downloads, source/runtime provenance and private native
-X11/Wayland checks. IPC stays 13 and saved schemas are unchanged.
+[Logilux 0.14.0](https://github.com/jonasthim/logilux/releases/tag/v0.14.0)
+automatically selects the headset's compatible playback output when there is
+one. It also supports auxiliary mono and stereo microphone layouts and
+auxiliary stereo playback. IPC 14 requires the app and background service
+from the same build. Physical PRO X 2 audio acceptance remains open.
+[Download verification](docs/research/2026-12-11-0.14.0-release-acceptance.md).
 
-GitHub [Releases](https://github.com/jonasthim/logilux/releases) provides x86_64
-Debian, RPM, AppImage, portable archives and an AUR recipe with release notes
-and SHA256 checksums. Packages require glibc 2.35 or newer and desktop graphics
-libraries. AUR recipe delivery is separate from registry publication; the 0.13.1
-registry upload is not configured. See [release automation](docs/releases/README.md).
+GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
+an AUR recipe, authored release notes and SHA-256 checksums. Packages require
+glibc 2.35 or newer and desktop graphics libraries. The workflow ships the
+AUR recipe and requires registry credentials to upload the package to AUR.
+[Release automation](docs/releases/README.md).
 
-AppImage extract-and-run launches use independent private roots and retain the
-pinned source, patch, build recipe, original dependency notices and complete
-libfuse source archive. Normal FUSE mounting remains a separate unverified path.
-Playback EQ timeout, unsupported microphone channel layouts and automatic
-headset/output association remain under repair; 0.13.1 does not resolve them.
-
-Development 0.14.0 / IPC14 retains auxiliary mono/stereo microphone and stereo
-playback layouts through native formats and route proofs. Headphones automatically
-uses its one compatible output; multiple compatible outputs offer only that
-device's alternatives. Unsupported profiles show their channel-layout reason.
-Published 0.13.1 stays IPC13 and does not include this repair. Physical headset
-acceptance and 0.14.0 delivery remain pending. [Development evidence and limits](docs/research/2026-12-10-headset-audio-routing-acceptance.md).
+AppImage extract-and-run launches use independent private directories. The
+download includes the pinned runtime source, patch, build recipe, dependency
+notices and complete libfuse source archive. Normal FUSE mounting remains a
+separate open acceptance item. The 0.13.1 camera footer fix and live-control
+Discard behavior carry forward.
+[0.13.1 evidence](docs/research/2026-12-10-0.13.1-release-acceptance.md).
 
 ## Build and run
 
@@ -206,8 +200,8 @@ sessions use native PipeWire sources.
 
 On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on a
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
-clarity**. In development 0.14.0, the headset's compatible output is automatic;
-choose only when that device has multiple compatible outputs. Save the profile,
+clarity**. In 0.14.0, the headset's compatible output is automatic.
+Choose only when that device has multiple compatible outputs. Save the profile,
 then press **Start EQ**. Select
 **Logilux Headphones** as the output in the application you want to process.
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
@@ -216,11 +210,11 @@ remains in the header across navigation and pending startup. Stop before choosin
 a different running owner or output. System defaults are not changed. Outputs
 are associated through ALSA card metadata and the physical USB path, not their
 names. An unavailable or unsupported profile stays explicit; use a stereo output
-profile when the current channel layout is unsupported. Development association
+profile when the current channel layout is unsupported. Output association
 currently covers USB HID/ALSA devices; other transports and missing identity
 remain unavailable rather than falling back to an unrelated output.
 
-Development 0.14.0 also changes USB HID device keys to include the USB port and
+Logilux 0.14.0 changes USB HID device keys to include the USB port and
 serial, preventing identical serials from merging separate units. Existing saved
 entries are retained for export but are not automatically rebound. Re-enter and
 save settings for the newly identified gear; moving it to another USB port also

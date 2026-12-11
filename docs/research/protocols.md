@@ -16,7 +16,10 @@ Pinned references: [HeadsetControl4303f5744de9cbeaee87c5ba85e8f37968865b5a](http
 
 Native HID interface046d:0af7 uses64-byte report51 and discovered bridge/feature indices. Requests match complete feature/function/software ID; a bridge transport ACK is not setting success. A failed transaction invalidates its session, preventing delayed identical discovery replies from being reused for later writes. Reopening creates a fresh hidraw client queue.
 
-Hardware getter observations: battery74%, sidetone100%, sleep14minutes at the initial read. EQ0636version1 exposes5bands:80/240/750/2200/6600Hz, rawQ2, gains7/4/0/3/6. These are historical observations, not defaults. Getter prefix80 does not echo requested slot00; no slot meaning is inferred from it.
+Hardware getter observations: battery74%, sidetone100%, sleep14minutes at the initial read. EQ0636version1 exposes5bands:80/240/750/2200/6600Hz, rawQ2, gains7/4/0/3/6. These are historical observations, not defaults. Read-only comparison confirmed that requests with selector `0x00` returned
+prefix `0x80` and requests with selector `0x80` returned prefix `0x00` on this
+receiver. The five band values were identical. The driver uses the normal
+G HUB route's `0x80` getter for the live snapshot and write verification.
 
 Onboard EQ preserves observed frequency/Q and uses the public reference math (Qraw2 asQ2.0), coefficient headroom1.19, dual48kHz/16kHz sections and swapped16-bit-word fixed-point serialization. Physical Q and opaque header semantics remain unverified. Setter slot00 only; flash80 is not exposed. Full flat/shooter payloads were independently evaluated in pinned C++/Python reference implementations before the Rust encoder and retained as literal test fixtures. Those implementations may share upstream derivation, so agreement checks translation/serialization, not independently established vendor behavior.
 

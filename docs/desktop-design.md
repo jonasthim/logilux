@@ -375,7 +375,7 @@ The actual published 0.13.1 AppImage passes the core and footer flows on both
 private backends (four flows / 82 commands), independently of the source-build
 images above. See [published acceptance](research/2026-12-10-0.13.1-release-acceptance.md).
 
-Development 0.14.0's audio transport accepts bounded auxiliary layouts without
+Logilux 0.14.0’s audio transport accepts bounded auxiliary layouts without
 changing the Headphones/Microphone controls or effects. The selected physical
 layout stays pinned through native formats and route verification; unsupported
 layouts provide an early device-profile diagnostic. A unique compatible output
@@ -391,7 +391,7 @@ Global Stop and the original running owner remain intact across navigation. [Evi
 
 ![Synthetic unsupported output diagnostic](images/v0.14.0/headphones-unsupported.png)
 
-These development 0.14.0 captures use fabricated devices/settings and private
+These 0.14.0 captures use fabricated devices/settings and private
 IPC. The six native flows / 258 commands pass on X11 and Weston Wayland, including
 unique/multiple/missing/unsupported output selection and saved-revision EQ/Stop.
 No user image, hardware state or physical audio is used.
@@ -412,3 +412,8 @@ observations are neither profile data nor IPC fields.
 The synthetic Running snapshot above represents the interval before the next
 worker status arrives. It identifies the original target as unavailable and
 keeps Stop visible; the live worker independently detects replacement and stops.
+
+The 0.14.0 public AppImage repeats these six audio flows and the four camera
+preview/footer flows across X11 and Wayland. The tests used synthetic device
+data and private state.
+[Published acceptance](research/2026-12-11-0.14.0-release-acceptance.md).

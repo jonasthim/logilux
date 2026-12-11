@@ -34,10 +34,10 @@ preserves the original error when the count is nonzero or unknown, and
 requires reopening after failure. The packet replay verifies the exact
 direct frame and the absence of a fourth command after rejection.
 
-The two added regressions reproduced the missing rejection and disconnect
-classification. Ten bridge tests, four EQ vectors and 715 full-suite tests
-passed, with 43 opt-in cases ignored by the normal suite. Formatting and
-strict Clippy passed.
+The added regressions reproduced the missing rejection, disconnect
+classification and wrong normal-read selector. Ten bridge tests, five EQ
+tests and 716 full-suite tests passed, with 43 opt-in cases ignored by the
+normal suite. Formatting and strict Clippy passed.
 
 ## G HUB reference
 
@@ -48,7 +48,7 @@ The following are virtual addresses in that pinned executable.
 | Observation | Evidence |
 | --- | --- |
 | The feature consumes a caller-supplied selector | The RTTI-backed feature interface at `0x144169fd8` associates its read and write methods with `0x141e851d0` and `0x141e85420`. The latter appends the selector, band count, frequency/gain/Q tuples and caller-supplied coefficient bytes. |
-| The application uses both selector values | The call at `0x1423e1954` uses the caller flag shifted left by seven as the write selector. The read at `0x1423e116d` also chooses between the two selectors. Another read at `0x1423e1e05` passes `0x80` directly. |
+| The normal and Save routes use different selectors | Route registration at `0x1423e0317` binds `/audio/%s/centurion/onboard_equalizer` to the wrapper at `0x1423e0ef0`, which passes flag 0. Registration at `0x1423e04c5` binds the route ending in `/save` to the wrapper at `0x1423e1ac0`, which passes flag 1. In their shared handler, the read at `0x1423e116d` uses the inverted flag in bit 7 and the write at `0x1423e1954` uses the flag in bit 7. The normal route reads with `0x80` and writes with `0x00`. |
 | A setting response and a save event use separate paths | The setting method registers a callback identified by its EQ setting-response diagnostic. The event handler at `0x141e85860` dispatches an EQ-saved event when the function is zero and the event bytes are nonempty. |
 
 The whole-binary REA/Ghidra import reached its 330-second analysis timeout.
@@ -65,6 +65,11 @@ band values establish only the current read snapshots.
 
 The recorded four-read transcript has SHA-256 digest
 `03aa4d6d1d878fb82f83262fdc3b95a1a9122d57208b8433534f172d046cbc33`.
-All physical operations were discovery and getters. The original setter
-mismatch still needs a controlled write and restore capture that identifies
-which user action reaches each of the reference write paths.
+All physical operations were discovery and getters. The new implementation
+uses the normal route's `0x80` selector for both the initial read and the
+post-write check. It still sends setters with `0x00` and requires every band
+to match. The new replay rejects the former request byte and accepts the
+captured reply with prefix `0x00`. The updated application also read all
+five bands through its private service on the physical headset. The original
+mismatch still needs a controlled physical setting change and restoration to
+verify the setter.

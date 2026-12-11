@@ -1654,3 +1654,15 @@ wire fixtures cover both outcomes and verify session invalidation. The
 application read all five bands when the headset came online. Both selectors
 returned identical band values with different reply prefixes.
 [Transaction evidence](research/2026-12-11-pro-x2-eq-transactions.md).
+
+The vendor route registration ties the ordinary EQ request to a getter with
+selector 0x80 and a setter with selector 0x00. Logilux uses that read selector
+for the initial snapshot and write verification. The physical headset
+returned all five bands through the updated app. The original mismatch
+still needs a controlled write-and-restore comparison.
+
+Logilux 0.14.0 was published on 11 December. All nine public downloads match
+the checksums and tagged source. The downloaded app and audio helper passed
+34 synthetic audio cases on each of three Linux stacks. Ten native desktop
+flows passed 340 commands across X11 and Wayland.
+[Published acceptance](research/2026-12-11-0.14.0-release-acceptance.md).
