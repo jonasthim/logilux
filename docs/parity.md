@@ -5,7 +5,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
 | Audio stack compatibility | Published 0.9.0; generated audio on two stacks, packages on four distributions | Native playback, capture and virtual microphone are integrated; live publication adapts to forced server quanta within 64KiB. Ten helper and seventeen application cases pass on current PipeWire and Ubuntu 22.04, including measured PCM, stable Restart, failure/Stop and exact legacy recovery. Corrected package CI and public-file verification pass; the published app/helper bytes equal the accepted packaged pair. Physical acceptance remains open. [Audio evidence](research/2026-12-09-native-voice-source-integration-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
-| Headphones / playback EQ | Published 0.9.0; development 0.14.0 corrects association | Playback/Onboard modes, fixed-frequency draggable graph, shared original presets, explicit output and saved-revision Start/Update/Stop. Eight App/layout tests and 85-command X11/Wayland lifecycle flows verify persistence, failures/retry and Stop during startup; separate mode flows have no mutations. All four public-AppImage flows pass. Physical output and complete vendor DSP equivalence remain open. [UI acceptance](research/2026-12-09-headphones-ui-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
+| Headphones / playback EQ | Published 0.14.0; automatic compatible output selection | Playback/Onboard modes, fixed-frequency draggable graph, shared original presets, explicit output and saved-revision Start/Update/Stop. Eight App/layout tests and 85-command X11/Wayland lifecycle flows verify persistence, failures/retry and Stop during startup; separate mode flows have no mutations. All four public-AppImage flows pass. Physical output and complete vendor DSP equivalence remain open. [UI acceptance](research/2026-12-09-headphones-ui-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
 | Native Linux desktop | Implemented; system clipboard verified on X11 and private Weston Wayland | Rust egui/eframe; actual native Wayland protocol/frame/render, UTF-8 copy/paste and external profile import verified through an isolated compositor. KWin/GNOME/GPU acceptance remains separate; see the [reference baseline](research/2026-12-08-wayland-acceptance.md) |
 | Local device service | Implemented | Private directory/socket, peer credentials, instance lock, bounded IPC, signal shutdown; real socket tests |
 | Device discovery | Implemented | Independent sysfs HID/USB-video discovery and physical composite deduplication; synthetic video-only BRIO046d:086b, location-plus-serial IDs and duplicate-serial hot-plug stability; pre-0.8.3 camera IDs change; actual PRO X2/StreamCam detected, BRIO Gear discovery confirmed on CachyOS after restarting a replaced daemon; camera controls/capture acceptance pending |
@@ -16,7 +16,8 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Application profiles / persistent override | Partial | Global override and duplication implemented from focused vendor action comparison; foreground detection/automatic selection unfinished |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on046d:0af7; last reading displayed |
 | PRO X2 sidetone / sleep | Implemented; scoped user readback success | Version-aware read/modify/write with parameter readback; actual getter values observed. User Apply report confirms both readbacks; broader physical/acoustic acceptance remains open and automated QA sends no physical writes |
-| PRO X2 five-band onboard EQ | Getter verified; reported Apply readback mismatch | Actual getter descriptors;253-byte payload/5-frame goldens match pinned public sources. User-reported EQ Apply mismatch remains; subsequent getter differs from saved Flat. No repeated setter/flash write/acoustic equivalence claim |
+| PRO X2 five-band onboard EQ | Getter verified. Candidate aligns live read selector with G HUB. | The pinned agent binds normal EQ to read selector 0x80 and write selector 0x00. Both getter selectors returned the same current bands. A physical live 80 Hz gain change and exact restore passed. The earlier Flat preset case and acoustic response remain open. [Transaction evidence](research/2026-12-11-pro-x2-eq-transactions.md) |
+| PRO X2 receiver rejection | A status read distinguishes a confirmed disconnect from the original receiver error | Captured bridge rejection and offline status, connected/short/unanswered fixture replies, and a live application getter after the headset came online. Both EQ selectors returned identical five-band values on this receiver. Setter readback remains open. [Protocol evidence](research/2026-12-11-pro-x2-eq-transactions.md) |
 | Other headset adapters | Partial | Generic HID++2 battery/lighting where advertised; other headset controls and physical acceptance remain |
 | StreamCam image controls | Implemented; scoped user physical confirmation | Native V4L2; 17 actual controls read; kernel ranges/menu holes/inactive flags respected. User reports 0.12.1 preview/Apply work and confirms immediate slider changes plus Discard restoration on 0.13.0. Other controls, driver conditions and agent-operated physical acceptance remain open. [Scoped report](research/2026-12-10-camera-footer-stability.md) |
 | Hotplug and automatic reads | Published in0.8.4; worker/model/downloaded native synthetic checks pass | Processed udev USB/HID/video wake discovery; supported getters read on connect/reconnect and30s freshness, selected first, one flight,2s/5s retries then manual. Connection epochs reject old replies; receiver enrichment/manual reads coalesce.15-command camera/headset/HID++/unsupported/draft/reconnect X11/Wayland flows; physical acceptance pending |
@@ -65,38 +66,25 @@ held slider drags. Two failing Rust regressions become green; the held-drag nati
 UI-scope review pass. Final hosted CI/package, publication and actual released-AppImage checks pass. The [focused report](research/2026-12-10-camera-footer-stability.md)
 separates the user-confirmed StreamCam result from this UI correction.
 
-The PRO X2 report on published 0.13.1 includes playback timeout and microphone layout
-rejection. Generated auxiliary mono/stereo endpoints reproduce these errors;
-physical headset metadata and acceptance remain unconfirmed. Automatic headset
-output association and the hardware-Apply software-microphone wording require
-correction in that published build; development 0.14.0 below addresses them. Onboard EQ readback mismatch remains explicit. See the
-[0.13.1 limits](research/2026-12-10-0.13.1-release-acceptance.md).
-
-Development 0.14.0 / IPC14 adds exact AUX0/AUX0-AUX1 capture and AUX0-AUX1
-playback mapping. Six semantic regressions and nine private native helper cases
-cover parsing, route proofs, measured PCM and cleanup. Full698/headless523,
-strict Clippy/fmt and all29 private audio lifecycle cases pass for the initial
-layout correction. The reviewed correction passes 712 full/532 headless
-(43 ignored), six native flows/258 commands and 34 functional audio cases on
-both PipeWire 0.3.48 and 1.6.2 using identical clients. Automatic compatible-output
-association and service-side owner/identity checks are implemented. Physical
-acceptance and final hosted/package/delivery checks remain pending. The single
-review correction pass also verifies reconnect rejection, duplicate-serial USB
-keys, the shared startup deadline and nonempty named CI execution. Previous
-USB HID profile entries remain retained but require settings to be re-entered
-under the new serial/port key; no migration or automatic rebinding is performed.
+Published 0.14.0 / IPC14 carries auxiliary mono and stereo microphone layouts
+and auxiliary stereo output through native negotiation and route checks.
+Headphones automatically selects the only compatible output associated with
+the headset. Multiple compatible outputs offer a choice restricted to the same
+device. The service pins the selected output and rejects replacement during
+startup and playback. USB HID keys include the serial and port. Previous
+settings remain exportable and can be re-entered under the new key.
 [Audio routing acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
 
-Development 0.14.0 hardware Apply reports attempted hardware operations without
-the blanket software-microphone/spatial unavailability message. Software effects
-retain explicit Microphone Start/Restart/Stop. Spatial audio is still unfinished
-and onboard-EQ readback mismatch remains explicit. No physical or vendor-parity
-status is promoted by the synthetic routing results.
+Hardware Apply in 0.14.0 reports the individual operations it attempted.
+The Microphone page uses explicit Start, Restart and Stop. Spatial audio and the
+reported physical onboard EQ setter mismatch are open.
 
-0.14.0 packaging remains held after the private Pulse service disappeared during
-the newer-stack voice tests. The earlier 34-case passes document individual
-successful runs. Repeatable newer-stack acceptance is still open.
-[Hosted package check](https://github.com/jonasthim/logilux/actions/runs/48614633188).
+An earlier candidate lost the private Pulse service during newer-stack legacy
+recovery. The published build checks the connected server before unloading a
+live old export. The final package job passed on all three Linux stacks.
+[Earlier result](https://github.com/jonasthim/logilux/actions/runs/48614633188).
+[Stable workflow](https://github.com/jonasthim/logilux/actions/runs/48726073701).
+[Download verification](research/2026-12-11-0.14.0-release-acceptance.md).
 
 The legacy microphone teardown test now checks the private Pulse service after
 both retained exports are removed. The Giant voice test measures from audible

@@ -1644,3 +1644,34 @@ against the exact package inputs. A local optimized Ubuntu 26.04 run missed one
 stereo level after EQ reset. The recorded follow-up runs recovered the expected
 level with the same binaries and thresholds.
 [Audio acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+## 2026-12-11 PRO X 2 receiver diagnostics
+
+The receiver returned the previously documented bridge rejection while the
+headset was offline. The revised transaction uses one direct receiver status
+query to confirm disconnection or preserve the original error. The exact
+wire fixtures cover both outcomes and verify session invalidation. The
+application read all five bands when the headset came online. Both selectors
+returned identical band values with different reply prefixes.
+[Transaction evidence](research/2026-12-11-pro-x2-eq-transactions.md).
+
+The vendor route registration ties the ordinary EQ request to a getter with
+selector 0x80 and a setter with selector 0x00. Logilux uses that read selector
+for the initial snapshot and write verification. The physical headset
+returned all five bands through the updated app. A user-approved 1 dB change at 80 Hz read back exactly on
+the headset. A fresh client restored and read back the original five bands.
+The earlier Flat preset case remains open.
+
+Logilux 0.14.0 was published on 11 December. All nine public downloads match
+the checksums and tagged source. The downloaded app and audio helper passed
+34 synthetic audio cases on each of three Linux stacks. Ten native desktop
+flows passed 340 commands across X11 and Wayland.
+[Published acceptance](research/2026-12-11-0.14.0-release-acceptance.md).
+
+An intermediate 0.14.1 PR run reached the camera recovery assertions after
+five manual reads. The sixth click overlapped automatic read activity and
+sent no manual request. The fixture now waits for each of the six read
+requests and retries only while its request is absent. Both private native
+backends passed all 41 commands, including automatic reconnect recovery and
+the original six-manual-read assertion.
+[Earlier CI result](https://github.com/jonasthim/logilux/actions/runs/48728264322).

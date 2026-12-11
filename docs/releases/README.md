@@ -206,14 +206,12 @@ RPM manifest must include both runtime documentation trees and notice files.
 This check complements actual-product installation/removal, not replaces it.
 
 
-Unpublished 0.13.1 also contains the camera-footer stability correction. Its final
-notes and acceptance must describe both the runtime packaging and UI behavior.
-The separate runtime PR26 gates pass; do not dispatch publication from that
-intermediate source before the UI correction passes its own review and checks.
-Camera acceptance includes the stationary held-drag footer case on X11/Wayland,
-with exact Apply-region stability and no intermediate Ctrl+S save. Record the
-user-confirmed StreamCam 0.13.0 live edit/Discard separately from automated and
-other-device physical acceptance.
+The 0.13.1 camera footer check holds the slider without moving it and verifies
+a stable Apply region, blocked Ctrl+S during the drag and one Save after
+release. Run it on X11 and Wayland. The 0.13.1 release receipt records these
+checks and the runtime packaging evidence.
+[Published acceptance](../research/2026-12-10-0.13.1-release-acceptance.md).
+
 
 The native audio gate compiles six integration tests on Ubuntu 22.04. It places
 the optimized app and audio helper from the packaging build at the paths those
