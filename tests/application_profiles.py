@@ -6,6 +6,7 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -17,6 +18,11 @@ import uuid
 from Xlib import X, Xatom, display, error, protocol
 
 from native_session import NativeSession
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = re.search(r'^version = "([0-9.]+)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
+PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (ROOT / "src/protocol.rs").read_text(), re.M)[1])
+PROFILE_SCHEMA = int(re.search(r"^pub const PROFILE_SCHEMA: u32 = ([0-9]+);", (ROOT / "src/model.rs").read_text(), re.M)[1])
 
 
 def window(forged_pid):
@@ -165,14 +171,8 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--window":
         window(int(sys.argv[2]))
     else:
-        import re
-
-        root = Path(__file__).resolve().parents[1]
-        VERSION = re.search(r'^version = "([0-9.]+)"', (root / "Cargo.toml").read_text(), re.M)[1]
-        PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (root / "src/protocol.rs").read_text(), re.M)[1])
-        PROFILE_SCHEMA = int(re.search(r"^pub const PROFILE_SCHEMA: u32 = ([0-9]+);", (root / "src/model.rs").read_text(), re.M)[1])
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("--binary", type=Path, default=root / "target/release/logilux")
+        parser.add_argument("--binary", type=Path, default=ROOT / "target/release/logilux")
         parser.add_argument("--out", type=Path, required=True)
         args = parser.parse_args()
         args.out.mkdir(parents=True, exist_ok=True)

@@ -25,7 +25,9 @@ pitch_shift = "=2.1.0"
 # Ensure pitch_shift uses standard f32 phase math even in headless builds:
 # the no_std approximation produces NaN for silent FFT bins.
 num-complex = { version = "=0.4.6", default-features = false, features = ["std"] }
+tempfile = "3"
 x11rb = { version = "0.13.2", features = ["res"] }
+zbus = "5.19.0"
 eframe = { version = "0.38.0", optional = true, default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "clipboard"] }
 
 egui_extras = { version = "0.38.0", optional = true, default-features = false, features = ["svg"] }
@@ -33,4 +35,3 @@ udev = { version = "0.9.3", optional = true }
 
 [dev-dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
-tempfile = "3"

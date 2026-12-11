@@ -452,7 +452,8 @@ service answers with an inventory.
 
 ## Application profiles
 
-In Profiles, save an absolute executable path to link a profile on X11.
+In Profiles, save an absolute executable path to link a profile on X11 or
+KDE Plasma 6 Wayland.
 The list and Gear show the active profile. Opening a profile in the editor
 holds it through later focus changes. **Make active** sets the fallback,
 and the persistent selector holds its profile through focus changes.

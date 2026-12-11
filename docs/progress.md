@@ -1764,3 +1764,11 @@ basename, ignores a client-reported PID, and verifies fallback for duplicate
 links, application exit and display loss. It also checks the persistent
 override. The editor test keeps an unsaved draft attached to its own profile
 while the active profile changes.
+
+The same selection path supports KDE Plasma 6 Wayland through KWin's
+session scripting interface. A private KWin test covers native window focus,
+fallback, the persistent override, sender validation, compositor restart and
+script cleanup. [Application profile verification](research/2026-12-11-application-profiles.md).
+The combined candidate passed 724 full and 544 headless Rust tests, strict
+Clippy and formatting. The private desktop proofs cover both native focus
+sources and the synthetic Profiles screen.

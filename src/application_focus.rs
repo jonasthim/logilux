@@ -1,3 +1,5 @@
+mod kwin;
+
 use crate::{model::Profile, protocol::ApplicationDetection};
 use std::{
     fs,
@@ -50,25 +52,37 @@ struct Sample {
 pub(crate) struct Monitor {
     sample: Arc<Mutex<Sample>>,
     stop: Arc<AtomicBool>,
+    worker: thread::JoinHandle<()>,
 }
 
 impl Monitor {
-    pub(crate) fn start() -> Option<Self> {
+    pub(crate) fn start(state_dir: &Path) -> Option<Self> {
         let sample = Arc::new(Mutex::new(Sample {
             detection: ApplicationDetection::Waiting,
             executable: None,
             observed_at: Instant::now(),
         }));
         let stop = Arc::new(AtomicBool::new(false));
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("logilux-application-focus".into())
             .spawn({
                 let sample = Arc::clone(&sample);
                 let stop = Arc::clone(&stop);
-                move || watch_x11(&sample, &stop)
+                let state_dir = state_dir.to_path_buf();
+                move || {
+                    if wayland_session() {
+                        kwin::watch(&state_dir, &sample, &stop);
+                    } else {
+                        watch_x11(&sample, &stop);
+                    }
+                }
             })
             .ok()?;
-        Some(Self { sample, stop })
+        Some(Self {
+            sample,
+            stop,
+            worker,
+        })
     }
 
     pub(crate) fn resolve(&self, profiles: &[Profile]) -> (ApplicationDetection, Option<Uuid>) {
@@ -84,11 +98,21 @@ impl Monitor {
             .and_then(|path| matching_profile(profiles, path));
         (sample.detection, profile)
     }
+
+    pub(crate) fn finish(self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.worker.thread().unpark();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !self.worker.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 impl Drop for Monitor {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.worker.thread().unpark();
     }
 }
 
@@ -102,13 +126,15 @@ fn publish(sample: &Mutex<Sample>, detection: ApplicationDetection, executable: 
     }
 }
 
-fn watch_x11(sample: &Mutex<Sample>, stop: &AtomicBool) {
+fn wayland_session() -> bool {
     // Xwayland has only X11 surfaces. Its foreground can outlast Wayland focus.
-    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+    std::env::var_os("WAYLAND_DISPLAY").is_some()
         || std::env::var_os("WAYLAND_SOCKET").is_some()
         || std::env::var_os("XDG_SESSION_TYPE").is_some_and(|session| session == "wayland")
-        || std::env::var_os("DISPLAY").is_none()
-    {
+}
+
+fn watch_x11(sample: &Mutex<Sample>, stop: &AtomicBool) {
+    if std::env::var_os("DISPLAY").is_none() {
         publish(sample, ApplicationDetection::Unavailable, None);
         return;
     }
@@ -119,11 +145,11 @@ fn watch_x11(sample: &Mutex<Sample>, stop: &AtomicBool) {
                     break;
                 };
                 publish(sample, ApplicationDetection::Ready, executable);
-                thread::sleep(SAMPLE_INTERVAL);
+                thread::park_timeout(SAMPLE_INTERVAL);
             }
         }
         publish(sample, ApplicationDetection::Unavailable, None);
-        thread::sleep(RETRY_INTERVAL);
+        thread::park_timeout(RETRY_INTERVAL);
     }
 }
 

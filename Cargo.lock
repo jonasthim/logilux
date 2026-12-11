@@ -1781,6 +1781,7 @@ dependencies = [
  "udev",
  "uuid",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

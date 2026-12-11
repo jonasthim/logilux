@@ -219,6 +219,9 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        if let Some(monitor) = self.application_focus.take() {
+            monitor.finish();
+        }
         Ok(())
     }
     fn finish_macro(
@@ -395,9 +398,9 @@ impl Service {
             .iter()
             .any(|profile| application_focus::application_path(profile).is_some());
         if has_links && self.application_focus.is_none() {
-            self.application_focus = application_focus::Monitor::start();
-        } else if !has_links {
-            self.application_focus = None;
+            self.application_focus = application_focus::Monitor::start(&self.state_dir);
+        } else if !has_links && let Some(monitor) = self.application_focus.take() {
+            monitor.finish();
         }
         let (application_detection, foreground_profile) =
             self.application_focus.as_ref().map_or_else(

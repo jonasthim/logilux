@@ -274,6 +274,13 @@ private Logilux daemon using the built app and its adjacent audio helper.
 ```bash
 python3 tests/application_profiles.py --out target/application-profiles
 ```
+
+For KDE Plasma 6 Wayland, install KWin, Konsole, `qdbus6` and the D-Bus tools.
+The fixture starts a private bus and virtual compositor.
+
+```bash
+python3 tests/application_profiles_kwin.py --out target/application-profiles-kwin
+```
 The Rust CI workflow runs the same sequence. Recovery/report clipboard acceptance
 also reads the actual selection on that isolated X11 server:
 
