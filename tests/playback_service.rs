@@ -816,6 +816,20 @@ fn embedded_audio_service_entry() {
 #[test]
 #[ignore = "requires tests/private_audio.py; owned synthetic output only"]
 fn saved_surround_formats_render_directional_pcm_and_require_restart() {
+    verify_surround_formats(false);
+}
+
+#[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn saved_surround_formats_use_existing_multichannel_streams_and_update_live() {
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
+    verify_surround_formats(true);
+}
+
+fn verify_surround_formats(direct: bool) {
     use logilux::model::PlaybackLayout;
     use std::{
         process::{Child, Command, Stdio},
@@ -852,6 +866,29 @@ fn saved_surround_formats_render_directional_pcm_and_require_restart() {
     assert!(ForcedQuantum::set("2048").success());
     let server = RunningService::start();
     let client = server.client();
+    let outputs = || {
+        let mut names: Vec<_> = logilux::audio::sinks()
+            .unwrap()
+            .into_iter()
+            .map(|sink| sink.name)
+            .collect();
+        names.sort();
+        names
+    };
+    let before = outputs();
+    let associated_sink = direct.then(|| {
+        let result = Command::new("pactl")
+            .args(["--format=json", "list", "sinks"])
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let sinks: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
+        sinks
+            .iter()
+            .find(|sink| sink["name"] == server.output())
+            .and_then(|sink| sink["index"].as_u64())
+            .expect("Associated headset sink")
+    });
     let mut profile = Profile::new("Surround playback").unwrap();
     let mut settings = DeviceSettings {
         playback_layout: PlaybackLayout::Surround51,
@@ -870,13 +907,16 @@ fn saved_surround_formats_render_directional_pcm_and_require_restart() {
         settings.playback_layout = layout;
         profile.devices.insert(DEVICE_ID.into(), settings.clone());
         profile = save(&client, profile);
-        let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
-        assert_eq!(active.layout, layout);
+        let export = (!direct)
+            .then(|| playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap()));
+        let destination = export
+            .as_ref()
+            .map_or_else(|| server.output(), |active| active.output.as_str());
 
-        let frequencies = [600.0, 1100.0, 1700.0, 2400.0];
+        let frequencies = [if direct { 1000.0 } else { 600.0 }, 1100.0, 1700.0, 2400.0];
         let count = positions.split(',').count();
         let data = server.state.path().join("surround.f32");
-        let frames: Vec<_> = (0..48000 * 4)
+        let frames: Vec<_> = (0..48000 * if direct { 8 } else { 4 })
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
                     let sample = if channel < 4 {
@@ -909,64 +949,160 @@ fn saved_surround_formats_render_directional_pcm_and_require_restart() {
                 .spawn()
                 .unwrap(),
         );
+        let stream_name = format!("logilux-qa-playback-{}", uuid::Uuid::new_v4().simple());
         let _producer = AudioChild(
             Command::new("pacat")
                 .args([
                     "--raw",
                     "--format=float32le",
                     "--rate=48000",
-                    "--no-remap",
-                    "--no-remix",
+                    &format!("--stream-name={stream_name}"),
                     &format!("--channels={count}"),
                     &format!("--channel-map={positions}"),
-                    &format!("--device={}", active.output),
+                    &format!("--device={destination}"),
                 ])
+                .args((!direct).then_some("--no-remap"))
+                .args((!direct).then_some("--no-remix"))
                 .stdin(fs::File::open(&data).unwrap())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap(),
         );
-
-        let deadline = Instant::now() + Duration::from_secs(3);
-        let mut last_levels = Vec::new();
-        loop {
-            let captured = fs::read(&capture).unwrap();
-            let frames = captured.as_chunks::<8>().0;
-            if frames.len() >= 24000 {
-                let steady = &frames[frames.len() - 12000..];
-                let level = |ear: usize, frequency: f64| {
-                    let mut real = 0.0;
-                    let mut imag = 0.0;
-                    for (i, frame) in steady.iter().enumerate() {
-                        let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
-                        assert!(sample.is_finite() && sample.abs() <= 1.0);
-                        let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
-                        real += f64::from(sample) * phase.cos();
-                        imag += f64::from(sample) * phase.sin();
-                    }
-                    2. * real.hypot(imag) / steady.len() as f64
-                };
-                last_levels = frequencies[..count - 4]
-                    .iter()
-                    .enumerate()
-                    .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
-                    .collect();
-                if last_levels
-                    .iter()
-                    .all(|&(_, near, far)| near > 0.020 && far > 0.004 && near > 1.6 * far)
-                {
-                    break;
+        let wait_for_stream = || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                let result = Command::new("pactl")
+                    .args(["--format=json", "list", "sink-inputs"])
+                    .output()
+                    .unwrap();
+                assert!(result.status.success());
+                let entries: Vec<serde_json::Value> =
+                    serde_json::from_slice(&result.stdout).unwrap();
+                if let Some(entry) = entries.iter().find(|entry| {
+                    entry["properties"]["media.name"] == stream_name
+                        && entry["sink"].as_u64() == associated_sink
+                }) {
+                    return (entry["index"].clone(), entry["sink"].clone());
                 }
-            }
-            if Instant::now() >= deadline {
-                let status = snapshot(&client).playback;
-                panic!(
-                    "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Playback status: {status:?}",
-                    frames.len()
+                assert!(
+                    Instant::now() < deadline,
+                    "Generated playback did not reach the associated headset sink"
                 );
+                std::thread::sleep(Duration::from_millis(10));
             }
-            std::thread::sleep(Duration::from_millis(20));
+        };
+        let original_stream = direct.then(wait_for_stream);
+        let active = export.unwrap_or_else(|| {
+            playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap())
+        });
+        assert_eq!(active.layout, layout);
+        assert_eq!(active.in_place, direct, "{active:?}");
+        if direct {
+            assert_eq!(active.output, server.output());
+            assert_eq!(outputs(), before);
+        }
+
+        let measure = |after, boost: Option<f64>| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let mut last_levels = Vec::new();
+            loop {
+                let captured = fs::read(&capture).unwrap();
+                let frames = captured.as_chunks::<8>().0;
+                if frames.len() >= after + 24000 {
+                    let steady = &frames[frames.len() - 12000..];
+                    let level = |ear: usize, frequency: f64| {
+                        let mut real = 0.0;
+                        let mut imag = 0.0;
+                        for (i, frame) in steady.iter().enumerate() {
+                            let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
+                            assert!(sample.is_finite() && sample.abs() <= 1.0);
+                            let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
+                            real += f64::from(sample) * phase.cos();
+                            imag += f64::from(sample) * phase.sin();
+                        }
+                        2. * real.hypot(imag) / steady.len() as f64
+                    };
+                    last_levels = frequencies[..count - 4]
+                        .iter()
+                        .enumerate()
+                        .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
+                        .collect();
+                    if last_levels
+                        .iter()
+                        .all(|&(_, near, far)| near > 0.020 && far > 0.004 && near > 1.6 * far)
+                        && boost
+                            .is_none_or(|before| (1.8..2.2).contains(&(last_levels[0].1 / before)))
+                    {
+                        return (frames.len(), last_levels[0].1);
+                    }
+                }
+                if Instant::now() >= deadline {
+                    let status = snapshot(&client).playback;
+                    panic!(
+                        "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Playback status: {status:?}",
+                        frames.len()
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let (_, initial_level) = measure(0, None);
+        if direct {
+            profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
+            profile = save(&client, profile);
+            let applied = playback(update(&client, &profile, DEVICE_ID).unwrap());
+            assert_eq!(applied.owner.unwrap().revision, profile.revision);
+            assert_eq!(applied.gains[5], 6.);
+            let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+            measure(after, Some(initial_level));
+            assert_eq!(Some(wait_for_stream()), original_stream);
+            assert_eq!(outputs(), before);
+
+            let stream_index = original_stream.as_ref().unwrap().0.to_string();
+            let move_stream = |destination| {
+                let result = Command::new("pactl")
+                    .args(["move-sink-input", &stream_index, destination])
+                    .output()
+                    .unwrap();
+                assert!(result.status.success(), "{result:?}");
+            };
+            let wait_for_receipt = |state: &str| {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                let prefix = format!("value:'{state}:");
+                loop {
+                    let result = Command::new("pw-metadata")
+                        .args(["-n", "logilux-in-place-surround-v1"])
+                        .output()
+                        .unwrap();
+                    assert!(result.status.success(), "{result:?}");
+                    let metadata = String::from_utf8_lossy(&result.stdout);
+                    if metadata.contains(&prefix) {
+                        break;
+                    }
+                    assert!(Instant::now() < deadline, "Expected {state}: {metadata}");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            move_stream("logilux_qa_baseline");
+            wait_for_receipt("ready");
+            profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+            profile = save(&client, profile);
+            assert!(
+                update(&client, &profile, DEVICE_ID)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("matching surround stream")
+            );
+            let waiting = snapshot(&client).playback;
+            assert_eq!(waiting.phase, "Running");
+            assert_eq!(waiting.gains, applied.gains);
+            assert_eq!(waiting.owner.unwrap().revision + 1, profile.revision);
+            move_stream(server.output());
+            wait_for_receipt("attached");
+            assert_eq!(Some(wait_for_stream()), original_stream);
+            let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+            measure(after, Some(initial_level));
         }
 
         profile.devices.get_mut(DEVICE_ID).unwrap().playback_layout = PlaybackLayout::Stereo;
@@ -981,11 +1117,9 @@ fn saved_surround_formats_render_directional_pcm_and_require_restart() {
         assert_eq!(snapshot(&client).playback.layout, layout);
         let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
         assert!(stopped.error.is_none());
-        assert!(
-            !logilux::audio::sinks()
-                .unwrap()
-                .iter()
-                .any(|sink| sink.name == active.output)
-        );
+        assert_eq!(outputs(), before);
+        if direct {
+            assert_eq!(Some(wait_for_stream()), original_stream);
+        }
     }
 }

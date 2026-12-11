@@ -343,7 +343,15 @@ With the development WirePlumber policy active, stereo Playback EQ displays
 selections continue to work. A running virtual route displays the guidance for
 selecting Logilux Headphones.
 
+Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
+verifies an already playing stream on the selected headset. Starting without
+a compatible stream uses the multichannel export and displays the existing
+virtual-output guidance. Both routes use the same format, profile, Update
+and Stop controls.
+
 ![Synthetic stereo EQ running on the existing output](images/in-place-playback/headphones-in-place.png)
+
+![Synthetic 5.1 EQ running on the existing output](images/in-place-playback/headphones-surround-in-place.png)
 
 These use private fake inventory and IPC. The
 [Headphones acceptance](research/2026-12-09-headphones-ui-acceptance.md) records

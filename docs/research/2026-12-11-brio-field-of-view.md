@@ -19,3 +19,9 @@ All 95 camera-related Rust tests and strict library Clippy passed. The
 three-angle menu on a video-only BRIO fixture, changes 78° to 65°, and verifies
 that Discard restores 78°. Both changes use the fixture camera. Physical BRIO
 writes and resulting framing remain to be verified.
+
+The Ubuntu 24.04 container also passed the 26-command flow with the DEB from
+PR #44's package preview before merging the 0.23.0 base. The downloaded DEB
+matched the preview's checksum and the build receipt named the PR test tree.
+The fixture performed two synthetic camera adjustments and cleaned up its
+private state. [Package preview](https://github.com/jonasthim/logilux/actions/runs/48880996817).
