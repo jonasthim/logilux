@@ -1767,3 +1767,28 @@ reproduced the missing lower rows in a 1280×960 window. The revised layout
 shows those rows and keeps model details reachable at 940×640. X11 and
 Wayland checks scrolled from the lower area to the 150th model, found the
 BRIO by USB ID, and returned to the top after clearing search.
+
+The private X11 daemon now selects a profile by a local foreground process's
+exact executable. The integration test distinguishes programs with the same
+basename, ignores a client-reported PID, and verifies fallback for duplicate
+links, application exit and display loss. It also checks the persistent
+override. The editor test keeps an unsaved draft attached to its own profile
+while the active profile changes.
+
+The same selection path supports KDE Plasma 6 Wayland through KWin's
+session scripting interface. A private KWin test covers native window focus,
+fallback, the persistent override, sender validation, compositor restart and
+script cleanup. [Application profile verification](research/2026-12-11-application-profiles.md).
+The combined candidate passed 724 full and 544 headless Rust tests, strict
+Clippy and formatting. The private desktop proofs cover both native focus
+sources and the synthetic Profiles screen.
+
+Steam links allow separate profiles for games that share the same executable.
+The private X11 daemon selected two different profiles from two windows of
+one executable and retained its executable fallback. The private KWin
+fixture selected a Steam-linked native Wayland window and restored native
+matching when it closed. The picker passed on both desktops with local
+game fixtures and an exact saved ID. The service now starts foreground
+monitoring at launch for saved links. Private X11 and KWin tests restarted
+the daemon and observed that monitoring resumed before the first client
+request. [Steam link verification](research/2026-12-11-steam-profile-links.md).

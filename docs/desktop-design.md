@@ -458,3 +458,21 @@ view and any required device access prompt return after a matching
 service answers with an inventory.
 
 ![Synthetic upgrade notice showing a reserved microphone session](images/service-upgrade/active-microphone.png)
+
+## Application profiles
+
+In Profiles, save an absolute executable path or a Steam App ID to link a
+profile on X11 or KDE Plasma 6 Wayland. **Steam library** searches the local
+installation by title or App ID. Choosing a result updates the open draft.
+Use **Save profile** to keep it. The picker can refresh its list and can be
+cancelled without altering the draft.
+The list and Gear show the active profile. Opening a profile in the editor
+holds it through later focus changes. **Make active** sets the fallback,
+and the persistent selector holds its profile through focus changes.
+The service monitors configured links even while the desktop window is
+closed.
+The executable field reports when the desktop session lacks detection.
+
+![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)
+
+![Steam library picker with two synthetic installed games](images/application-profiles/steam-library.png)
