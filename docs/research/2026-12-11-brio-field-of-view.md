@@ -5,7 +5,7 @@ Logilux looks up the Logitech field-of-view extension for USB models
 It checks the active USB configuration and video-control interface, matches the
 extension GUID and selector, then queries its length on the open V4L2 descriptor.
 The BRIO 4K Stream Edition reported on CachyOS uses `046d:086b`.
-[Published Logitech control map in cameractrls](https://github.com/soyersoyer/cameractrls/blob/6f388257ac21a0e91b143ad11cb2457036fa2c27/cameractrls.py#L1270-L1286)
+[Published Logitech control map in cameractrls](https://github.com/soyersoyer/cameractrls/blob/6f388257ac21a0e91b143ad11cb2457036fa2c27/cameractrls.py#L1364-L1381)
 · [Linux UVC query ABI](https://docs.kernel.org/userspace-api/media/drivers/uvcvideo.html)
 
 The extension uses a one-byte selector. Logilux translates documented wire
