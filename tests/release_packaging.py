@@ -20,7 +20,7 @@ SPEC.loader.exec_module(release)
 
 
 class Packaging(unittest.TestCase):
-    def test_ubuntu_index_refresh_retries_apt_errors_and_requires_a_complete_update(self):
+    def test_ubuntu_apt_retries_acquisition_without_repeating_installation(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             apt = root / 'apt-get'
@@ -29,12 +29,18 @@ import os
 from pathlib import Path
 import sys
 
-assert sys.argv[1:] == ['-o', 'APT::Update::Error-Mode=any',
-                       '-o', 'Acquire::http::No-Cache=true', 'update', '-qq']
+command = sys.argv[1:]
+if command == ['-o', 'APT::Update::Error-Mode=any',
+               '-o', 'Acquire::http::No-Cache=true', 'update', '-qq']:
+    stage = 'update'
+else:
+    stage = 'download' if command[0] == '--download-only' else 'install'
+    install = command[1:] if stage == 'download' else command
+    assert install == ['install', '-y', '--no-install-recommends', '/packages/logilux.deb', 'xvfb']
 log = Path(os.environ['LOGILUX_QA_APT_LOG'])
 attempt = len(log.read_text().splitlines())
 with log.open('a') as report:
-    print('update', file=report)
+    print(stage, file=report)
 sys.exit(int(os.environ['LOGILUX_QA_APT_CODES'].split(',')[attempt]))
 """)
             delay = root / 'sleep'
@@ -42,16 +48,29 @@ sys.exit(int(os.environ['LOGILUX_QA_APT_CODES'].split(',')[attempt]))
             for path in apt, delay:
                 path.chmod(0o755)
             log = root / 'apt.log'
-            for codes in ((0,), (100, 100, 0), (100, 100, 100), (127,)):
-                with self.subTest(codes=codes):
+            refresh = ['refresh_ubuntu_package_index']
+            install = ['install_ubuntu_packages', '/packages/logilux.deb', 'xvfb']
+            for call, codes, expected in (
+                (refresh, (0,), ['update']),
+                (refresh, (100, 100, 0), ['update'] * 3),
+                (refresh, (100, 100, 100), ['update'] * 3),
+                (refresh, (127,), ['update']),
+                (install, (0, 0), ['download', 'install']),
+                (install, (100, 100, 0, 0), ['download'] * 3 + ['install']),
+                (install, (100, 100, 100), ['download'] * 3),
+                (install, (127,), ['download']),
+                (install, (0, 100), ['download', 'install']),
+            ):
+                with self.subTest(call=call, codes=codes):
                     log.write_text('')
                     env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
                                LOGILUX_QA_APT_LOG=str(log),
                                LOGILUX_QA_APT_CODES=','.join(map(str, codes)))
-                    result = subprocess.run(['bash', ROOT / 'scripts/refresh-package-index.sh'],
+                    result = subprocess.run(['bash', '-ec', 'source "$1"; shift; "$@"', 'qa',
+                                             ROOT / 'scripts/ubuntu-qa-packages.sh', *call],
                                             env=env, capture_output=True, timeout=10)
                     self.assertEqual(result.returncode, codes[-1], result.stderr)
-                    self.assertEqual(log.read_text().splitlines(), ['update'] * len(codes))
+                    self.assertEqual(log.read_text().splitlines(), expected)
 
     def test_container_validation_retries_only_missing_image_downloads(self):
         with tempfile.TemporaryDirectory() as name:

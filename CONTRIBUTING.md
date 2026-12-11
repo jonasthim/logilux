@@ -579,6 +579,10 @@ python3 tests/character_voice_ui.py
 LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
 ```
 
+Rust CI runs once for a pull request update and again when a commit reaches
+`main`. You can also run it manually from Actions. New commits cancel older
+pull request runs for that same PR, including package previews.
+
 Rust CI installs its build dependencies from the Ubuntu 24.04 runner's
 `/etc/apt/sources.list.d/ubuntu.sources`. This keeps the build independent
 of preinstalled vendor repositories.
@@ -719,6 +723,10 @@ and the Arch image run the identical clients read-only with hardware monitors
 disabled. All three stacks must pass 37 functional cases with their original
 defaults and zero hardware devices. Compare `compiled-inputs.json` before
 claiming the same-input result.
+Stacks with the installed in-place policy also run three service cases for
+stereo EQ, microphone effects and direct 5.1/7.1 playback. The surround
+case verifies live EQ on the existing sink. The base suite exercises the
+multichannel export.
 The [release workflow](.github/workflows/release.yml) records the exact mounts
 and commands. Never substitute host audio or install QA packages on the host.
 

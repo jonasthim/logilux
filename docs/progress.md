@@ -1,3 +1,15 @@
+## 0.23.0 direct surround candidate
+
+The playback worker keeps the regular headset output when it verifies a
+matching 48 kHz surround stream. A running route accepts saved EQ changes
+through the existing Update action. The service releases its trial lease
+before using the existing surround export when there is no verified
+attachment. The generated 5.1 and 7.1 service tests cover both routes and
+confirm that moving the stream away prevents an Update from advancing the
+active revision. Returning the stream restores the last confirmed curve.
+
+[Surround evidence](research/2026-12-11-spatial-playback-integration.md#surround-on-the-existing-headset-output)
+
 ## Retry distribution downloads during package validation
 
 The first 0.22.0 release run built the packages and verified the AppImage
@@ -11,6 +23,10 @@ In Ubuntu 24.04, the archive delivered an index whose size disagreed
 with its signed release metadata. Ubuntu package acceptance now requires
 a complete signed index refresh and retries transient APT failures up to
 three attempts before installation.
+
+The 0.23.0 preview then failed to resolve Ubuntu's security archive while
+fetching dependencies after a successful index refresh. The validator now
+retries dependency downloads before a single install from the local cache.
 
 ## Macro recording and edited profile copies
 
@@ -2194,6 +2210,15 @@ signal measured the enabled Blue VO!CE limiter boost, and a generated
 playback stream measured the saved EQ band. Removing each graph restored
 the signal while retaining the original endpoints. [Processor evidence](research/2026-12-11-in-place-audio-processor.md).
 
+
+## Cancel superseded pull request checks
+
+The 0.23.0 review updates produced two full Rust runs for each commit, one
+for the branch push and one for the pull request. Package previews also queued
+behind superseded commits. Rust CI now runs for pull requests, pushes to
+`main` and manual dispatch. For both workflows, each new pull request run
+cancels the older run for that same PR. Tag builds and dispatched package
+runs retain their publication behavior.
 
 ## Focused capture for saved assignment fields
 

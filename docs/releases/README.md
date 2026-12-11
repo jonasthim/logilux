@@ -20,6 +20,8 @@ Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
 
 A manual run without Publish is a build preview. Pull requests affecting
 packaging build and install packages and exercise the GUI with synthetic devices and private IPC, without publication or AUR secrets.
+Each new preview replaces any earlier run for the same pull request. Tag builds
+and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
 build/test/package/install steps must all pass first. The workflow creates a
@@ -99,8 +101,9 @@ replacing an existing app.
 
 The clean-distribution validator allows up to three pulls for each missing
 image and up to three attempts to refresh the Ubuntu package indexes.
-A valid, complete index refresh is required before installation. Package
-installation, application checks and removal run once per container.
+Ubuntu also retries fetching package archives up to three times. APT verifies
+the signed indexes and supplies the downloaded dependencies to a single
+installation. Application checks and removal run once per container.
 
 Releases package the Rust LADSPA module for in-place audio.
 Build it beside the two executables. Debian and AUR install it in
