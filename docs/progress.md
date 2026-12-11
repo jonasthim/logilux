@@ -1675,3 +1675,13 @@ requests and retries only while its request is absent. Both private native
 backends passed all 41 commands, including automatic reconnect recovery and
 the original six-manual-read assertion.
 [Earlier CI result](https://github.com/jonasthim/logilux/actions/runs/48728264322).
+
+## Virtual microphone scheduling reserve
+
+A failed 0.14.1 release run exposed short interruptions in sustained
+generated audio on PipeWire 0.3.48. Capturing the raw signal and tracing
+the source queue reproduced the failure. The candidate keeps a small
+reserve for active recordings, holds input while recovering and still
+drains end-of-input. The amplitude acceptance window remains in place
+and now also checks for continuous PCM.
+[Focused comparison](research/2026-12-11-native-microphone-quantum.md).

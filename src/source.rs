@@ -70,6 +70,9 @@ impl SourceProof {
         Ok(())
     }
 }
+// Cover a short producer scheduling delay without changing the existing queue bound.
+const LIVE_RESERVE_BYTES: usize = 512 * size_of::<f32>();
+
 pub struct SourceGate {
     proof: SourceProof,
     failure: Option<String>,
@@ -78,6 +81,8 @@ pub struct SourceGate {
     tail: usize,
     queued: VecDeque<u8>,
     window_bytes: usize,
+    live_quantum: Option<usize>,
+    primed: bool,
 }
 impl SourceGate {
     pub fn new(proof: SourceProof) -> Self {
@@ -89,6 +94,8 @@ impl SourceGate {
             tail: 0,
             queued: VecDeque::with_capacity(3840),
             window_bytes: 3840,
+            live_quantum: None,
+            primed: false,
         }
     }
     fn latch(&mut self, error: Error) -> Error {
@@ -120,6 +127,10 @@ impl SourceGate {
         self.queued
             .drain(..self.queued.len().saturating_sub(window));
         self.window_bytes = window;
+        if self.live_quantum != frames {
+            self.live_quantum = frames;
+            self.primed = false;
+        }
         Ok(())
     }
     /// One nonblocking read of at most 64 KiB, retaining at most three partial
@@ -177,7 +188,8 @@ impl SourceGate {
         Ok(false)
     }
     /// Render without reading the producer or blocking the PipeWire callback.
-    /// Only complete finite samples enter the bounded queue; underruns are zero.
+    /// Only complete finite samples enter the bounded queue. During live
+    /// underruns, emit silence and retain input until the reserve is rebuilt.
     pub fn render(&mut self, output: &mut [u8]) -> Result<bool> {
         output.fill(0);
         self.check()?;
@@ -186,6 +198,20 @@ impl SourceGate {
         }
         if self.ended && self.queued.is_empty() {
             return Ok(true);
+        }
+        if self.live_quantum.is_some() && !self.ended && !output.is_empty() {
+            let demand = output.len();
+            let needed = if self.primed {
+                demand
+            } else {
+                (demand + LIVE_RESERVE_BYTES)
+                    .min(self.window_bytes)
+                    .max(demand)
+            };
+            self.primed = self.queued.len() >= needed;
+            if !self.primed {
+                return Ok(false);
+            }
         }
         let count = output.len().min(self.queued.len());
         for (byte, value) in output.iter_mut().zip(self.queued.drain(..count)) {
@@ -377,6 +403,49 @@ mod tests {
         assert_eq!(&output[3836..3840], &2048f32.to_le_bytes());
         assert!(output[3840..].iter().all(|&b| b == 0));
     }
+    #[test]
+    fn live_quanta_prime_a_small_reserve_and_absorb_a_delayed_producer_chunk() {
+        let mut gate = gate();
+        gate.recording_quantum(Some(1024)).unwrap();
+        let pcm: Vec<_> = (1..=3584).flat_map(|i| (i as f32).to_le_bytes()).collect();
+        let mut output = [0; 4096];
+        gate.ingest(&mut &pcm[..4096]).unwrap();
+        gate.render(&mut output).unwrap();
+        assert!(
+            output.iter().all(|&byte| byte == 0),
+            "preserve input while the reserve fills"
+        );
+        gate.ingest(&mut &pcm[4096..6144]).unwrap();
+        gate.render(&mut output).unwrap();
+        assert_eq!(output, pcm[..4096]);
+        // The producer delivered 512 fewer frames than the current clock request.
+        gate.ingest(&mut &pcm[6144..8192]).unwrap();
+        gate.render(&mut output).unwrap();
+        assert_eq!(output, pcm[4096..8192], "reserve absorbs one short write");
+        // A larger real underrun returns to priming without consuming partial input.
+        gate.ingest(&mut &pcm[8192..9216]).unwrap();
+        gate.render(&mut output).unwrap();
+        assert_eq!(output, [0; 4096]);
+        gate.ingest(&mut &pcm[9216..]).unwrap();
+        gate.render(&mut output).unwrap();
+        assert_eq!(output, pcm[8192..12288]);
+    }
+
+    #[test]
+    fn ending_live_input_drains_short_final_pcm_even_before_priming() {
+        let mut gate = gate();
+        gate.recording_quantum(Some(1024)).unwrap();
+        let pcm = 0.125f32.to_le_bytes();
+        let mut input = pcm.as_slice();
+        assert!(!gate.ingest(&mut input).unwrap());
+        assert!(gate.ingest(&mut input).unwrap());
+        let mut output = [0; 4096];
+        assert!(!gate.render(&mut output).unwrap());
+        assert_eq!(&output[..4], &pcm);
+        assert!(output[4..].iter().all(|&b| b == 0));
+        assert!(gate.render(&mut output).unwrap());
+    }
+
     #[test]
     fn maximum_live_window_stays_within_the_pcm_bound_and_cannot_reopen_failure() {
         let mut gate = gate();
