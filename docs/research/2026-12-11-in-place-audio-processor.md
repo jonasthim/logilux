@@ -46,6 +46,17 @@ in its configured LADSPA search path, so simply opening a portable build
 still uses the current virtual audio routes.
 [PipeWire module loader](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/filter-graph/plugin_ladspa.c)
 
-The current proof covers
-microphone processing and playback EQ. Binaural surround, desktop version
-matrix testing and physical PRO X 2 acceptance are open.
+An Ubuntu 22.04 build supplied one module to all five payloads. Ubuntu
+unpacked and removed the DEB and Fedora installed and removed the RPM. In
+both cases an ordinary user loaded the packaged LADSPA entry point and the
+library matched the AppDir checksum. Selective extraction from the built
+AppImage and extraction from the portable archive matched the same checksum.
+The AUR recipe built, installed and removed a native package on Arch. In that
+container, PipeWire 1.6.12 loaded the installed module from `/usr/lib/ladspa`
+without a `LADSPA_PATH` override. The retained microphone and playback streams
+passed the conditional-rule test with WirePlumber 0.5.21, with the original
+device list and defaults restored and zero physical devices involved.
+
+The current proof covers microphone processing and playback EQ. Binaural
+surround, desktop version matrix testing and physical PRO X 2 acceptance are
+open.
