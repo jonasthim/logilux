@@ -1,9 +1,18 @@
 mod kwin;
 
-use crate::{model::Profile, protocol::ApplicationDetection};
+use crate::{
+    application_link::{ApplicationLink, steam_app_id},
+    model::Profile,
+    protocol::ApplicationDetection,
+};
 use std::{
     fs,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    io::Read,
+    num::NonZeroU32,
+    os::{
+        fd::AsRawFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -27,31 +36,41 @@ const SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
 const SAMPLE_EXPIRY: Duration = Duration::from_secs(2);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
 
-pub(crate) fn application_path(profile: &Profile) -> Option<&Path> {
-    profile
-        .application
-        .as_deref()
-        .map(Path::new)
-        .filter(|path| path.is_absolute())
+struct Foreground {
+    executable: PathBuf,
+    steam_app: Option<NonZeroU32>,
 }
 
-pub(crate) fn matching_profile(profiles: &[Profile], executable: &Path) -> Option<Uuid> {
-    let mut matching = profiles
-        .iter()
-        .filter(|profile| application_path(profile) == Some(executable));
-    let profile = matching.next()?;
-    matching.next().is_none().then_some(profile.id)
+fn matching_profile(profiles: &[Profile], foreground: &Foreground) -> Option<Uuid> {
+    let links = profiles.iter().filter_map(|profile| {
+        ApplicationLink::parse(profile.application.as_deref()?).map(|link| (link, profile.id))
+    });
+    if let Some(app_id) = foreground.steam_app {
+        let mut matches = links.clone().filter_map(|(link, id)| match link {
+            ApplicationLink::Steam(value) if value == app_id => Some(id),
+            _ => None,
+        });
+        if let Some(id) = matches.next() {
+            return matches.next().is_none().then_some(id);
+        }
+    }
+    let mut matches = links.filter_map(|(link, id)| match link {
+        ApplicationLink::Executable(path) if path == foreground.executable => Some(id),
+        _ => None,
+    });
+    matches.next().filter(|_| matches.next().is_none())
 }
 
 struct Sample {
     detection: ApplicationDetection,
-    executable: Option<PathBuf>,
+    foreground: Option<Foreground>,
     observed_at: Instant,
 }
 
 pub(crate) struct Monitor {
     sample: Arc<Mutex<Sample>>,
     stop: Arc<AtomicBool>,
+    steam_links: Arc<AtomicBool>,
     worker: thread::JoinHandle<()>,
 }
 
@@ -59,21 +78,23 @@ impl Monitor {
     pub(crate) fn start(state_dir: &Path) -> Option<Self> {
         let sample = Arc::new(Mutex::new(Sample {
             detection: ApplicationDetection::Waiting,
-            executable: None,
+            foreground: None,
             observed_at: Instant::now(),
         }));
         let stop = Arc::new(AtomicBool::new(false));
+        let steam_links = Arc::new(AtomicBool::new(false));
         let worker = thread::Builder::new()
             .name("logilux-application-focus".into())
             .spawn({
                 let sample = Arc::clone(&sample);
                 let stop = Arc::clone(&stop);
+                let steam_links = Arc::clone(&steam_links);
                 let state_dir = state_dir.to_path_buf();
                 move || {
                     if wayland_session() {
-                        kwin::watch(&state_dir, &sample, &stop);
+                        kwin::watch(&state_dir, &sample, &stop, &steam_links);
                     } else {
-                        watch_x11(&sample, &stop);
+                        watch_x11(&sample, &stop, &steam_links);
                     }
                 }
             })
@@ -81,11 +102,24 @@ impl Monitor {
         Some(Self {
             sample,
             stop,
+            steam_links,
             worker,
         })
     }
 
     pub(crate) fn resolve(&self, profiles: &[Profile]) -> (ApplicationDetection, Option<Uuid>) {
+        self.steam_links.store(
+            profiles.iter().any(|profile| {
+                matches!(
+                    profile
+                        .application
+                        .as_deref()
+                        .and_then(ApplicationLink::parse),
+                    Some(ApplicationLink::Steam(_))
+                )
+            }),
+            Ordering::Relaxed,
+        );
         let Ok(sample) = self.sample.lock() else {
             return (ApplicationDetection::Unavailable, None);
         };
@@ -93,9 +127,9 @@ impl Monitor {
             return (ApplicationDetection::Unavailable, None);
         }
         let profile = sample
-            .executable
-            .as_deref()
-            .and_then(|path| matching_profile(profiles, path));
+            .foreground
+            .as_ref()
+            .and_then(|foreground| matching_profile(profiles, foreground));
         (sample.detection, profile)
     }
 
@@ -116,11 +150,15 @@ impl Drop for Monitor {
     }
 }
 
-fn publish(sample: &Mutex<Sample>, detection: ApplicationDetection, executable: Option<PathBuf>) {
+fn publish(
+    sample: &Mutex<Sample>,
+    detection: ApplicationDetection,
+    foreground: Option<Foreground>,
+) {
     if let Ok(mut sample) = sample.lock() {
         *sample = Sample {
             detection,
-            executable,
+            foreground,
             observed_at: Instant::now(),
         };
     }
@@ -133,7 +171,7 @@ fn wayland_session() -> bool {
         || std::env::var_os("XDG_SESSION_TYPE").is_some_and(|session| session == "wayland")
 }
 
-fn watch_x11(sample: &Mutex<Sample>, stop: &AtomicBool) {
+fn watch_x11(sample: &Mutex<Sample>, stop: &AtomicBool, steam_links: &AtomicBool) {
     if std::env::var_os("DISPLAY").is_none() {
         publish(sample, ApplicationDetection::Unavailable, None);
         return;
@@ -141,10 +179,12 @@ fn watch_x11(sample: &Mutex<Sample>, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         if let Ok(x11) = X11::connect() {
             while !stop.load(Ordering::Relaxed) {
-                let Ok(executable) = x11.executable() else {
+                let Ok(pid) = x11.foreground_pid() else {
                     break;
                 };
-                publish(sample, ApplicationDetection::Ready, executable);
+                let foreground =
+                    pid.and_then(|pid| local_application(pid, steam_links.load(Ordering::Relaxed)));
+                publish(sample, ApplicationDetection::Ready, foreground);
                 thread::park_timeout(SAMPLE_INTERVAL);
             }
         }
@@ -200,7 +240,7 @@ impl X11 {
         })
     }
 
-    fn executable(&self) -> Result<Option<PathBuf>, ReplyError> {
+    fn foreground_pid(&self) -> Result<Option<u32>, ReplyError> {
         let window = self
             .connection
             .get_property(false, self.root, self.active_window, AtomEnum::WINDOW, 0, 1)?
@@ -213,7 +253,7 @@ impl X11 {
             return Ok(None);
         };
         match client_pid(&self.connection, window) {
-            Ok(pid) => Ok(pid.and_then(local_executable)),
+            Ok(pid) => Ok(pid),
             // The foreground may close between the two requests.
             Err(ReplyError::X11Error(_)) => Ok(None),
             Err(error) => Err(error),
@@ -238,13 +278,58 @@ fn client_pid(connection: &RustConnection, client: u32) -> Result<Option<u32>, R
     Ok(pids.next().filter(|_| pids.next().is_none()))
 }
 
-fn local_executable(pid: u32) -> Option<PathBuf> {
-    let proc = PathBuf::from(format!("/proc/{pid}"));
-    if fs::metadata(&proc).ok()?.uid() != unsafe { libc::geteuid() } {
+fn local_application(pid: u32, read_steam_id: bool) -> Option<Foreground> {
+    // Keep the process directory open so PID reuse cannot redirect the second read.
+    let process = fs::File::open(format!("/proc/{pid}")).ok()?;
+    if process.metadata().ok()?.uid() != unsafe { libc::geteuid() } {
         return None;
     }
-    let path = fs::read_link(proc.join("exe")).ok()?;
-    (path.is_absolute() && !path.as_os_str().as_bytes().ends_with(b" (deleted)")).then_some(path)
+    let proc = PathBuf::from(format!("/proc/self/fd/{}", process.as_raw_fd()));
+    let executable = fs::read_link(proc.join("exe")).ok()?;
+    if !executable.is_absolute() || executable.as_os_str().as_bytes().ends_with(b" (deleted)") {
+        return None;
+    }
+    let steam_app = if read_steam_id {
+        process_steam_app(&proc)
+    } else {
+        None
+    };
+    Some(Foreground {
+        executable,
+        steam_app,
+    })
+}
+
+fn process_steam_app(proc: &Path) -> Option<NonZeroU32> {
+    const LIMIT: u64 = 256 * 1024;
+    let mut bytes = Vec::new();
+    fs::File::open(proc.join("environ"))
+        .ok()?
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > LIMIT {
+        return None;
+    }
+    steam_id_from_environment(&bytes)
+}
+
+fn steam_id_from_environment(bytes: &[u8]) -> Option<NonZeroU32> {
+    let mut found = None;
+    for entry in bytes.split(|byte| *byte == 0) {
+        let value = entry
+            .strip_prefix(b"SteamAppId=")
+            .or_else(|| entry.strip_prefix(b"STEAM_COMPAT_APP_ID="))
+            .or_else(|| entry.strip_prefix(b"SteamGameId="));
+        if let Some(value) = value {
+            let id = steam_app_id(std::str::from_utf8(value).ok()?)?;
+            if found.is_some_and(|prior| prior != id) {
+                return None;
+            }
+            found = Some(id);
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -261,32 +346,93 @@ mod tests {
         assert_eq!(
             matching_profile(
                 &[first.clone(), second.clone()],
-                Path::new("/app/first/game")
+                &foreground("/app/first/game", None)
             ),
             Some(id)
         );
         assert_eq!(
             matching_profile(
                 &[first.clone(), second.clone()],
-                Path::new("/app/third/game")
+                &foreground("/app/third/game", None)
             ),
             None
         );
         second.application = first.application.clone();
         assert_eq!(
-            matching_profile(&[first, second.clone()], Path::new("/app/first/game")),
+            matching_profile(
+                &[first, second.clone()],
+                &foreground("/app/first/game", None)
+            ),
             None
         );
         second.application = Some("game".into());
-        assert_eq!(matching_profile(&[second], Path::new("game")), None);
+        assert_eq!(matching_profile(&[second], &foreground("game", None)), None);
     }
 
     #[test]
     fn local_process_lookup_reads_the_real_executable() {
         assert_eq!(
-            local_executable(std::process::id()),
+            local_application(std::process::id(), false).map(|app| app.executable),
             std::env::current_exe().ok()
         );
-        assert_eq!(local_executable(u32::MAX), None);
+        assert!(local_application(u32::MAX, true).is_none());
+    }
+
+    fn foreground(path: &str, steam_app: Option<u32>) -> Foreground {
+        Foreground {
+            executable: path.into(),
+            steam_app: steam_app.and_then(NonZeroU32::new),
+        }
+    }
+
+    #[test]
+    fn steam_link_takes_priority_over_a_generic_proton_executable() {
+        let mut proton = Profile::new("Proton").unwrap();
+        proton.application = Some("/usr/bin/proton".into());
+        let mut game = Profile::new("Game").unwrap();
+        game.application = Some("steam:730".into());
+        let known = foreground("/usr/bin/proton", Some(730));
+        let another = foreground("/usr/bin/proton", Some(440));
+        assert_eq!(
+            matching_profile(&[proton.clone(), game.clone()], &known),
+            Some(game.id)
+        );
+        assert_eq!(
+            matching_profile(&[proton.clone(), game.clone()], &another),
+            Some(proton.id)
+        );
+        let mut duplicate = Profile::new("Duplicate").unwrap();
+        duplicate.application = Some("steam:0730".into());
+        assert_eq!(matching_profile(&[proton, game, duplicate], &known), None);
+    }
+
+    #[test]
+    fn steam_environment_requires_consistent_numeric_ids_and_exact_keys() {
+        assert_eq!(
+            steam_id_from_environment(
+                b"SteamAppId=730\0STEAM_COMPAT_APP_ID=730\0SteamGameId=730\0OTHER=\xff\0"
+            ),
+            NonZeroU32::new(730)
+        );
+        assert_eq!(
+            steam_id_from_environment(b"SomethingSteamAppId=730\0"),
+            None
+        );
+        assert_eq!(
+            steam_id_from_environment(b"SteamAppId=730\0SteamAppId=440\0"),
+            None
+        );
+        assert_eq!(
+            steam_id_from_environment(b"SteamAppId=730\0SteamGameId=440\0"),
+            None
+        );
+        for value in [
+            b"SteamAppId=0\0".as_slice(),
+            b"SteamAppId=+730\0",
+            b"SteamGameId=1141318444433215488\0",
+            b"SteamAppId=\xff\0",
+        ] {
+            assert_eq!(steam_id_from_environment(value), None);
+        }
     }
 }

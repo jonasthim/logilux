@@ -155,13 +155,16 @@ preserving the original saved profile. This is also a way to keep your work afte
 a revision conflict. The editor opens the copy after a confirmed save; newer
 in-flight edits stay open instead. Saving waits for pending operations.
 
-On X11 or KDE Plasma 6 Wayland, enter the absolute path of a running program's executable in
-**Application executable** and save the profile. Logilux selects the linked
-profile when that program is in the foreground. **Make active** sets the
+On X11 or KDE Plasma 6 Wayland, link a program in Profiles and save. Enter the
+absolute path of its executable or use **Steam library** to search installed
+Steam apps by name or App ID. You can also enter a link such as `steam:730`.
+When the program is in the foreground, Logilux selects its profile. A Steam
+link takes precedence if the focused local process supplies a matching Steam
+App ID and its executable also has a profile. **Make active** sets the
 fallback for unlinked apps. **Persistent profile** takes priority over
-application links. Assign each executable to one profile. If two profiles
-share a path or detection is unavailable, Gear uses the fallback. The path
-under `/proc/<pid>/exe` identifies the executable after any launcher or symlink.
+application links. Keep each link unique. Ambiguous links and unavailable
+detection use the fallback. The path under `/proc/<pid>/exe` identifies the
+executable after any launcher or symlink.
 Hardware settings use **Apply to device**. Audio jobs and the editor continue
 to use the profiles they were opened with. Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,

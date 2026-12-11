@@ -281,7 +281,21 @@ The fixture starts a private bus and virtual compositor.
 ```bash
 python3 tests/application_profiles_kwin.py --out target/application-profiles-kwin
 ```
-The Rust CI workflow runs the same sequence. Recovery/report clipboard acceptance
+
+The focus fixtures include generated Steam environment variables, with two X11
+windows sharing an executable and a separate Steam-linked native Wayland
+window in KWin. To check the desktop picker with installed-app fixtures, run:
+
+```sh
+QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui" \
+  python3 tests/native_ui.py < tests/steam_library_ui.jsonl
+```
+
+The picker fixture uses a private home and generated Steam manifests. It
+searches by App ID, checks that Cancel and choosing an item leave the
+saved profile alone, then verifies a single explicit save.
+
+Recovery/report clipboard acceptance
 also reads the actual selection on that isolated X11 server:
 
 ```sh

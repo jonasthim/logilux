@@ -394,9 +394,13 @@ impl Service {
         }
         let profiles = self.store.profiles()?;
         let persistent_profile = self.store.persistent_profile()?;
-        let has_links = profiles
-            .iter()
-            .any(|profile| application_focus::application_path(profile).is_some());
+        let has_links = profiles.iter().any(|profile| {
+            profile
+                .application
+                .as_deref()
+                .and_then(crate::application_link::ApplicationLink::parse)
+                .is_some()
+        });
         if has_links && self.application_focus.is_none() {
             self.application_focus = application_focus::Monitor::start(&self.state_dir);
         } else if !has_links && let Some(monitor) = self.application_focus.take() {

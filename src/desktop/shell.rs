@@ -57,6 +57,7 @@ impl App {
             notice_key: None,
             close_requested: false,
             profile_switch: None,
+            steam_picker: Default::default(),
             copy_save: None,
             palette_open: false,
             palette_focus: true,

@@ -18,6 +18,10 @@ Fira Sans regular and medium fonts are bundled under the SIL Open Font License1.
 - **Inter** and **JetBrains Mono**, their respective project authors, SIL Open Font License1.1. Google Fonts source commits and static instantiation details in assets/fonts/design-fonts.json; full notices bundled.
 - Device drawings and icon SVGs under assets/design were supplied by the project owner in the Logilux design handoff; shipped as project artwork.
 
+The desktop Steam library picker uses [steamlocate 2.1.1](https://crates.io/crates/steamlocate/2.1.1).
+Its MIT license and William Venner's copyright notice are included in
+`packaging/dependency-licenses.txt`.
+
 ## Camera preview decoding
 
 The preview backend uses turbojpeg-sys 1.2.0 (Unlicense OR MIT), with its

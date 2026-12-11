@@ -1,5 +1,5 @@
 use super::{
-    ApplicationDetection, RETRY_INTERVAL, SAMPLE_INTERVAL, Sample, local_executable, publish,
+    ApplicationDetection, RETRY_INTERVAL, SAMPLE_INTERVAL, Sample, local_application, publish,
 };
 use std::{
     fs,
@@ -59,9 +59,14 @@ impl Receiver {
     }
 }
 
-pub(super) fn watch(state: &Path, sample: &Mutex<Sample>, stop: &AtomicBool) {
+pub(super) fn watch(
+    state: &Path,
+    sample: &Mutex<Sample>,
+    stop: &AtomicBool,
+    steam_links: &AtomicBool,
+) {
     while !stop.load(Ordering::Relaxed) {
-        let _ = observe_session(state, sample, stop);
+        let _ = observe_session(state, sample, stop, steam_links);
         publish(sample, ApplicationDetection::Unavailable, None);
         if stop.load(Ordering::Relaxed) {
             break;
@@ -74,6 +79,7 @@ fn observe_session(
     state: &Path,
     sample: &Mutex<Sample>,
     stop: &AtomicBool,
+    steam_links: &AtomicBool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let update = Arc::new(Mutex::new(Update::default()));
     let connection = Builder::session()?
@@ -156,7 +162,11 @@ fn observe_session(
             };
             if sequence > 0 {
                 file.take();
-                publish(sample, ApplicationDetection::Ready, local_executable(pid));
+                publish(
+                    sample,
+                    ApplicationDetection::Ready,
+                    local_application(pid, steam_links.load(Ordering::Relaxed)),
+                );
             } else if Instant::now() >= deadline {
                 return Err("KWin did not deliver an initial foreground window".into());
             }

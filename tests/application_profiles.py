@@ -83,6 +83,8 @@ def exercise(binary, out, state):
     try:
         session.start()
         env = session.app_env | {"PULSE_SERVER": f"unix:{state}/no-audio", "PIPEWIRE_RUNTIME_DIR": str(state)}
+        for key in ("SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"):
+            env.pop(key, None)
         with (out / "daemon.log").open("w") as log:
             service = subprocess.Popen([binary, "daemon", "--state-dir", state], env=env,
                                        stdout=log, stderr=log, start_new_session=True)
@@ -92,11 +94,14 @@ def exercise(binary, out, state):
         active = connection.intern_atom("_NET_ACTIVE_WINDOW")
         root = connection.screen().root
 
-        def launch(folder, forged_pid):
+        def launch(folder, forged_pid, steam_app=None):
             executable = state / folder / "same-name"
-            executable.parent.mkdir()
-            shutil.copy2(Path(sys.executable).resolve(), executable)
-            child = subprocess.Popen([executable, __file__, "--window", str(forged_pid)], env=env,
+            if not executable.exists():
+                executable.parent.mkdir()
+                shutil.copy2(Path(sys.executable).resolve(), executable)
+            launch_env = env if steam_app is None else env | {
+                key: str(steam_app) for key in ("SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID")}
+            child = subprocess.Popen([executable, __file__, "--window", str(forged_pid)], env=launch_env,
                                      stdout=subprocess.PIPE, start_new_session=True, text=True)
             children.append(child)
             with child.stdout:
@@ -147,6 +152,20 @@ def exercise(binary, out, state):
         request(state, "DeleteProfile", {"id": duplicate})
         observe(first_id)
 
+        game_one = create_profile(state, "Steam game one", "steam:730")
+        game_two = create_profile(state, "Steam game two", "steam:440")
+        first_game, shared_path, first_game_window = launch("first", os.getpid(), 730)
+        second_game, second_game_path, second_game_window = launch("first", first_game.pid, 440)
+        assert shared_path == first_path == second_game_path
+        focus(first_game_window)
+        observe(game_one)
+        focus(second_game_window)
+        observe(game_two)
+        NativeSession.stop_process(second_game)
+        NativeSession.stop_process(first_game)
+        focus(first_window)
+        observe(first_id)
+
         NativeSession.stop_process(second)
         NativeSession.stop_process(first)
         observe(None)
@@ -158,6 +177,7 @@ def exercise(binary, out, state):
         assert service.wait(timeout=6) == 0
         return {"executable_path": True, "same_basename": True, "forged_client_pid_ignored": True,
                 "unrelated_app_fallback": True, "persistent_override": True, "ambiguous_link_fallback": True,
+                "steam_titles_share_executable": True,
                 "exited_app_fallback": True, "display_loss_fallback": True}
     finally:
         if connection is not None:

@@ -19,7 +19,7 @@ def exercise(binary, out, state):
     runtime = state / "runtime"
     runtime.mkdir(mode=0o700)
     env = os.environ.copy()
-    for key in ("DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY", "SESSION_MANAGER", "DESKTOP_STARTUP_ID", "XDG_ACTIVATION_TOKEN"):
+    for key in ("DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY", "SESSION_MANAGER", "DESKTOP_STARTUP_ID", "XDG_ACTIVATION_TOKEN", "SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"):
         env.pop(key, None)
     env.update(XDG_RUNTIME_DIR=str(runtime), XDG_SESSION_TYPE="wayland", WAYLAND_DISPLAY="logilux-focus",
                QT_QPA_PLATFORM="wayland", LIBGL_ALWAYS_SOFTWARE="1",
@@ -31,9 +31,9 @@ def exercise(binary, out, state):
 
     children = []
 
-    def spawn(name, command):
+    def spawn(name, command, overrides=None):
         with (out / f"{name}.log").open("w") as log:
-            child = subprocess.Popen(command, env=env, stdout=log, stderr=log, start_new_session=True)
+            child = subprocess.Popen(command, env=env | (overrides or {}), stdout=log, stderr=log, start_new_session=True)
         children.append(child)
         return child
 
@@ -91,6 +91,13 @@ def exercise(binary, out, state):
         linked = create_profile(service_state, "Terminal", str(konsole))
         observe(linked)
 
+        steam = create_profile(service_state, "Steam game", "steam:730")
+        steam_window = spawn("steam-terminal", [konsole, "--separate", "-e", "sleep", "25"],
+                             {"SteamAppId": "730", "SteamGameId": "730", "STEAM_COMPAT_APP_ID": "730"})
+        observe(steam)
+        NativeSession.stop_process(steam_window)
+        observe(linked)
+
         NativeSession.stop_process(terminal)
         observe(None)
         NativeSession.stop_process(kwin)
@@ -104,6 +111,7 @@ def exercise(binary, out, state):
         wait_for(loaded, False, "focus script removed on service shutdown")
         return {"executable_path": True, "foreign_bus_callback_ignored": True, "exit_fallback": True,
                 "persistent_override": True, "display_loss_fallback": True,
+                "steam_id_selected_from_focused_process": True,
                 "last_link_unloaded_script": True, "compositor_reconnect": True, "shutdown_unloaded_script": True}
     finally:
         for child in reversed(children):
