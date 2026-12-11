@@ -1,3 +1,16 @@
+## Macro recording and edited profile copies
+
+The recorder reserves unmodified F11 and F12 to finish or discard a
+recording using the keyboard. Both commands stay out of the macro.
+Edited copies and draft exports retain the saved wheel range and reset
+automatic activation. Imports and normal duplicates use the same reset.
+
+Rust CI refreshes and installs dependencies from the signed Ubuntu 24.04
+archive. The default runner includes an unused vendor repository that
+returned HTTP 403 before the build could start. The scoped commands
+passed in a clean Ubuntu container with an unreachable source configured
+alongside the Ubuntu archive.
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio

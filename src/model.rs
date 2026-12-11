@@ -32,6 +32,14 @@ pub struct Profile {
     pub bindings: BTreeMap<u16, Assignment>,
 }
 impl Profile {
+    pub(crate) fn disable_automatic_activation(&mut self) {
+        self.apply_on_activation = false;
+        self.follow_playback_eq = false;
+        self.follow_microphone = false;
+        self.follow_camera = false;
+        self.follow_wheel_range = false;
+    }
+
     pub fn new(name: &str) -> Result<Self> {
         validate_name(name.trim())?;
         Ok(Self {

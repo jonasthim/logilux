@@ -165,8 +165,8 @@ checks cover held acknowledgements and edits made while saving. See the
 [save-integrity acceptance](research/2026-12-08-save-integrity-acceptance.md).
 
 **Record** temporarily switches the Macro editor to a visible recording
-panel. **Finish recording** returns to the editor and appends the captured
-steps to the draft. **Cancel recording** and window focus loss discard the
+panel. **Finish recording** and **F11** append the captured steps to the
+draft. **Cancel recording**, **F12** and window focus loss discard the
 capture. Save and playback are disabled while recording.
 [Synthetic macro recording](images/focused-macro-recording/macro-recording.png)
 
