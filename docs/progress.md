@@ -1,10 +1,15 @@
-## Verify the late surround fallback through the service
+## First desktop frame during a hidden startup
 
-A private service test withheld the direct helper's readiness message
-and observed it exit before the export helper started. Both exported
-layouts delivered measured directional PCM. Stop restored the original
-output inventory. The release acceptance runner includes this test.
-[Surround evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+Several hosted X11 runs reached the synthetic service but found the Logilux
+window still unmapped. The pinned eframe backend shows the window after its
+first paint and otherwise skips painting when the viewport reports it is
+hidden. Logilux now queues one hidden paint during startup. A regression test
+checks that an occluded logic-only pass emits the request once. In private
+X11, setting the minimized flag before the first paint prevented Openbox
+from receiving a new window on the baseline. With the paint request,
+Openbox took ownership and honored the injected minimized flag. Ordinary
+startup and all seven native resize and window-management checks passed on
+Openbox/X11 and Weston Wayland. The exact hosted failure remains intermittent.
 
 ## BRIO field of view
 
@@ -141,6 +146,14 @@ controls. The private service
 test checks the saved profile revision, idle startup and updates, Stop,
 restart and profile removal. The desktop identifies the active output path.
 [In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Verify the late surround fallback through the service
+
+A private service test withheld the direct helper's readiness message
+and observed it exit before the export helper started. Both exported
+layouts delivered measured directional PCM. Stop restored the original
+output inventory. The release acceptance runner includes this test.
+[Surround evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
 
 ## Start and stop for in-place playback EQ
 
