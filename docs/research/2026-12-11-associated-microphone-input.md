@@ -1,0 +1,31 @@
+# USB microphone input association
+
+The Microphone page uses the selected Logitech USB headset or standalone
+microphone's verified HID connection. Logilux matches the PipeWire source's
+ALSA card to that connection's USB ancestor. It then chooses the input only
+when there is one compatible associated source. Playback monitors,
+Logilux's processed output, virtual sources, mismatched native names and
+unsupported channel layouts are excluded from automatic selection.
+[PipeWire property reference](https://docs.pipewire.org/page_man_pipewire-props_7.html)
+
+The desktop sends the advertised source name and PipeWire serial for an
+automatic selection. Before capture, the service verifies the physical
+association and serial using the same inventory that supplies the capture
+target. A disconnected, ambiguous or replaced source stops the request
+before the capture helper starts. The helper also proves it linked to the
+selected PipeWire object. Explicit input choices continue to use their named
+source. While processing runs, the picker keeps the active input unless
+the user chooses a different one.
+
+A read-only service snapshot on the development host matched the connected
+PRO X 2 receiver (`046d:0af7`) to its single ALSA `aux0` capture input.
+The StreamCam input and playback monitors did not belong to that receiver.
+This verification opened no audio capture stream. Physical listening and
+recording tests remain open. The fake sysfs tests cover identical receiver
+serials and opposing names, node replacement, missing and conflicting
+metadata, and source layouts that require a manual choice.
+
+The private X11 and Wayland flows each passed 24 commands. They cover
+misleading source names, ambiguous device inputs, explicit source activation,
+and returning to automatic selection. The character voice, input switching,
+and microphone restart flows also passed with generated audio server state.

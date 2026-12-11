@@ -34,6 +34,7 @@ def device(usb,kind,name):
 headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
 mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
+receiver_mic={'connection':[7,42,29710],'raw_gain':74,'gain':100,'muted':False}
 controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
 if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
@@ -41,7 +42,7 @@ if os.environ.get('QA_CAMERA_MANUAL')=='1':
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
-snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 if os.environ.get('QA_MODE')=='wheel_readback':
  g29=device('046d:c24f','STEERING_WHEEL','G29')
@@ -140,6 +141,17 @@ def serve():
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+    elif op=='HeadsetMic':
+     target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
+     if target['change'] is not None:
+      expected, change=target['change'];assert expected==receiver_mic
+      if 'Mute' in change:receiver_mic['muted']=change['Mute']
+      elif 'Gain' in change:
+       gain=change['Gain'];assert 0<=gain<=100
+       raw=(gain*74+50)//100
+       receiver_mic.update(raw_gain=raw,gain=(raw*100+37)//74)
+      else:raise RuntimeError('Unknown receiver microphone change')
+     result={'HeadsetMic':{'device_id':headset['id'],'state':receiver_mic}}
     elif op=='CameraEditing':
      edit=req['request']['data'];assert uuid.UUID(edit['session'])
      camera_editing=edit['devices'];assert set(camera_editing)<={camera['id']}
@@ -181,7 +193,14 @@ def serve():
      assert imported['id'] not in [p['id'] for p in snapshot['profiles']]
      expected_imports.pop(0);snapshot['profiles'].append(imported);result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
-    elif op in ('StartMicrophone','RestartMicrophone'):snapshot['voice'].update(phase='Processing',input=req['request']['data']['source'],output='Logilux Microphone',frames=53248,peak=.63);result={'Snapshot':snapshot}
+    elif op in ('StartMicrophone','RestartMicrophone'):
+     data=req['request']['data'];source=data['source']
+     if isinstance(source,dict):
+      matches=[row for row in snapshot['audio_sources'] if row.get('association',{}).get('device_id')==data['device_id'] and not row['monitor'] and not row['processed']]
+      assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
+      source=source['device_source']
+     snapshot['voice'].update(phase='Processing',input=source,output='Logilux Microphone',frames=53248,peak=.63)
+     result={'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])
@@ -432,6 +451,9 @@ try:
    continue
   if action=='assert_ops':
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
+   if 'voice_start_source' in command:
+    last_start=[row['data']['source'] for row in request_details if row['op']=='StartMicrophone'][-1]
+    assert last_start==command['voice_start_source'],(last_start,command['voice_start_source'])
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
@@ -484,6 +506,10 @@ try:
    continue
   if action=='assert_clipboard_onboard':
    assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
+   continue
+  if action=='assert_headset_microphone':
+   assert all(receiver_mic[key]==value for key,value in command.get('values',{}).items()),receiver_mic
+   if 'gain_max' in command:assert receiver_mic['gain']<=command['gain_max'],receiver_mic
    continue
   if action=='assert_clipboard_report':
    raw=clipboard_text();data=json.loads(raw);assert data['application']['name']=='Logilux';assert data['inventory']['profiles']==len(snapshot['profiles'])

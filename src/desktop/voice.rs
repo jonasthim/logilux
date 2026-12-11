@@ -1,9 +1,14 @@
 use super::*;
+use crate::audio::{CaptureChoice, unique_device_source};
 use crate::dsp::VoiceConfig;
 impl App {
     pub(super) fn microphone_input_available(&self) -> bool {
-        self.editor.snapshot.audio_sources.iter().any(|source| {
-            source.name == self.microphone_selection && !source.monitor && !source.processed
+        self.editor.selected_device.as_deref().is_some_and(|id| {
+            self.microphone_input(id).is_some_and(|input| {
+                self.editor.snapshot.audio_sources.iter().any(|source| {
+                    source.name == input.name() && !source.monitor && !source.processed
+                })
+            })
         })
     }
     pub(super) fn microphone_restart_needed(&self) -> bool {
@@ -12,25 +17,25 @@ impl App {
                 || (!self.microphone_selection.is_empty()
                     && self.microphone_selection != self.editor.snapshot.voice.input))
     }
-    fn seed_microphone_selection(&mut self, sources: &[crate::audio::AudioSource]) {
+    pub(super) fn microphone_input(&self, device_id: &str) -> Option<CaptureChoice> {
         if !self.microphone_selection.is_empty() {
-            return;
+            return Some(self.microphone_selection.clone().into());
         }
-        if !self.editor.snapshot.voice.input.is_empty() {
-            self.microphone_selection = self.editor.snapshot.voice.input.clone();
-        } else {
-            self.microphone_selection = sources
-                .iter()
-                .find(|source| source.name.contains("PRO_X_2"))
-                .or(sources.first())
-                .map(|source| source.name.clone())
-                .unwrap_or_default();
+        let live = &self.editor.snapshot.voice.input;
+        if self.voice_running() && !live.is_empty() {
+            return Some(live.clone().into());
         }
+        let (source, serial) =
+            unique_device_source(&self.editor.snapshot.audio_sources, device_id)?;
+        Some(CaptureChoice::Device {
+            device_source: source.name.clone(),
+            serial,
+        })
     }
     pub(super) fn voice_controls(
         &mut self,
         ui: &mut egui::Ui,
-        device_id: &str,
+        device: &crate::devices::Device,
         profile_id: uuid::Uuid,
         config: &mut VoiceConfig,
         changed: &mut bool,
@@ -54,7 +59,7 @@ impl App {
                 .color(MUTED),
         );
         ui.add_space(10.);
-        self.microphone_transport(ui, device_id, profile_id, config, changed);
+        self.microphone_transport(ui, &device.id, profile_id, config, changed);
         let help = if self
             .editor
             .snapshot
@@ -78,8 +83,11 @@ impl App {
                     RichText::new("Turn on Processing above to use character voices.").color(MUTED),
                 );
             }
+            ui.add_space(12.);
+            self.receiver_microphone(ui, device);
             return;
         }
+        self.receiver_microphone(ui, device);
         let width = ui.available_width();
         let list = if width > 760. { 200. } else { 156. };
         ui.horizontal_top(|ui| {
@@ -104,6 +112,97 @@ impl App {
             });
         });
     }
+
+    pub(super) fn receiver_microphone(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+    ) {
+        use crate::headset_mic::Change;
+        if !crate::headset_mic::supported(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let connected = self.connected && !self.topology_pending;
+        let ready = connected && self.pending == 0;
+        let state = self
+            .headset_mic
+            .result(&device.id, epoch)
+            .filter(|_| connected)
+            .cloned();
+        let mut refresh = ready && state.is_none();
+        let mut change = None;
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(title("Receiver microphone", 14.));
+                refresh |= ui
+                    .add_enabled(ready, egui::Button::new("Refresh microphone levels"))
+                    .clicked();
+            });
+            match state {
+                Some(Ok(levels)) => {
+                    ui.add_enabled_ui(ready, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Input gain");
+                            let mut gain = self.headset_mic_gain.unwrap_or(levels.gain);
+                            if widgets::value_slider(ui, &mut gain, 0..=100, "%", false) {
+                                self.headset_mic_gain = Some(gain);
+                            }
+                            if ui
+                                .add_enabled(
+                                    gain != levels.gain,
+                                    egui::Button::new("Apply input gain"),
+                                )
+                                .clicked()
+                            {
+                                change = Some((levels, Change::Gain(gain)));
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(if levels.muted {
+                                "Input muted"
+                            } else {
+                                "Input on"
+                            });
+                            if ui
+                                .button(if levels.muted {
+                                    "Unmute input"
+                                } else {
+                                    "Mute input"
+                                })
+                                .clicked()
+                            {
+                                change = Some((levels, Change::Mute(!levels.muted)));
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new("Changes affect apps using this receiver.")
+                            .small()
+                            .color(MUTED),
+                    );
+                }
+                Some(Err(issue)) => {
+                    ui.colored_label(CAUTION, issue);
+                }
+                None => {
+                    ui.label("Waiting for receiver microphone levels…");
+                }
+            }
+        });
+        ui.add_space(12.);
+        if refresh || change.is_some() {
+            self.send(Request::HeadsetMic {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                change,
+            });
+        }
+    }
+
     fn microphone_transport(
         &mut self,
         ui: &mut egui::Ui,
@@ -120,7 +219,6 @@ impl App {
             .filter(|s| !s.monitor && !s.processed)
             .cloned()
             .collect::<Vec<_>>();
-        self.seed_microphone_selection(&sources);
         let status = self.editor.snapshot.voice.clone();
         let running = self.voice_running();
         card().show(ui, |ui| {
@@ -128,10 +226,23 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 let mut enabled = !config.bypass;
                 if widgets::toggle(ui, &mut enabled, "Processing").changed() { config.bypass = !enabled; *changed = true; }
-                let name = sources.iter().find(|s| s.name == self.microphone_selection).map(|s| s.description.as_str()).unwrap_or(if self.microphone_selection.is_empty() { "No microphone available" } else { "Selected input unavailable" });
+                let selected = self.microphone_input(device_id);
+                let name = match &selected {
+                    Some(input) => sources.iter().find(|s| s.name == input.name())
+                        .map_or("Selected input unavailable", |s| s.description.as_str()),
+                    None if sources.is_empty() => "No microphone available",
+                    None => "Choose a microphone input",
+                };
                 egui::ComboBox::from_id_salt("microphone_input").width(208.).selected_text(name).show_ui(ui, |ui| {
                     ui.set_max_width(320.);
-                    for source in &sources { ui.selectable_value(&mut self.microphone_selection, source.name.clone(), &source.description); }
+                    if ui.selectable_label(self.microphone_selection.is_empty(), "Automatic input").clicked() {
+                        self.microphone_selection.clear();
+                    }
+                    for source in &sources {
+                        if ui.selectable_label(self.microphone_selection == source.name, &source.description).clicked() {
+                            self.microphone_selection = source.name.clone();
+                        }
+                    }
                 });
                 if running { widgets::meter(ui,status.peak); }
                 let phase = if status.phase.is_empty() { "Stopped" } else { &status.phase };
@@ -139,8 +250,10 @@ impl App {
                 let saved = self.editor.snapshot.profiles.iter().any(|p| p.id == profile_id && p.devices.contains_key(device_id));
                 let can_start = !running && !self.mic_start_pending && !self.editor.dirty && !*changed && self.pending == 0 && saved && self.microphone_input_available();
                 let start = if can_start { widgets::primary("Start microphone") } else { egui::Button::new("Start microphone") };
-                if ui.add_enabled(can_start, start).on_hover_text("Captures the selected input and creates Logilux Microphone. Save changes first.").clicked() {
-                    self.send(Request::StartMicrophone { source: self.microphone_selection.clone(), profile_id, device_id: device_id.into() });
+                if ui.add_enabled(can_start, start).on_hover_text("Captures the selected input and creates Logilux Microphone. Save changes first.").clicked()
+                    && let Some(source) = self.microphone_input(device_id)
+                {
+                    self.send(Request::StartMicrophone { source, profile_id, device_id: device_id.into() });
                 }
                 if ui.add_enabled(running || self.mic_start_pending || status.error.is_some(), egui::Button::new("Stop")).clicked() { self.stop_voice(); }
             });

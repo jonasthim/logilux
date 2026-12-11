@@ -294,6 +294,7 @@ fn run_worker<M: DeviceMonitor>(
                 Request::ProbeDevice { .. }
                     | Request::FirmwareVersions { .. }
                     | Request::OnboardProfiles { .. }
+                    | Request::HeadsetMic { .. }
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
                     | Request::SetCameraControl(_)
@@ -302,7 +303,14 @@ fn run_worker<M: DeviceMonitor>(
         );
         let mutation = matches!(
             &pending,
-            Some(Request::SetCameraControl(_) | Request::ApplyDevice { .. })
+            Some(
+                Request::SetCameraControl(_)
+                    | Request::ApplyDevice { .. }
+                    | Request::HeadsetMic {
+                        change: Some(_),
+                        ..
+                    }
+            )
         );
         let queued_change = mutation && {
             let drained = hotplug.drain();
@@ -520,19 +528,41 @@ mod tests {
         assert!(calls.iter().all(|r| matches!(r, Request::Snapshot)));
     }
     #[test]
-    fn queued_hotplug_prevents_camera_mutation_from_being_forwarded() {
+    fn queued_hotplug_prevents_device_mutations_from_being_forwarded() {
+        for operation in [
+            Request::SetCameraControl(crate::camera::control_helper::ControlCommand {
+                connection: "fixture-connection-1".into(),
+                device_id: "fixture".into(),
+                intent: uuid::Uuid::new_v4(),
+                id: 123,
+                value: 30,
+                expected_current: 10,
+            }),
+            headset_mic_request(Some(crate::headset_mic::Change::Gain(100))),
+        ] {
+            queued_device_mutation_is_fenced(operation);
+        }
+    }
+
+    fn headset_mic_request(change: Option<crate::headset_mic::Change>) -> Request {
+        Request::HeadsetMic {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            change: change.map(|change| {
+                let observed = serde_json::from_value(serde_json::json!({
+                    "connection": [1, 2, 3], "raw_gain": 37, "gain": 50, "muted": false
+                }))
+                .unwrap();
+                (observed, change)
+            }),
+        }
+    }
+
+    fn queued_device_mutation_is_fenced(operation: Request) {
         let (tx, rx, wake) = request_channel().unwrap();
         let (monitor, trigger) = UnixDatagram::pair().unwrap();
         monitor.set_nonblocking(true).unwrap();
         let (out, events) = mpsc::channel();
-        let operation = Request::SetCameraControl(crate::camera::control_helper::ControlCommand {
-            connection: "fixture-connection-1".into(),
-            device_id: "fixture".into(),
-            intent: uuid::Uuid::new_v4(),
-            id: 123,
-            value: 30,
-            expected_current: 10,
-        });
         tx.send(operation).unwrap();
         trigger.send(&[1]).unwrap();
         let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -545,7 +575,7 @@ mod tests {
                 out,
                 Duration::from_secs(60),
                 move |request| {
-                    if matches!(request, Request::SetCameraControl(_)) {
+                    if !matches!(request, Request::Snapshot) {
                         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
                     Ok(Response::Snapshot(Box::default()))
@@ -580,6 +610,7 @@ mod tests {
                 device_id: "fixture".into(),
                 connection_epoch: 1,
             },
+            headset_mic_request(None),
         ] {
             blocked_device_operation_is_fenced(request);
         }
@@ -596,6 +627,13 @@ mod tests {
                 expected_current: 10,
             },
         ));
+    }
+
+    #[test]
+    fn hotplug_during_headset_mic_adjustment_invalidates_before_its_reply() {
+        blocked_device_operation_is_fenced(headset_mic_request(Some(
+            crate::headset_mic::Change::Mute(true),
+        )));
     }
     fn blocked_device_operation_is_fenced(operation: Request) {
         let (tx, rx, wake) = request_channel().unwrap();
@@ -617,6 +655,7 @@ mod tests {
                         Request::ProbeDevice { .. }
                             | Request::FirmwareVersions { .. }
                             | Request::OnboardProfiles { .. }
+                            | Request::HeadsetMic { .. }
                             | Request::SetCameraControl(_)
                     ) {
                         entered_tx.send(()).unwrap();

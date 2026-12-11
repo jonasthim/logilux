@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +108,11 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    HeadsetMic {
+        device_id: String,
+        connection_epoch: u64,
+        change: Option<(crate::headset_mic::State, crate::headset_mic::Change)>,
+    },
     AutomaticReadDevice {
         device_id: String,
         connection_epoch: u64,
@@ -133,12 +138,12 @@ pub enum Request {
     },
     CancelMacro,
     StartMicrophone {
-        source: String,
+        source: crate::audio::CaptureChoice,
         profile_id: Uuid,
         device_id: String,
     },
     RestartMicrophone {
-        source: String,
+        source: crate::audio::CaptureChoice,
         profile_id: Uuid,
         device_id: String,
     },
@@ -181,6 +186,8 @@ pub struct ServiceInfo {
     /// Published IPC<=11 services could not own a live camera-control operation.
     #[serde(default)]
     pub camera_control_active: bool,
+    #[serde(default)]
+    pub headset_mic_active: bool,
 }
 impl ServiceInfo {
     pub fn idle(&self) -> bool {
@@ -189,6 +196,7 @@ impl ServiceInfo {
             && !self.playback_active
             && !self.preview_active
             && !self.camera_control_active
+            && !self.headset_mic_active
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -213,6 +221,10 @@ pub enum Response {
     OnboardProfiles {
         device_id: String,
         backup: crate::devices::onboard::Backup,
+    },
+    HeadsetMic {
+        device_id: String,
+        state: crate::headset_mic::State,
     },
     CameraControls {
         device_id: String,

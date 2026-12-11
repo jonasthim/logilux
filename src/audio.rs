@@ -1,5 +1,59 @@
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CaptureAssociation {
+    pub device_id: String,
+    pub serial: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CaptureChoice {
+    Named(String),
+    Device { device_source: String, serial: u64 },
+}
+
+impl CaptureChoice {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Named(source)
+            | Self::Device {
+                device_source: source,
+                ..
+            } => source,
+        }
+    }
+
+    pub(crate) fn verify(
+        &self,
+        sysfs: &std::path::Path,
+        device_id: &str,
+        rows: &[Value],
+    ) -> Result<()> {
+        match self {
+            Self::Named(_) => Ok(()),
+            Self::Device {
+                device_source,
+                serial,
+            } => verify_device_source(sysfs, device_id, device_source, *serial, rows),
+        }
+    }
+}
+
+impl From<String> for CaptureChoice {
+    fn from(source: String) -> Self {
+        Self::Named(source)
+    }
+}
+
+impl From<&str> for CaptureChoice {
+    fn from(source: &str) -> Self {
+        Self::Named(source.into())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AudioSource {
     pub name: String,
@@ -7,15 +61,18 @@ pub struct AudioSource {
     pub monitor: bool,
     pub processed: bool,
     pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub association: Option<CaptureAssociation>,
 }
 pub(crate) fn is_processed_source(name: &str) -> bool {
     name.starts_with("logilux_microphone_") || name.starts_with("ghub_linux_microphone_")
 }
 pub fn parse_sources(json: &[u8]) -> Result<Vec<AudioSource>> {
-    let data: serde_json::Value = serde_json::from_slice(json)?;
-    let rows = data
-        .as_array()
-        .ok_or_else(|| Error::Protocol("Audio source inventory is not an array".into()))?;
+    let rows: Vec<Value> = serde_json::from_slice(json)?;
+    parse_source_rows(&rows)
+}
+
+fn parse_source_rows(rows: &[Value]) -> Result<Vec<AudioSource>> {
     rows.iter()
         .map(|row| {
             let name = row
@@ -49,12 +106,80 @@ pub fn parse_sources(json: &[u8]) -> Result<Vec<AudioSource>> {
                 monitor,
                 processed,
                 target,
+                association: None,
             })
         })
         .collect()
 }
 pub fn sources() -> Result<Vec<AudioSource>> {
     parse_sources(&pactl(&["--format=json", "list", "sources"])?)
+}
+
+pub(crate) fn sources_for_devices(
+    sysfs: &std::path::Path,
+    devices: &[crate::devices::Device],
+    connections: &crate::devices::Connections,
+) -> Result<Vec<AudioSource>> {
+    let rows: Vec<Value> = serde_json::from_slice(&pactl(&["--format=json", "list", "sources"])?)?;
+    associate_capture_sources(&rows, sysfs, devices, connections)
+}
+
+fn associate_capture_sources(
+    rows: &[Value],
+    sysfs: &std::path::Path,
+    devices: &[crate::devices::Device],
+    connections: &crate::devices::Connections,
+) -> Result<Vec<AudioSource>> {
+    let mut sources = parse_source_rows(rows)?;
+    for (row, source) in rows.iter().zip(&mut sources) {
+        if source.monitor
+            || source.processed
+            || row["properties"]["node.name"].as_str() != Some(source.name.as_str())
+            || crate::audio_layout::ChannelLayout::from_inventory(row).is_err()
+        {
+            continue;
+        }
+        if let Some(serial) = crate::playback::links::number(&row["properties"]["object.serial"])
+            .filter(|serial| *serial != 0)
+            && let Some(device_id) =
+                crate::audio_device::source_owner(sysfs, devices, connections, row)
+        {
+            source.association = Some(CaptureAssociation { device_id, serial });
+        }
+    }
+    Ok(sources)
+}
+
+pub(crate) fn unique_device_source<'a>(
+    sources: &'a [AudioSource],
+    device_id: &str,
+) -> Option<(&'a AudioSource, u64)> {
+    let mut matches = sources.iter().filter_map(|source| {
+        let association = source.association.as_ref()?;
+        (!source.monitor && !source.processed && association.device_id == device_id)
+            .then_some((source, association.serial))
+    });
+    let candidate = matches.next()?;
+    matches.next().is_none().then_some(candidate)
+}
+
+fn verify_device_source(
+    sysfs: &std::path::Path,
+    device_id: &str,
+    source_name: &str,
+    serial: u64,
+    rows: &[Value],
+) -> Result<()> {
+    let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+    let sources = associate_capture_sources(rows, sysfs, &devices, &connections)?;
+    if !unique_device_source(&sources, device_id)
+        .is_some_and(|(source, current)| source.name == source_name && current == serial)
+    {
+        return Err(Error::Unavailable(
+            "The headset microphone connection changed. Review the input and try again.".into(),
+        ));
+    }
+    Ok(())
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AudioSink {
@@ -215,4 +340,141 @@ pub(crate) fn pactl(args: &[&str]) -> Result<Vec<u8>> {
         )));
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod capture_association_tests {
+    use super::*;
+    use serde_json::json;
+    use std::{fs, os::unix::fs::symlink, path::Path};
+
+    fn receiver(root: &Path, port: &str, card: u32) -> crate::devices::Device {
+        let interface = root.join("devices/usb-test").join(port).join("interface");
+        let hid = interface.join("hid");
+        fs::create_dir_all(&hid).unwrap();
+        let usb = interface.parent().unwrap();
+        fs::write(usb.join("idVendor"), "046d\n").unwrap();
+        fs::write(usb.join("idProduct"), "0af7\n").unwrap();
+        fs::write(
+            hid.join("uevent"),
+            "HID_ID=0003:0000046D:00000AF7\nHID_UNIQ=duplicate\n",
+        )
+        .unwrap();
+        let raw_node = format!("hidraw{card}");
+        let raw_class = root.join("class/hidraw").join(&raw_node);
+        let card_class = root.join("class/sound").join(format!("card{card}"));
+        fs::create_dir_all(&raw_class).unwrap();
+        fs::create_dir_all(&card_class).unwrap();
+        symlink(hid, raw_class.join("device")).unwrap();
+        symlink(interface, card_class.join("device")).unwrap();
+        crate::devices::discover(root)
+            .into_iter()
+            .find(|device| {
+                device
+                    .hid_path
+                    .as_ref()
+                    .is_some_and(|path| path.ends_with(&raw_node))
+            })
+            .unwrap()
+    }
+
+    fn alsa_source(name: &str, serial: u64, card: u32) -> Value {
+        json!({
+            "name": name, "channel_map": "aux0",
+            "properties": {
+                "node.name": name, "media.class": "Audio/Source", "object.serial": serial,
+                "device.api": "alsa", "device.bus": "usb", "api.alsa.pcm.card": card,
+            },
+        })
+    }
+
+    #[test]
+    fn capture_association_uses_the_usb_receiver_instead_of_names_or_list_order() {
+        let root = tempfile::tempdir().unwrap();
+        let wanted = receiver(root.path(), "1-1", 0);
+        let other = receiver(root.path(), "1-2", 1);
+        let (devices, connections) = crate::devices::discover_with_connections(root.path());
+        let rows = [
+            alsa_source("PRO_X_2_other", 51, 1),
+            alsa_source("anonymous", 52, 0),
+        ];
+        let sources =
+            associate_capture_sources(&rows, root.path(), &devices, &connections).unwrap();
+        let (source, serial) = unique_device_source(&sources, &wanted.id).unwrap();
+        assert_eq!((&*source.name, serial), ("anonymous", 52));
+        assert_eq!(
+            unique_device_source(&sources, &other.id).unwrap().0.name,
+            "PRO_X_2_other"
+        );
+        verify_device_source(root.path(), &wanted.id, "anonymous", 52, &rows).unwrap();
+        assert!(verify_device_source(root.path(), &wanted.id, "PRO_X_2_other", 51, &rows).is_err());
+    }
+
+    #[test]
+    fn ambiguous_and_replaced_inputs_fail_start_verification() {
+        let root = tempfile::tempdir().unwrap();
+        let wanted = receiver(root.path(), "1-1", 0);
+        let original = alsa_source("microphone", 33, 0);
+        verify_device_source(
+            root.path(),
+            &wanted.id,
+            "microphone",
+            33,
+            std::slice::from_ref(&original),
+        )
+        .unwrap();
+        for rows in [
+            vec![alsa_source("microphone", 34, 0)],
+            vec![original.clone(), alsa_source("alternate", 34, 0)],
+            vec![],
+        ] {
+            assert!(
+                verify_device_source(root.path(), &wanted.id, "microphone", 33, &rows).is_err()
+            );
+        }
+        let card = root.path().join("class/sound/card0/device");
+        fs::remove_file(card).unwrap();
+        assert!(
+            verify_device_source(root.path(), &wanted.id, "microphone", 33, &[original]).is_err()
+        );
+    }
+
+    #[test]
+    fn manual_only_capture_is_excluded_from_the_automatic_choice() {
+        let root = tempfile::tempdir().unwrap();
+        let device = receiver(root.path(), "1-1", 0);
+        for (field, invalid) in [
+            ("/monitor_of_sink", json!(1)),
+            ("/properties/node.name", json!("other-node")),
+            ("/properties/node.virtual", json!(true)),
+            ("/properties/alsa.card", json!(1)),
+            ("/properties/object.serial", json!(0)),
+            ("/properties/media.class", json!("Audio/Sink")),
+            ("/channel_map", json!("front-right,front-left")),
+        ] {
+            let mut row = alsa_source("microphone", 52, 0);
+            let (path, key) = field.rsplit_once('/').unwrap();
+            let target = if path.is_empty() {
+                &mut row
+            } else {
+                row.pointer_mut(path).unwrap()
+            };
+            target[key] = invalid;
+            assert!(
+                verify_device_source(root.path(), &device.id, "microphone", 52, &[row]).is_err(),
+                "{field}"
+            );
+        }
+        let export = alsa_source("logilux_microphone_fixture", 52, 0);
+        assert!(
+            verify_device_source(
+                root.path(),
+                &device.id,
+                "logilux_microphone_fixture",
+                52,
+                &[export]
+            )
+            .is_err()
+        );
+    }
 }

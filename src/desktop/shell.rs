@@ -47,6 +47,8 @@ impl App {
             readings: Default::default(),
             firmware: Default::default(),
             onboard: Default::default(),
+            headset_mic: Default::default(),
+            headset_mic_gain: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),
@@ -102,25 +104,20 @@ impl App {
         let Some(device_id) = self.editor.selected_device.clone() else {
             return;
         };
-        if !profile.devices.contains_key(&device_id)
-            || !self
-                .editor
-                .snapshot
-                .audio_sources
-                .iter()
-                .any(|s| s.name == self.microphone_selection && !s.monitor && !s.processed)
-        {
+        if !profile.devices.contains_key(&device_id) || !self.microphone_input_available() {
             self.notice = Some((
                 "Choose an available raw microphone input before restarting.".into(),
                 true,
             ));
             return;
         }
-        self.send(Request::RestartMicrophone {
-            source: self.microphone_selection.clone(),
-            profile_id: profile.id,
-            device_id,
-        });
+        if let Some(source) = self.microphone_input(&device_id) {
+            self.send(Request::RestartMicrophone {
+                source,
+                profile_id: profile.id,
+                device_id,
+            });
+        }
     }
     pub(super) fn current_device(&self) -> Option<crate::devices::Device> {
         self.editor.selected_device.as_ref().and_then(|id| {
@@ -992,6 +989,7 @@ mod tests {
                 monitor: false,
                 processed: false,
                 target: "node".into(),
+                association: None,
             });
         app.microphone_selection = "synthetic".into();
         app.editor.snapshot.voice.phase = "Processing".into();
@@ -1344,7 +1342,7 @@ mod tests {
         assert!(a.device_dock_visible(), "input-only change hides Restart");
         a.restart_voice();
         assert!(
-            matches!(requests.recv().unwrap(),Request::RestartMicrophone {source,..} if source=="second")
+            matches!(requests.recv().unwrap(),Request::RestartMicrophone {source,..} if source.name()=="second")
         );
         assert!(requests.try_recv().is_err());
     }
@@ -1366,11 +1364,24 @@ mod tests {
             let id = a.editor.draft.as_ref().unwrap().id;
             let mut config = crate::dsp::VoiceConfig::default();
             let mut changed = false;
+            let device = crate::devices::Device {
+                id: "headset".into(),
+                model_id: "fixture".into(),
+                name: "Synthetic headset".into(),
+                kind: "HEADSET".into(),
+                usb_id: "046d:0af7".into(),
+                hid_path: None,
+                capabilities: vec![],
+                status: "Synthetic".into(),
+                battery: None,
+                hidpp: None,
+            };
             let mut output = ctx.run_ui(Default::default(), |ui| {
-                a.voice_controls(ui, "headset", id, &mut config, &mut changed)
+                a.voice_controls(ui, &device, id, &mut config, &mut changed)
             });
             output.textures_delta.clear();
-            assert_eq!(a.microphone_selection, expected);
+            assert_eq!(a.microphone_selection, selected);
+            assert_eq!(a.microphone_input("headset").unwrap().name(), expected);
             assert!(requests.try_recv().is_err());
             if expected != "synthetic" {
                 a.restart_voice();
@@ -1413,7 +1424,7 @@ mod tests {
         assert!(
             matches!(requests.recv().unwrap(),Request::RestartMicrophone{
             source,profile_id,device_id}
-            if source=="synthetic"&&profile_id==id&&device_id=="headset")
+            if source.name()=="synthetic"&&profile_id==id&&device_id=="headset")
         );
         assert!(requests.try_recv().is_err());
         assert!(a.mic_start_pending && a.voice_saved_while_live);

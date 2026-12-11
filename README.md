@@ -17,6 +17,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off.
 - Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
+- PRO X 2 receiver microphone gain and capture mute from the Linux USB mixer, with explicit controls on the Microphone page.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
@@ -240,7 +241,21 @@ If a receiver refuses a request, Logilux checks whether the headset is
 connected. A confirmed disconnect shows a power or connection message.
 When the connection state is unclear, the report includes the receiver error.
 
+On the PRO X 2 **Microphone** page, **Receiver microphone** shows the USB
+receiver's input gain and mute status. Set **Input gain** and choose
+**Apply input gain**, or use **Mute input** and **Unmute input**. These changes
+take effect across apps using that receiver and work without a profile.
+If another app changes the level or the receiver reconnects, use
+**Refresh microphone levels** before applying a change.
+[Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
+
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
+
+**Automatic input** selects a single compatible PipeWire input associated with
+the current USB headset or microphone. When none or several match, choose an
+input in the list. You can choose a different microphone explicitly, and
+return to **Automatic input** at any time. While processing runs, automatic
+selection keeps the active input. [Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
 
 If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
 of the desktop session and sign back in. Logilux can then clear the stale FIFO.
@@ -396,8 +411,8 @@ Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
 ## Profiles, upgrades and diagnostics
 
 When opening an upgraded app, Logilux replaces a proven older **idle** background
-service automatically. A reserved microphone, playback EQ, macro, camera
-preview or camera adjustment can hold an upgrade. Unknown legacy activity also
+service automatically. Reserved microphone, playback, macro, camera and
+receiver mixer operations can hold an upgrade. Unknown legacy activity also
 shows **Restart service · stops active work**. The notice identifies the
 older version and lists the specific work it still holds. Restart when you
 are ready to end those sessions. Gear shows any required device access setup
@@ -414,7 +429,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Current builds use database and profile schema 7 and IPC 15. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–6. Earlier builds reject schema 7, which protects the automatic device settings preference and saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Current builds use database and profile schema 7 and IPC 16. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–6. Earlier builds reject schema 7, which protects the automatic device settings preference and saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

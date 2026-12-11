@@ -45,6 +45,7 @@ pub struct Service {
     profile_devices: profile_device_settings::Controller,
     profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
+    headset_mic: crate::headset_mic::Worker,
     device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
@@ -198,6 +199,7 @@ impl Service {
             observe_native_cameras: true,
             profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
+            headset_mic: Default::default(),
             device_registry: Default::default(),
             macro_job: None,
             macro_id: None,
@@ -729,13 +731,14 @@ impl Service {
                 vec![]
             }
         };
-        let audio_sources = match crate::audio::sources() {
-            Ok(sources) => sources,
-            Err(error) => {
-                diagnostics.push(error.to_string());
-                vec![]
-            }
-        };
+        let audio_sources =
+            match crate::audio::sources_for_devices(&self.sysfs, &devices, &connections) {
+                Ok(sources) => sources,
+                Err(error) => {
+                    diagnostics.push(error.to_string());
+                    vec![]
+                }
+            };
         if let Some(error) = &voice.error {
             diagnostics.push(format!("Microphone processing: {error}"));
         }
@@ -816,6 +819,7 @@ impl Service {
             protocol_version: VERSION,
             preview_active: self.previews.active_count() != 0,
             camera_control_active: self.camera_controls.active_count() != 0,
+            headset_mic_active: self.headset_mic.active(),
             voice_active: self
                 .voice_job
                 .as_ref()
@@ -861,7 +865,7 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, camera preview or camera adjustment reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, camera work or a headset microphone adjustment reserved. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
@@ -1131,6 +1135,14 @@ impl Service {
                 let backup = crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
                 return Ok(Response::OnboardProfiles { device_id, backup });
             }
+            Request::HeadsetMic {
+                device_id, change, ..
+            } => {
+                let state =
+                    self.headset_mic
+                        .request(self.sysfs.clone(), device_id.clone(), change)?;
+                return Ok(Response::HeadsetMic { device_id, state });
+            }
             Request::SetHostControl { device_id, enabled } => {
                 let physical = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
@@ -1233,11 +1245,12 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                let job = crate::voice::VoiceJob::start_with_helper(
+                let job = crate::voice::VoiceJob::start_verified(
                     &self.state_dir,
-                    &source,
+                    source.name(),
                     config,
                     &self.audio_helper,
+                    |rows| source.verify(&self.sysfs, &device_id, rows),
                 )?;
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
@@ -1268,7 +1281,9 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                job.restart(&source, config)?;
+                job.restart_verified(source.name(), config, |rows| {
+                    source.verify(&self.sysfs, &device_id, rows)
+                })?;
                 self.last_voice_status = job.status();
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
@@ -1794,7 +1809,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let module = std::str::from_utf8(&module).unwrap().trim();
         service
             .dispatch(Request::StartMicrophone {
-                source: source.clone(),
+                source: source.clone().into(),
                 profile_id: baseline.id,
                 device_id: device.into(),
             })

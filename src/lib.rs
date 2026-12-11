@@ -13,6 +13,7 @@ pub mod device_access;
 pub mod devices;
 pub mod dsp;
 pub mod error;
+pub mod headset_mic;
 pub mod input;
 pub mod macros;
 pub mod model;

@@ -299,6 +299,24 @@ QA_MODE=onboard_profiles python3 tests/native_ui.py < tests/onboard_profiles_ui.
 QA_MODE=onboard_profiles LOGILUX_UI_BACKEND=wayland python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
 ```
 
+Run the receiver microphone controls against the scripted ALSA interface and
+private desktop fixtures. The ABI test uses the installed Linux C headers.
+
+```bash
+cargo test --locked --lib headset_mic
+LOGILUX_UI_OUT="$PWD/target/headset-mic-x11" python3 tests/native_ui.py < tests/headset_mic_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/headset-mic-wayland" python3 tests/native_ui.py < tests/headset_mic_ui.jsonl
+```
+
+Run the automatic microphone selection tests against fake USB and source
+metadata and the two private desktop fixtures.
+
+```bash
+cargo test --locked --lib capture_association_tests
+LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
+```
+
 Run the foreground selection integration check with Xvfb, Openbox and
 `python3-xlib` installed. It starts an isolated X11 window manager and a
 private Logilux daemon using the built app and its adjacent audio helper.

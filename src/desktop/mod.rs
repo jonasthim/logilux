@@ -108,6 +108,8 @@ struct App {
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
+    headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
+    headset_mic_gain: Option<u8>,
     topology_pending: bool,
     device_access: device_access::Setup,
     preferences: presentation::Preferences,
@@ -334,6 +336,33 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::HeadsetMic {
+                device_id,
+                connection_epoch,
+                change,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let state = match &result {
+                        Ok(Response::HeadsetMic {
+                            device_id: returned,
+                            state,
+                        }) if returned == device_id => Ok(*state),
+                        Ok(_) => Err("The microphone response did not match this receiver".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    if state.is_err()
+                        || !matches!(change, Some((_, crate::headset_mic::Change::Mute(_))))
+                    {
+                        self.headset_mic_gain = None;
+                    }
+                    self.headset_mic
+                        .complete(device_id, *connection_epoch, state);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             match result {
                 Err(error) => {
                     self.camera_request_failed(request.as_ref(), &error.message);
@@ -471,6 +500,7 @@ impl App {
                     match response {
                         Response::ServiceInfo(_)
                         | Response::FirmwareVersions { .. }
+                        | Response::HeadsetMic { .. }
                         | Response::OnboardProfiles { .. } => {}
                         Response::Playback(_) => {
                             self.notice = Some((

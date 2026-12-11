@@ -16,7 +16,7 @@ fn card_number(value: &Value) -> Option<u32> {
     })?;
     (number < 4096).then_some(number as u32)
 }
-fn usb_parent(root: &Path, path: &Path) -> Option<PathBuf> {
+pub(crate) fn usb_parent(root: &Path, path: &Path) -> Option<PathBuf> {
     let path = fs::canonicalize(path).ok()?;
     if !path.starts_with(root.join("devices")) {
         return None;
@@ -55,12 +55,49 @@ pub fn sink_owner(
     connections: &crate::devices::Connections,
     sink: &Value,
 ) -> Option<String> {
-    let properties = sink.get("properties")?.as_object()?;
-    if properties.get("media.class")?.as_str() != Some("Audio/Sink")
+    if sink["name"]
+        .as_str()
+        .is_some_and(|name| name.starts_with("logilux_headphones_"))
+    {
+        return None;
+    }
+    usb_audio_owner(
+        sysfs,
+        devices,
+        connections,
+        sink,
+        "Audio/Sink",
+        &["HEADSET", "SPEAKER"],
+    )
+}
+
+pub(crate) fn source_owner(
+    sysfs: &Path,
+    devices: &[Device],
+    connections: &crate::devices::Connections,
+    source: &Value,
+) -> Option<String> {
+    usb_audio_owner(
+        sysfs,
+        devices,
+        connections,
+        source,
+        "Audio/Source",
+        &["HEADSET", "MICROPHONE"],
+    )
+}
+
+fn usb_audio_owner(
+    sysfs: &Path,
+    devices: &[Device],
+    connections: &crate::devices::Connections,
+    row: &Value,
+    media_class: &str,
+    kinds: &[&str],
+) -> Option<String> {
+    let properties = row.get("properties")?.as_object()?;
+    if properties.get("media.class")?.as_str() != Some(media_class)
         || properties.get("device.api")?.as_str() != Some("alsa")
-        || sink["name"]
-            .as_str()
-            .is_some_and(|name| name.starts_with("logilux_headphones_"))
     {
         return None;
     }
@@ -98,7 +135,7 @@ pub fn sink_owner(
     );
     let mut owner = None;
     for device in devices {
-        if !matches!(device.kind.as_str(), "HEADSET" | "SPEAKER") || device.usb_id != usb_id {
+        if !kinds.contains(&device.kind.as_str()) || device.usb_id != usb_id {
             continue;
         }
         if !connections.owns_usb(&root, device, &usb) {
