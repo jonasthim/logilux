@@ -371,15 +371,18 @@ impl App {
                 device_id,
                 connection_epoch,
                 control_id,
+                ..
             }) = &request
             {
                 if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
                     let reporting = match &result {
                         Ok(Response::AssignmentReporting {
                             device_id: returned,
-                            reporting,
-                        }) if returned == device_id && reporting.control_id == *control_id => {
-                            Ok(reporting.clone())
+                            mapping,
+                        }) if returned == device_id
+                            && mapping.reporting.control_id == *control_id =>
+                        {
+                            Ok(mapping.clone())
                         }
                         Ok(_) => Err("The mapping response did not match this button".into()),
                         Err(error) => Err(error.message.clone()),

@@ -116,6 +116,7 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
         control_id: u16,
+        change: Option<crate::devices::assignment_controls::Remap>,
     },
     HeadsetMic {
         device_id: String,
@@ -244,7 +245,7 @@ pub enum Response {
     },
     AssignmentReporting {
         device_id: String,
-        reporting: crate::devices::assignment_controls::Reporting,
+        mapping: crate::devices::assignment_controls::Mapping,
     },
     HeadsetMic {
         device_id: String,

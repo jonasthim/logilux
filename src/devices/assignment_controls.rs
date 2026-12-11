@@ -1,9 +1,9 @@
-//! Read the device's HID++ 0x1b04 control table without changing reporting.
+//! Read and change native button mappings through HID++ 0x1b04.
 use super::{
     Connections, Device,
-    hidpp::{Hidpp, malformed},
+    hidpp::{Feature, Hidpp, malformed},
     registry,
-    transport::Transport,
+    transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -12,11 +12,13 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+use uuid::Uuid;
 
 const REPROGRAMMABLE_CONTROLS: u16 = 0x1b04;
 const GET_COUNT: u8 = 0;
 const GET_CONTROL_INFO: u8 = 1;
 const GET_CONTROL_REPORTING: u8 = 2;
+const SET_CONTROL_REPORTING: u8 = 3;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Inventory {
@@ -54,6 +56,51 @@ impl Reporting {
     pub fn raw_movement_diverted(&self) -> bool {
         self.flags & 0x10 != 0
     }
+
+    pub fn is_diverted(&self) -> bool {
+        self.temporarily_diverted() || self.persistently_diverted() || self.raw_movement_diverted()
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Mapping {
+    pub observation: Uuid,
+    pub reporting: Reporting,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Remap {
+    pub observation: Uuid,
+    pub target_id: u16,
+}
+
+pub(crate) struct Observation {
+    device_id: String,
+    address: registry::HidppAddress,
+    interface: super::HidConnection,
+    mapping: Mapping,
+}
+
+impl Inventory {
+    pub fn targets(&self, source_id: u16) -> impl Iterator<Item = &Control> {
+        let source = self
+            .controls
+            .iter()
+            .find(|row| self.feature_version >= 1 && row.id == source_id && row.can_reprogram());
+        // Keep the two standard click buttons available for desktop input.
+        // An existing remap on either button can still be restored to default.
+        let mask = source
+            .filter(|_| !matches!(source_id, 0x50 | 0x51))
+            .and_then(|row| row.remap_group_mask)
+            .unwrap_or(0);
+        self.controls.iter().filter(move |target| {
+            source.is_some()
+                && (target.id == source_id
+                    || target.group.is_some_and(|group| {
+                        (1..=8).contains(&group) && mask & (1 << (group - 1)) != 0
+                    }))
+        })
+    }
 }
 
 impl Control {
@@ -78,6 +125,13 @@ pub fn supported_connection(device: &Device) -> bool {
             .is_some_and(|address| address.reports.long || address.reports.very_long)
 }
 
+pub fn known_endpoint(device: &Device) -> bool {
+    device
+        .hidpp
+        .as_ref()
+        .is_some_and(|address| address.parent_id.is_none() || address.identity.is_some())
+}
+
 pub(crate) fn read(
     sysfs: &Path,
     connections: &Connections,
@@ -86,22 +140,72 @@ pub(crate) fn read(
     read_current(sysfs, connections, device, Hidpp::assignment_controls)
 }
 
-pub(crate) fn read_reporting(
+pub(crate) fn mapping(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
     control_id: u16,
-) -> Result<Reporting> {
-    read_current(sysfs, connections, device, |client| {
-        client.assignment_reporting(control_id)
-    })
+    change: Option<Remap>,
+    observed: &mut Option<Observation>,
+) -> Result<Mapping> {
+    let interface = connections.observed_hid(device).ok_or_else(stale_mapping)?;
+    let address = device
+        .hidpp
+        .as_ref()
+        .filter(|_| supported_connection(device))
+        .ok_or_else(stale_mapping)?;
+    let reporting = if let Some(change) = change {
+        let baseline = observed
+            .as_ref()
+            .filter(|old| {
+                old.mapping.observation == change.observation
+                    && old.device_id == device.id
+                    && &old.interface == interface
+                    && &old.address == address
+                    && old.mapping.reporting.control_id == control_id
+                    && known_endpoint(device)
+            })
+            .ok_or_else(stale_mapping)?
+            .mapping
+            .reporting
+            .clone();
+        *observed = None;
+        read_current(sysfs, connections, device, |client| {
+            client.remap_control(&baseline, change.target_id, |client| {
+                registry::verify_identity(client, address)?;
+                connections
+                    .owns_hid(sysfs, device)
+                    .then_some(())
+                    .ok_or_else(stale_mapping)
+            })
+        })?
+    } else {
+        read_current(sysfs, connections, device, |client| {
+            client.assignment_reporting(control_id)
+        })?
+    };
+    let mapping = Mapping {
+        observation: Uuid::new_v4(),
+        reporting,
+    };
+    *observed = Some(Observation {
+        device_id: device.id.clone(),
+        interface: interface.clone(),
+        address: address.clone(),
+        mapping: mapping.clone(),
+    });
+    Ok(mapping)
+}
+
+fn stale_mapping() -> Error {
+    Error::Unavailable("The button or its connection changed. Read the mapping again.".into())
 }
 
 fn read_current<R>(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
-    read: impl FnOnce(&mut Hidpp<super::transport::Hidraw>) -> Result<R>,
+    read: impl FnOnce(&mut Hidpp<Hidraw>) -> Result<R>,
 ) -> Result<R> {
     let address = device
         .hidpp
@@ -125,6 +229,10 @@ impl<T: Transport> Hidpp<T> {
         let Some(feature) = self.feature(REPROGRAMMABLE_CONTROLS)? else {
             return Ok(None);
         };
+        self.button_inventory(feature).map(Some)
+    }
+
+    fn button_inventory(&mut self, feature: Feature) -> Result<Inventory> {
         let count = self.request(feature.index, GET_COUNT, &[])?[0];
         let mut controls = Vec::with_capacity(usize::from(count));
         let mut ids = BTreeSet::new();
@@ -143,10 +251,10 @@ impl<T: Transport> Hidpp<T> {
                 "The device's button table changed during the read. Try again.".into(),
             ));
         }
-        Ok(Some(Inventory {
+        Ok(Inventory {
             feature_version: feature.version,
             controls,
-        }))
+        })
     }
 
     pub fn assignment_reporting(&mut self, control_id: u16) -> Result<Reporting> {
@@ -158,12 +266,78 @@ impl<T: Transport> Hidpp<T> {
         let feature = self.feature(REPROGRAMMABLE_CONTROLS)?.ok_or_else(|| {
             Error::Unavailable("The device did not advertise a button table".into())
         })?;
+        self.button_reporting(feature, control_id)
+    }
+
+    fn button_reporting(&mut self, feature: Feature, control_id: u16) -> Result<Reporting> {
         let reply = self.request(
             feature.index,
             GET_CONTROL_REPORTING,
             &control_id.to_be_bytes(),
         )?;
         parse_reporting(feature.version, control_id, &reply)
+    }
+
+    fn remap_control(
+        &mut self,
+        expected: &Reporting,
+        target_id: u16,
+        verify_connection: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<Reporting> {
+        let feature = self
+            .feature(REPROGRAMMABLE_CONTROLS)?
+            .filter(|feature| feature.version >= 1)
+            .ok_or_else(|| {
+                Error::Unavailable("This device does not advertise native remapping".into())
+            })?;
+        let source_id = expected.control_id;
+        if !self
+            .button_inventory(feature)?
+            .targets(source_id)
+            .any(|row| row.id == target_id)
+        {
+            return Err(Error::Unavailable(
+                "The device does not permit this button mapping".into(),
+            ));
+        }
+        let baseline = self.button_reporting(feature, source_id)?;
+        if &baseline != expected {
+            return Err(stale_mapping());
+        }
+        if baseline.is_diverted() {
+            return Err(Error::Unavailable(
+                "The device is currently sending this button to software.".into(),
+            ));
+        }
+        verify_connection(self)?;
+        let mapped_to = (target_id != source_id).then_some(target_id);
+        if baseline.mapped_to == mapped_to {
+            return Ok(baseline);
+        }
+        let [source_hi, source_lo] = source_id.to_be_bytes();
+        let [target_hi, target_lo] = target_id.to_be_bytes();
+        // Zero in the flag byte leaves every diversion flag unchanged. A
+        // nonzero target changes only the native mapping.
+        let payload = [source_hi, source_lo, 0, target_hi, target_lo];
+        let uncertain = || {
+            Error::Unavailable(
+                "The device did not confirm the change. Read the mapping again before retrying."
+                    .into(),
+            )
+        };
+        let reply = self
+            .request(feature.index, SET_CONTROL_REPORTING, &payload)
+            .map_err(|_| uncertain())?;
+        if reply.get(..payload.len()) != Some(payload.as_slice()) {
+            return Err(uncertain());
+        }
+        let result = self
+            .button_reporting(feature, source_id)
+            .map_err(|_| uncertain())?;
+        if result.mapped_to != mapped_to || result.flags != baseline.flags {
+            return Err(uncertain());
+        }
+        Ok(result)
     }
 }
 
@@ -239,6 +413,156 @@ fn parse_row(version: u8, reply: &[u8]) -> Result<Control> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
+
+    type Step = (u8, u8, Vec<u8>, Vec<u8>);
+    struct Wire {
+        steps: VecDeque<Step>,
+        reply: Option<Vec<u8>>,
+    }
+
+    impl Transport for Wire {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            if data[2..4] == [0, 0x1c] {
+                self.reply = Some(vec![16, 255, 0, 0x1c, 2, 0, data[6]]);
+                return Ok(());
+            }
+            let (feature, function, request, response) =
+                self.steps.pop_front().expect("unexpected HID++ command");
+            let mut expected = vec![16, 255, feature, (function << 4) | 12];
+            expected.extend_from_slice(&request);
+            expected.resize(if request.len() > 3 { 20 } else { 7 }, 0);
+            if expected.len() == 20 {
+                expected[0] = 17;
+            }
+            assert_eq!(data, expected);
+            let mut reply = vec![17, 255, feature, expected[3]];
+            reply.extend_from_slice(&response);
+            reply.resize(20, 0);
+            self.reply = Some(reply);
+            Ok(())
+        }
+
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.reply.take().ok_or(Error::Timeout)
+        }
+    }
+
+    fn client(steps: Vec<Step>) -> Hidpp<Wire> {
+        Hidpp::connect(
+            Wire {
+                steps: steps.into(),
+                reply: None,
+            },
+            255,
+            crate::devices::hidpp::ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+        )
+        .unwrap()
+    }
+
+    fn buttons() -> Vec<Step> {
+        vec![
+            (0, 0, vec![0x1b, 4], vec![7, 0, 2]),
+            (7, 0, vec![], vec![3]),
+            (7, 1, vec![0], vec![0, 0x50, 0, 0x38, 0x11, 1, 1, 3, 0]),
+            (7, 1, vec![1], vec![0, 0xc3, 0, 0x48, 0x31, 0, 1, 1, 0]),
+            (7, 1, vec![2], vec![0, 0xc4, 0, 0x4a, 0x80, 0, 2, 0, 0]),
+            (7, 0, vec![], vec![3]),
+        ]
+    }
+
+    fn current(flags: u8, target: u8) -> Step {
+        (7, 2, vec![0, 0xc3], vec![0, 0xc3, flags, 0, target, 1])
+    }
+
+    fn report(flags: u16, mapped_to: Option<u16>) -> Reporting {
+        Reporting {
+            control_id: 0xc3,
+            flags: 0x100 | flags,
+            mapped_to,
+        }
+    }
+
+    #[test]
+    fn native_remap_and_default_restore_verify_the_current_target_and_flags() {
+        for (old, requested, after) in [(0, 0x50, 0x50), (0x50, 0xc3, 0)] {
+            let payload = vec![0, 0xc3, 0, 0, requested];
+            let mut steps = buttons();
+            steps.extend([
+                current(0, old),
+                (7, 3, payload.clone(), payload),
+                current(0, after),
+            ]);
+            let mut client = client(steps);
+            let before = report(0, (old != 0).then_some(u16::from(old)));
+            let actual = client
+                .remap_control(&before, u16::from(requested), |_| Ok(()))
+                .unwrap();
+            assert_eq!(actual, report(0, (after != 0).then_some(u16::from(after))));
+            assert!(client.transport.steps.is_empty());
+        }
+    }
+
+    #[test]
+    fn incompatible_group_primary_click_and_changed_connection_send_no_write() {
+        let mut outside_group = client(buttons());
+        assert!(
+            outside_group
+                .remap_control(&report(0, None), 0xc4, |_| Ok(()))
+                .is_err()
+        );
+        assert!(outside_group.transport.steps.is_empty());
+        let mut primary = client(buttons());
+        let expected = Reporting {
+            control_id: 0x50,
+            flags: 0,
+            mapped_to: None,
+        };
+        assert!(primary.remap_control(&expected, 0xc3, |_| Ok(())).is_err());
+        assert!(primary.transport.steps.is_empty());
+        let mut replaced = buttons();
+        replaced.push(current(0, 0));
+        let mut replaced = client(replaced);
+        assert!(
+            replaced
+                .remap_control(&report(0, None), 0x50, |_| Err(stale_mapping()))
+                .is_err()
+        );
+        assert!(replaced.transport.steps.is_empty());
+    }
+
+    #[test]
+    fn stale_or_diverted_button_is_left_alone_and_a_mismatch_is_uncertain() {
+        for (baseline, flags) in [(report(0, Some(0x50)), 0), (report(1, None), 1)] {
+            let mut steps = buttons();
+            steps.push(current(flags, 0));
+            let mut client = client(steps);
+            assert!(
+                client
+                    .remap_control(&baseline, 0x50, |_| panic!("unexpected write"))
+                    .is_err()
+            );
+            assert!(client.transport.steps.is_empty());
+        }
+        let mut steps = buttons();
+        let payload = vec![0, 0xc3, 0, 0, 0x50];
+        steps.extend([
+            current(0, 0),
+            (7, 3, payload.clone(), payload),
+            current(4, 0x50),
+        ]);
+        let mut client = client(steps);
+        let message = client
+            .remap_control(&report(0, None), 0x50, |_| Ok(()))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("did not confirm"));
+        assert!(client.transport.steps.is_empty());
+    }
 
     #[test]
     fn rejects_incomplete_and_invalid_control_metadata() {

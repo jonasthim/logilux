@@ -623,6 +623,7 @@ mod tests {
                 device_id: "fixture".into(),
                 connection_epoch: 1,
                 control_id: 0xc3,
+                change: None,
             },
             headset_mic_request(None),
         ] {

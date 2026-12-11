@@ -48,6 +48,7 @@ pub struct Service {
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
+    assignment_observation: Option<crate::devices::assignment_controls::Observation>,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
     macro_status: Option<String>,
@@ -203,6 +204,7 @@ impl Service {
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
+            assignment_observation: None,
             macro_job: None,
             macro_id: None,
             macro_status: None,
@@ -1223,21 +1225,21 @@ impl Service {
             Request::AssignmentReporting {
                 device_id,
                 control_id,
+                change,
                 ..
             } => {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let reporting = crate::devices::assignment_controls::read_reporting(
+                let mapping = crate::devices::assignment_controls::mapping(
                     &self.sysfs,
                     &connections,
                     &device,
                     control_id,
+                    change,
+                    &mut self.assignment_observation,
                 )?;
-                return Ok(Response::AssignmentReporting {
-                    device_id,
-                    reporting,
-                });
+                return Ok(Response::AssignmentReporting { device_id, mapping });
             }
             Request::HeadsetMic {
                 device_id, change, ..
@@ -1721,6 +1723,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 );
                 if current() == value
                     && service.camera_controls.active_count() == 0
+                    && !service.profile_cameras.operation_pending()
                     && service.profile_cameras.busy("fixture-camera") == busy
                 {
                     break;

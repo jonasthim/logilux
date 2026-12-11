@@ -154,6 +154,8 @@ jobs:
         run: |
           QA_MODE=assignment_controls LOGILUX_UI_OUT="$PWD/target/assignment-controls-x11" python3 tests/native_ui.py < tests/assignment_controls_ui.jsonl
           QA_MODE=assignment_controls LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/assignment-controls-wayland" python3 tests/native_ui.py < tests/assignment_controls_ui.jsonl
+          QA_MODE=assignment_remap LOGILUX_UI_OUT="$PWD/target/assignment-remap-x11" python3 tests/native_ui.py < tests/assignment_remap_ui.jsonl
+          QA_MODE=assignment_remap LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/assignment-remap-wayland" python3 tests/native_ui.py < tests/assignment_remap_ui.jsonl
       - name: Exercise receiver microphone gain and mute
         run: |
           LOGILUX_UI_OUT="$PWD/target/headset-mic-x11" python3 tests/native_ui.py < tests/headset_mic_ui.jsonl

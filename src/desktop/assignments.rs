@@ -1,5 +1,5 @@
 use super::*;
-use crate::devices::assignment_controls::Reporting;
+use crate::devices::assignment_controls::{Inventory, Mapping, Remap};
 
 #[derive(Debug, Eq, PartialEq)]
 pub(super) struct ReportingQuery {
@@ -11,19 +11,21 @@ pub(super) struct ReportingQuery {
 #[derive(Default)]
 pub(super) struct ReportingRead {
     query: Option<ReportingQuery>,
-    result: Option<std::result::Result<Reporting, String>>,
+    result: Option<std::result::Result<Mapping, String>>,
+    target: Option<u16>,
 }
 
 impl ReportingRead {
     fn start(&mut self, query: ReportingQuery) {
         self.query = Some(query);
         self.result = None;
+        self.target = None;
     }
 
     pub fn complete(
         &mut self,
         query: &ReportingQuery,
-        result: std::result::Result<Reporting, String>,
+        result: std::result::Result<Mapping, String>,
     ) {
         if self.query.as_ref() == Some(query) {
             self.result = Some(result);
@@ -129,6 +131,7 @@ impl App {
         let reading = self.assignment_inventory.result(&device.id, epoch);
         let mut refresh = false;
         let mut inspect = None;
+        let mut apply = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Device buttons", 14.));
             refresh = ui
@@ -176,8 +179,17 @@ impl App {
                             if self
                                 .assignment_reporting
                                 .shows(&device.id, epoch, control.id)
+                                && let Some(change) = show_reporting(
+                                    ui,
+                                    &mut self.assignment_reporting,
+                                    inventory,
+                                    ready
+                                        && crate::devices::assignment_controls::known_endpoint(
+                                            device,
+                                        ),
+                                )
                             {
-                                show_reporting(ui, self.assignment_reporting.result.as_ref());
+                                apply = Some((control.id, change));
                             }
                         }
                     });
@@ -198,7 +210,10 @@ impl App {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
             });
-        } else if let Some(control_id) = inspect {
+        } else if let Some((control_id, change)) = apply
+            .map(|(id, change)| (id, Some(change)))
+            .or_else(|| inspect.map(|id| (id, None)))
+        {
             self.assignment_reporting.start(ReportingQuery {
                 device_id: device.id.clone(),
                 epoch,
@@ -208,6 +223,7 @@ impl App {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
                 control_id,
+                change,
             });
         }
     }
@@ -220,15 +236,18 @@ impl App {
         changed: &mut bool,
     ) {
         ui.heading("Assignments");
-        widgets::badge(ui, presentation::Support::SavedOnly);
+        self.assignment_controls(ui, device);
+        ui.add_space(16.);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Saved bindings", 14.));
+            widgets::badge(ui, presentation::Support::SavedOnly);
+        });
         ui.label(
             RichText::new(
                 "Bindings use Linux key codes. Physical button triggers are not connected yet.",
             )
             .color(MUTED),
         );
-        self.assignment_controls(ui, device);
-        ui.add_space(16.);
         egui::Grid::new("binding_table")
             .num_columns(3)
             .spacing([20., 12.])
@@ -330,9 +349,15 @@ impl App {
     }
 }
 
-fn show_reporting(ui: &mut egui::Ui, result: Option<&std::result::Result<Reporting, String>>) {
-    match result {
-        Some(Ok(reporting)) => {
+fn show_reporting(
+    ui: &mut egui::Ui,
+    read: &mut ReportingRead,
+    inventory: &Inventory,
+    ready: bool,
+) -> Option<Remap> {
+    match &read.result {
+        Some(Ok(current)) => {
+            let reporting = &current.reporting;
             let mapping = reporting.mapped_to.map_or_else(
                 || "Default control".into(),
                 |target| format!("Mapped to control 0x{target:04X}"),
@@ -349,12 +374,54 @@ fn show_reporting(ui: &mut egui::Ui, result: Option<&std::result::Result<Reporti
                     ui.label("Raw movement diverted");
                 }
             });
+            let source = reporting.control_id;
+            let mut available = inventory.targets(source).peekable();
+            if reporting.is_diverted() || available.peek().is_none() {
+                return None;
+            }
+            let current_target = reporting.mapped_to.unwrap_or(source);
+            let target = read.target.get_or_insert(current_target);
+            let label = |id| {
+                if id == source {
+                    "Use default action".into()
+                } else {
+                    format!("Native action 0x{id:04X}")
+                }
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(ready, |ui| {
+                    egui::ComboBox::from_id_salt(("native_mapping", source))
+                        .selected_text(label(*target))
+                        .show_ui(ui, |ui| {
+                            for control in available {
+                                ui.selectable_value(target, control.id, label(control.id));
+                            }
+                        });
+                });
+                if ui
+                    .add_enabled(
+                        ready && *target != current_target,
+                        egui::Button::new("Apply button mapping"),
+                    )
+                    .clicked()
+                {
+                    Some(Remap {
+                        observation: current.observation,
+                        target_id: *target,
+                    })
+                } else {
+                    None
+                }
+            })
+            .inner
         }
         Some(Err(message)) => {
             ui.colored_label(CAUTION, message);
+            None
         }
         None => {
             ui.label("Reading mapping…");
+            None
         }
     }
 }

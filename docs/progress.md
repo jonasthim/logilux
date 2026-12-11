@@ -1,13 +1,18 @@
-## Read-only device buttons in Assignments
+## Native device button mappings in Assignments
 
 The Assignments page reads the selected HID++ mouse or keyboard's button
 table. Physical controls are displayed separately from optional native
 functions, with the original control ID and advertised capabilities.
-The read is connection-bound and does not change button reporting.
-The selected row can read its remap target and active diversion flags. A
-failed mapping read leaves the control table visible. IPC 21 adds these
-queries. Saved assignments retain their existing key codes.
-[Button readback](research/2026-12-11-assignment-controls.md)
+The selected row can read its remap target and active diversion flags. It
+can also apply a temporary, device-advertised native target or restore the
+default after an explicit click. The write requires verified device identity,
+unchanged reporting state and exact readback. Generated HID++ replies cover
+both operations, stale reads and a conflicting readback. X11 and Weston
+Wayland fixtures confirm apply and restore. Saved assignments retain their
+existing key codes. Physical testing remains open. The foreground camera
+regression test now waits for the controller to consume the worker reply
+before asserting restoration status.
+[Button mapping](research/2026-12-11-assignment-controls.md)
 
 ## Direct audio setup in the AppImage
 

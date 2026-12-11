@@ -1,4 +1,4 @@
-# HID++ button readback
+# HID++ button mapping
 
 Assignments requests the selected mouse or keyboard's Special Keys and Mouse
 Buttons table when the device has a long or very-long HID++ report interface.
@@ -26,9 +26,24 @@ and does not imply default reporting. A fresh device connection clears
 the old mapping from the page.
 [Pinned Solaar reporting parser](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py)
 
-The app does not set control reporting or consume physical button events.
-Device-specific event mapping, trigger delivery, G-SHIFT and physical
-verification remain open.
+For feature versions that support native remapping, the app offers targets
+in the groups reported by the selected control. The default action maps
+back to that control. Only the default action is available for primary and
+secondary click. Receiver-connected devices require an identified logical
+endpoint. Active temporary, persistent or raw movement diversion prevents
+a write.
+
+An explicit **Apply button mapping** consumes the selected row's read
+observation. The service checks the Linux HID connection, receiver address
+and identity, and reads the selected control again. It writes the target
+with the reporting flags untouched. The reply and follow-up read must agree
+with the requested target and prior flags. An uncertain result requires a
+fresh read. This command changes a temporary firmware mapping and leaves
+the saved profile intact.
+[Logitech remapping command](https://lekensteyn.nl/files/logitech/x1b04_specialkeysmsebuttons.html)
+
+Device-specific Linux event mapping, trigger delivery, G-SHIFT, profile-based
+native mapping and physical verification remain open.
 
 The new request uses IPC 21. The profile format stays unchanged.
 
@@ -36,8 +51,18 @@ Generated HID++ replies exercise supported and missing features, version 0
 and version 2 descriptor fields, optional native functions, duplicate IDs
 and a changing row count. Reporting fixtures include active and default
 mapping, exact read-only payloads and a response for the wrong control.
+Write fixtures verify the setter and report readback for an advertised
+target and a default restore. They exercise an incompatible group, a replaced
+connection, stale reporting state, software diversion and conflicting
+readback.
 The desktop worker invalidates in-flight replies when the device reconnects.
 The 20-command desktop fixture passed on X11 and Weston Wayland. It covers
 automatic inventory, mapping and read failures, plus read on reconnect
 without writing settings or profiles.
-[Synthetic screenshot](../images/assignment-device-buttons.png)
+The 19-command remapping fixture passed on both desktops. It confirms no
+write while selecting an action, one explicit apply, one default restore
+and zero profile writes. The workspace passed 814 tests with 48 explicit
+ignores. Strict Clippy passed across all targets and features. Both desktop
+flows use simulated devices.
+[Mapping read screenshot](../images/assignment-device-buttons.png) ·
+[Applied mapping screenshot](../images/assignment-native-remap.png).

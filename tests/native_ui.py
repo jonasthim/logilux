@@ -105,7 +105,8 @@ request_details=[]
 if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
-if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls'):
+assignment_mapping={'observation':None,'target':None,'writes':[]}
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse]
  onboard_backup={
@@ -175,7 +176,16 @@ def serve():
      ]}}}
     elif op=='AssignmentReporting':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0 and target['control_id']==0xc3
-     result={'AssignmentReporting':{'device_id':mouse['id'],'reporting':{'control_id':0xc3,'flags':1,'mapped_to':0x50}}}
+     change=target.get('change')
+     remap=os.environ.get('QA_MODE')=='assignment_remap'
+     if change:
+      assert remap and change['observation']==assignment_mapping['observation']
+      assert change['target_id'] in (0x50,0xc3)
+      assignment_mapping['target']=None if change['target_id']==0xc3 else change['target_id']
+      assignment_mapping['writes'].append(change['target_id'])
+     assignment_mapping['observation']=str(uuid.uuid4())
+     state={'control_id':0xc3,'flags':0 if remap else 1,'mapped_to':assignment_mapping['target'] if remap else 0x50}
+     result={'AssignmentReporting':{'device_id':mouse['id'],'mapping':{'observation':assignment_mapping['observation'],'reporting':state}}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
@@ -407,7 +417,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -518,6 +528,9 @@ try:
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
+   continue
+  if action=='assert_button_writes':
+   assert assignment_mapping["writes"]==command["targets"],assignment_mapping
    continue
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
