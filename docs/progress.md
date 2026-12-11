@@ -2028,3 +2028,9 @@ the finished recording to the draft. Private X11 and Weston Wayland
 fixtures verified cancellation, exact saved steps and normal clipboard
 shortcuts outside recording. Device-selected capture and hardware
 triggers remain open. [Recording evidence](research/2026-12-11-focused-macro-recording.md).
+
+Private PipeWire tests verified in-place gain changes on capture and on an
+application playback stream, preserving the original endpoints and device
+list. Target-specific smart filters also rerouted new and existing clients
+and returned them to their original links on stop. Logilux DSP integration
+remains open. [In-place audio evidence](research/2026-12-11-in-place-audio.md).
