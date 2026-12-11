@@ -206,6 +206,12 @@ jobs:
             target/native-resize-*/*.png
             target/native-resize-*/*.log
             target/native-resize-*/*.json
+            target/wheel-*/*.png
+            target/wheel-*/*.log
+            target/wheel-*/*result.json
+            target/gnome-setup/*.png
+            target/gnome-setup/*.log
+            target/gnome-setup/*result.json
             target/automatic-read-ui-*/*.png
             target/automatic-read-ui-*/*.log
             target/automatic-read-ui-*/*result.json
