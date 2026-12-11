@@ -405,6 +405,11 @@ This is reference-compositor acceptance, not a KWin/GNOME hardware claim.
 
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
 
+At startup Logilux requests one paint even if eframe considers the window
+hidden. Eframe can then show the main window after rendering its first frame.
+The request is consumed once, so minimizing the window later still suspends
+painting normally.
+
 Device access setup appears in Gear when Logilux's own policy is missing or
 outdated, and always remains inspectable in Settings. **Set up device access**
 opens administrator authentication in a separate local job, outside device RPC.
