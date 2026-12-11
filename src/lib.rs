@@ -10,6 +10,7 @@ pub mod client;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod device_access;
+mod device_operation;
 pub mod devices;
 pub mod dsp;
 pub mod error;

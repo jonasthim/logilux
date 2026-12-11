@@ -44,13 +44,17 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
-if os.environ.get('QA_MODE')=='wheel_readback':
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
   g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
   g920['id']:{'range_degrees':900,'pedal_mode':None},
  })
+ if os.environ.get('QA_MODE') in ('wheel_range','wheel_range_profile'):
+  snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
+ if os.environ.get('QA_MODE')=='wheel_pedals':
+  snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
 if os.environ.get('QA_MODE')=='wheel_driver_coverage':
  g923=device('046d:c266','STEERING_WHEEL','G923 PlayStation')
  rs50=dict(device('046d:c272','STEERING_WHEEL','RS50 DRIVE'),id='qa-rs50',
@@ -162,6 +166,19 @@ def serve():
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+    elif op=='AdjustWheel':
+     target=req['request']['data'];[(kind,change)]=target['change'].items()
+     assert target['device_id']==g29['id']
+     wheel=snapshot['wheels'][g29['id']]
+     if kind=='Range':
+      assert change['connection']==wheel['range_control']['connection']
+      assert change['expected_degrees']==wheel['range_degrees'] and change['degrees']==720
+      wheel['range_degrees']=change['degrees']
+     else:
+      assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']
+      assert change['expected_mode']==wheel['pedal_mode'] and change['mode']=='accelerator_clutch'
+      wheel['pedal_mode']=change['mode']
+     result={'WheelSettings':{'device_id':target['device_id'],'settings':wheel}}
     elif op=='HeadsetMic':
      target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
      if target['change'] is not None:
@@ -207,7 +224,14 @@ def serve():
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
      assert data['device_id'] in saved['devices']
-     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':['Synthetic hardware revision confirmed'],'unavailable':[],'errors':[]}}}
+     applied='Synthetic hardware revision confirmed'
+     if os.environ.get('QA_MODE')=='wheel_range_profile':
+      assert data['device_id']==g29['id']
+      degrees=saved['devices'][g29['id']]['wheel_range']
+      assert degrees==720
+      snapshot['wheels'][g29['id']]['range_degrees']=degrees
+      applied=f'Steering range {degrees}° (readback verified)'
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':[applied],'unavailable':[],'errors':[]}}}
     elif op=='ImportProfile':
      imported=json.loads(req['request']['data']['json'])
      assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)
@@ -220,7 +244,9 @@ def serve():
       matches=[row for row in snapshot['audio_sources'] if row.get('association',{}).get('device_id')==data['device_id'] and not row['monitor'] and not row['processed']]
       assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
       source=source['device_source']
-     snapshot['voice'].update(phase='Processing',input=source,output='Logilux Microphone',frames=53248,peak=.63)
+     in_place=os.environ.get('QA_MODE')=='in_place_microphone'
+     snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
+                              frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place)
      result={'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
@@ -232,7 +258,8 @@ def serve():
      if op=='StartPlaybackEq':
       assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
       assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
-      snapshot['playback'].update(output='logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'})
+      in_place=os.environ.get('QA_MODE')=='in_place_playback' and layout=='Stereo'
+      snapshot['playback'].update(in_place=in_place,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'})
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
       assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'
@@ -598,7 +625,10 @@ try:
    request_start=len(requests)
    if expect_camera_read:assert action=='click_text'
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
-   if expect_camera_read:time.sleep(.06)
+   if action=='click_text':
+    hold_seconds=float(command.get('hold_before_release',.06 if expect_camera_read else 0))
+    assert 0<=hold_seconds<=1
+    if hold_seconds:time.sleep(hold_seconds)
    if action=='drag_from_text':
     dx,dy=command['drag_by'];time.sleep(command.get('hold_before_drag',.1))
     for step in range(1,13):
@@ -636,6 +666,11 @@ try:
    if 'saved' in command:
     expected=command['saved'];actual=next(m for m in snapshot['macros'] if m['name']==expected['name'])
     for key_name,value in expected.items():assert actual[key_name]==value,(key_name,actual)
+  elif action=='assert_recorded_macro':
+   steps=next(m['steps'] for m in snapshot['macros'] if m['name']==command['name'])
+   keys=[step for step in steps if 'Delay' not in step]
+   assert keys==command['keys'],(keys,command['keys'])
+   assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
   elif action=='devices':
    snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)

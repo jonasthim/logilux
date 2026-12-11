@@ -12,6 +12,7 @@ pub(crate) enum Control {
     Dpi,
     ReportRate,
     Lighting,
+    WheelRange,
 }
 
 #[derive(Clone, PartialEq)]
@@ -19,6 +20,7 @@ pub(crate) enum Value {
     Dpi(u16),
     ReportRate(u16),
     Lighting(Lighting),
+    WheelRange(u16),
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -30,7 +32,7 @@ pub(crate) struct Key {
 pub(crate) struct Action {
     pub key: Key,
     pub value: Value,
-    restore: Value,
+    pub restore: Value,
     releasing: bool,
 }
 
@@ -62,11 +64,12 @@ pub(crate) struct Controller {
 }
 
 impl Value {
-    fn from_settings(settings: &DeviceSettings, control: Control) -> Self {
+    fn from_settings(settings: &DeviceSettings, control: Control) -> Option<Self> {
         match control {
-            Control::Dpi => Self::Dpi(settings.dpi[settings.active_dpi]),
-            Control::ReportRate => Self::ReportRate(settings.report_rate),
-            Control::Lighting => Self::Lighting(settings.lighting.clone()),
+            Control::Dpi => Some(Self::Dpi(settings.dpi[settings.active_dpi])),
+            Control::ReportRate => Some(Self::ReportRate(settings.report_rate)),
+            Control::Lighting => Some(Self::Lighting(settings.lighting.clone())),
+            Control::WheelRange => settings.wheel_range.map(Self::WheelRange),
         }
     }
 
@@ -75,6 +78,7 @@ impl Value {
             Self::Dpi(_) => "DPI",
             Self::ReportRate(_) => "Report rate",
             Self::Lighting(_) => "Lighting",
+            Self::WheelRange(_) => "Steering range",
         }
     }
 }
@@ -96,6 +100,15 @@ impl Controller {
         self.held.keys().map(|key| key.device_id.as_str()).collect()
     }
 
+    pub(crate) fn owns_wheel_range(&self, device_id: &str) -> bool {
+        let matches = |key: &Key| key.device_id == device_id && key.control == Control::WheelRange;
+        self.target.keys().any(matches)
+            || self
+                .held
+                .iter()
+                .any(|(key, previous)| matches(key) && previous.touched)
+    }
+
     pub(crate) fn connection_changed(&mut self, id: &str, now: Instant) {
         for (key, held) in &mut self.held {
             if key.device_id == id {
@@ -115,21 +128,30 @@ impl Controller {
         let mut target = BTreeMap::new();
         if let Some(fallback) = fallback {
             for (key, previous) in &mut self.held {
-                if let Some(settings) = fallback.devices.get(&key.device_id) {
-                    previous.restore = Value::from_settings(settings, key.control);
+                if key.control != Control::WheelRange
+                    && let Some(value) = fallback
+                        .devices
+                        .get(&key.device_id)
+                        .and_then(|settings| Value::from_settings(settings, key.control))
+                {
+                    previous.restore = value;
                 }
             }
-            if let Some(profile) = foreground
-                .filter(|profile| profile.apply_on_activation && profile.id != fallback.id)
-            {
+            if let Some(profile) = foreground.filter(|profile| profile.id != fallback.id) {
                 for (id, settings) in &profile.devices {
                     let Some(baseline) = fallback.devices.get(id) else {
                         continue;
                     };
-                    for control in [Control::Dpi, Control::ReportRate, Control::Lighting] {
-                        let value = Value::from_settings(settings, control);
-                        let restore = Value::from_settings(baseline, control);
-                        if value != restore {
+                    let mouse_and_keyboard = [Control::Dpi, Control::ReportRate, Control::Lighting]
+                        .into_iter()
+                        .filter(|_| profile.apply_on_activation);
+                    let wheel = profile.follow_wheel_range.then_some(Control::WheelRange);
+                    for control in mouse_and_keyboard.chain(wheel) {
+                        if let (Some(value), Some(restore)) = (
+                            Value::from_settings(settings, control),
+                            Value::from_settings(baseline, control),
+                        ) && (value != restore || control == Control::WheelRange)
+                        {
                             let key = Key {
                                 device_id: id.clone(),
                                 control,
@@ -172,7 +194,9 @@ impl Controller {
         }
         self.target.iter().find_map(|(key, target)| {
             let due = self.held.get(key).is_none_or(|held| {
-                now >= held.retry_at && held.confirmed.as_ref() != Some(&target.value)
+                now >= held.retry_at
+                    && (held.confirmed.as_ref() != Some(&target.value)
+                        || key.control == Control::WheelRange && held.restore != target.restore)
             });
             due.then(|| Action {
                 key: key.clone(),
@@ -188,6 +212,19 @@ impl Controller {
             self.held.remove(&action.key);
             return;
         }
+        // A wheel's driver can reject fallback values that fit the profile schema.
+        // Keep the last confirmed fallback until both replacement values are verified.
+        let restore = if action.key.control == Control::WheelRange
+            && !matches!(outcome, Outcome::Applied)
+            && let Some(previous) = self
+                .held
+                .get(&action.key)
+                .filter(|previous| previous.touched)
+        {
+            previous.restore.clone()
+        } else {
+            action.restore
+        };
         let (confirmed, retry_at, error, touched) = match outcome {
             Outcome::Applied => (Some(action.value), now, None, true),
             Outcome::WriteFailed(error) => (None, now + RETRY_DELAY, Some(error), true),
@@ -205,7 +242,7 @@ impl Controller {
             action.key,
             Previous {
                 confirmed,
-                restore: action.restore,
+                restore,
                 retry_at,
                 error,
                 touched,

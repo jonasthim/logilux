@@ -67,6 +67,10 @@ require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 python3 tests/release_packaging.py
 cargo test --release --locked --test highpass --test native_limiter --test native_gating
 cargo build --release --locked --all-features
+cargo test --release --locked -p logilux-pipewire-dsp
+cargo build --release --locked -p logilux-pipewire-dsp
+cargo build --release --locked -p logilux-pipewire-dsp --example verification_graphs
+cargo build --release --locked --no-default-features --example pipewire_policy_client
 release_version=$(python3 -c 'import re; print(re.search(r"^version = \"([0-9.]+)\"", open("Cargo.toml").read(), re.M)[1])')
 python3 scripts/package-release.py --version "$release_version" --out dist/local-check
 rsvg-convert -w 256 -h 256 packaging/logilux.svg -o dist/local-check/Logilux.AppDir/logilux.png
@@ -88,6 +92,21 @@ executables. The app resolves the installed sibling directly, and playback
 requires its package-version/protocol acknowledgement before reporting Running.
 User installation also copies/removes both and rejects a missing helper before
 replacing an existing app.
+
+Release candidates also package the Rust LADSPA module for in-place audio.
+Build it beside the two executables. Debian and AUR install it in
+`/usr/lib/ladspa`. The x86-64 RPM installs it in `/usr/lib64/ladspa`.
+The package checks compare the installed module with the AppDir copy, load
+its LADSPA entry point as an ordinary user and check package removal.
+On Arch the package check also runs the private PipeWire test using the
+installed module and default search path. It plays audio on two sinks,
+starts, changes and stops EQ on one with the installed audio helper and
+measures both before removing the package. The test verifies cleanup after
+the helper is killed and when the selected sink disappears. Its WirePlumber
+extension is loaded in the private session's temporary data directory.
+AppImage and portable tar carry the module inside their payloads. Audio-server
+activation from those portable formats and desktop control of all in-place
+graphs remain in development.
 
 Camera preview uses an internal mode of `logilux`, rather than a third packaged
 executable. The native factory pins the running app before an upgrade can replace
@@ -134,6 +153,18 @@ playback, source and application/service cases without network or device mounts.
 This includes live microphone buffering at forced1024/2048/4096-frame quanta.
 Failure receipts/server logs are retained with packaging diagnostics; a normal
 Cargo test run skips these explicitly opt-in cases and cannot replace this step.
+The same optimized helper and test binaries run a separate Arch service
+suite with the private WirePlumber policy present. The virtual-route
+suite and the in-place suite each check their exact expected inventory.
+
+The native packages stage the Logilux configuration fragment and Lua component
+under `/usr/share/wireplumber`. Arch package acceptance uses the installed
+component and default LADSPA search path. It checks generated capture and
+playback, then restarts the private WirePlumber process during stereo EQ and
+microphone processing. It checks graph cleanup, retention of an independent
+effect and capture through the original microphone.
+The microphone check also exercises a separate 48 kHz AUX0 fixture.
+The component is loaded by the session manager on its next startup.
 
 The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop

@@ -16,7 +16,7 @@ pub fn span(
     frame_bytes: usize,
 ) -> Result<Span> {
     if capacity == 0
-        || !matches!(frame_bytes, 4 | 8)
+        || !matches!(frame_bytes, 4 | 8 | 24 | 32)
         || flags & 1 != 0
         || stride != 0 && stride != frame_bytes as i32
     {

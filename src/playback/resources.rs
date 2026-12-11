@@ -115,16 +115,22 @@ impl RouteDirectory {
             owner_pid: unsafe { libc::getpid() },
         })
     }
-    fn marker_path(&self, id: uuid::Uuid, layout: InputLayout) -> PathBuf {
-        self.root
-            .join(format!("playback-{}{}.owner", id.simple(), layout.suffix()))
+    fn marker_path(&self, id: uuid::Uuid, plan: &ExportPlan) -> PathBuf {
+        let transport = if plan.monitor { "-monitor" } else { "" };
+        self.root.join(format!(
+            "playback-{}{}{transport}.owner",
+            id.simple(),
+            plan.layout.suffix(),
+        ))
     }
 
-    fn record(&self, id: uuid::Uuid, layout: InputLayout) -> Result<ExportRecord> {
-        let plan = ExportPlan::new(&self.root, id, layout)?;
-        let marker_path = self.marker_path(id, layout);
+    fn record(&self, id: uuid::Uuid, plan: ExportPlan) -> Result<ExportRecord> {
+        let marker_path = self.marker_path(id, &plan);
         let marker_identity = marker(&fs::symlink_metadata(&marker_path)?)?;
         let fifo_identity = metadata(&plan.fifo)?.as_ref().map(fifo).transpose()?;
+        if plan.monitor && fifo_identity.is_some() {
+            return Err(invalid("Playback monitor has an unexpected FIFO"));
+        }
         Ok(ExportRecord {
             plan,
             marker: marker_path,
@@ -148,7 +154,8 @@ impl RouteDirectory {
             let Some((id, suffix)) = id.split_at_checked(32) else {
                 continue;
             };
-            let Some(layout) = InputLayout::from_suffix(suffix) else {
+            let monitor_suffix = suffix.strip_suffix("-monitor");
+            let Some(layout) = InputLayout::from_suffix(monitor_suffix.unwrap_or(suffix)) else {
                 continue;
             };
             if !id
@@ -165,23 +172,18 @@ impl RouteDirectory {
             if !seen.insert(id) {
                 return Err(invalid("Playback recovery marker is ambiguous"));
             }
-            records.push(self.record(id, layout)?);
+            let plan = match monitor_suffix {
+                Some(_) => ExportPlan::for_monitor(&self.root, id, layout)?,
+                None => ExportPlan::new(&self.root, id, layout)?,
+            };
+            records.push(self.record(id, plan)?);
         }
         Ok(records)
     }
     pub(super) fn create(&self, layout: InputLayout) -> Result<(ExportRecord, File)> {
         let id = uuid::Uuid::new_v4();
         let plan = ExportPlan::new(&self.root, id, layout)?;
-        let marker_path = self.marker_path(id, layout);
-        // The atomic empty marker is deliberately valid before any FIFO/server
-        // mutation. Failure leaves a retryable record; Drop cannot assert unload.
-        let owner = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&marker_path)?;
-        owner.sync_all()?;
+        self.create_marker(id, &plan)?;
         let path = CString::new(plan.fifo.as_os_str().as_bytes())
             .map_err(|_| invalid("Playback FIFO path contains NUL"))?;
         // SAFETY: the unique, terminated path is within this owned private root.
@@ -192,11 +194,28 @@ impl RouteDirectory {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(&plan.fifo)?;
-        let record = self.record(id, layout)?;
+        let record = self.record(id, plan)?;
         if record.fifo_identity != Some(fifo(&reader.metadata()?)?) {
             return Err(invalid("Playback FIFO changed during creation"));
         }
         Ok((record, reader))
+    }
+    pub(super) fn create_monitor(&self, layout: InputLayout) -> Result<ExportRecord> {
+        let id = uuid::Uuid::new_v4();
+        let plan = ExportPlan::for_monitor(&self.root, id, layout)?;
+        self.create_marker(id, &plan)?;
+        self.record(id, plan)
+    }
+    fn create_marker(&self, id: uuid::Uuid, plan: &ExportPlan) -> Result<()> {
+        // The empty marker is valid before any FIFO or server mutation.
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(self.marker_path(id, plan))?
+            .sync_all()?;
+        Ok(())
     }
     /// Call only after a fresh server inventory proves the exact export absent.
     /// Preserve the owner marker on uncertainty, including failed unload.
@@ -269,6 +288,36 @@ mod tests {
         assert!(RouteDirectory::open(root.path()).is_err());
         drop(second);
         assert!(RouteDirectory::open(root.path()).is_ok());
+    }
+    #[test]
+    fn surround_monitor_and_legacy_fifo_recover_only_their_own_modules() {
+        let root = root();
+        let directory = RouteDirectory::open(root.path()).unwrap();
+        let monitor = directory.create_monitor(InputLayout::Surround71).unwrap();
+        let (legacy, _reader) = directory.create(InputLayout::Surround51).unwrap();
+        assert!(!monitor.plan.fifo.exists());
+        assert!(legacy.plan.fifo.exists());
+
+        let inventory = format!(
+            "1\tmodule-null-sink\t{}\t\n2\tmodule-pipe-sink\t{}\t\n3\tmodule-pipe-sink\t{}\t\n",
+            monitor.plan.arguments.join(" "),
+            legacy.plan.arguments.join(" "),
+            monitor.plan.arguments.join(" "),
+        );
+        let records = directory.records().unwrap();
+        assert_eq!(records.len(), 2);
+        for record in &records {
+            assert_eq!(
+                record.plan.matching_modules(inventory.as_bytes()).unwrap(),
+                if record.plan.monitor {
+                    vec![1]
+                } else {
+                    vec![2]
+                }
+            );
+            directory.remove(record).unwrap();
+        }
+        assert!(directory.records().unwrap().is_empty());
     }
     // A broad glob or an eager Drop cleanup would destroy unrelated/recoverable state.
     #[test]

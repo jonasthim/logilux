@@ -1,0 +1,18 @@
+{"action":"click","x":626,"y":105}
+{"action":"route","query":"g29 device"}
+{"action":"assert_text","contains":["Steering range","540","Use range in profile"]}
+{"action":"click_text","text":"540°","region":[408,534,60,42]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"720"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Use range in profile","hold_before_release":0.12}
+{"action":"assert_text","contains":["Profile range","720","Steering range","540","Save profile"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"capture","path":"wheel-range-profile-draft.png"}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"assert_text","contains":["Apply saved settings","Steering range","540"]}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"AdjustWheel":0,"SaveProfile":1,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply saved settings","hold_before_release":0.12}
+{"action":"assert_text","contains":["Steering range","720","readback verified"]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice"],"counts":{"AdjustWheel":0,"ApplyDevice":1,"SaveProfile":1}}
+{"action":"quit"}

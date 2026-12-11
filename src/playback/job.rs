@@ -1,6 +1,7 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
     PlaybackConfig,
+    in_place::InPlaceRoute,
     processor::StereoEqStream,
     resources::RouteDirectory,
     route::{OwnedRoute, RouteObserver},
@@ -37,6 +38,8 @@ pub struct PlaybackStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followed_profile: Option<PlaybackOwner>,
     pub output: String,
+    #[serde(default)]
+    pub in_place: bool,
     pub target: Option<OutputTarget>,
     pub gains: [f32; 10],
     #[serde(default)]
@@ -86,6 +89,34 @@ impl Shared {
 enum Change {
     Manual(u64),
     Follow(Option<PlaybackOwner>),
+}
+
+enum Route {
+    Virtual(Box<OwnedRoute>),
+    InPlace(InPlaceRoute),
+}
+
+impl Route {
+    fn close(&mut self, deadline: Instant) -> Result<()> {
+        match self {
+            Self::Virtual(route) => route.close(deadline),
+            Self::InPlace(route) => route.close(deadline),
+        }
+    }
+
+    fn endpoint(&self) -> &OutputTarget {
+        match self {
+            Self::Virtual(route) => &route.target,
+            Self::InPlace(route) => route.endpoint(),
+        }
+    }
+
+    fn output(&self) -> &str {
+        match self {
+            Self::Virtual(route) => route.sink(),
+            Self::InPlace(route) => &route.endpoint().name,
+        }
+    }
 }
 
 pub struct PlaybackJob {
@@ -140,83 +171,119 @@ fn monitor(
         })?;
     Ok((receive, worker))
 }
+fn validate_update(status: &PlaybackStatus, shared: &Shared, change: &Change) -> Result<()> {
+    let current = status
+        .owner
+        .as_ref()
+        .filter(|_| status.phase == "Running" && !shared.cancel.load(Ordering::Acquire))
+        .ok_or_else(|| Error::Unavailable("Playback is no longer running".into()))?;
+    match change {
+        Change::Manual(revision)
+            if *revision <= current.revision || status.followed_profile.is_some() =>
+        {
+            Err(Error::Unavailable(
+                "Playback saved revision is stale or a linked profile is active".into(),
+            ))
+        }
+        Change::Follow(Some(profile))
+            if profile.device_id != current.device_id || profile.revision == 0 =>
+        {
+            Err(Error::Unavailable(
+                "Linked EQ belongs to another device or has no saved revision".into(),
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn publish_update(status: &mut PlaybackStatus, gains: [f32; 10], change: Change) {
+    status.gains = gains;
+    match change {
+        Change::Manual(revision) => status.owner.as_mut().unwrap().revision = revision,
+        Change::Follow(profile) => status.followed_profile = profile,
+    }
+}
+
 fn apply_update(
-    route: &mut OwnedRoute,
+    route: &mut Route,
     shared: &Shared,
     command: updates::Update<([f32; 10], Change)>,
-) {
+) -> Result<()> {
     if !command.active() {
-        return;
+        return Ok(());
     }
-    let ready = route.check(Instant::now() + Duration::from_millis(500), &shared.cancel);
-    command.commit(|(gains, change)| {
-        if !ready? {
-            return Err(Error::Unavailable("Playback output disconnected".into()));
-        }
-        if shared.cancel.load(Ordering::Acquire) {
-            return Err(Error::Unavailable("Playback is stopping".into()));
-        }
-        let mut status = shared
+    let lock_status = || {
+        shared
             .status
             .lock()
-            .map_err(|_| Error::Unavailable("Playback status is unavailable".into()))?;
-        let current = status
-            .owner
-            .as_ref()
-            .filter(|_| status.phase == "Running")
-            .ok_or_else(|| Error::Unavailable("Playback is no longer running".into()))?;
-        match &change {
-            Change::Manual(revision)
-                if *revision <= current.revision || status.followed_profile.is_some() =>
-            {
-                return Err(Error::Unavailable(
-                    "Playback saved revision is stale or a linked profile is active".into(),
-                ));
+            .map_err(|_| Error::Unavailable("Playback status is unavailable".into()))
+    };
+    match route {
+        Route::Virtual(route) => {
+            let ready = route.check(Instant::now() + Duration::from_millis(500), &shared.cancel);
+            command.commit(|(gains, change)| {
+                if !ready? {
+                    return Err(Error::Unavailable("Playback output disconnected".into()));
+                }
+                let mut status = lock_status()?;
+                validate_update(&status, shared, &change)?;
+                route.update(gains)?;
+                publish_update(&mut status, gains, change);
+                Ok(())
+            });
+        }
+        Route::InPlace(route) => {
+            let mut failed = None;
+            command.execute_bounded(Duration::from_millis(600), |(gains, change), deadline| {
+                validate_update(&shared.status(), shared, &change)?;
+                route
+                    .update(gains, deadline, &shared.cancel)
+                    .inspect_err(|error| {
+                        failed = Some(error.to_string());
+                    })?;
+                let mut status = lock_status()?;
+                validate_update(&status, shared, &change)?;
+                publish_update(&mut status, gains, change);
+                Ok(())
+            });
+            if let Some(error) = failed {
+                return Err(Error::Unavailable(error));
             }
-            Change::Follow(Some(profile))
-                if profile.device_id != current.device_id || profile.revision == 0 =>
-            {
-                return Err(Error::Unavailable(
-                    "Linked EQ belongs to another device or has no saved revision".into(),
-                ));
+        }
+    }
+    Ok(())
+}
+fn run_loop(
+    route: &mut Route,
+    shared: &Shared,
+    commands: Receiver<updates::Update<([f32; 10], Change)>>,
+    errors: Option<Receiver<String>>,
+) -> Result<()> {
+    while !shared.cancel.load(Ordering::Acquire) {
+        match errors.as_ref().map(Receiver::try_recv) {
+            Some(Ok(error)) => return Err(Error::Unavailable(error)),
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                return Err(Error::Unavailable("Playback output monitor ended".into()));
             }
             _ => {}
         }
-        route.update(gains)?;
-        status.gains = gains;
-        match change {
-            Change::Manual(revision) => status.owner.as_mut().unwrap().revision = revision,
-            Change::Follow(profile) => status.followed_profile = profile,
-        }
-        Ok(())
-    });
-}
-fn run_loop(
-    route: &mut OwnedRoute,
-    shared: &Shared,
-    commands: Receiver<updates::Update<([f32; 10], Change)>>,
-    errors: Receiver<String>,
-) -> Result<()> {
-    while !shared.cancel.load(Ordering::Acquire) {
-        match errors.try_recv() {
-            Ok(error) => return Err(Error::Unavailable(error)),
-            Err(mpsc::TryRecvError::Disconnected) => {
-                return Err(Error::Unavailable("Playback output monitor ended".into()));
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
-        }
         if let Ok(command) = commands.try_recv() {
-            apply_update(route, shared, command);
+            apply_update(route, shared, command)?;
         }
         if shared.cancel.load(Ordering::Acquire) {
             break;
         }
-        let progress = route.tick(&shared.cancel)?;
-        if progress.frames > 0
-            && let Ok(mut status) = shared.status.lock()
-        {
-            status.frames = status.frames.saturating_add(progress.frames);
-            status.peak = progress.peak;
+        match route {
+            Route::InPlace(route) => route.tick()?,
+            Route::Virtual(route) => {
+                let progress = route.tick(&shared.cancel)?;
+                if progress.frames > 0
+                    && let Ok(mut status) = shared.status.lock()
+                {
+                    status.frames = status.frames.saturating_add(progress.frames);
+                    status.peak = progress.peak;
+                }
+            }
         }
     }
     Ok(())
@@ -246,17 +313,32 @@ fn worker(
         owner,
         deadline,
     } = start;
-    let route = OwnedRoute::start(
-        &root,
-        &helper,
-        &selected,
-        pinned,
-        config,
-        // Keep100ms of the public5s Start bound for readiness/error delivery
-        // and joining after the factory's bounded rollback finishes.
-        deadline - Duration::from_millis(100),
-        &shared.cancel,
-    );
+    let route = (|| {
+        let setup_end = deadline - Duration::from_millis(100);
+        if config.layout == PlaybackLayout::Stereo
+            && let Some(target) = pinned.as_ref()
+            && let Some(route) = InPlaceRoute::try_start(
+                &helper,
+                target.clone(),
+                config.gains,
+                setup_end,
+                &shared.cancel,
+            )?
+        {
+            server::recover(&RouteDirectory::open(&root)?, &mut Pactl, setup_end)?;
+            return Ok(Route::InPlace(route));
+        }
+        OwnedRoute::start(
+            &root,
+            &helper,
+            &selected,
+            pinned,
+            config,
+            setup_end,
+            &shared.cancel,
+        )
+        .map(|route| Route::Virtual(Box::new(route)))
+    })();
     let mut route = match route {
         Ok(route) => route,
         Err(error) => {
@@ -268,11 +350,16 @@ fn worker(
             return;
         }
     };
-    let watch = route
-        .observer()
-        .and_then(|observer| monitor(observer, shared.clone()));
+    let watch = match &route {
+        Route::Virtual(route) => route
+            .observer()
+            .and_then(|observer| monitor(observer, shared.clone()))
+            .map(Some),
+        Route::InPlace(_) => Ok(None),
+    };
     let (errors, watch) = match watch {
-        Ok(watch) => watch,
+        Ok(Some((errors, watch))) => (Some(errors), Some(watch)),
+        Ok(None) => (None, None),
         Err(error) => {
             let cleanup = route.close(deadline);
             let detail = cleanup
@@ -286,15 +373,18 @@ fn worker(
     if let Ok(mut status) = shared.status.lock() {
         status.phase = "Running".into();
         status.owner = Some(owner);
-        status.output = route.sink().into();
-        status.target = Some(route.target.clone());
+        status.output = route.output().into();
+        status.target = Some(route.endpoint().clone());
+        status.in_place = matches!(route, Route::InPlace(_));
         status.gains = config.gains;
         status.layout = config.layout;
     }
     if ready.send(Ok(())).is_err() {
         shared.request_stop();
         let _ = route.close(deadline);
-        let _ = watch.join();
+        if let Some(watch) = watch {
+            let _ = watch.join();
+        }
         return;
     }
     // run borrows the route so explicit teardown can combine transfer and server
@@ -305,7 +395,7 @@ fn worker(
         status.phase = "Stopping".into();
     }
     let cleanup = route.close(shared.cleanup_deadline());
-    let watch_result = watch.join();
+    let watch_result = watch.map_or(Ok(()), JoinHandle::join);
     let error = match (result, cleanup, watch_result) {
         (Ok(()), Ok(()), Ok(())) => None,
         (Err(error), Err(cleanup), _) => {

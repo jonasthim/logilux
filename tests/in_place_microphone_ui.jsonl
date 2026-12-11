@@ -1,0 +1,8 @@
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_text","contains":["Microphone effects are active on your selected input.","Processing"],"absent":["Logilux Microphone","0 frames"]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"microphone-in-place.png"}
+{"action":"click_text","text":"Stop microphone"}
+{"action":"assert_ops","sequence":["StopMicrophone"],"counts":{"StartMicrophone":1,"StopMicrophone":1}}
+{"action":"quit"}

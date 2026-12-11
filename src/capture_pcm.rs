@@ -62,14 +62,21 @@ impl CaptureGate {
             )));
         }
         let frames = input.len() / stride;
-        let added = frames * 4;
+        let added = if self.plan.layout().is_surround() {
+            input.len()
+        } else {
+            frames * 4
+        };
         if self.pending.len() + added > MAX_BYTES {
             return Err(self.latch(Error::Unavailable(
                 "Capture output is not accepting audio".into(),
             )));
         }
         match self.plan.layout() {
-            SourceLayout::Mono | SourceLayout::AuxMono => self.pending.extend_from_slice(input),
+            SourceLayout::Mono
+            | SourceLayout::AuxMono
+            | SourceLayout::Surround51
+            | SourceLayout::Surround71 => self.pending.extend_from_slice(input),
             SourceLayout::Stereo | SourceLayout::AuxStereo => {
                 for f in input.as_chunks::<8>().0 {
                     let l = f32::from_le_bytes(f[..4].try_into().unwrap());

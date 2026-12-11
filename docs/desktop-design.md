@@ -67,10 +67,28 @@ source matches. Processing still starts when you choose **Start microphone**.
 On a connected G29, G920, G923, G PRO or RS50, **Device** shows the steering
 range when the bound Linux driver exposes it. For G29 and PlayStation G923,
 the pedal label shows separate axes, accelerator and brake combined, or
-accelerator and clutch combined when the driver reports a mode. The read-only
-panel marks missing observations as unavailable and offers **Refresh wheel**.
+accelerator and clutch combined when the driver reports a mode. The panel
+marks missing observations as unavailable and offers **Refresh wheel**.
 [Synthetic PlayStation G923](images/wheel-driver-coverage/g923-playstation.png)
 · [Synthetic RS50](images/wheel-driver-coverage/rs50.png)
+
+With writable driver access, **New range** edits a value within the driver
+limits. **Apply range** sends it and reports the verified driver reading.
+The panel preserves read-only access when writes are unavailable.
+[Synthetic wheel range editor](images/wheel-steering-range/wheel-range-control.png)
+
+When the G29 or PlayStation G923 driver grants write access, choose a **Pedal
+mode** and press **Apply pedal mode**. The current mode above the editor
+updates after the driver confirms the request. The extended pedal option
+appears when the driver exposes the corresponding interface.
+[Synthetic pedal mode](images/wheel-pedal-modes/wheel-pedal-mode-confirmed.png)
+
+**Use range in profile** copies the range editor's value into the selected
+profile draft. The wheel's live reading stays visible while you edit and
+save. **Apply saved settings** sends the saved revision. Application-linked
+profiles can apply the saved range while a game has focus and restore
+the range saved in the desktop fallback.
+[Synthetic wheel profile](images/wheel-range-profiles/wheel-range-profile-draft.png)
 
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number
@@ -93,6 +111,13 @@ when the association is unavailable or ambiguous. Explicit choices remain
 visible if disconnected, and a running input stays selected during processing.
 The screenshot uses a synthetic receiver and source.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png)
+
+When direct processing is active, the Microphone page confirms that effects
+are running on the selected input. The virtual route identifies **Logilux
+Microphone** as the input to select in the other app and reports its capture
+level. **Stop microphone** ends either route from the same controls.
+
+![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
 
@@ -138,6 +163,12 @@ confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Clean
 shortcuts do not write. The existing controls and layout are retained; native
 checks cover held acknowledgements and edits made while saving. See the
 [save-integrity acceptance](research/2026-12-08-save-integrity-acceptance.md).
+
+**Record** temporarily switches the Macro editor to a visible recording
+panel. **Finish recording** returns to the editor and appends the captured
+steps to the draft. **Cancel recording** and window focus loss discard the
+capture. Save and playback are disabled while recording.
+[Synthetic macro recording](images/focused-macro-recording/macro-recording.png)
 
 ## Character voice control design
 
@@ -296,6 +327,13 @@ gains to copy the last device read.
 
 [Saved revision awaiting Update](images/v0.9.0/headphones-update-ready.png) ·
 [Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
+
+With the development WirePlumber policy active, stereo Playback EQ displays
+“EQ is active on your selected output.” The current system and app output
+selections continue to work. A running virtual route displays the guidance for
+selecting Logilux Headphones.
+
+![Synthetic stereo EQ running on the existing output](images/in-place-playback/headphones-in-place.png)
 
 These use private fake inventory and IPC. The
 [Headphones acceptance](research/2026-12-09-headphones-ui-acceptance.md) records

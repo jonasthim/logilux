@@ -155,6 +155,154 @@ struct Daemon {
     child: std::process::Child,
     state: std::path::PathBuf,
 }
+#[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn service_applies_saved_microphone_profiles_on_the_original_input() {
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
+    private_audio();
+    use logilux::{
+        client::Client,
+        model::{DeviceSettings, Profile},
+        protocol::{Request, Response},
+    };
+    use std::os::unix::fs::PermissionsExt;
+
+    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+    let fifo = format!("{runtime}/service-microphone.fifo");
+    let source = "logilux_service_input_fixture";
+    let module = pactl(&[
+        "load-module",
+        "module-pipe-source",
+        &format!("source_name={source}"),
+        &format!("file={fifo}"),
+        "rate=48000",
+        "channels=1",
+        "channel_map=mono",
+        "source_properties=priority.session=-200 media.class=Audio/Source",
+    ]);
+    let _audio = Resources {
+        module: Some(module),
+        children: vec![
+            Command::new("dd")
+                .arg("if=/dev/zero")
+                .arg(format!("of={fifo}"))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        ],
+    };
+    let source_names = || {
+        let rows: Vec<serde_json::Value> =
+            serde_json::from_str(&pactl(&["--format=json", "list", "sources"])).unwrap();
+        let mut names: Vec<_> = rows
+            .iter()
+            .map(|row| row["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = source_names();
+    assert!(before.iter().any(|name| name == source));
+
+    let state = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let daemon = Daemon {
+        child: Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(["daemon", "--state-dir"])
+            .arg(state.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+        state: state.path().into(),
+    };
+    let client = Client::new(state.path());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while client.request(Request::Snapshot).is_err() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let device_id = "synthetic";
+    let mut original = Profile::new("Original microphone").unwrap();
+    original
+        .devices
+        .insert(device_id.into(), DeviceSettings::default());
+    let mut edited = Profile::new("Edited microphone").unwrap();
+    let mut settings = DeviceSettings::default();
+    settings.voice.character = logilux::dsp::character::CharacterVoice::Robot;
+    edited.devices.insert(device_id.into(), settings);
+    for profile in [&original, &edited] {
+        client
+            .request(Request::SaveProfile {
+                profile: profile.clone(),
+                expected_revision: 0,
+            })
+            .unwrap();
+    }
+    let status = |response| {
+        let Response::Snapshot(snapshot) = response else {
+            panic!("expected service snapshot")
+        };
+        snapshot.voice
+    };
+    let active = status(
+        client
+            .request(Request::StartMicrophone {
+                source: source.into(),
+                profile_id: original.id,
+                device_id: device_id.into(),
+            })
+            .unwrap(),
+    );
+    assert_eq!(active.phase, "Processing");
+    assert!(active.in_place);
+    assert_eq!(active.output, source);
+    assert_eq!(source_names(), before);
+    let lease = native_child(daemon.child.id(), "start-mic");
+    let updated = status(
+        client
+            .request(Request::RestartMicrophone {
+                source: source.into(),
+                profile_id: edited.id,
+                device_id: device_id.into(),
+            })
+            .unwrap(),
+    );
+    assert_eq!(updated.phase, "Processing");
+    assert!(updated.in_place);
+    assert_eq!(updated.output, source);
+    assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
+    assert_eq!(source_names(), before);
+    assert!(
+        client
+            .request(Request::RestartMicrophone {
+                source: "missing-microphone".into(),
+                profile_id: edited.id,
+                device_id: device_id.into(),
+            })
+            .is_err()
+    );
+    assert_eq!(
+        status(client.request(Request::Snapshot).unwrap()).output,
+        source
+    );
+    let stopped = status(
+        client
+            .request(Request::DeleteProfile { id: edited.id })
+            .unwrap(),
+    );
+    assert_eq!(stopped.phase, "Stopped");
+    assert!(stopped.error.is_none());
+    assert!(!std::path::Path::new(&format!("/proc/{lease}")).exists());
+    assert_eq!(source_names(), before);
+}
+
 impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.child.kill();

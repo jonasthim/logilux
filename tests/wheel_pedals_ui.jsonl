@@ -1,0 +1,15 @@
+{"action":"route","query":"g29 device"}
+{"action":"assert_text","contains":["Steering range","540","Pedal mode","Apply pedal mode","Accelerator and brake combined"]}
+{"action":"click_text","text":"Combine accelerator and brake"}
+{"action":"click_text","text":"Combine accelerator and clutch"}
+{"action":"assert_text","contains":["Combine accelerator and clutch","Accelerator and brake combined"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0}}
+{"action":"capture","path":"wheel-pedal-mode-draft.png"}
+{"action":"click_text","text":"Apply pedal mode","hold_before_release":0.12}
+{"action":"assert_text","contains":["540","Accelerator and clutch combined"]}
+{"action":"capture","path":"wheel-pedal-mode-confirmed.png"}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["Steering range","900"],"absent":["Apply pedal mode","Combine accelerator and clutch"]}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1}}
+{"action":"quit"}
