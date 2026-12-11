@@ -13,3 +13,6 @@ crate-type = ["cdylib"]
 [dependencies]
 logilux = { path = "../..", default-features = false }
 libc = "0.2"
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }

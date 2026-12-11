@@ -274,15 +274,20 @@ To verify that WirePlumber can add and remove Logilux processing during an
 active audio stream while preserving an independent effect, reuse those
 graphs in a private WirePlumber 0.5.19 session. This also measures live EQ
 updates at the selected sink and checks that a second sink stays unchanged.
+The native audio helper verifies the sink and graph before writing and checks
+the control readback. The fixture also tests rejected requests against a
+different graph and a replaced sink.
 
 ```sh
 cargo build --locked --no-default-features --example pipewire_policy_client
+cargo build --locked --no-default-features --bin logilux-audio
 python3 tests/in_place_audio.py target/in-place-graphs.jsonl \
   --write-policy target/in-place-policy.json
 LADSPA_PATH="$PWD/target/debug" python3 tests/private_audio.py \
   --out target/in-place-policy --wireplumber-filter-rules target/in-place-policy.json -- \
   python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl" \
-  --policy-client "$PWD/target/debug/examples/pipewire_policy_client"
+  --policy-client "$PWD/target/debug/examples/pipewire_policy_client" \
+  --eq-helper "$PWD/target/debug/logilux-audio"
 ```
 
 For the native profile-switch interaction check, install the QA tools and run:

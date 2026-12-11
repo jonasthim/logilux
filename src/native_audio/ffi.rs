@@ -75,6 +75,30 @@ pub unsafe fn node_listen(
 ) -> Result<i32> {
     invoke!(proxy, pw::pw_node_methods, add_listener, hook, events, data)
 }
+
+pub unsafe fn enum_node_props(proxy: *mut pw::pw_proxy) -> Result<i32> {
+    invoke!(
+        proxy,
+        pw::pw_node_methods,
+        enum_params,
+        0,
+        spa::SPA_PARAM_Props,
+        0,
+        64,
+        std::ptr::null()
+    )
+}
+
+pub unsafe fn set_node_props(proxy: *mut pw::pw_proxy, pod: *const spa::spa_pod) -> Result<i32> {
+    invoke!(
+        proxy,
+        pw::pw_node_methods,
+        set_param,
+        spa::SPA_PARAM_Props,
+        0,
+        pod
+    )
+}
 pub unsafe fn port_listen(
     proxy: *mut c_void,
     hook: *mut spa::spa_hook,

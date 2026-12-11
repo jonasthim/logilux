@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 
 TARGETS = (
@@ -25,10 +26,14 @@ def command(*args):
     return subprocess.check_output(args, text=True, timeout=4).strip()
 
 
-def node_id(name):
-    return next(node["id"] for node in json.loads(command("pw-dump"))
+def node_record(name):
+    return next(node for node in json.loads(command("pw-dump"))
                 if node["type"] == "PipeWire:Interface:Node"
                 and node["info"]["props"].get("node.name") == name)
+
+
+def node_id(name):
+    return node_record(name)["id"]
 
 
 def endpoints():
@@ -131,12 +136,46 @@ def running_client(argv, **kwargs):
                 client.wait(timeout=2)
 
 
-def measure_policy(direction, target, source, policy_client):
+def native_gain(helper, sink, serial, graph_name, gain, expect=None):
+    gains = [0.0] * 10
+    gains[5] = gain
+    spec = {"sink": sink, "serial": serial,
+            "graph": graph_name.removeprefix("logilux_equalizer_"), "gains": gains}
+    result = subprocess.run([helper, "set-eq", json.dumps(spec)],
+                            capture_output=True, text=True, timeout=5)
+    if expect:
+        assert result.returncode != 0 and expect in result.stderr, result
+    else:
+        assert result.returncode == 0 and result.stdout.strip() == "Verified", result
+
+
+def verify_replaced_sink(helper, graph_name):
+    name = "logilux_dsp_recreated_sink"
+    ids = []
+    try:
+        for _ in range(2):
+            module = command("pactl", "load-module", "module-null-sink", f"sink_name={name}",
+                             "sink_properties=priority.session=-200")
+            try:
+                ids.append(int(node_record(name)["info"]["props"]["object.serial"]))
+                if len(ids) == 2:
+                    assert ids[0] != ids[1], ids
+                    native_gain(helper, name, ids[0], graph_name, 0.0, "sink disappeared")
+            finally:
+                command("pactl", "unload-module", module)
+        return {"old_serial": ids[0], "replacement_serial": ids[1]}
+    finally:
+        assert name not in endpoints()["sinks"]
+
+
+def measure_policy(direction, target, source, policy_client, graph_name, eq_helper):
     playback = direction == "playback"
     if playback:
         target = PLAYBACK_SINK
-    node = node_id(target)
-    other_device = node_id(OTHER_SINK) if playback else None
+    selected = node_record(target)
+    node = selected["id"]
+    serial = int(selected["info"]["props"]["object.serial"])
+    other_device = node_record(OTHER_SINK) if playback else None
     names = endpoints()
     stream_name = "logilux_dsp_test_player" if playback else "logilux_dsp_test_recorder"
 
@@ -153,10 +192,16 @@ def measure_policy(direction, target, source, policy_client):
         assert node_id(target) == node and endpoints() == names
         return rms_amplitude(os.pread(recording.fileno(), sample_window, end - sample_window))
 
-    def set_gain(gain):
-        name = "logilux_equalizer:eq_1000"
+    def set_spa_gain(gain):
+        name = f"{graph_name}:eq_1000"
         command("pw-cli", "set-param", str(node), "Props", json.dumps({"params": [name, gain]}))
         assert name in command("pw-cli", "enum-params", str(node), "Props")
+
+    def set_gain(gain):
+        if not eq_helper:
+            set_spa_gain(gain)
+            return
+        native_gain(eq_helper, target, serial, graph_name, gain)
 
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     # A null-sink monitor taps the graph before the sink's output processing.
@@ -178,10 +223,17 @@ def measure_policy(direction, target, source, policy_client):
                 both_effects = sample(recording, sample_window)
                 assert 1.85 < both_effects / other_effect < 2.10, (source, other_effect, both_effects)
                 if playback:
+                    if eq_helper:
+                        other_serial = int(other_device["info"]["props"]["object.serial"])
+                        native_gain(eq_helper, target, other_serial, graph_name, 0.0, "identity changed")
+                        native_gain(eq_helper, target, serial, uuid.uuid4().hex, 0.0,
+                                    "no matching Logilux EQ graph")
+                        unchanged = sample(recording, sample_window)
+                        assert 0.90 < unchanged / both_effects < 1.10
                     set_gain(0.0)
                     flat = sample(recording, sample_window)
                     assert 0.90 < flat / other_effect < 1.10, (source, other_effect, flat)
-                    set_gain(13.0)
+                    set_spa_gain(13.0)
                     rejected = sample(recording, sample_window)
                     assert 0.90 < rejected / flat < 1.10, (source, flat, rejected)
                     set_gain(6.0)
@@ -189,11 +241,12 @@ def measure_policy(direction, target, source, policy_client):
                     assert 0.90 < boosted / both_effects < 1.10, (source, both_effects, boosted)
                     other_current = amplitude(f"{OTHER_SINK}.monitor")
                     assert other_baseline > 2000 and 0.90 < other_current / other_baseline < 1.10
-                    assert node_id(OTHER_SINK) == other_device
+                    assert node_id(OTHER_SINK) == other_device["id"]
                     live = {"live_flat_rms": flat, "invalid_gain_rms": rejected,
                             "live_boosted_rms": boosted,
                             "other_device_baseline_rms": other_baseline,
-                            "other_device_current_rms": other_current}
+                            "other_device_current_rms": other_current,
+                            "native_control_identity_checks": bool(eq_helper)}
             restored_other = sample(recording, sample_window)
             assert 0.90 < restored_other / other_effect < 1.10, (source, other_effect, restored_other)
         restored = sample(recording, sample_window)
@@ -211,11 +264,14 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write-policy", type=Path)
     mode.add_argument("--policy-client", type=Path)
+    parser.add_argument("--eq-helper", type=Path)
     args = parser.parse_args()
     graphs = args.graphs.read_text().splitlines()
     if args.write_policy:
         write_policy(args.write_policy, graphs)
         return
+    if args.eq_helper and not args.policy_client:
+        parser.error("--eq-helper requires --policy-client")
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert os.environ.get("LOGILUX_PRIVATE_AUDIO") == "1"
     assert runtime.parent.name.startswith("logilux-audio-qa-")
@@ -261,9 +317,14 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
         report = {}
         for (direction, target, source), graph in zip(TARGETS, graphs, strict=True):
             if args.policy_client:
-                report[direction] = measure_policy(direction, target, source, args.policy_client)
+                graph_name = json.loads(graph)["nodes"][0]["name"]
+                report[direction] = measure_policy(direction, target, source, args.policy_client,
+                                                   graph_name, args.eq_helper)
             else:
                 report[direction] = measure(target, source, graph, (1.85, 2.10))
+        if args.eq_helper:
+            graph_name = json.loads(graphs[1])["nodes"][0]["name"]
+            report["replaced_sink"] = verify_replaced_sink(args.eq_helper, graph_name)
         assert all(child.poll() is None for child in children)
         print(json.dumps(report), flush=True)
     finally:

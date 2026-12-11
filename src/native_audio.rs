@@ -1,6 +1,8 @@
 //! Native playback, capture and virtual-source transports share an owned loop.
 #[path = "native_audio/capture_chunk.rs"]
 mod capture_chunk;
+#[path = "native_audio/eq_controls.rs"]
+mod eq_controls;
 #[path = "native_audio/ffi.rs"]
 mod ffi;
 #[path = "native_audio/graph.rs"]
@@ -44,12 +46,15 @@ pub fn run() -> Result<()> {
     }
     let usage = || {
         Error::Protocol(
-            "Usage: logilux-audio playback|capture|source SPEC_JSON (internal raw F32LE helper)"
+            "Usage: logilux-audio playback|capture|source|set-eq SPEC_JSON (internal helper)"
                 .into(),
         )
     };
     if args.len() != 2
-        || !matches!(args[0].as_str(), "playback" | "capture" | "source")
+        || !matches!(
+            args[0].as_str(),
+            "playback" | "capture" | "source" | "set-eq"
+        )
         || args[1].len() > 8192
     {
         return Err(usage());
@@ -59,6 +64,9 @@ pub fn run() -> Result<()> {
     }
     if args[0] == "source" {
         return source(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "set-eq" {
+        return eq_controls::set(serde_json::from_str(&args[1])?);
     }
     let spec: Spec = serde_json::from_str(&args[1])?;
     if spec.target.name.is_empty()

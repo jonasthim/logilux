@@ -109,7 +109,8 @@ LOGILUX_FEDORA_QA
   audio_status=0
   runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/results" \
     --wireplumber-filter-rules "$audio_qa/rules.json" -- python3 /source/tests/in_place_audio.py \
-    "$audio_qa/graphs.jsonl" --policy-client "$qa_examples/pipewire_policy_client" || audio_status=$?
+    "$audio_qa/graphs.jsonl" --policy-client "$qa_examples/pipewire_policy_client" \
+    --eq-helper /usr/bin/logilux-audio || audio_status=$?
   find "$audio_qa/results" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$audio_status" -eq 0
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl

@@ -3,6 +3,7 @@ use super::{Equalizer, VoiceConfig, VoiceStream, bluevoice, character::Character
 use crate::error::{Error, Result};
 use serde_json::{Value, json};
 use std::{ffi::c_char, path::Path};
+use uuid::Uuid;
 
 pub const MICROPHONE_LABEL: &str = "logilux_microphone";
 pub const EQUALIZER_LABEL: &str = "logilux_equalizer";
@@ -171,6 +172,7 @@ pub fn microphone_graph(plugin: &Path, config: &VoiceConfig) -> Result<Value> {
     graph(
         plugin,
         MICROPHONE_LABEL,
+        MICROPHONE_LABEL,
         VOICE_CONTROL_NAMES
             .iter()
             .copied()
@@ -178,14 +180,29 @@ pub fn microphone_graph(plugin: &Path, config: &VoiceConfig) -> Result<Value> {
     )
 }
 
-pub fn equalizer_graph(plugin: &Path, gains: [f32; 10]) -> Result<Value> {
+pub fn equalizer_instance_name(instance: Uuid) -> String {
+    format!("{EQUALIZER_LABEL}_{}", instance.simple())
+}
+
+pub fn equalizer_graph(plugin: &Path, instance: Uuid, gains: [f32; 10]) -> Result<Value> {
+    if instance.is_nil() {
+        return Err(Error::Protocol(
+            "PipeWire EQ graph identity is absent".into(),
+        ));
+    }
     Equalizer::new(48000., 1, gains)?;
-    graph(plugin, EQUALIZER_LABEL, EQ_NAMES.into_iter().zip(gains))
+    graph(
+        plugin,
+        EQUALIZER_LABEL,
+        &equalizer_instance_name(instance),
+        EQ_NAMES.into_iter().zip(gains),
+    )
 }
 
 fn graph(
     plugin: &Path,
     label: &str,
+    name: &str,
     controls: impl Iterator<Item = (&'static str, f32)>,
 ) -> Result<Value> {
     let path = plugin
@@ -198,7 +215,7 @@ fn graph(
         .map(|(key, value)| (key.into(), value.into()))
         .collect();
     Ok(
-        json!({ "nodes": [{ "type": "ladspa", "name": label, "plugin": path,
+        json!({ "nodes": [{ "type": "ladspa", "name": name, "plugin": path,
                           "label": label, "control": control }] }),
     )
 }

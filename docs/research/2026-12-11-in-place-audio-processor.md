@@ -35,9 +35,8 @@ and session defaults stayed stable. The fixture used WirePlumber 0.5.19's
 
 Current releases still offer **Logilux Microphone** and **Logilux Headphones**.
 The lifecycle fixture uses static rules for synthetic targets and fixed DSP
-settings. The desktop service still needs a way to select the exact device
-instance, update its live settings, and detect when the requested graph
-actually loads.
+settings when attaching a graph. The desktop service still needs to attach and
+remove processing for the selected hardware connection.
 
 For playback, a follow-up measured PCM leaving a synthetic PipeWire sink
 while a second sink played the same tone. The policy attached the EQ to
@@ -47,9 +46,18 @@ curve active. The second sink retained its original level and both default
 devices stayed the same. PipeWire exposes the namespaced EQ control through
 the node's Props. The plugin and the existing playback route crossfade
 between curves over 20 ms using the same Rust processor. This fixture uses
-a fixed policy for synthetic nodes. Desktop selection and attachment still
-need to follow the exact live hardware connection.
+a fixed policy for synthetic nodes.
 [PipeWire filter graph control implementation](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/filter-graph/filter-graph.c)
+
+The Rust audio helper can now update an existing Logilux EQ graph through
+its native PipeWire node proxy. It matches the sink's name, class and object
+serial and checks the graph's unique identifier before writing. Success requires
+readback of all ten gains. The private test exercised a wrong live sink,
+a different graph identifier, and a recreated sink with the previous name
+and a new serial. It also checked the selected and independent outputs
+through the full edit and restore cycle.
+The optimized helper passed on WirePlumber 0.5.19. The Ubuntu 22.04 build of
+the helper also passed the same test under WirePlumber 0.5.21 on Arch.
 
 The candidate packaging puts the Rust module in the default LADSPA search
 path with Debian, RPM and AUR. AppImage and the portable archive carry it in

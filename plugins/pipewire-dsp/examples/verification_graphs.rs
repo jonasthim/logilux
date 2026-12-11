@@ -25,6 +25,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut gains = [0.; 10];
     gains[5] = 6.;
     println!("{}", pipewire::microphone_graph(&plugin, &microphone)?);
-    println!("{}", pipewire::equalizer_graph(&plugin, gains)?);
+    println!(
+        "{}",
+        pipewire::equalizer_graph(&plugin, uuid::Uuid::new_v4(), gains)?
+    );
     Ok(())
 }

@@ -1,3 +1,12 @@
+## Native control of the selected in-place EQ
+
+The audio helper binds a sink by its current PipeWire serial and checks
+the bound node's name, class, serial and the graph's unique control names.
+It writes only the ten EQ gains and verifies their readback. The private
+session exercises a wrong sink, a wrong graph and a recreated sink with
+the same name. The desktop still needs to attach and remove its graph.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## In-place playback EQ edits
 
 The existing playback route and the PipeWire module share a two-curve
