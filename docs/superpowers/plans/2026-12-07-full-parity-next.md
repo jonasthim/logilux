@@ -4,7 +4,8 @@ Full Linux G HUB remains the target. This plan continues after the shared Rust i
 
 ## 1. Complete connected-device audio and camera paths
 
-- [ ] Add a Rust-owned live camera preview with explicit Start/Stop, bounded capture/decoder queues, disconnect handling and guaranteed process/buffer cleanup. Enumerate actual formats/rates rather than assuming a vendor mode. QA lifecycle with synthetic frames before opening the user's camera.
+- [x] Add Rust-owned live camera preview with explicit Start/Stop, bounded capture and decoding, disconnect handling and process/buffer cleanup. Negotiate the format and advertised rate. [Rate negotiation](../../research/2026-12-11-preview-frame-intervals.md)
+- [ ] Verify physical camera preview and format/interval restoration across supported drivers and disconnect conditions.
 - [ ] Query PipeWire graph and introduce explicitly selected virtual output/microphone routing; route existing independent DSP only after sample-rate/channel and lifecycle tests. Restore prior links/route state on disable/failure. Test with virtual nodes before touching the user's default audio.
 - [ ] Reconstruct headset microphone gain/mute and hardware EQ/preset semantics from pinned native feature references and Linux traces. Verify setter readback on deliberately chosen settings, then restore originals; log actual physical acceptance separately.
 - [ ] Analyze available Blue VO!CE/native plugin binaries using REA static analysis and retain original evidence. Define measurable filter/compressor/gate contracts; vendor equivalence requires independent reference output or acoustic tests, not UI labels.

@@ -1,4 +1,4 @@
-use super::{Mode, abi::*, pixel_format, ranked_modes, stepped, unavailable};
+use super::{Mode, abi::*, interval::Interval, pixel_format, ranked_modes, stepped, unavailable};
 use crate::{
     camera::{
         capture::{Dequeued, StreamIo},
@@ -139,17 +139,11 @@ impl NativeStreamIo {
         }
         Err(unavailable("Camera format enumeration exceeded its limit"))
     }
-    fn rate(&self, mode: Mode) -> Result<()> {
-        // Never overwrite a frame interval that could not be saved for cleanup.
-        if self
-            .original
-            .is_none_or(|original| original.interval.is_none())
-        {
-            return Ok(());
-        }
-        let mut desired = (1, 30);
-        let mut best = f64::INFINITY;
-        for index in 0..128 {
+    fn preferred_interval(&self, mode: Mode) -> Result<Option<Interval>> {
+        const MAX_INTERVALS: u32 = 128;
+        let invalid = || unavailable("Camera frame interval is invalid");
+        let mut best: Option<Interval> = None;
+        for index in 0..=MAX_INTERVALS {
             // SAFETY: integer-only ABI structure.
             let mut interval: FrameInterval = unsafe { std::mem::zeroed() };
             interval.index = index;
@@ -157,43 +151,79 @@ impl NativeStreamIo {
             interval.width = mode.width;
             interval.height = mode.height;
             match self.call(ENUM_INTERVALS, &mut interval) {
-                Err(e) if Self::optional_unsupported(&e) => break,
+                Err(e) if index == 0 && Self::optional_unsupported(&e) => return Ok(None),
+                Err(e) if e.raw_os_error() == Some(libc::EINVAL) => return Ok(best),
                 Err(e) => return Err(e.into()),
+                Ok(()) if index == MAX_INTERVALS => break,
                 Ok(()) => {}
             }
-            if interval.kind != 1 {
-                break;
-            }
-            let (n, d) = (interval.data[0], interval.data[1]);
-            if n == 0 || d == 0 {
-                return Err(unavailable("Camera frame interval is invalid"));
-            }
-            let score = (f64::from(d) / f64::from(n) - 30.).abs();
-            if score < best {
-                best = score;
-                desired = (n, d);
-            }
-            if index == 127 {
-                return Err(unavailable(
-                    "Camera interval enumeration exceeded its limit",
-                ));
+            match (interval.kind, index) {
+                (1, _) => {
+                    let value = Interval::read(&interval.data).ok_or_else(invalid)?;
+                    if best.is_none_or(|old| value.preference(old).is_lt()) {
+                        best = Some(value);
+                    }
+                }
+                (2 | 3, 0) => {
+                    let min = Interval::read(&interval.data[0..2]).ok_or_else(invalid)?;
+                    let max = Interval::read(&interval.data[2..4]).ok_or_else(invalid)?;
+                    let step = (interval.kind == 3)
+                        .then(|| Interval::read(&interval.data[4..6]).ok_or_else(invalid))
+                        .transpose()?;
+                    return Interval::within_range(min, max, step)
+                        .map(Some)
+                        .ok_or_else(invalid);
+                }
+                _ => {
+                    return Err(unavailable(
+                        "Camera returned an unknown frame interval layout",
+                    ));
+                }
             }
         }
+        Err(unavailable(
+            "Camera interval enumeration exceeded its limit",
+        ))
+    }
+
+    fn stream_parameters(&self) -> Result<Option<StreamParm>> {
         // SAFETY: integer-only ABI structure.
         let mut parm: StreamParm = unsafe { std::mem::zeroed() };
         parm.kind = 1;
         match self.call(G_PARM, &mut parm) {
-            Err(e) if Self::optional_unsupported(&e) => return Ok(()),
-            Err(e) => return Err(e.into()),
-            Ok(()) => {}
+            Ok(()) if parm.kind != 1 => Err(unavailable("Camera changed capture buffer type")),
+            Ok(()) if parm.data[0] & TIME_PER_FRAME == 0 => Ok(None),
+            Ok(()) if Interval::read(&parm.data[2..4]).is_none() => {
+                Err(unavailable("Camera reported an invalid frame interval"))
+            }
+            Ok(()) => Ok(Some(parm)),
+            Err(error) if Self::optional_unsupported(&error) => Ok(None),
+            Err(error) => Err(error.into()),
         }
-        if parm.data[0] & 0x1000 == 0 {
+    }
+
+    fn rate(&self, mode: Mode) -> Result<()> {
+        // A preview should not write a rate without a readable baseline and
+        // an interval actually advertised for the negotiated mode.
+        if self
+            .original
+            .is_none_or(|original| original.interval.is_none())
+        {
             return Ok(());
         }
-        parm.data[2] = desired.0;
-        parm.data[3] = desired.1;
+        let Some(desired) = self.preferred_interval(mode)? else {
+            return Ok(());
+        };
+        let Some(mut parm) = self.stream_parameters()? else {
+            return Ok(());
+        };
+        let current = Interval::read(&parm.data[2..4]).expect("validated interval");
+        if desired.cmp(current).is_eq() {
+            return Ok(());
+        }
+        parm.data[2..4].copy_from_slice(&desired.words());
         self.call(S_PARM, &mut parm)?;
-        if parm.data[2] == 0 || parm.data[3] == 0 {
+        if parm.kind != 1 || Interval::read(&parm.data[2..4]).is_none() {
             return Err(unavailable("Camera negotiated an invalid frame interval"));
         }
         Ok(())
@@ -229,10 +259,15 @@ impl NativeStreamIo {
             }
             self.restore_format = false;
         }
-        if let Some(mut parm) = original.interval {
+        if let Some(expected) = original.interval {
+            let mut parm = expected;
             self.call(S_PARM, &mut parm)?;
-            let expected = original.interval.expect("Saved interval");
-            if parm.kind != expected.kind || parm.data[1..4] != expected.data[1..4] {
+            let interval = Interval::read(&expected.data[2..4]).expect("saved interval");
+            let restored = Interval::read(&parm.data[2..4]);
+            if parm.kind != expected.kind
+                || parm.data[1] != expected.data[1]
+                || restored.is_none_or(|value| !value.cmp(interval).is_eq())
+            {
                 return Err(unavailable(
                     "Camera did not restore its original frame interval",
                 ));
@@ -294,16 +329,11 @@ impl StreamIo for NativeStreamIo {
             raw.data.pixels.private = PRIV_MAGIC;
         }
         self.call(G_FMT, &mut raw)?;
-        // S_FMT itself may change frame rate: save G_PARM before the first write.
-        // SAFETY: integer-only ABI structure.
-        let mut parm: StreamParm = unsafe { std::mem::zeroed() };
-        parm.kind = 1;
-        let interval = match self.call(G_PARM, &mut parm) {
-            Ok(()) if parm.data[0] & 0x1000 != 0 => Some(parm),
-            Ok(()) => None,
-            Err(error) if Self::optional_unsupported(&error) => None,
-            Err(error) => return Err(error.into()),
-        };
+        if raw.kind != 1 {
+            return Err(unavailable("Camera changed capture buffer type"));
+        }
+        // S_FMT itself may change frame rate, so save G_PARM before writing.
+        let interval = self.stream_parameters()?;
         if self.original.is_some() {
             return Err(unavailable(
                 "Camera configuration must be restored before renegotiation",

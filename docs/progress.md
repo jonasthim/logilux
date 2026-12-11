@@ -1,3 +1,12 @@
+## Camera preview rate negotiation
+
+Preview now selects a discrete or ranged rate advertised for the negotiated
+format. It keeps the driver's rate when interval enumeration is unavailable.
+Restoration accepts equivalent fractions and retains an interval that needs
+retry. The real StreamCam advertised different 720p rates for MJPEG and YUYV
+in a read-only query. Generated driver replies cover negotiation and cleanup.
+[Camera rate verification](research/2026-12-11-preview-frame-intervals.md)
+
 ## Onboard profile backup
 
 The explicit Device-page read and CLI export collect the HID++ user directory

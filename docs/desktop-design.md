@@ -206,6 +206,10 @@ delayed response cannot start capture midway through navigation. Device name
 and Off/Starting/Live/Stopping/Unavailable identify what is being shown. HDR and
 stabilization keep a separate Not built badge.
 
+Starting preview picks a rate from the Linux driver's advertised intervals
+for the negotiated format. Drivers without interval enumeration use their
+own rate. [Camera preview negotiation](research/2026-12-11-preview-frame-intervals.md)
+
 The selected camera must actually remain in the snapshot; the disconnected
 device display fallback cannot retain capture. Leaving Image, disconnect, close
 intent and the custom minimize button stop preview without saving/discarding a
