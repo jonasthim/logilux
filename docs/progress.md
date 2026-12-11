@@ -1767,6 +1767,10 @@ three Linux stacks and 16 native desktop flows. The downloaded tests cover
 surround format selection and service handoff as well as camera and input
 recovery. [Release acceptance](research/2026-12-11-0.15.0-release-acceptance.md).
 
+The playback recovery fixture now derives the duplicate stereo marker
+from its FIFO path. This preserves the route ID when it starts with the
+same digits as the surround suffix.
+
 Catalogue previously capped its results at 500 pixels. The viewport check
 reproduced the missing lower rows in a 1280×960 window. The revised layout
 shows those rows and keeps model details reachable at 940×640. X11 and
