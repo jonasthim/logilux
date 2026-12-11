@@ -16,6 +16,9 @@ preserved as raw data because its meaning varies across references. This is a
 read-only workflow. Restoring or editing onboard memory requires future work.
 
 The service checks the device connection before and after the operation.
+The desktop processes queued topology changes before accepting an onboard
+or firmware reply. A reconnect during the read invalidates the response
+and requires a fresh read before copying a backup.
 The directory re-read and checksums can detect changes during capture.
 A writer that updates a profile sector without changing the directory can
 still produce a checksum-valid capture while the read is in progress.
