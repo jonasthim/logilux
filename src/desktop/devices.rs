@@ -33,7 +33,7 @@ impl App {
                 }
             });
         });
-        if !self.device_access.status.installed() {
+        if self.upgrade.is_none() && !self.device_access.status.installed() {
             ui.add_space(16.);
             self.device_access_banner(ui);
             ui.add_space(16.);

@@ -1742,3 +1742,8 @@ specific reservation, with a single notice on the page. X11 and Weston
 Wayland each completed the seven-command synthetic microphone handoff.
 They verified one explicit Shutdown and zero profile or hardware writes.
 The application test confirms that unsaved profile edits survive the handoff.
+Hosted CI exposed a competing device access prompt on machines without
+installed rules. The upgrade view now defers that prompt until the handoff
+finishes. On private X11 and Weston Wayland with the packaged policy hidden,
+the seven-command upgrade and eleven-command device access workflows passed.
+The setup prompt returned after the service connected.

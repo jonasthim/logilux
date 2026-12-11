@@ -445,6 +445,7 @@ When a verified older service still holds work, Gear names the older
 version and the specific active reservations. The explanation appears
 on the upgrade screen. The explicit Restart action ends the named work
 and the button shows progress during the handoff. The normal device
-view returns after a matching service answers with an inventory.
+view and any required device access prompt return after a matching
+service answers with an inventory.
 
 ![Synthetic upgrade notice showing a reserved microphone session](images/service-upgrade/active-microphone.png)
