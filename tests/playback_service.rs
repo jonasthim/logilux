@@ -329,9 +329,10 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
 #[test]
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output() {
-    if std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() != Ok("1") {
-        return;
-    }
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
     let server = RunningService::start();

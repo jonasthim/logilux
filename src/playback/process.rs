@@ -96,7 +96,7 @@ fn configure(command: &mut Command) {
     }
 }
 
-pub(super) struct PlaybackChild {
+pub(crate) struct AudioHelper {
     process: Owned,
     writer: Option<std::process::ChildStdin>,
     errors: std::process::ChildStderr,
@@ -104,10 +104,10 @@ pub(super) struct PlaybackChild {
     readiness: std::process::ChildStdout,
     acknowledgement: Vec<u8>,
 }
-impl PlaybackChild {
+impl AudioHelper {
     /// Spawn on the long-lived worker thread: Linux PDEATHSIG follows the
     /// creator thread's lifetime, even while other process threads survive.
-    pub(super) fn spawn(
+    pub(crate) fn spawn(
         mut command: Command,
         deadline: Instant,
         cancel: &AtomicBool,
@@ -143,11 +143,11 @@ impl PlaybackChild {
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child input is closed".into()))
     }
-    pub(super) fn ensure_live(&mut self) -> Result<()> {
+    pub(crate) fn ensure_live(&mut self) -> Result<()> {
         read(&mut self.errors, &mut self.diagnostics, 8192)?;
         if self.pid() == 0 || exited(self.pid())? {
             return Err(Error::Unavailable(format!(
-                "Playback child ended: {}",
+                "Audio helper ended: {}",
                 String::from_utf8_lossy(&self.diagnostics).trim()
             )));
         }
@@ -159,13 +159,13 @@ impl PlaybackChild {
         )?;
         if !expected.starts_with(&self.acknowledgement) || eof && self.acknowledgement != expected {
             return Err(Error::Protocol(
-                "Playback helper acknowledgement is invalid; reinstall the matching app and helper"
+                "Audio helper acknowledgement is invalid; reinstall the matching app and helper"
                     .into(),
             ));
         }
         Ok(())
     }
-    pub(super) fn is_ready(&mut self) -> Result<bool> {
+    pub(crate) fn is_ready(&mut self) -> Result<bool> {
         self.ensure_live()?;
         Ok(self.acknowledgement == super::HELPER_READY.as_bytes())
     }
@@ -176,7 +176,10 @@ impl PlaybackChild {
         Ok(())
     }
 
-    pub(super) fn release(&mut self, deadline: Instant) -> Result<()> {
+    pub(crate) fn release(&mut self, deadline: Instant) -> Result<()> {
+        if self.process.0.is_none() {
+            return Ok(());
+        }
         self.writer.take();
         while !exited(self.pid())? {
             if Instant::now() >= deadline {
@@ -189,7 +192,7 @@ impl PlaybackChild {
         if !result.success() {
             read(&mut self.errors, &mut self.diagnostics, 8192)?;
             return Err(Error::Unavailable(format!(
-                "Playback graph release failed: {}",
+                "Audio graph release failed: {}",
                 String::from_utf8_lossy(&self.diagnostics).trim()
             )));
         }
@@ -251,7 +254,7 @@ mod tests {
     }
     #[test]
     fn helper_readiness_waits_for_a_complete_matching_live_acknowledgement() {
-        let mut child = PlaybackChild::spawn(
+        let mut child = AudioHelper::spawn(
             script(&format!(
                 "printf REA; sleep 0.1; printf '{}'; exec sleep 60",
                 &super::super::HELPER_READY[3..]
@@ -281,7 +284,7 @@ mod tests {
             "head -c 8192 /dev/zero; exec sleep 60".to_string(),
             format!("printf '{}'; exit 0", super::super::HELPER_READY),
         ] {
-            let mut child = PlaybackChild::spawn(
+            let mut child = AudioHelper::spawn(
                 script(&body),
                 Instant::now() + Duration::from_secs(1),
                 &AtomicBool::new(false),
@@ -437,7 +440,7 @@ mod tests {
             super::super::HELPER_READY
         ));
         command.arg("owned-test").arg(&path);
-        let mut child = PlaybackChild::spawn(
+        let mut child = AudioHelper::spawn(
             command,
             Instant::now() + Duration::from_secs(1),
             &AtomicBool::new(false),
@@ -458,7 +461,7 @@ mod tests {
     }
     #[test]
     fn playback_diagnostic_flood_is_bounded_and_stops_its_child() {
-        let mut child = PlaybackChild::spawn(
+        let mut child = AudioHelper::spawn(
             script("head -c 8193 /dev/zero >&2; sleep 60"),
             Instant::now() + Duration::from_secs(1),
             &AtomicBool::new(false),
@@ -479,7 +482,7 @@ mod tests {
     #[test]
     fn playback_child_dies_when_its_creator_thread_exits() {
         let mut child = std::thread::spawn(|| {
-            PlaybackChild::spawn(
+            AudioHelper::spawn(
                 script("exec sleep 60"),
                 Instant::now() + Duration::from_secs(1),
                 &AtomicBool::new(false),

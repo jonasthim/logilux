@@ -49,6 +49,10 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
     'service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores',
  ]}
 SUITES = tuple(EXPECTED)
+EXPECTED_IN_PLACE = {
+    'playback_service': ['service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output'],
+    'voice_route': ['service_applies_saved_microphone_profiles_on_the_original_input'],
+}
 
 def compare_inputs(inputs, reference):
     assert inputs == reference["inputs"], "Audio stacks did not execute identical compiled inputs"
@@ -66,9 +70,13 @@ def main():
     parser.add_argument('--receipt', type=Path, required=True)
     parser.add_argument('--build-root', type=Path, default=Path('/build'))
     parser.add_argument('--compare-receipt', type=Path, help='Require identical old-stack inputs before execution')
+    parser.add_argument('--in-place', action='store_true', help='Run the service tests that need Logilux WirePlumber policy')
     args = parser.parse_args()
     assert os.environ.get('LOGILUX_PRIVATE_AUDIO') == '1', 'Use tests/private_audio.py'
     assert os.environ.get('XDG_RUNTIME_DIR', '').startswith('/tmp/logilux-audio-qa-')
+    assert (os.environ.get('LOGILUX_PRIVATE_EQ_LEASES') == '1') == args.in_place, (
+        'Use --in-place with the private WirePlumber policy'
+    )
     binaries = {}
     for line in args.artifacts.read_text().splitlines():
         row = json.loads(line)
@@ -99,17 +107,22 @@ def main():
         compare_inputs(inputs, json.loads(args.compare_receipt.read_text()))
     results = []
     args.receipt.parent.mkdir(parents=True, exist_ok=True)
-    for name in SUITES:
+    expected = EXPECTED_IN_PLACE if args.in_place else EXPECTED
+    for name, test_names in expected.items():
         command = [str(binaries[name]), '--ignored']
         env = os.environ.copy()
-        if name == 'linked_audio_profiles':
+        if args.in_place:
+            command += ['--exact', *test_names]
+        elif name == 'linked_audio_profiles':
             command += ['service::tests::linked_']
             env['LOGILUX_QA_PLAYBACK_HELPER'] = inputs['logilux-audio']['path']
         else:
             command += ['--skip', 'embedded_audio_service_entry']
+            for in_place_test in EXPECTED_IN_PLACE.get(name, []):
+                command += ['--skip', in_place_test]
         listing = subprocess.run(command + ['--list', '--format', 'terse'], capture_output=True, text=True, check=True, env=env)
         names = [line.removesuffix(': test') for line in listing.stdout.splitlines() if line.endswith(': test')]
-        assert len(names) == len(set(names)) and set(names) == set(EXPECTED[name]), ('Incorrect functional test inventory', name, names)
+        assert len(names) == len(set(names)) and set(names) == set(test_names), ('Incorrect functional test inventory', name, names)
         result = subprocess.run(command + ['--test-threads=1', '--nocapture', '--format', 'pretty'], capture_output=True, text=True, env=env)
         print(result.stdout, end='', flush=True)
         print(result.stderr, end='', flush=True)

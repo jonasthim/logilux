@@ -64,7 +64,7 @@ pub struct AudioSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub association: Option<CaptureAssociation>,
 }
-pub(crate) fn is_processed_source(name: &str) -> bool {
+pub fn is_processed_source(name: &str) -> bool {
     name.starts_with("logilux_microphone_") || name.starts_with("ghub_linux_microphone_")
 }
 pub fn parse_sources(json: &[u8]) -> Result<Vec<AudioSource>> {

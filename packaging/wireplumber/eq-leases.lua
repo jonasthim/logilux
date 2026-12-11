@@ -14,9 +14,11 @@ local function valid_serial(serial)
   return type(serial) == "string" and #serial <= 20 and serial:match("^[1-9][0-9]*$")
 end
 
-local function valid_sink(sink)
-  return type(sink) == "string" and #sink > 0 and #sink <= 1024
-      and not sink:find("%c") and not sink:match("^logilux_headphones_")
+local function valid_endpoint(name)
+  return type(name) == "string" and #name > 0 and #name <= 1024
+      and not name:find("%c") and not name:match("^logilux_headphones_")
+      and not name:match("^logilux_microphone_")
+      and not name:match("^ghub_linux_microphone_")
 end
 
 local function write_graph(node, instance, graph)
@@ -42,7 +44,7 @@ end
 local function save()
   local records = {}
   for serial, lease in pairs(journal) do
-    records[serial] = Json.Object { sink = lease.sink, instance = lease.instance }
+    records[serial] = Json.Object { sink = lease.sink, instance = lease.instance, class = lease.class }
   end
   local ok, err = state:save({ cookie = cookie, graphs = Json.Object(records):get_data() })
   if not ok then
@@ -59,20 +61,42 @@ local node_manager = ObjectManager {
     Constraint { "media.class", "=", "Audio/Sink", type = "pw-global" },
     Constraint { "library.name", "=", "audioconvert/libspa-audioconvert", type = "pw" },
   },
+  Interest {
+    type = "node",
+    Constraint { "media.class", "=", "Audio/Source", type = "pw-global" },
+    Constraint { "library.name", "=", "audioconvert/libspa-audioconvert", type = "pw" },
+  },
 }
 local client_manager = ObjectManager {
   Interest {
     type = "client",
     Constraint { "logilux.eq.instance", "+", type = "pw" },
   },
+  Interest {
+    type = "client",
+    Constraint { "logilux.mic.instance", "+", type = "pw" },
+  },
 }
 -- Keep the managers and marker alive for the life of this component.
 logilux_eq_component = { node_manager, client_manager }
+
+local function attach_microphone(node)
+  local lease = journal[node.properties["object.serial"]]
+  if lease and lease.pending_graph and node:get_state() == "running" then
+    -- Initial capture negotiation can replace a graph sent before the
+    -- adapter has a format. Apply it only when the chosen input is running.
+    write_graph(node, lease.instance, lease.pending_graph)
+    lease.pending_graph = nil
+  end
+end
 
 node_manager:connect("object-added", function (_, node)
   local serial = node.properties["object.serial"]
   if serial then
     nodes[serial] = node
+  end
+  if node.properties["media.class"] == "Audio/Source" then
+    node:connect("state-changed", attach_microphone)
   end
 end)
 
@@ -86,34 +110,64 @@ end)
 client_manager:connect("object-added", function (_, client)
   local props = client.properties
   local owner = props["object.serial"]
-  local serial = props["logilux.eq.serial"]
-  local instance = props["logilux.eq.instance"]
-  local sink = props["logilux.eq.sink"]
+  local microphone = props["logilux.mic.instance"] ~= nil
+  local serial = props[microphone and "logilux.mic.serial" or "logilux.eq.serial"]
+  local instance = props[microphone and "logilux.mic.instance" or "logilux.eq.instance"]
+  local sink = props[microphone and "logilux.mic.source" or "logilux.eq.sink"]
+  local class = microphone and "Audio/Source" or "Audio/Sink"
   if not owner or not valid_serial(serial) or not valid_instance(instance)
-      or not valid_sink(sink) or journal[serial] or owners[owner] then
+      or not valid_endpoint(sink) or journal[serial] or owners[owner] then
     return
   end
   local node = nodes[serial]
-  if not node or node.properties["node.name"] ~= sink then
+  if not node or node.properties["node.name"] ~= sink or node.properties["media.class"] ~= class then
     return
   end
-  local lease = { sink = sink, instance = instance }
+  local controls
+  if microphone then
+    local raw = props["logilux.mic.controls"]
+    if not raw or #raw > 8192 then
+      return
+    end
+    controls = Json.Raw(raw)
+    if not controls:is_object() then
+      return
+    end
+    local values = controls:parse()
+    if values.control_version ~= 1 then
+      return
+    end
+    for key, value in pairs(values) do
+      if not key:match("^[a-z0-9_]+$") or type(value) ~= "number"
+          or value ~= value or math.abs(value) > 48000 then
+        return
+      end
+    end
+  end
+  local lease = { sink = sink, instance = instance, class = class }
   journal[serial] = lease
   if not save() then
     journal[serial] = nil
     return
   end
   owners[owner] = serial
+  local label = microphone and "logilux_microphone" or "logilux_equalizer"
   local graph = Json.Object {
     nodes = Json.Array { Json.Object {
       type = "ladspa",
-      name = "logilux_equalizer_" .. instance,
-      label = "logilux_equalizer",
+      name = label .. "_" .. instance,
+      label = label,
       plugin = "liblogilux_pipewire_dsp",
+      control = controls,
     } },
   }
-  write_graph(node, instance, graph:get_data())
-  log:info(client, "registered EQ lease")
+  if microphone then
+    lease.pending_graph = graph:get_data()
+    attach_microphone(node)
+  else
+    write_graph(node, instance, graph:get_data())
+  end
+  log:info(client, "registered Logilux effect lease")
 end)
 
 client_manager:connect("object-removed", function (_, client)
@@ -125,7 +179,7 @@ client_manager:connect("object-removed", function (_, client)
   owners[owner] = nil
   local lease = journal[serial]
   local node = nodes[serial]
-  if node then
+  if node and not lease.pending_graph then
     write_graph(node, lease.instance)
   end
   Core.sync(function ()
@@ -138,7 +192,8 @@ node_manager:connect("installed", function ()
   for serial, lease in pairs(journal) do
     local node = nodes[serial]
     if node and type(lease) == "table" and valid_instance(lease.instance)
-        and lease.sink == node.properties["node.name"] then
+        and lease.sink == node.properties["node.name"]
+        and (lease.class or "Audio/Sink") == node.properties["media.class"] then
       write_graph(node, lease.instance)
     end
   end
@@ -147,8 +202,11 @@ node_manager:connect("installed", function ()
     if save() then
       local marker = ImplMetadata("logilux-in-place-eq-v1")
       logilux_eq_component[3] = marker
+      local microphone = ImplMetadata("logilux-in-place-mic-v1")
+      logilux_eq_component[4] = microphone
       client_manager:activate()
       marker:activate(Features.ALL)
+      microphone:activate(Features.ALL)
       log:info("Logilux EQ lease policy loaded")
     end
   end)

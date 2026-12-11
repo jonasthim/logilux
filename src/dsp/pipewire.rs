@@ -184,6 +184,23 @@ pub fn equalizer_instance_name(instance: Uuid) -> String {
     format!("{EQUALIZER_LABEL}_{}", instance.simple())
 }
 
+pub fn microphone_instance_name(instance: Uuid) -> String {
+    format!("{MICROPHONE_LABEL}_{}", instance.simple())
+}
+
+/// WirePlumber allocates its ordinary graphs at nonnegative orders.
+pub fn lease_order(instance: Uuid) -> i32 {
+    -268_435_456 - (instance.as_u128() >> 100) as i32
+}
+
+pub fn microphone_control_object(values: &[f32]) -> serde_json::Map<String, Value> {
+    VOICE_CONTROL_NAMES
+        .iter()
+        .zip(values)
+        .map(|(&name, &value)| (name.into(), value.into()))
+        .collect()
+}
+
 pub fn equalizer_graph(plugin: &Path, instance: Uuid, gains: [f32; 10]) -> Result<Value> {
     if instance.is_nil() {
         return Err(Error::Protocol(

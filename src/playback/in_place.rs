@@ -15,7 +15,7 @@ pub(super) struct InPlaceRoute {
     endpoint: OutputTarget,
     instance: Uuid,
     helper: PathBuf,
-    child: process::PlaybackChild,
+    child: process::AudioHelper,
 }
 
 fn command(
@@ -55,7 +55,7 @@ impl InPlaceRoute {
                 "Unexpected in-place EQ policy reply".into(),
             ));
         }
-        let mut child = process::PlaybackChild::spawn(
+        let mut child = process::AudioHelper::spawn(
             command(helper, "start-eq", &endpoint, instance, gains),
             deadline,
             cancel,

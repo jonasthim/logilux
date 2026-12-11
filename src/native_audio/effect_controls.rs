@@ -1,8 +1,12 @@
-//! Hold or update an in-place Logilux EQ graph on a verified PipeWire sink.
+//! Hold or update an in-place effect on a verified PipeWire device.
 use super::{ffi, stream::Properties};
 use libspa_sys as spa;
 use logilux::{
-    dsp::pipewire::EQ_NAMES,
+    capture::{SourceLayout, SourceTarget},
+    dsp::{
+        VoiceConfig, VoiceStream,
+        pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
+    },
     error::{Error, Result},
 };
 use pipewire_sys as pw;
@@ -16,7 +20,7 @@ use std::{
 };
 use uuid::Uuid;
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Spec {
     sink: String,
@@ -25,16 +29,55 @@ pub(super) struct Spec {
     gains: [f32; 10],
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MicrophoneSpec {
+    source: SourceTarget,
+    graph: Uuid,
+    config: VoiceConfig,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Playback,
+    Microphone(SourceLayout),
+}
+
+impl Kind {
+    fn class(self) -> &'static str {
+        match self {
+            Self::Playback => "Audio/Sink",
+            Self::Microphone(_) => "Audio/Source",
+        }
+    }
+
+    fn marker(self) -> &'static str {
+        match self {
+            Self::Playback => "logilux-in-place-eq-v1",
+            Self::Microphone(_) => "logilux-in-place-mic-v1",
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Effect {
+    name: String,
+    serial: u64,
+    graph: Uuid,
+    kind: Kind,
+    expected: Vec<f32>,
+}
+
 struct Watch {
-    spec: Spec,
-    controls: [CString; 10],
+    effect: Effect,
+    controls: Vec<CString>,
     target: Option<(u32, u32)>,
     policy: Option<u32>,
     lease: bool,
     bound: bool,
     audio_convert: bool,
     playing: bool,
-    values: [Option<f32>; 10],
+    values: Vec<Option<f32>>,
     done: Option<i32>,
     error: Option<Error>,
 }
@@ -43,32 +86,96 @@ fn unavailable(message: &str) -> Error {
     Error::Unavailable(message.into())
 }
 
-fn connect(spec: Spec, lease: bool) -> Result<Session> {
-    if spec.serial == 0
-        || spec.graph.is_nil()
-        || spec.sink.is_empty()
-        || spec.sink.len() > 1024
-        || spec.sink.chars().any(char::is_control)
-        || spec.sink.starts_with("logilux_headphones_")
-        || !spec.gains.iter().all(|gain| (-12.0..=12.0).contains(gain))
-    {
-        return Err(Error::Protocol("Invalid in-place EQ request".into()));
+impl Effect {
+    fn playback(spec: Spec) -> Result<Self> {
+        if spec.sink.starts_with("logilux_headphones_")
+            || !spec.gains.iter().all(|gain| (-12.0..=12.0).contains(gain))
+        {
+            return Err(Error::Protocol("Invalid in-place EQ request".into()));
+        }
+        Ok(Self {
+            name: spec.sink,
+            serial: spec.serial,
+            graph: spec.graph,
+            kind: Kind::Playback,
+            expected: spec.gains.into(),
+        })
     }
-    let graph_name = logilux::dsp::pipewire::equalizer_instance_name(spec.graph);
-    let controls = EQ_NAMES.map(|name| CString::new(format!("{graph_name}:{name}")).unwrap());
-    let properties = if lease {
-        Some(Properties::new(&[
+
+    fn microphone(spec: MicrophoneSpec) -> Result<Self> {
+        if spec.source.monitor || logilux::audio::is_processed_source(&spec.source.node) {
+            return Err(Error::Protocol(
+                "Invalid in-place microphone request".into(),
+            ));
+        }
+        VoiceStream::new(&spec.config)?;
+        Ok(Self {
+            name: spec.source.node,
+            serial: spec.source.serial,
+            graph: spec.graph,
+            kind: Kind::Microphone(spec.source.layout),
+            expected: pipewire::voice_controls(&spec.config).into(),
+        })
+    }
+
+    fn microphone_parameters(&self, values: &[f32]) -> String {
+        serde_json::json!({ "nodes": [{
+            "type": "ladspa",
+            "name": pipewire::microphone_instance_name(self.graph),
+            "label": pipewire::MICROPHONE_LABEL,
+            "plugin": "liblogilux_pipewire_dsp",
+            "control": pipewire::microphone_control_object(values)
+        }] })
+        .to_string()
+    }
+}
+
+fn connect(effect: Effect, lease: bool) -> Result<Session> {
+    if effect.serial == 0
+        || effect.graph.is_nil()
+        || effect.name.is_empty()
+        || effect.name.len() > 1024
+        || effect.name.chars().any(char::is_control)
+    {
+        return Err(Error::Protocol("Invalid in-place audio target".into()));
+    }
+    let (graph_name, names) = match effect.kind {
+        Kind::Playback => (
+            pipewire::equalizer_instance_name(effect.graph),
+            EQ_NAMES.as_slice(),
+        ),
+        Kind::Microphone(_) => (
+            pipewire::microphone_instance_name(effect.graph),
+            VOICE_CONTROL_NAMES,
+        ),
+    };
+    let controls = names
+        .iter()
+        .map(|name| CString::new(format!("{graph_name}:{name}")).unwrap())
+        .collect();
+    let properties = match (lease, effect.kind) {
+        (false, _) => None,
+        (true, Kind::Playback) => Some(Properties::new(&[
             ("application.name", "Logilux playback EQ".into()),
-            ("logilux.eq.sink", spec.sink.clone()),
-            ("logilux.eq.serial", spec.serial.to_string()),
-            ("logilux.eq.instance", spec.graph.simple().to_string()),
-        ])?)
-    } else {
-        None
+            ("logilux.eq.sink", effect.name.clone()),
+            ("logilux.eq.serial", effect.serial.to_string()),
+            ("logilux.eq.instance", effect.graph.simple().to_string()),
+        ])?),
+        (true, Kind::Microphone(_)) => Some(Properties::new(&[
+            ("application.name", "Logilux microphone effects".into()),
+            ("logilux.mic.source", effect.name.clone()),
+            ("logilux.mic.serial", effect.serial.to_string()),
+            ("logilux.mic.instance", effect.graph.simple().to_string()),
+            (
+                "logilux.mic.controls",
+                serde_json::Value::Object(pipewire::microphone_control_object(&effect.expected))
+                    .to_string(),
+            ),
+        ])?),
     };
     Session::connect(
         Watch {
-            spec,
+            effect,
             controls,
             target: None,
             policy: None,
@@ -76,7 +183,7 @@ fn connect(spec: Spec, lease: bool) -> Result<Session> {
             bound: false,
             audio_convert: false,
             playing: false,
-            values: [None; 10],
+            values: vec![None; names.len()],
             done: None,
             error: None,
         },
@@ -85,7 +192,15 @@ fn connect(spec: Spec, lease: bool) -> Result<Session> {
 }
 
 pub(super) fn probe(spec: Spec) -> Result<()> {
-    let mut session = connect(spec, false)?;
+    probe_effect(Effect::playback(spec)?, logilux::playback::EQ_POLICY)
+}
+
+pub(super) fn probe_microphone(spec: MicrophoneSpec) -> Result<()> {
+    probe_effect(Effect::microphone(spec)?, logilux::voice::MIC_POLICY)
+}
+
+fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
+    let mut session = connect(effect, false)?;
     session.sync()?;
     if session.policy_available() {
         session.bind_target()?;
@@ -95,12 +210,12 @@ pub(super) fn probe(spec: Spec) -> Result<()> {
     } else {
         "no"
     };
-    println!("{} {available}", logilux::playback::EQ_POLICY);
+    println!("{protocol} {available}");
     Ok(())
 }
 
 pub(super) fn set(spec: Spec) -> Result<()> {
-    let mut session = connect(spec, false)?;
+    let mut session = connect(Effect::playback(spec)?, false)?;
     session.bind_target()?;
     let warmup = if session.policy_available() {
         // A suspended adapter withdraws the control values until it is
@@ -117,19 +232,71 @@ pub(super) fn set(spec: Spec) -> Result<()> {
 }
 
 pub(super) fn start(spec: Spec) -> Result<()> {
-    let mut session = connect(spec.clone(), true)?;
+    start_effect(Effect::playback(spec)?)
+}
+
+pub(super) fn start_microphone(spec: MicrophoneSpec) -> Result<()> {
+    start_effect(Effect::microphone(spec)?)
+}
+
+pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
+    let mut session = connect(Effect::microphone(spec)?, false)?;
+    session.bind_target()?;
+    if !session.policy_available() {
+        return Err(unavailable(
+            "WirePlumber in-place microphone policy is unavailable",
+        ));
+    }
+    let _warmup =
+        session.wait_for_graph("Selected input has no matching Logilux microphone graph")?;
+    let previous: Vec<f32> = session
+        .state
+        .values
+        .iter()
+        .map(|value| value.unwrap())
+        .collect();
+    let expected = session.state.effect.expected.clone();
+    if previous != expected {
+        let updated = session
+            .write_microphone(&expected)
+            .and_then(|_| session.verify_values(&expected));
+        if let Err(update_error) = updated {
+            session.deadline = Instant::now() + Duration::from_millis(500);
+            session.write_microphone(&previous)
+                .and_then(|_| session.verify_values(&previous))
+                .map_err(|rollback_error| Error::Unavailable(format!(
+                    "Microphone update failed ({update_error}) and restoration failed ({rollback_error})"
+                )))?;
+            return Err(update_error);
+        }
+    }
+    println!("Verified");
+    Ok(())
+}
+
+fn start_effect(effect: Effect) -> Result<()> {
+    let mut session = connect(effect.clone(), true)?;
     session.bind_target()?;
     if session.state.policy.is_none() {
-        return Err(unavailable("WirePlumber in-place EQ policy is unavailable"));
+        return Err(unavailable(
+            "WirePlumber in-place audio policy is unavailable",
+        ));
     }
-    let warmup = session.wait_for_graph("WirePlumber did not attach the Logilux EQ graph")?;
-    session.apply_curve()?;
+    let missing = match effect.kind {
+        Kind::Playback => "WirePlumber did not attach the Logilux EQ graph",
+        Kind::Microphone(_) => "WirePlumber did not attach the Logilux microphone graph",
+    };
+    let warmup = session.wait_for_graph(missing)?;
+    match effect.kind {
+        Kind::Playback => session.apply_curve()?,
+        Kind::Microphone(_) => session.verify_values(&effect.expected)?,
+    }
     drop(warmup);
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
     session.hold_lease()?;
     drop(session);
-    let mut detached = connect(spec, false)?;
+    let mut detached = connect(effect, false)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
     if detached.state.target.is_some() {
@@ -141,7 +308,7 @@ pub(super) fn start(spec: Spec) -> Result<()> {
             }
             if Instant::now() >= detached.deadline {
                 return Err(unavailable(
-                    "WirePlumber did not release the Logilux EQ graph",
+                    "WirePlumber did not release the Logilux audio graph",
                 ));
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -281,14 +448,14 @@ impl Session {
         self.sync()?;
         if !self.state.bound || unsafe { pw::pw_proxy_get_bound_id(self.node) } != id {
             return Err(unavailable(
-                "Selected PipeWire sink identity could not be verified",
+                "Selected PipeWire device identity could not be verified",
             ));
         }
         Ok(())
     }
 
     fn read_curve(&mut self) -> Result<bool> {
-        self.state.values = [None; 10];
+        self.state.values.fill(None);
         ffi::checked(unsafe { ffi::enum_node_props(self.node)? })?;
         self.sync()?;
         Ok(self.state.values.iter().all(Option::is_some))
@@ -296,20 +463,21 @@ impl Session {
 
     fn require_graph(&mut self) -> Result<()> {
         if !self.read_curve()? {
-            return Err(unavailable(
-                "Selected sink has no matching Logilux EQ graph",
-            ));
+            return Err(unavailable(match self.state.effect.kind {
+                Kind::Playback => "Selected sink has no matching Logilux EQ graph",
+                Kind::Microphone(_) => "Selected input has no matching Logilux microphone graph",
+            }));
         }
         Ok(())
     }
 
-    fn wait_for_graph(&mut self, unavailable_message: &str) -> Result<Option<SilentPlayback>> {
-        // A suspended sink can retain the previous Props snapshot. Require
+    fn wait_for_graph(&mut self, unavailable_message: &str) -> Result<Option<WarmupStream>> {
+        // A suspended device can retain the previous Props snapshot. Require
         // the adapter to be running before trusting those control values.
         let warmup = if self.state.playing && self.read_curve()? {
             return Ok(None);
         } else {
-            SilentPlayback::start(self.core, self.state.spec.serial)?
+            WarmupStream::start(self.core, self.state.effect.serial, self.state.effect.kind)?
         };
         loop {
             match self.read_curve().map(|valid| valid && self.state.playing) {
@@ -326,14 +494,29 @@ impl Session {
     }
 
     fn apply_curve(&mut self) -> Result<()> {
-        self.write_curve()?;
-        self.require_graph()?;
-        if self.state.values != self.state.spec.gains.map(Some) {
-            return Err(unavailable(
-                "PipeWire EQ control readback differs from the request",
-            ));
+        self.write_params(None)?;
+        self.verify_values(&self.state.effect.expected.clone())
+    }
+
+    fn verify_values(&mut self, expected: &[f32]) -> Result<()> {
+        loop {
+            if self.read_curve()?
+                && self
+                    .state
+                    .values
+                    .iter()
+                    .copied()
+                    .eq(expected.iter().copied().map(Some))
+            {
+                return Ok(());
+            }
+            if Instant::now() >= self.deadline {
+                return Err(unavailable(
+                    "PipeWire effect control readback differs from the request",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(15));
         }
-        Ok(())
     }
 
     fn hold_lease(&mut self) -> Result<()> {
@@ -362,15 +545,20 @@ impl Session {
         }
     }
 
-    fn write_curve(&mut self) -> Result<()> {
+    fn write_microphone(&mut self, values: &[f32]) -> Result<()> {
+        let graph = CString::new(self.state.effect.microphone_parameters(values)).unwrap();
+        self.write_params(Some(&graph))
+    }
+
+    fn write_params(&mut self, graph: Option<&CStr>) -> Result<()> {
         // The aligned stack storage and all strings live until the native
-        // client has copied the request. Only the ten owned controls are set.
-        let mut storage = [0u64; 128];
+        // client has copied the request.
+        let mut storage = [0u64; 512];
         let mut builder = unsafe { zeroed() };
         let mut object = unsafe { zeroed() };
         let mut params = unsafe { zeroed() };
         unsafe {
-            spa::spa_pod_builder_init(&mut builder, storage.as_mut_ptr().cast(), 1024);
+            spa::spa_pod_builder_init(&mut builder, storage.as_mut_ptr().cast(), 4096);
             ffi::checked(spa::spa_pod_builder_push_object(
                 &mut builder,
                 &mut object,
@@ -383,16 +571,26 @@ impl Session {
                 0,
             ))?;
             ffi::checked(spa::spa_pod_builder_push_struct(&mut builder, &mut params))?;
-            for (name, gain) in self.state.controls.iter().zip(self.state.spec.gains) {
-                ffi::checked(spa::spa_pod_builder_string(&mut builder, name.as_ptr()))?;
-                ffi::checked(spa::spa_pod_builder_float(&mut builder, gain))?;
+            if let Some(graph) = graph {
+                let key = CString::new(format!(
+                    "audioconvert.filter-graph.{}",
+                    pipewire::lease_order(self.state.effect.graph)
+                ))
+                .unwrap();
+                ffi::checked(spa::spa_pod_builder_string(&mut builder, key.as_ptr()))?;
+                ffi::checked(spa::spa_pod_builder_string(&mut builder, graph.as_ptr()))?;
+            } else {
+                for (name, gain) in self.state.controls.iter().zip(&self.state.effect.expected) {
+                    ffi::checked(spa::spa_pod_builder_string(&mut builder, name.as_ptr()))?;
+                    ffi::checked(spa::spa_pod_builder_float(&mut builder, *gain))?;
+                }
             }
             if spa::spa_pod_builder_pop(&mut builder, &mut params).is_null() {
-                return Err(unavailable("Cannot build the in-place EQ controls"));
+                return Err(unavailable("Cannot build the in-place effect controls"));
             }
             let pod = spa::spa_pod_builder_pop(&mut builder, &mut object);
             if pod.is_null() {
-                return Err(unavailable("Cannot build the in-place EQ controls"));
+                return Err(unavailable("Cannot build the in-place effect controls"));
             }
             ffi::checked(ffi::set_node_props(self.node, pod.cast())?)?;
         }
@@ -428,44 +626,63 @@ impl Drop for Session {
     }
 }
 
-/// An idle sink negotiates the filter only once a stream is linked. A short
-/// silent stream starts it on the already selected output and releases it
-/// once the requested controls have been read back.
-struct SilentPlayback {
+/// A short negotiation stream supplies silence or recycles incoming buffers
+/// until PipeWire exposes the controls on the selected adapter.
+struct WarmupStream {
     stream: Box<*mut pw::pw_stream>,
     hook: Box<spa::spa_hook>,
     _events: Box<pw::pw_stream_events>,
 }
 
-impl SilentPlayback {
-    fn start(core: *mut pw::pw_core, serial: u64) -> Result<Self> {
+impl WarmupStream {
+    fn start(core: *mut pw::pw_core, serial: u64, kind: Kind) -> Result<Self> {
+        let (category, name, layout, direction, process) = match kind {
+            Kind::Playback => (
+                "Playback",
+                c"Logilux EQ setup",
+                SourceLayout::Stereo,
+                spa::SPA_DIRECTION_OUTPUT,
+                silence as unsafe extern "C" fn(*mut c_void),
+            ),
+            Kind::Microphone(layout) => (
+                "Capture",
+                c"Logilux microphone setup",
+                layout,
+                spa::SPA_DIRECTION_INPUT,
+                discard as unsafe extern "C" fn(*mut c_void),
+            ),
+        };
         let mut properties = Properties::new(&[
             ("media.type", "Audio".into()),
-            ("media.category", "Playback".into()),
-            ("media.name", "Logilux EQ setup".into()),
+            ("media.category", category.into()),
+            ("media.name", name.to_str().unwrap().into()),
             ("target.object", serial.to_string()),
             ("node.dont-fallback", "true".into()),
             ("node.dont-reconnect", "true".into()),
             ("node.dont-move", "true".into()),
             ("node.follow-default-target", "false".into()),
         ])?;
-        let stream =
-            unsafe { pw::pw_stream_new(core, c"Logilux EQ setup".as_ptr(), properties.take()) };
+        let stream = unsafe { pw::pw_stream_new(core, name.as_ptr(), properties.take()) };
         if stream.is_null() {
-            return Err(unavailable("Cannot prepare the selected PipeWire sink"));
+            return Err(unavailable("Cannot prepare the selected PipeWire device"));
         }
         let mut playback = Self {
             stream: Box::new(stream),
             hook: Box::new(unsafe { zeroed() }),
             _events: Box::new(unsafe { zeroed() }),
         };
-        playback._events.process = Some(silence);
+        playback._events.process = Some(process);
         let mut format: spa::spa_audio_info_raw = unsafe { zeroed() };
         format.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         format.rate = 48000;
-        format.channels = 2;
-        format.position[..2]
-            .copy_from_slice(&[spa::SPA_AUDIO_CHANNEL_FL, spa::SPA_AUDIO_CHANNEL_FR]);
+        let positions: &[u32] = match layout {
+            SourceLayout::Mono => &[spa::SPA_AUDIO_CHANNEL_MONO],
+            SourceLayout::Stereo => &[spa::SPA_AUDIO_CHANNEL_FL, spa::SPA_AUDIO_CHANNEL_FR],
+            SourceLayout::AuxMono => &[spa::SPA_AUDIO_CHANNEL_AUX0],
+            SourceLayout::AuxStereo => &[spa::SPA_AUDIO_CHANNEL_AUX0, spa::SPA_AUDIO_CHANNEL_AUX1],
+        };
+        format.channels = positions.len() as u32;
+        format.position[..positions.len()].copy_from_slice(positions);
         let mut storage = [0u64; 64];
         let mut builder = unsafe { zeroed() };
         unsafe {
@@ -483,11 +700,11 @@ impl SilentPlayback {
                 std::ptr::addr_of_mut!(format),
             );
             if format.is_null() {
-                return Err(unavailable("Cannot create the EQ setup stream format"));
+                return Err(unavailable("Cannot create the setup stream format"));
             }
             ffi::checked(pw::pw_stream_connect(
                 stream,
-                spa::SPA_DIRECTION_OUTPUT,
+                direction,
                 u32::MAX,
                 pw::pw_stream_flags_PW_STREAM_FLAG_AUTOCONNECT
                     | pw::pw_stream_flags_PW_STREAM_FLAG_MAP_BUFFERS
@@ -500,7 +717,7 @@ impl SilentPlayback {
     }
 }
 
-impl Drop for SilentPlayback {
+impl Drop for WarmupStream {
     fn drop(&mut self) {
         unsafe {
             ffi::remove_hook(&mut self.hook);
@@ -535,6 +752,14 @@ unsafe extern "C" fn silence(data: *mut c_void) {
     }
 }
 
+unsafe extern "C" fn discard(data: *mut c_void) {
+    let stream = unsafe { *data.cast::<*mut pw::pw_stream>() };
+    let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
+    if !buffer.is_null() {
+        unsafe { pw::pw_stream_queue_buffer(stream, buffer) };
+    }
+}
+
 unsafe extern "C" fn done(data: *mut c_void, id: u32, seq: i32) {
     if id == pw::PW_ID_CORE {
         unsafe { &mut *data.cast::<Watch>() }.done = Some(seq);
@@ -562,7 +787,7 @@ unsafe extern "C" fn global(
     let state = unsafe { &mut *data.cast::<Watch>() };
     if kind == c"PipeWire:Interface:Metadata" {
         if unsafe { ffi::dictionary(props) }.is_ok_and(|values| {
-            values.get("metadata.name").and_then(|v| v.as_str()) == Some("logilux-in-place-eq-v1")
+            values.get("metadata.name").and_then(|v| v.as_str()) == Some(state.effect.kind.marker())
         }) {
             state.policy = Some(id);
         }
@@ -572,7 +797,7 @@ unsafe extern "C" fn global(
         return;
     }
     match unsafe { ffi::dictionary(props) } {
-        Ok(props) if serial(&props) == Some(state.spec.serial) => {
+        Ok(props) if serial(&props) == Some(state.effect.serial) => {
             if state.target.is_some() {
                 state.error = Some(unavailable("Selected PipeWire sink identity is ambiguous"));
             } else {
@@ -611,9 +836,9 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
     let props = unsafe { ffi::dictionary(info.props) };
     let verified = props.as_ref().is_ok_and(|props| {
         state.target.is_some_and(|(id, _)| id == info.id)
-            && serial(props) == Some(state.spec.serial)
-            && props.get("node.name").and_then(|v| v.as_str()) == Some(&state.spec.sink)
-            && props.get("media.class").and_then(|v| v.as_str()) == Some("Audio/Sink")
+            && serial(props) == Some(state.effect.serial)
+            && props.get("node.name").and_then(|v| v.as_str()) == Some(&state.effect.name)
+            && props.get("media.class").and_then(|v| v.as_str()) == Some(state.effect.kind.class())
     });
     if verified {
         state.bound = true;
@@ -670,7 +895,7 @@ unsafe extern "C" fn param(
                     || state.values[index].replace(gain).is_some()
                 {
                     state.error = Some(unavailable(
-                        "PipeWire returned invalid or duplicate EQ controls",
+                        "PipeWire returned invalid or duplicate effect controls",
                     ));
                     return;
                 }

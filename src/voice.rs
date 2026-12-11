@@ -1,4 +1,5 @@
 //! Explicitly started, independent Rust microphone processing over PipeWire.
+mod in_place;
 #[path = "voice/legacy.rs"]
 mod legacy;
 #[path = "voice/processing.rs"]
@@ -37,10 +38,16 @@ pub struct VoiceStatus {
     pub output: String,
     pub frames: u64,
     pub peak: f32,
+    #[serde(default)]
+    pub in_place: bool,
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followed_profile: Option<VoiceProfile>,
 }
+
+pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
+const VIRTUAL_INPUT_REQUIRED: &str =
+    "This input uses the virtual microphone. Stop the current processor before switching inputs.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoiceProfile {
@@ -52,6 +59,88 @@ pub struct VoiceProfile {
 pub(crate) struct FollowVoice {
     pub profile: VoiceProfile,
     pub config: VoiceConfig,
+}
+
+pub(crate) struct SessionJob(SessionRoute);
+
+enum SessionRoute {
+    Virtual(Box<VoiceJob>),
+    InPlace(Box<in_place::Job>),
+}
+
+impl SessionJob {
+    pub(crate) fn start_verified(
+        state: &Path,
+        source: &str,
+        config: &VoiceConfig,
+        helper: &Path,
+        verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+    ) -> Result<Self> {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let (input, compatible) = input_for_service(source, deadline, verify)?;
+        if compatible
+            && let Some(job) = in_place::Job::try_start(helper, input.clone(), config, deadline)?
+        {
+            return Ok(Self(SessionRoute::InPlace(Box::new(job))));
+        }
+        Ok(Self(SessionRoute::Virtual(Box::new(
+            VoiceJob::start_resolved(state, input, config, helper, deadline)?,
+        ))))
+    }
+
+    pub(crate) fn restart_verified(
+        &mut self,
+        source: &str,
+        config: &VoiceConfig,
+        verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+    ) -> Result<()> {
+        match &mut self.0 {
+            SessionRoute::Virtual(job) => job.restart_verified(source, config, verify),
+            SessionRoute::InPlace(job) => {
+                let (input, compatible) =
+                    input_for_service(source, Instant::now() + Duration::from_secs(1), verify)?;
+                if !compatible {
+                    return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
+                }
+                job.restart(input, config)
+            }
+        }
+    }
+
+    pub(crate) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
+        match &mut self.0 {
+            SessionRoute::Virtual(job) => job.follow_profile(desired, now),
+            SessionRoute::InPlace(job) => job.follow_profile(desired, now),
+        }
+    }
+
+    pub(crate) fn follow_error(&self) -> Option<&str> {
+        match &self.0 {
+            SessionRoute::Virtual(job) => job.follow_error(),
+            SessionRoute::InPlace(job) => job.follow_error(),
+        }
+    }
+
+    pub(crate) fn status(&self) -> VoiceStatus {
+        match &self.0 {
+            SessionRoute::Virtual(job) => job.status(),
+            SessionRoute::InPlace(job) => job.status(),
+        }
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        match &self.0 {
+            SessionRoute::Virtual(job) => job.is_finished(),
+            SessionRoute::InPlace(job) => job.is_finished(),
+        }
+    }
+
+    pub(crate) fn stop(self) -> VoiceStatus {
+        match self.0 {
+            SessionRoute::Virtual(job) => job.stop(),
+            SessionRoute::InPlace(job) => job.stop(),
+        }
+    }
 }
 
 fn quote(value: &str) -> Result<String> {
@@ -241,6 +330,27 @@ fn selected_input(
         source,
         verify,
     )
+}
+
+fn input_for_service(
+    source: &str,
+    deadline: Instant,
+    verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+) -> Result<(crate::capture::SourceTarget, bool)> {
+    let mut at_voice_rate = false;
+    let input = selected_input(source, deadline, |rows| {
+        verify(rows)?;
+        at_voice_rate = rows.iter().any(|row| {
+            row["name"] == source
+                && row["sample_specification"]
+                    .as_str()
+                    .and_then(|spec| spec.split_whitespace().last())
+                    == Some("48000Hz")
+        });
+        Ok(())
+    })?;
+    let compatible = at_voice_rate && !input.monitor;
+    Ok((input, compatible))
 }
 
 struct Replacement {
@@ -465,8 +575,18 @@ impl VoiceJob {
         verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
     ) -> Result<Self> {
         let setup_end = Instant::now() + Duration::from_secs(4);
-        let processor = VoiceStream::new(config)?;
         let input = selected_input(source, setup_end, verify)?;
+        Self::start_resolved(state, input, config, helper, setup_end)
+    }
+
+    fn start_resolved(
+        state: &Path,
+        input: crate::capture::SourceTarget,
+        config: &VoiceConfig,
+        helper: &Path,
+        setup_end: Instant,
+    ) -> Result<Self> {
+        let processor = VoiceStream::new(config)?;
         let state = fs::canonicalize(state)?;
         let metadata = fs::symlink_metadata(&state)?;
         if !metadata.is_dir()
@@ -489,7 +609,7 @@ impl VoiceJob {
         let mut capture = CaptureStream::start(&input, helper, setup_end)?;
         let status = Arc::new(Mutex::new(VoiceStatus {
             phase: "Waiting for audio".into(),
-            input: source.into(),
+            input: input.source,
             output,
             ..Default::default()
         }));

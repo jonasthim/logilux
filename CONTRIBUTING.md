@@ -313,6 +313,17 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
 ```
 
+For microphone effects, the private fixture keeps one recording stream
+connected during Start, a Blue VO!CE gain change, helper failure and
+WirePlumber restart. It measures the captured signal and checks device
+identity and session defaults.
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-microphone --wireplumber-eq-leases --expect-wireplumber-restart -- \
+  python3 tests/microphone_leases.py "$PWD/target/release/logilux-audio"
+```
+
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh

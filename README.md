@@ -186,7 +186,8 @@ same output device and playback format. Leaving the app restores the curve
 you last applied to the running route. Use **Start EQ** to open a route.
 Enable **Use saved microphone processing when active** to switch a running
 microphone to the linked profile's saved processing for the same device.
-The selected input and the **Logilux Microphone** source stay connected.
+The selected input stays connected, including the **Logilux Microphone** export
+when the virtual route is active.
 Leaving the app restores the last manually started or restarted processing.
 For a linked app that needs a camera preset, save its image settings, enable
 **Apply saved camera settings when active** and save the profile. Logilux
@@ -252,10 +253,19 @@ If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
+On the **Microphone** page, select a preset, adjust Equalizer or Signal
+cleanup, and save. Choose the input and press **Start microphone**. With the
+development WirePlumber component loaded, compatible 48 kHz PipeWire inputs
+process audio on the microphone already selected in your apps. The
+Microphone page confirms when effects are active on that input. Older
+stacks and other inputs can use the virtual **Logilux Microphone** source.
+Select that source in your calling or recording app when Logilux creates it.
 
-The virtual microphone publishes the processed signal as an input that other
-apps can select. The original microphone carries the direct capture.
+Save, then use **Restart microphone** to hear edited settings on the current
+route. **Stop microphone** removes the effects or virtual source and keeps
+your default input. Reopening the window uses the active input. To switch
+to another compatible microphone, select it and choose Restart. Stop first
+when moving from direct processing to an input that needs the virtual route.
 
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
@@ -314,8 +324,8 @@ for headsets/speakers; microphone-only devices retain their microphone workflow.
 On KDE Plasma, the volume panel can hide virtual devices: enable **Show virtual
 devices** in its menu. This filtering and option are present in the
 [upstream volume applet](https://github.com/KDE/plasma-pa/blob/12b04d70bb7e2c3b156356bc7b4b3174f29adb08/applet/main.qml#L779).
-Select **Logilux Microphone** as an input or **Logilux Headphones** as an output
-in the receiving application. An app using a hardware-only ALSA device list may
+When a virtual route is active, select **Logilux Microphone** as an input or
+**Logilux Headphones** as an output in the receiving application. An app using a hardware-only ALSA device list may
 expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
 backend when available so it can enumerate server sources and sinks by name.
 

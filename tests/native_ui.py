@@ -244,7 +244,9 @@ def serve():
       matches=[row for row in snapshot['audio_sources'] if row.get('association',{}).get('device_id')==data['device_id'] and not row['monitor'] and not row['processed']]
       assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
       source=source['device_source']
-     snapshot['voice'].update(phase='Processing',input=source,output='Logilux Microphone',frames=53248,peak=.63)
+     in_place=os.environ.get('QA_MODE')=='in_place_microphone'
+     snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
+                              frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place)
      result={'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])

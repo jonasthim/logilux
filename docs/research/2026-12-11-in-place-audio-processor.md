@@ -127,3 +127,22 @@ device list and defaults restored and zero physical devices involved.
 The current proof covers microphone processing and playback EQ. Binaural
 surround, desktop version matrix testing and physical PRO X 2 acceptance are
 open.
+
+The service attaches saved microphone effects to the exact PipeWire source
+when a compatible 48 kHz input and Logilux policy are present. The helper
+uses the original source's channel layout and waits for capture negotiation
+when the input is idle. It discards the temporary negotiation stream's PCM.
+The active graph holds the full versioned Rust DSP configuration. Restart
+replaces that graph at its existing order and checks all control values so
+the app can keep its capture connection.
+
+The private generated-signal test retained one recorder and the same source
+list. Blue VO!CE's limiter boost nearly doubled the captured RMS from
+baseline. Restart with the boost removed returned it to baseline. Invalid
+graph identity was rejected. Stop, helper termination and a replacement
+WirePlumber process released the effect without changing session defaults.
+The service test verified Start, saved profile Restart, rejection of a
+missing input and cleanup when deleting the controlling profile. The
+virtual-source path still passes its saved-profile Restart and rejection
+test. Native applications see the current input and its existing channel
+count. In-place metering and physical headset acceptance remain open.

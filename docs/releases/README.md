@@ -153,12 +153,16 @@ playback, source and application/service cases without network or device mounts.
 This includes live microphone buffering at forced1024/2048/4096-frame quanta.
 Failure receipts/server logs are retained with packaging diagnostics; a normal
 Cargo test run skips these explicitly opt-in cases and cannot replace this step.
+The same optimized helper and test binaries run a separate Arch service
+suite with the private WirePlumber policy present. The virtual-route
+suite and the in-place suite each check their exact expected inventory.
 
 The native packages stage the Logilux configuration fragment and Lua component
 under `/usr/share/wireplumber`. Arch package acceptance uses the installed
 component and default LADSPA search path. It checks generated capture and
-playback, then restarts only the private WirePlumber process with stereo EQ
-active to verify graph cleanup and retention of an independent effect.
+playback, then restarts the private WirePlumber process during stereo EQ and
+microphone processing. It checks graph cleanup, retention of an independent
+effect and capture through the original microphone.
 The component is loaded by the session manager on its next startup.
 
 The packager rejects nonempty output directories. It never installs on the

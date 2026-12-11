@@ -2,7 +2,7 @@
 use super::{
     PlaybackConfig,
     export::InputLayout,
-    process::PlaybackChild,
+    process::AudioHelper,
     resources::{ExportRecord, RouteDirectory},
     server::{self, Control, Pactl},
     target::OutputTarget,
@@ -26,7 +26,7 @@ pub(super) struct OwnedRoute {
     directory: RouteDirectory,
     export: ExportRecord,
     input: File,
-    child: Option<PlaybackChild>,
+    child: Option<AudioHelper>,
     transfer: PlaybackTransfer,
     pub(super) target: OutputTarget,
     module: Option<u32>,
@@ -117,7 +117,7 @@ impl OwnedRoute {
             "playback",
             &serde_json::json!({"target":self.target,"name":self.node_name}).to_string(),
         ]);
-        self.child = Some(PlaybackChild::spawn(command, deadline, cancel)?);
+        self.child = Some(AudioHelper::spawn(command, deadline, cancel)?);
         loop {
             budget(deadline, cancel)?;
             if self.check(deadline, cancel)? {
@@ -154,7 +154,7 @@ impl OwnedRoute {
             pid: self
                 .child
                 .as_ref()
-                .map(PlaybackChild::pid)
+                .map(AudioHelper::pid)
                 .filter(|&n| n > 0)
                 .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?,
         })
@@ -190,11 +190,7 @@ impl OwnedRoute {
             };
         }
         self.closed = true;
-        let stopped = self
-            .child
-            .as_mut()
-            .map(PlaybackChild::stop)
-            .unwrap_or(Ok(()));
+        let stopped = self.child.as_mut().map(AudioHelper::stop).unwrap_or(Ok(()));
         let unloaded = server::cleanup(&self.directory, &self.export, &mut Pactl, deadline);
         let result = stopped.and(unloaded);
         if let Err(error) = &result {

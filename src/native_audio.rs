@@ -1,8 +1,8 @@
 //! Native playback, capture and virtual-source transports share an owned loop.
 #[path = "native_audio/capture_chunk.rs"]
 mod capture_chunk;
-#[path = "native_audio/eq_controls.rs"]
-mod eq_controls;
+#[path = "native_audio/effect_controls.rs"]
+mod effect_controls;
 #[path = "native_audio/ffi.rs"]
 mod ffi;
 #[path = "native_audio/graph.rs"]
@@ -46,14 +46,22 @@ pub fn run() -> Result<()> {
     }
     let usage = || {
         Error::Protocol(
-            "Usage: logilux-audio playback|capture|source|probe-eq|set-eq|start-eq SPEC_JSON (internal helper)"
+            "Usage: logilux-audio playback|capture|source|{probe,set,start}-{eq,mic} SPEC_JSON (internal helper)"
                 .into(),
         )
     };
     if args.len() != 2
         || !matches!(
             args[0].as_str(),
-            "playback" | "capture" | "source" | "probe-eq" | "set-eq" | "start-eq"
+            "playback"
+                | "capture"
+                | "source"
+                | "probe-eq"
+                | "set-eq"
+                | "start-eq"
+                | "probe-mic"
+                | "set-mic"
+                | "start-mic"
         )
         || args[1].len() > 8192
     {
@@ -66,13 +74,22 @@ pub fn run() -> Result<()> {
         return source(serde_json::from_str(&args[1])?);
     }
     if args[0] == "set-eq" {
-        return eq_controls::set(serde_json::from_str(&args[1])?);
+        return effect_controls::set(serde_json::from_str(&args[1])?);
     }
     if args[0] == "start-eq" {
-        return eq_controls::start(serde_json::from_str(&args[1])?);
+        return effect_controls::start(serde_json::from_str(&args[1])?);
     }
     if args[0] == "probe-eq" {
-        return eq_controls::probe(serde_json::from_str(&args[1])?);
+        return effect_controls::probe(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "probe-mic" {
+        return effect_controls::probe_microphone(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "set-mic" {
+        return effect_controls::set_microphone(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "start-mic" {
+        return effect_controls::start_microphone(serde_json::from_str(&args[1])?);
     }
     let spec: Spec = serde_json::from_str(&args[1])?;
     if spec.target.name.is_empty()
@@ -273,9 +290,7 @@ fn capture(spec: CaptureSpec) -> Result<()> {
         || spec.target.serial == 0
         || [spec.target.node.as_str(), spec.target.source.as_str()]
             .iter()
-            .any(|s| {
-                s.starts_with("logilux_microphone_") || s.starts_with("ghub_linux_microphone_")
-            })
+            .any(|s| logilux::audio::is_processed_source(s))
     {
         return Err(Error::Protocol(
             "Native capture selection is invalid".into(),

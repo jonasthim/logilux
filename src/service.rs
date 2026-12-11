@@ -53,7 +53,7 @@ pub struct Service {
     macro_status: Option<String>,
     macro_error: Option<String>,
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
-    voice_job: Option<crate::voice::VoiceJob>,
+    voice_job: Option<crate::voice::SessionJob>,
     voice_binding: Option<VoiceBinding>,
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
@@ -1335,7 +1335,7 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                let job = crate::voice::VoiceJob::start_verified(
+                let job = crate::voice::SessionJob::start_verified(
                     &self.state_dir,
                     source.name(),
                     config,

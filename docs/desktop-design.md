@@ -111,6 +111,13 @@ visible if disconnected, and a running input stays selected during processing.
 The screenshot uses a synthetic receiver and source.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png)
 
+When direct processing is active, the Microphone page confirms that effects
+are running on the selected input. The virtual route identifies **Logilux
+Microphone** as the input to select in the other app and reports its capture
+level. **Stop microphone** ends either route from the same controls.
+
+![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
 
 Draft recovery exports serialize the current editor locally, without service

@@ -54,10 +54,14 @@ impl App {
             );
             widgets::badge(ui, presentation::Support::Implemented);
         });
-        ui.label(
-            RichText::new("Other apps hear the processed voice on the Logilux Microphone input.")
-                .color(MUTED),
-        );
+        let guidance = if !self.voice_running() {
+            "Save your settings before starting microphone processing."
+        } else if self.editor.snapshot.voice.in_place {
+            "Microphone effects are active on your selected input."
+        } else {
+            "Select Logilux Microphone in your calling or recording app."
+        };
+        ui.label(RichText::new(guidance).color(MUTED));
         ui.add_space(10.);
         self.microphone_transport(ui, &device.id, profile_id, config, changed);
         let help = if self
@@ -225,45 +229,114 @@ impl App {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let mut enabled = !config.bypass;
-                if widgets::toggle(ui, &mut enabled, "Processing").changed() { config.bypass = !enabled; *changed = true; }
+                if widgets::toggle(ui, &mut enabled, "Processing").changed() {
+                    config.bypass = !enabled;
+                    *changed = true;
+                }
                 let selected = self.microphone_input(device_id);
                 let name = match &selected {
-                    Some(input) => sources.iter().find(|s| s.name == input.name())
+                    Some(input) => sources
+                        .iter()
+                        .find(|s| s.name == input.name())
                         .map_or("Selected input unavailable", |s| s.description.as_str()),
                     None if sources.is_empty() => "No microphone available",
                     None => "Choose a microphone input",
                 };
-                egui::ComboBox::from_id_salt("microphone_input").width(208.).selected_text(name).show_ui(ui, |ui| {
-                    ui.set_max_width(320.);
-                    if ui.selectable_label(self.microphone_selection.is_empty(), "Automatic input").clicked() {
-                        self.microphone_selection.clear();
-                    }
-                    for source in &sources {
-                        if ui.selectable_label(self.microphone_selection == source.name, &source.description).clicked() {
-                            self.microphone_selection = source.name.clone();
+                egui::ComboBox::from_id_salt("microphone_input")
+                    .width(208.)
+                    .selected_text(name)
+                    .show_ui(ui, |ui| {
+                        ui.set_max_width(320.);
+                        if ui
+                            .selectable_label(
+                                self.microphone_selection.is_empty(),
+                                "Automatic input",
+                            )
+                            .clicked()
+                        {
+                            self.microphone_selection.clear();
                         }
-                    }
-                });
-                if running { widgets::meter(ui,status.peak); }
-                let phase = if status.phase.is_empty() { "Stopped" } else { &status.phase };
+                        for source in &sources {
+                            if ui
+                                .selectable_label(
+                                    self.microphone_selection == source.name,
+                                    &source.description,
+                                )
+                                .clicked()
+                            {
+                                self.microphone_selection = source.name.clone();
+                            }
+                        }
+                    });
+                if running && !status.in_place {
+                    widgets::meter(ui, status.peak);
+                }
+                let phase = if status.phase.is_empty() {
+                    "Stopped"
+                } else {
+                    &status.phase
+                };
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
-                let saved = self.editor.snapshot.profiles.iter().any(|p| p.id == profile_id && p.devices.contains_key(device_id));
-                let can_start = !running && !self.mic_start_pending && !self.editor.dirty && !*changed && self.pending == 0 && saved && self.microphone_input_available();
-                let start = if can_start { widgets::primary("Start microphone") } else { egui::Button::new("Start microphone") };
-                if ui.add_enabled(can_start, start).on_hover_text("Captures the selected input and creates Logilux Microphone. Save changes first.").clicked()
+                let saved = self
+                    .editor
+                    .snapshot
+                    .profiles
+                    .iter()
+                    .any(|p| p.id == profile_id && p.devices.contains_key(device_id));
+                let can_start = !running
+                    && !self.mic_start_pending
+                    && !self.editor.dirty
+                    && !*changed
+                    && self.pending == 0
+                    && saved
+                    && self.microphone_input_available();
+                let start = if can_start {
+                    widgets::primary("Start microphone")
+                } else {
+                    egui::Button::new("Start microphone")
+                };
+                if ui.add_enabled(can_start, start).clicked()
                     && let Some(source) = self.microphone_input(device_id)
                 {
-                    self.send(Request::StartMicrophone { source, profile_id, device_id: device_id.into() });
+                    self.send(Request::StartMicrophone {
+                        source,
+                        profile_id,
+                        device_id: device_id.into(),
+                    });
                 }
-                if ui.add_enabled(running || self.mic_start_pending || status.error.is_some(), egui::Button::new("Stop")).clicked() { self.stop_voice(); }
+                if ui
+                    .add_enabled(
+                        running || self.mic_start_pending || status.error.is_some(),
+                        egui::Button::new("Stop microphone"),
+                    )
+                    .clicked()
+                {
+                    self.stop_voice();
+                }
             });
-            if running { ui.label(mono(format!("{} frames · peak {:.3}", status.frames, status.peak), 10.5)); }
-            if let Some(profile) = status.followed_profile.as_ref().filter(|_| running) {
-                let name = self.editor.snapshot.profiles.iter().find(|saved| saved.id == profile.id)
-                    .map_or("Linked profile", |saved| saved.name.as_str());
-                ui.label(RichText::new(format!("Following {name}")).small().color(MUTED));
+            if running && !status.in_place {
+                ui.label(mono(
+                    format!("{} frames · peak {:.3}", status.frames, status.peak),
+                    10.5,
+                ));
             }
-            if let Some(error) = &status.error { ui.colored_label(DANGER, error); }
+            if let Some(profile) = status.followed_profile.as_ref().filter(|_| running) {
+                let name = self
+                    .editor
+                    .snapshot
+                    .profiles
+                    .iter()
+                    .find(|saved| saved.id == profile.id)
+                    .map_or("Linked profile", |saved| saved.name.as_str());
+                ui.label(
+                    RichText::new(format!("Following {name}"))
+                        .small()
+                        .color(MUTED),
+                );
+            }
+            if let Some(error) = &status.error {
+                ui.colored_label(DANGER, error);
+            }
         });
     }
     fn voice_presets_list(

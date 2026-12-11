@@ -1,3 +1,12 @@
+## Microphone effects through the existing input
+
+The service prefers the selected compatible PipeWire input when the native
+WirePlumber component is active. The original input stays in the device
+list while Start, saved-settings Restart and Stop control its effect.
+Generated capture verifies Blue VO!CE limiter gain, continued recording
+and restoration after Stop and policy restart.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## Native package support for in-place stereo EQ
 
 The DEB, RPM and AUR staging paths install the Logilux component alongside
