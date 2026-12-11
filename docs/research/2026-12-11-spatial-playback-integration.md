@@ -217,6 +217,14 @@ sink. A stereo stream stayed dry when the surround policy was enabled.
 Both device selections, the device list and defaults stayed stable except
 for the explicit stream moves. The test read only its generated PCM.
 
+The Rust graph applies the saved playback EQ after the binaural mix, with
+independent history for each ear. Both layouts loaded the same +6 dB,
+1 kHz band. The measured output matched the combined binaural and
+equalizer response at every fixture tone. Setting both EQ controls to
+zero while the stream was playing restored the flat-EQ binaural response.
+The same stream and sink stayed connected. Moving the stream back to the
+selected output reapplied the fixture's saved curve.
+
 PulseAudio still advertises the sink as stereo. Applications must send
 the multichannel format explicitly. Automatic game format discovery,
 service ownership and cleanup after a crash remain open for this route.

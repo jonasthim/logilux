@@ -219,7 +219,7 @@ pub fn equalizer_graph(plugin: &Path, instance: Uuid, gains: [f32; 10]) -> Resul
     )
 }
 
-pub fn surround_graph(layout: PlaybackLayout, instance: Uuid) -> Result<Value> {
+pub fn surround_graph(layout: PlaybackLayout, instance: Uuid, gains: [f32; 10]) -> Result<Value> {
     if instance.is_nil() {
         return Err(Error::Protocol(
             "PipeWire surround graph identity is absent".into(),
@@ -242,12 +242,29 @@ pub fn surround_graph(layout: PlaybackLayout, instance: Uuid) -> Result<Value> {
             ));
         }
     };
+    Equalizer::new(48000., 2, gains)?;
+    let plugin = "liblogilux_pipewire_dsp";
     let name = format!("{label}_{}", instance.simple());
+    let left_eq = format!("{name}_left_eq");
+    let right_eq = format!("{name}_right_eq");
+    let control: serde_json::Map<String, Value> = EQ_NAMES
+        .into_iter()
+        .zip(gains)
+        .map(|(key, gain)| (key.into(), gain.into()))
+        .collect();
     let connections: Vec<_> = inputs.iter().map(|port| format!("{name}:{port}")).collect();
     Ok(json!({
-        "nodes": [{"type":"ladspa", "name":name, "label":label, "plugin":"liblogilux_pipewire_dsp"}],
+        "nodes": [
+            {"type": "ladspa", "name": name, "label": label, "plugin": plugin},
+            {"type": "ladspa", "name": left_eq, "label": EQUALIZER_LABEL, "plugin": plugin, "control": control},
+            {"type": "ladspa", "name": right_eq, "label": EQUALIZER_LABEL, "plugin": plugin, "control": control},
+        ],
+        "links": [
+            {"output": format!("{name}:Left"), "input": format!("{left_eq}:In")},
+            {"output": format!("{name}:Right"), "input": format!("{right_eq}:In")},
+        ],
         "inputs": connections,
-        "outputs": [format!("{name}:Left"), format!("{name}:Right")],
+        "outputs": [format!("{left_eq}:Out"), format!("{right_eq}:Out")],
         "inputs.audio.position": inputs,
         "outputs.audio.position": ["FL", "FR"]
     }))

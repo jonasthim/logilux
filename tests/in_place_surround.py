@@ -16,6 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 RATE = 48000
 TONE_PERIOD = 160
+STREAM_EQ_BOOST = 6.0
 SINK = "logilux_qa_alsa_surround"
 POSITIONS = ("FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR")
 PULSE_POSITIONS = ("front-left", "front-right", "front-center", "lfe",
@@ -85,7 +86,17 @@ def spectrum(data, frequencies):
             for ear in range(2)]
 
 
-def measure(data, frequencies, channels):
+def peaking_response(frequency, gain):
+    a = 10 ** (gain / 40)
+    center = math.tau * 1000 / RATE
+    alpha = math.sin(center) / 2
+    delay = cmath.exp(-1j * math.tau * frequency / RATE)
+    middle = -2 * math.cos(center) * delay
+    return abs(((1 + alpha * a) + middle + (1 - alpha * a) * delay**2)
+               / ((1 + alpha / a) + middle + (1 - alpha / a) * delay**2))
+
+
+def measure(data, frequencies, channels, *, eq_boost=0.0):
     bank = struct.unpack("<4608f", (ROOT / "assets/audio/sadie-ii-d2-48k.f32le").read_bytes())
     placement = (0, 1, 2, None, 3, 4) if channels == 6 else (0, 1, 2, None, 7, 8, 5, 6)
     for ear, levels in enumerate(spectrum(data, frequencies)):
@@ -97,6 +108,8 @@ def measure(data, frequencies, channels):
             else:
                 start = (position * 2 + ear) * 256
                 expected = 0.05 * abs(sum(tap * phase**n for n, tap in enumerate(bank[start:start + 256])))
+            if eq_boost:
+                expected *= peaking_response(hz, eq_boost)
             assert abs(actual - expected) < 0.0005, (ear, hz, actual, expected)
             print(f"ear={ear} tone={hz} Hz measured={actual:.4f} expected={expected:.4f}")
     print(f"Measured audio from {len(data) // 4} stereo frames.")
@@ -324,7 +337,7 @@ def verify_transparent(layout, channels, output, restart):
     print(f"{layout} used the same visible output and returned to the direct stereo mix after Stop.")
 
 
-def verify_stream_policy(layout, channels, output):
+def verify_stream_policy(layout, channels, output, graph_path):
     other_name = "logilux_qa_unrelated"
     other_pcm = output.with_name("unrelated.raw")
     create_sink()
@@ -333,6 +346,9 @@ def verify_stream_policy(layout, channels, output):
     sinks = sink_inventory()
     assert all(sinks[name][2] == "front-left,front-right" for name in (SINK, other_name)), sinks
     tones = range(600, 600 + 300 * channels, 300)
+    graph = json.loads(graph_path.read_text())
+    eq_ports = [node["name"] + ":eq_1000" for node in graph["nodes"] if node["label"] == "logilux_equalizer"]
+    assert len(eq_ports) == 2 and eq_ports[0] != eq_ports[1], eq_ports
 
     def selected(target):
         command("pw-metadata", "-n", "default", "0", "logilux.qa.surround-target",
@@ -367,9 +383,18 @@ def verify_stream_policy(layout, channels, output):
         verify_target(SINK)
         dry = after(output)
         selected(sinks[SINK][1])
-        measure(after(output), tones, channels)
+        measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
         verify_target(SINK)
         assert not other_pcm.exists() or other_pcm.stat().st_size == 0
+
+        node_id = stream["properties"]["object.id"]
+        command("pw-cli", "set-param", node_id, "Props",
+                json.dumps({"params": [eq_ports[0], 0.0, eq_ports[1], 0.0]}))
+        readback = command("pw-cli", "enum-params", node_id, "Props")
+        for port in eq_ports:
+            assert port in readback, port
+        measure(after(output), tones, channels)
+        verify_target(SINK)
 
         command("pactl", "move-sink-input", str(index), other_name)
         verify_target(other_name)
@@ -377,7 +402,7 @@ def verify_stream_policy(layout, channels, output):
 
         command("pactl", "move-sink-input", str(index), SINK)
         verify_target(SINK)
-        measure(after(output), tones, channels)
+        measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
 
         selected("off")
         verify_downmix(after(output), dry, tones)
@@ -433,6 +458,7 @@ def main():
             env = dict(os.environ, ALSA_CONFIG_PATH=str(config), LADSPA_PATH=str(module_dir))
             qa_options = []
             mode = "default"
+            graph_source = graph
             report = args.out.resolve() / layout
             if args.restart_policy or args.transparent_policy:
                 chain = temp / "surround-chain.json"
@@ -443,13 +469,14 @@ def main():
                     mode = "transparent"
             elif args.stream_policy:
                 chain = temp / "surround-graph.json"
-                chain.write_text(command(graph, layout))
+                chain.write_text(command(graph, layout, str(STREAM_EQ_BOOST)))
                 qa_options = ["--wireplumber-surround-stream-qa", str(chain)]
                 report /= "policy-stream"
                 mode = "stream"
+                graph_source = chain
             subprocess.run([sys.executable, ROOT / "tests/private_audio.py",
                             "--out", report, "--timeout", "30", *qa_options, "--",
-                            sys.executable, Path(__file__).resolve(), str(graph), layout, str(output),
+                            sys.executable, Path(__file__).resolve(), str(graph_source), layout, str(output),
                             mode],
                            env=env, check=True)
 
@@ -459,7 +486,7 @@ if __name__ == "__main__":
         graph, layout, output, mode = sys.argv[1:]
         channels = {"5.1": 6, "7.1": 8}[layout]
         if mode == "stream":
-            verify_stream_policy(layout, channels, Path(output))
+            verify_stream_policy(layout, channels, Path(output), Path(graph))
         elif mode == "transparent":
             verify_transparent(layout, channels, Path(output),
                                Path(os.environ["LOGILUX_PRIVATE_WP_RESTART"]))
