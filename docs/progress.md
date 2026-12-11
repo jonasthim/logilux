@@ -1,3 +1,13 @@
+## BRIO field of view
+
+BRIO cameras that expose the documented Logitech extension can show 65°,
+78°, and 90° in the existing Image framing controls. The camera helper
+validates the extension descriptor and the current value before exposing it.
+The control shares the ordinary live-adjustment and profile readback paths.
+Physical read/write verification is pending.
+
+[BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
+
 ## 0.23.0 direct surround candidate
 
 The playback worker keeps the regular headset output when it verifies a
