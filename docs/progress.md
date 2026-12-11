@@ -1,3 +1,11 @@
+## LIGHTSPEED pairing reference
+
+Inspection of the G HUB Windows agent identified the LIGHTSPEED pairing
+feature registration, function table, slot-reply checks and lock-change
+handler. The older Linux receiver-register path is documented separately.
+Receiver eligibility and physical pairing remain open.
+[Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md).
+
 ## BRIO field of view
 
 BRIO cameras that expose the documented Logitech extension can show 65°,
