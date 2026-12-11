@@ -339,6 +339,11 @@ a compatible stream uses the multichannel export and displays the existing
 virtual-output guidance. Both routes use the same format, profile, Update
 and Stop controls.
 
+Native CI runs the surround lifecycle on X11 and Weston Wayland. The direct
+5.1 fixture checks that a saved EQ update keeps the selected output and
+advances the running profile revision before Stop. The export fixture covers
+the format change from 5.1 to 7.1 and the required restart.
+
 ![Synthetic stereo EQ running on the existing output](images/in-place-playback/headphones-in-place.png)
 
 ![Synthetic 5.1 EQ running on the existing output](images/in-place-playback/headphones-surround-in-place.png)

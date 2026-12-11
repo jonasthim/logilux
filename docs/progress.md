@@ -1,4 +1,4 @@
-## 0.23.0 direct surround candidate
+## 0.23.0 direct surround release
 
 The playback worker keeps the regular headset output when it verifies a
 matching 48 kHz surround stream. A running route accepts saved EQ changes
@@ -9,6 +9,7 @@ confirm that moving the stream away prevents an Update from advancing the
 active revision. Returning the stream restores the last confirmed curve.
 
 [Surround evidence](research/2026-12-11-spatial-playback-integration.md#surround-on-the-existing-headset-output)
+and [published release verification](research/2026-12-11-0.23.0-release-acceptance.md).
 
 ## Retry distribution downloads during package validation
 

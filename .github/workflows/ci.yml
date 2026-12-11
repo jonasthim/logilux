@@ -197,6 +197,10 @@ jobs:
         run: |
           LOGILUX_UI_OUT="$PWD/target/playback-surround-x11" python3 tests/native_ui.py < tests/playback_surround_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-surround-wayland" python3 tests/native_ui.py < tests/playback_surround_ui.jsonl
+      - name: Exercise saved EQ updates on the regular surround output
+        run: |
+          QA_MODE=in_place_surround LOGILUX_UI_OUT="$PWD/target/playback-direct-surround-x11" python3 tests/native_ui.py < tests/playback_direct_surround_ui.jsonl
+          QA_MODE=in_place_surround LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-direct-surround-wayland" python3 tests/native_ui.py < tests/playback_direct_surround_ui.jsonl
       - name: Exercise Catalogue scrolling, search and window sizing
         run: |
           LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
@@ -238,6 +242,9 @@ jobs:
             target/camera-live-*/*.json
             target/camera-live-*/*.jsonl
             target/apply-revision-ui-*/*
+            target/playback-direct-surround-*/*.png
+            target/playback-direct-surround-*/*.log
+            target/playback-direct-surround-*/*result.json
             target/webcam-preview-ui-*/*.png
             target/webcam-preview-ui-*/*.log
             target/webcam-preview-ui-*/*.json
