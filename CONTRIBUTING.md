@@ -44,8 +44,8 @@ Opening the GUI starts the service. Capturing microphone audio requires choosing
 
 Live camera image edits require a selected profile and take effect before Save.
 Save keeps matching previewed settings; Discard restores tracked values. Both
-control reads and writes run through an owned bounded internal helper. Use the
-matching IPC13 desktop/service pair for 0.13.0; schemas are unchanged.
+control reads and writes run through an owned bounded internal helper. Use
+the app and service from the same build when testing camera controls.
 
 ## Test a change
 
@@ -68,8 +68,8 @@ Run the tests for the path you changed. CI uses the following commands. High-pas
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
 cargo test --release --locked --test highpass --test native_limiter --test native_gating
 ```
 

@@ -5,7 +5,8 @@ AppImage and portable archives on Ubuntu 22.04. A checksum-pinned `logilux-bin`
 AUR recipe and `.SRCINFO` are included. Every package uses the same tested
 Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
 
-1. Update `Cargo.toml` and `Cargo.lock`, and author `docs/releases/vX.Y.Z.md`.
+1. Update the version in both workspace manifests and `Cargo.lock`, and author
+   `docs/releases/vX.Y.Z.md`.
    Describe shipped behavior, upgrades and known limits. Use absolute URLs
    in release notes so links resolve on the GitHub release page. Merge after CI/review.
 2. For a prerelease, push an annotated `vX.Y.Z` tag pointing to that main commit.
@@ -93,7 +94,7 @@ requires its package-version/protocol acknowledgement before reporting Running.
 User installation also copies/removes both and rejects a missing helper before
 replacing an existing app.
 
-Release candidates also package the Rust LADSPA module for in-place audio.
+Releases package the Rust LADSPA module for in-place audio.
 Build it beside the two executables. Debian and AUR install it in
 `/usr/lib/ladspa`. The x86-64 RPM installs it in `/usr/lib64/ladspa`.
 The package checks compare the installed module with the AppDir copy, load
@@ -104,9 +105,10 @@ starts, changes and stops EQ on one with the installed audio helper and
 measures both before removing the package. The test verifies cleanup after
 the helper is killed and when the selected sink disappears. Its WirePlumber
 extension is loaded in the private session's temporary data directory.
-AppImage and portable tar carry the module inside their payloads. Audio-server
-activation from those portable formats and desktop control of all in-place
-graphs remain in development.
+AppImage and portable tar carry the module inside their payloads. Direct
+stereo EQ and microphone effects use a compatible component already loaded
+by the host's WirePlumber session. Portable launches use virtual audio
+devices when that component is unavailable.
 
 Camera preview uses an internal mode of `logilux`, rather than a third packaged
 executable. The native factory pins the running app before an upgrade can replace
@@ -150,7 +152,9 @@ establish routing compatibility.
 Package CI also builds the guarded Ubuntu 22.04 audio image, compiles its six
 integration targets before timing checks, and executes generated-signal capture,
 playback, source and application/service cases without network or device mounts.
-This includes live microphone buffering at forced1024/2048/4096-frame quanta.
+This includes live microphone buffering at forced 1,024-, 2,048- and
+4,096-frame quanta and 5.1 and 7.1 surround playback at a forced
+2,048-frame quantum.
 Failure receipts/server logs are retained with packaging diagnostics; a normal
 Cargo test run skips these explicitly opt-in cases and cannot replace this step.
 The same optimized helper and test binaries run a separate Arch service

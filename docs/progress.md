@@ -1,3 +1,17 @@
+## Combined 0.22.0 candidate
+
+The candidate combines direct PipeWire stereo EQ and microphone effects,
+the surround transport repair, focused macro recording, and wheel
+settings. The desktop worker preserves queued and in-flight reconnect
+checks for the wheel, headset microphone, firmware and onboard reads.
+Saved profiles use schema 8 and service IPC uses version 20.
+
+The merged source passed 805 workspace tests, strict Clippy and package
+contract checks. Eight private X11 and Weston Wayland flows completed
+start and stop on the existing audio devices, wheel range profile edits,
+and pedal mode confirmation. All eight cleaned up their state and
+performed zero physical writes. [Release notes](releases/v0.22.0.md)
+
 ## Surround input at larger PipeWire buffer sizes
 
 The service captures the owned 5.1 or 7.1 playback export through its
