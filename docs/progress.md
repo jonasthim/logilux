@@ -1,3 +1,14 @@
+## Surround input at larger PipeWire buffer sizes
+
+The service captures the owned 5.1 or 7.1 playback export through its
+verified PipeWire monitor. The monitor capture and stereo output helpers
+use bounded local sockets that can carry full periods on hosts with small
+pipes. The focused service test passes both layouts with a forced
+2,048-frame quantum and confirms direction, restart and cleanup on Ubuntu
+22.04, Ubuntu 26.04 and Arch. The earlier FIFO version reproduced missing
+or distorted directional audio.
+[Surround transport evidence](research/2026-12-11-spatial-playback-integration.md)
+
 ## Microphone effects through the existing input
 
 The service prefers the selected compatible PipeWire input when the native

@@ -6,6 +6,7 @@ use super::{
     graph::{self, Binding, State},
 };
 use libspa_sys as spa;
+use logilux::audio_layout::ChannelLayout;
 use logilux::error::{Error, Result};
 use pipewire_sys as pw;
 use std::{
@@ -21,9 +22,25 @@ use std::{
 pub(super) struct Properties(*mut pw::pw_properties);
 #[derive(Clone, Copy)]
 enum Role {
-    Playback(logilux::audio_layout::ChannelLayout),
+    Playback(ChannelLayout),
     Capture(logilux::capture::SourceLayout),
     Source,
+}
+pub(super) fn positions(layout: ChannelLayout) -> &'static [u32] {
+    use spa::{
+        SPA_AUDIO_CHANNEL_AUX0 as AUX0, SPA_AUDIO_CHANNEL_AUX1 as AUX1, SPA_AUDIO_CHANNEL_FC as FC,
+        SPA_AUDIO_CHANNEL_FL as FL, SPA_AUDIO_CHANNEL_FR as FR, SPA_AUDIO_CHANNEL_LFE as LFE,
+        SPA_AUDIO_CHANNEL_MONO as MONO, SPA_AUDIO_CHANNEL_RL as RL, SPA_AUDIO_CHANNEL_RR as RR,
+        SPA_AUDIO_CHANNEL_SL as SL, SPA_AUDIO_CHANNEL_SR as SR,
+    };
+    match layout {
+        ChannelLayout::Mono => &[MONO],
+        ChannelLayout::Stereo => &[FL, FR],
+        ChannelLayout::AuxMono => &[AUX0],
+        ChannelLayout::AuxStereo => &[AUX0, AUX1],
+        ChannelLayout::Surround51 => &[FL, FR, FC, LFE, RL, RR],
+        ChannelLayout::Surround71 => &[FL, FR, FC, LFE, RL, RR, SL, SR],
+    }
 }
 impl Properties {
     pub(super) fn new(pairs: &[(&str, String)]) -> Result<Self> {
@@ -260,13 +277,7 @@ impl Native {
         let mut info: spa::spa_audio_info_raw = unsafe { std::mem::zeroed() };
         info.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         info.rate = 48000;
-        use logilux::audio_layout::ChannelLayout;
-        let positions: &[u32] = match layout {
-            ChannelLayout::Mono => &[spa::SPA_AUDIO_CHANNEL_MONO],
-            ChannelLayout::Stereo => &[spa::SPA_AUDIO_CHANNEL_FL, spa::SPA_AUDIO_CHANNEL_FR],
-            ChannelLayout::AuxMono => &[spa::SPA_AUDIO_CHANNEL_AUX0],
-            ChannelLayout::AuxStereo => &[spa::SPA_AUDIO_CHANNEL_AUX0, spa::SPA_AUDIO_CHANNEL_AUX1],
-        };
+        let positions = positions(layout);
         info.channels = positions.len() as u32;
         info.position[..positions.len()].copy_from_slice(positions);
         let mut storage = [0u64; 128];

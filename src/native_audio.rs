@@ -288,6 +288,10 @@ fn capture(spec: CaptureSpec) -> Result<()> {
         || !valid(&spec.target.node)
         || !valid(&spec.target.source)
         || spec.target.serial == 0
+        || spec.target.layout.is_surround()
+            && (!spec.target.monitor
+                || !spec.target.node.starts_with("logilux_headphones_")
+                || spec.target.source != format!("{}.monitor", spec.target.node))
         || [spec.target.node.as_str(), spec.target.source.as_str()]
             .iter()
             .any(|s| logilux::audio::is_processed_source(s))

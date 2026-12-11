@@ -829,9 +829,27 @@ fn saved_surround_formats_render_directional_pcm_and_require_restart() {
             let _ = self.0.wait();
         }
     }
+    struct ForcedQuantum;
+    impl ForcedQuantum {
+        fn set(frames: &str) -> std::process::ExitStatus {
+            Command::new("pw-metadata")
+                .args(["-n", "settings", "0", "clock.force-quantum", frames])
+                .stdout(Stdio::null())
+                .status()
+                .unwrap()
+        }
+    }
+    impl Drop for ForcedQuantum {
+        fn drop(&mut self) {
+            Self::set("0");
+        }
+    }
 
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
+    // Both surround periods exceed an 8 KiB pipe even at 1024 frames.
+    let _quantum = ForcedQuantum;
+    assert!(ForcedQuantum::set("2048").success());
     let server = RunningService::start();
     let client = server.client();
     let mut profile = Profile::new("Surround playback").unwrap();

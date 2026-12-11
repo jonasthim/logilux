@@ -675,12 +675,7 @@ impl WarmupStream {
         let mut format: spa::spa_audio_info_raw = unsafe { zeroed() };
         format.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         format.rate = 48000;
-        let positions: &[u32] = match layout {
-            SourceLayout::Mono => &[spa::SPA_AUDIO_CHANNEL_MONO],
-            SourceLayout::Stereo => &[spa::SPA_AUDIO_CHANNEL_FL, spa::SPA_AUDIO_CHANNEL_FR],
-            SourceLayout::AuxMono => &[spa::SPA_AUDIO_CHANNEL_AUX0],
-            SourceLayout::AuxStereo => &[spa::SPA_AUDIO_CHANNEL_AUX0, spa::SPA_AUDIO_CHANNEL_AUX1],
-        };
+        let positions = super::stream::positions(layout);
         format.channels = positions.len() as u32;
         format.position[..positions.len()].copy_from_slice(positions);
         let mut storage = [0u64; 64];

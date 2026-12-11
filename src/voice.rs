@@ -14,14 +14,15 @@ use std::{
     fs,
     io::{Read, Write},
     os::{
-        fd::AsRawFd,
+        fd::{AsRawFd, OwnedFd},
         unix::{
             fs::{FileTypeExt, MetadataExt},
+            net::UnixStream,
             process::CommandExt,
         },
     },
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -255,13 +256,13 @@ impl Drop for Capture {
         self.stop();
     }
 }
-struct CaptureStream {
+pub(crate) struct CaptureStream {
     capture: Capture,
-    reader: ChildStdout,
+    pub(crate) reader: std::fs::File,
     errors: Option<JoinHandle<String>>,
 }
 impl CaptureStream {
-    fn ensure_live(&mut self) -> Result<()> {
+    pub(crate) fn ensure_live(&mut self) -> Result<()> {
         if self.capture.stopped || crate::playback::process::exited(self.capture.child.id())? {
             return Err(Error::Unavailable("Native audio helper has ended".into()));
         }
@@ -303,7 +304,7 @@ impl CaptureStream {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    fn finish(&mut self) -> String {
+    pub(crate) fn finish(&mut self) -> String {
         self.capture.stop();
         self.errors
             .take()
@@ -371,8 +372,44 @@ impl CaptureStream {
         Self::from_command(command, deadline)
     }
     fn from_command(command: Command, deadline: Instant) -> Result<Self> {
+        Self::spawn(command, None, deadline, &AtomicBool::new(false))
+    }
+    pub(crate) fn surround_monitor(
+        input: &crate::capture::SourceTarget,
+        helper: &Path,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        // A 2048-frame 7.1 period occupies 64 KiB. Use a socket pair for the
+        // helper handoff so it can buffer an entire period on small-pipe hosts.
+        let (reader, writer) = UnixStream::pair()?;
+        let name = format!("logilux_surround_{}", uuid::Uuid::new_v4().simple());
+        let mut command = Command::new(helper);
+        command
+            .args([
+                "capture",
+                &serde_json::json!({"target":input,"name":name}).to_string(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(OwnedFd::from(writer)))
+            .stderr(Stdio::piped());
+        Self::spawn(
+            command,
+            Some(OwnedFd::from(reader).into()),
+            deadline,
+            cancel,
+        )
+    }
+    fn spawn(
+        command: Command,
+        reader: Option<std::fs::File>,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
         let mut capture = Capture::spawn(command, deadline)?;
-        let reader = capture.child.stdout.take().expect("piped capture");
+        let reader = reader.unwrap_or_else(|| {
+            OwnedFd::from(capture.child.stdout.take().expect("piped capture")).into()
+        });
         let errors = capture.child.stderr.take().expect("piped errors");
         let error_reader = std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -396,7 +433,7 @@ impl CaptureStream {
         {
             return Err(std::io::Error::last_os_error().into());
         }
-        if let Err(error) = stream.wait_acknowledgement(deadline) {
+        if let Err(error) = stream.wait_acknowledgement(deadline, cancel) {
             let details = stream.finish();
             return Err(if details.is_empty() {
                 error
@@ -406,14 +443,15 @@ impl CaptureStream {
         }
         Ok(stream)
     }
-    fn wait_acknowledgement(&mut self, deadline: Instant) -> Result<()> {
+    fn wait_acknowledgement(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
         let expected = crate::playback::HELPER_READY.as_bytes();
         let mut bytes = vec![0; expected.len()];
         let mut used = 0;
-        let cancelled = AtomicBool::new(false);
         while used < bytes.len() {
             self.ensure_live()?;
-            ready(&self.reader, libc::POLLIN, &cancelled, &cancelled, deadline)?;
+            if !ready(&self.reader, libc::POLLIN, cancel, cancel, deadline)? {
+                return Err(Error::Unavailable("Native capture setup cancelled".into()));
+            }
             self.ensure_live()?;
             match self.reader.read(&mut bytes[used..]) {
                 Ok(0) => {
@@ -971,7 +1009,7 @@ mod tests {
         assert_eq!(unsafe { libc::getpgid(descendant.pid) }, group);
         let mut stream = CaptureStream {
             capture: owner,
-            reader: reader.into_inner(),
+            reader: OwnedFd::from(reader.into_inner()).into(),
             errors: None,
         };
         let deadline = Instant::now() + Duration::from_secs(1);
@@ -1085,7 +1123,7 @@ mod tests {
             .spawn()
             .unwrap();
         CaptureStream {
-            reader: child.stdout.take().unwrap(),
+            reader: OwnedFd::from(child.stdout.take().unwrap()).into(),
             capture: Capture {
                 child,
                 creator: None,
@@ -1108,7 +1146,7 @@ mod tests {
             .spawn()
             .unwrap();
         let stream = CaptureStream {
-            reader: child.stdout.take().unwrap(),
+            reader: OwnedFd::from(child.stdout.take().unwrap()).into(),
             capture: Capture {
                 child,
                 creator: None,

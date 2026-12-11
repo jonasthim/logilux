@@ -297,7 +297,8 @@ to process.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
-settings. Logilux sends the binaural mix to the headset's stereo output.
+settings. Surround uses the **Logilux Headphones** output to accept
+multichannel audio. Logilux sends the binaural mix to the headset's stereo output.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. The running profile/revision stays visible, and **Stop EQ**

@@ -8,7 +8,11 @@ use super::{
     target::OutputTarget,
     transfer::{PlaybackTransfer, Progress},
 };
-use crate::error::{Error, Result};
+use crate::{
+    capture::{SourceLayout, SourceTarget},
+    error::{Error, Result},
+    voice::CaptureStream,
+};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -22,10 +26,14 @@ struct ExportIdentity {
     index: u32,
     serial: u64,
 }
+enum RouteInput {
+    Pipe(File),
+    Monitor(CaptureStream),
+}
 pub(super) struct OwnedRoute {
     directory: RouteDirectory,
     export: ExportRecord,
-    input: File,
+    input: Option<RouteInput>,
     child: Option<AudioHelper>,
     transfer: PlaybackTransfer,
     pub(super) target: OutputTarget,
@@ -79,7 +87,12 @@ impl OwnedRoute {
             }
             None => OutputTarget::from_pactl(&inventory, selected)?,
         };
-        let (export, input) = directory.create(config.layout)?;
+        let (export, input) = if config.layout == InputLayout::Stereo {
+            let (export, input) = directory.create(config.layout)?;
+            (export, Some(RouteInput::Pipe(input)))
+        } else {
+            (directory.create_monitor(config.layout)?, None)
+        };
         let node_name = format!("{}_playback", export.plan.sink);
         let mut route = Self {
             directory,
@@ -110,17 +123,40 @@ impl OwnedRoute {
         self.module = Some(server::load(&self.export, &mut server, deadline, cancel)?);
         let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
         self.target.require_current(&sinks)?;
-        self.export_identity = Some(self.read_export(&sinks)?);
+        let identity = self.read_export(&sinks)?;
+        self.export_identity = Some(identity);
         budget(deadline, cancel)?;
         let mut command = Command::new(helper);
         command.args([
             "playback",
             &serde_json::json!({"target":self.target,"name":self.node_name}).to_string(),
         ]);
-        self.child = Some(AudioHelper::spawn(command, deadline, cancel)?);
+        self.child = Some(if self.export.plan.monitor {
+            // A stereo period can exceed an anonymous pipe's capacity as well.
+            AudioHelper::spawn_with_pcm_socket(command, deadline, cancel)?
+        } else {
+            AudioHelper::spawn(command, deadline, cancel)?
+        });
         loop {
             budget(deadline, cancel)?;
             if self.check(deadline, cancel)? {
+                if self.export.plan.monitor {
+                    let node = self.export.plan.sink.clone();
+                    let target = SourceTarget {
+                        source: format!("{node}.monitor"),
+                        node,
+                        serial: identity.serial,
+                        monitor: true,
+                        layout: match self.export.plan.layout {
+                            InputLayout::Surround51 => SourceLayout::Surround51,
+                            InputLayout::Surround71 => SourceLayout::Surround71,
+                            InputLayout::Stereo => unreachable!("surround monitor layout"),
+                        },
+                    };
+                    self.input = Some(RouteInput::Monitor(CaptureStream::surround_monitor(
+                        &target, helper, deadline, cancel,
+                    )?));
+                }
                 return Ok(());
             }
             std::thread::sleep(
@@ -134,7 +170,7 @@ impl OwnedRoute {
             &self.export.plan.sink,
             self.module
                 .ok_or_else(|| Error::Unavailable("Playback module is absent".into()))?,
-            &self.export.plan.fifo,
+            (!self.export.plan.monitor).then_some(self.export.plan.fifo.as_path()),
             self.export.plan.layout,
         )
     }
@@ -142,7 +178,7 @@ impl OwnedRoute {
         Ok(RouteObserver {
             target: self.target.clone(),
             sink: self.export.plan.sink.clone(),
-            fifo: self.export.plan.fifo.clone(),
+            fifo: (!self.export.plan.monitor).then(|| self.export.plan.fifo.clone()),
             layout: self.export.plan.layout,
             module: self
                 .module
@@ -180,7 +216,22 @@ impl OwnedRoute {
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?;
         child.ensure_live()?;
-        self.transfer.tick(&mut self.input, child.writer()?, cancel)
+        let reader = match self.input.as_mut() {
+            Some(RouteInput::Pipe(reader)) => reader,
+            Some(RouteInput::Monitor(capture)) => {
+                if let Err(error) = capture.ensure_live() {
+                    let details = capture.finish();
+                    return Err(if details.is_empty() {
+                        error
+                    } else {
+                        Error::Unavailable(format!("{error}: {details}"))
+                    });
+                }
+                &mut capture.reader
+            }
+            None => return Err(Error::Unavailable("Playback input is absent".into())),
+        };
+        self.transfer.tick(reader, child.writer()?, cancel)
     }
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
         if self.closed {
@@ -190,6 +241,9 @@ impl OwnedRoute {
             };
         }
         self.closed = true;
+        if matches!(self.input, Some(RouteInput::Monitor(_))) {
+            drop(self.input.take());
+        }
         let stopped = self.child.as_mut().map(AudioHelper::stop).unwrap_or(Ok(()));
         let unloaded = server::cleanup(&self.directory, &self.export, &mut Pactl, deadline);
         let result = stopped.and(unloaded);
@@ -203,7 +257,7 @@ fn read_export(
     bytes: &[u8],
     sink: &str,
     module: u32,
-    fifo: &Path,
+    fifo: Option<&Path>,
     layout: InputLayout,
 ) -> Result<ExportIdentity> {
     // target.require_current has already bounded and validated the complete
@@ -220,10 +274,10 @@ fn read_export(
     // Older PipeWire exports omit device.string. The exact module arguments
     // (including the private FIFO) were verified by server::load; its explicit
     // owner link remains required here and index/serial stay pinned afterwards.
-    let path_matches = match properties.get("device.string") {
-        Some(value) => value.as_str() == fifo.to_str(),
+    let path_matches = fifo.is_none_or(|path| match properties.get("device.string") {
+        Some(value) => value.as_str() == path.to_str(),
         None => linked,
-    };
+    });
     if row["owner_module"].as_u64() != Some(u64::from(module))
         || module_link.is_some() && !linked
         || !path_matches
@@ -248,7 +302,7 @@ fn read_export(
 pub(super) struct RouteObserver {
     target: OutputTarget,
     sink: String,
-    fifo: PathBuf,
+    fifo: Option<PathBuf>,
     layout: InputLayout,
     module: u32,
     identity: ExportIdentity,
@@ -261,7 +315,14 @@ impl RouteObserver {
         let mut server = Pactl;
         let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
         self.target.require_current(&sinks)?;
-        if read_export(&sinks, &self.sink, self.module, &self.fifo, self.layout)? != self.identity {
+        if read_export(
+            &sinks,
+            &self.sink,
+            self.module,
+            self.fifo.as_deref(),
+            self.layout,
+        )? != self.identity
+        {
             return Err(Error::Unavailable("Playback export was replaced".into()));
         }
         let streams = server.call(&["--format=json", "list", "sink-inputs"], deadline, cancel)?;
@@ -322,7 +383,7 @@ mod tests {
             &serde_json::to_vec(&row).unwrap(),
             "logilux_headphones_fixture",
             536870914,
-            Path::new("/tmp/owned/playback-fixture.fifo"),
+            Some(Path::new("/tmp/owned/playback-fixture.fifo")),
             InputLayout::Stereo,
         )
         .unwrap();
@@ -348,7 +409,7 @@ mod tests {
                     &serde_json::to_vec(&row).unwrap(),
                     "logilux_headphones_fixture",
                     536870914,
-                    Path::new("/tmp/owned/playback-fixture.fifo"),
+                    Some(Path::new("/tmp/owned/playback-fixture.fifo")),
                     InputLayout::Stereo,
                 )
                 .is_err()
@@ -360,7 +421,7 @@ mod tests {
                 &serde_json::to_vec(&row).unwrap(),
                 "logilux_headphones_fixture",
                 536870914,
-                Path::new("/tmp/owned/playback-fixture.fifo"),
+                Some(Path::new("/tmp/owned/playback-fixture.fifo")),
                 InputLayout::Stereo,
             )
             .is_err()
@@ -381,7 +442,7 @@ mod tests {
                 &serde_json::to_vec(inventory).unwrap(),
                 "logilux_headphones_fixture",
                 536870914,
-                Path::new("/tmp/owned/playback-fixture.fifo"),
+                Some(Path::new("/tmp/owned/playback-fixture.fifo")),
                 InputLayout::Stereo,
             )
         };

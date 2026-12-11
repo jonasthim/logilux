@@ -64,7 +64,7 @@ pub(super) fn load(
     deadline: Instant,
     cancel: &AtomicBool,
 ) -> Result<u32> {
-    let mut args = vec!["load-module", "module-pipe-sink"];
+    let mut args = vec!["load-module", record.plan.module_name()];
     args.extend(record.plan.arguments.iter().map(String::as_str));
     let bytes = call(server, &args, deadline, cancel)?;
     let text = std::str::from_utf8(&bytes).unwrap_or_default().trim();

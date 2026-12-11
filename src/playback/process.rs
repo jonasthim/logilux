@@ -98,7 +98,7 @@ fn configure(command: &mut Command) {
 
 pub(crate) struct AudioHelper {
     process: Owned,
-    writer: Option<std::process::ChildStdin>,
+    writer: Option<std::fs::File>,
     errors: std::process::ChildStderr,
     diagnostics: Vec<u8>,
     readiness: std::process::ChildStdout,
@@ -107,20 +107,47 @@ pub(crate) struct AudioHelper {
 impl AudioHelper {
     /// Spawn on the long-lived worker thread: Linux PDEATHSIG follows the
     /// creator thread's lifetime, even while other process threads survive.
-    pub(crate) fn spawn(
+    pub(crate) fn spawn(command: Command, deadline: Instant, cancel: &AtomicBool) -> Result<Self> {
+        Self::spawn_with_input(command, None, deadline, cancel)
+    }
+    pub(super) fn spawn_with_pcm_socket(
+        command: Command,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        use std::{os::fd::OwnedFd, os::unix::net::UnixStream};
+        let (reader, writer) = UnixStream::pair()?;
+        Self::spawn_with_input(
+            command,
+            Some((
+                OwnedFd::from(writer).into(),
+                Stdio::from(OwnedFd::from(reader)),
+            )),
+            deadline,
+            cancel,
+        )
+    }
+    fn spawn_with_input(
         mut command: Command,
+        input: Option<(std::fs::File, Stdio)>,
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<Self> {
         check(deadline, cancel)?;
+        let (writer, stdin) = match input {
+            Some((writer, stdin)) => (Some(writer), stdin),
+            None => (None, Stdio::piped()),
+        };
         command
-            .stdin(Stdio::piped())
+            .stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         configure(&mut command);
         let mut process = Owned(Some(command.spawn()?));
         let child = process.0.as_mut().unwrap();
-        let writer = child.stdin.take().unwrap();
+        let writer = writer.unwrap_or_else(|| {
+            std::os::fd::OwnedFd::from(child.stdin.take().expect("piped helper input")).into()
+        });
         let errors = child.stderr.take().unwrap();
         let readiness = child.stdout.take().unwrap();
         nonblocking(&writer)?;
@@ -138,7 +165,7 @@ impl AudioHelper {
     pub(super) fn pid(&self) -> u32 {
         self.process.0.as_ref().map(Child::id).unwrap_or(0)
     }
-    pub(super) fn writer(&mut self) -> Result<&mut std::process::ChildStdin> {
+    pub(super) fn writer(&mut self) -> Result<&mut std::fs::File> {
         self.writer
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child input is closed".into()))
