@@ -45,6 +45,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | LIGHTSYNC effects | Partial |8070/8071 zone discovery, Off/Static/Breathing/Cycle RAM setters where advertised; available readback checked; other effects/transports/sync and physical acceptance unfinished |
 | Onboard memory profiles | Unfinished | Requires model-specific read/write and persistence validation |
 | Racing/wheels/pedals | Unfinished | Catalogue facts only; protocol/calibration/force feedback adapters needed |
+| Installed firmware versions | Implemented for advertised HID++2 and PRO X 2 LIGHTSPEED | Read-only firmware entities in Device and the CLI. Verified the physical PRO X 2 USB receiver with headset off. Powered headset and general HID++ physical acceptance remain open. [Evidence](research/2026-12-11-firmware-inventory.md) |
 | Firmware update / pairing | Unfinished | No flashing or pairing commands; validation/recovery workflows needed |
 | Lua / SDK / integrations | Unfinished | Public desktop boundary and UI surface identified; Rust runtime/SDK integration needed |
 | Community / login / downloads | Unfinished | Local JSON sharing works; cloud auth/protocols/content integration unfinished |

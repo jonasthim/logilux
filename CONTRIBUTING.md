@@ -589,3 +589,17 @@ reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
 a stale marker without a live module. The retained test export belongs to the
 outer private server until it shuts down. The other tested server versions
 must unload the exact owned modules and preserve unrelated exports.
+
+### Installed firmware
+
+```sh
+cargo test --locked --lib devices::firmware
+cargo build --locked --bin logilux
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+```
+
+The desktop scenario uses a synthetic receiver, an offline headset and a
+failed refresh followed by recovery. Use `logilux devices` and
+`logilux firmware DEVICE_ID` for a physical read. Record the component,
+protocol and result when adding hardware acceptance.

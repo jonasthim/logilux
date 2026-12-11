@@ -258,6 +258,16 @@ These use private fake inventory and IPC. The
 [Headphones acceptance](research/2026-12-09-headphones-ui-acceptance.md) records
 exact saved values, explicit request counts and the separate audio evidence.
 
+## Installed firmware versions
+
+The Device tab reads installed versions on first visit for eligible HID
+connections. **Refresh versions** retries a read. The PRO X 2 lists USB
+receiver and headset responses independently, including loss of headset
+contact. A connection change invalidates the displayed result. Availability
+of firmware installation is shown on its own row.
+
+[Synthetic PRO X 2 firmware view](images/firmware-inventory/receiver.png).
+
 ## Automatic controls (0.8.4)
 
 Connected supported camera, PRO X2 and HID++ devices read automatically, selected

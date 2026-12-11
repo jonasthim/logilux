@@ -93,7 +93,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|camera|doctor|profiles|macros|stop|device-access] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|camera|doctor|profiles|macros|stop|device-access] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             // SAFETY: the handler only stores to a lock-free atomic flag.
@@ -138,6 +138,29 @@ fn run() -> Result<()> {
                 device_id: device.id.clone(),
             })?;
             println!("{}", serde_json::to_string_pretty(&response)?);
+        }
+        "firmware" => {
+            let Some(device_id) = args.get(1).filter(|_| args.len() == 2) else {
+                return Err(Error::Protocol("Usage: logilux firmware DEVICE_ID".into()));
+            };
+            ensure_service(&state)?;
+            let response = Client::new(&state).request(Request::FirmwareVersions {
+                device_id: device_id.clone(),
+                connection_epoch: 0,
+            })?;
+            let Response::FirmwareVersions {
+                device_id: returned,
+                versions,
+            } = response
+            else {
+                return Err(Error::Protocol("Unexpected firmware response".into()));
+            };
+            if returned != *device_id {
+                return Err(Error::Protocol(
+                    "Firmware response device did not match the request".into(),
+                ));
+            }
+            println!("{}", serde_json::to_string_pretty(&versions)?);
         }
         "doctor" => {
             let audio = logilux::audio::sinks();

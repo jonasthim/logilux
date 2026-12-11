@@ -1026,6 +1026,30 @@ impl Service {
                 self.headset_states.insert(device_id.clone(), state.clone());
                 return Ok(Response::HeadsetState { device_id, state });
             }
+            Request::FirmwareVersions { device_id, .. } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                if !crate::devices::firmware::supported(&device) {
+                    return Err(Error::Unavailable(
+                        "Firmware versions are unavailable for this connection".into(),
+                    ));
+                }
+                let changed = || {
+                    Error::Unavailable("Device connection changed during the firmware read".into())
+                };
+                if !connections.owns_hid(&self.sysfs, &device) {
+                    return Err(changed());
+                }
+                let versions = crate::devices::firmware::read(&self.sysfs, &connections, &device)?;
+                if !connections.owns_hid(&self.sysfs, &device) {
+                    return Err(changed());
+                }
+                return Ok(Response::FirmwareVersions {
+                    device_id,
+                    versions,
+                });
+            }
             Request::SetHostControl { device_id, enabled } => {
                 let physical = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;

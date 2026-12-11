@@ -44,6 +44,7 @@ impl App {
             voice_panel: VoicePanel::Equalizer,
             voice_advanced: None,
             readings: Default::default(),
+            firmware: Default::default(),
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),

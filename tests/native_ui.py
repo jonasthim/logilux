@@ -99,6 +99,11 @@ def serve():
      elif target.get('hidpp'):result={'HidppStates':[{'device':target,'state':{}}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
+    elif op=='FirmwareVersions':
+     target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
+     result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
+      {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None},
+      {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
     elif op=='SetCameraControl':
      command=req['request']['data'];assert command['device_id']==camera['id'];uuid.UUID(command['intent'])
      control=next(c for c in controls if c['id']==command['id']);previous=control['current'];value=command['value'];before=copy.deepcopy(controls)

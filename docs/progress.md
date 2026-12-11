@@ -1817,3 +1817,9 @@ input, virtual source and both native helper processes.
 The playback recovery fixture derives its duplicate stereo marker from the
 FIFO path, preserving route IDs that start with the surround suffix digits.
 The corrected fixture passed 512 consecutive runs.
+
+The 0.17.0 candidate reads installed HID++ device firmware and displays
+the PRO X 2 USB receiver and headset separately. A physical USB receiver
+reported its bootloader as 0.02 while the headset was powered off. An
+independent read-only transaction returned the same entity. Firmware
+installation and pairing remain open. See [firmware evidence](research/2026-12-11-firmware-inventory.md).

@@ -98,6 +98,10 @@ pub enum Request {
     ProbeDevice {
         device_id: String,
     },
+    FirmwareVersions {
+        device_id: String,
+        connection_epoch: u64,
+    },
     AutomaticReadDevice {
         device_id: String,
         connection_epoch: u64,
@@ -192,6 +196,10 @@ pub enum Response {
     ProfileCreated(Profile),
     Applied(AppliedDevice),
     HidppStates(Vec<crate::devices::registry::ProbedDevice>),
+    FirmwareVersions {
+        device_id: String,
+        versions: Vec<crate::devices::firmware::Versions>,
+    },
     CameraControls {
         device_id: String,
         connection: String,
