@@ -876,6 +876,19 @@ fn verify_surround_formats(direct: bool) {
         names
     };
     let before = outputs();
+    let associated_sink = direct.then(|| {
+        let result = Command::new("pactl")
+            .args(["--format=json", "list", "sinks"])
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let sinks: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
+        sinks
+            .iter()
+            .find(|sink| sink["name"] == server.output())
+            .and_then(|sink| sink["index"].as_u64())
+            .expect("Associated headset sink")
+    });
     let mut profile = Profile::new("Surround playback").unwrap();
     let mut settings = DeviceSettings {
         playback_layout: PlaybackLayout::Surround51,
@@ -966,15 +979,15 @@ fn verify_surround_formats(direct: bool) {
                 assert!(result.status.success());
                 let entries: Vec<serde_json::Value> =
                     serde_json::from_slice(&result.stdout).unwrap();
-                if let Some(entry) = entries
-                    .iter()
-                    .find(|entry| entry["properties"]["media.name"] == stream_name)
-                {
+                if let Some(entry) = entries.iter().find(|entry| {
+                    entry["properties"]["media.name"] == stream_name
+                        && entry["sink"].as_u64() == associated_sink
+                }) {
                     return (entry["index"].clone(), entry["sink"].clone());
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "Generated playback did not start"
+                    "Generated playback did not reach the associated headset sink"
                 );
                 std::thread::sleep(Duration::from_millis(10));
             }

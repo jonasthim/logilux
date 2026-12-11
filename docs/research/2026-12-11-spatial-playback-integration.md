@@ -102,7 +102,8 @@ attachment and exact gain revision. A change
 of playback format still uses Stop and Start.
 
 The private service fixture starts an explicit multichannel stream
-before Start EQ. It observes directional audio and verifies a live
+before Start EQ and waits for it to be linked to the selected sink. It
+observes directional audio and verifies a live
 +6 dB band change on the same stream and sink through the actual
 service socket. Moving the stream to a second sink rejects a saved +9 dB
 update and preserves the verified +6 dB curve when the original stream
