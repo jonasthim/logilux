@@ -28,6 +28,14 @@ The 0.23.0 preview then failed to resolve Ubuntu's security archive while
 fetching dependencies after a successful index refresh. The validator now
 retries dependency downloads before a single install from the local cache.
 
+## Recover from a late direct surround helper
+
+If the direct surround helper misses the readiness deadline, the worker
+closes its input and waits for a successful release before starting the
+multichannel export. An unsuccessful release stays visible as a playback
+error. The helper regression checks both outcomes.
+[Surround startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a

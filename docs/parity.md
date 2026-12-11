@@ -60,6 +60,10 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
 
+The direct surround startup test covers a late audio helper and a failed
+release. The worker proceeds to the multichannel export after a clean release.
+[Startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.
 Those observations do not promote complete DSP equivalence or physical support.
