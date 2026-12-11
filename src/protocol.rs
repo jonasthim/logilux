@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 20;
+pub const VERSION: u32 = 21;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +105,10 @@ pub enum Request {
         connection_epoch: u64,
     },
     OnboardProfiles {
+        device_id: String,
+        connection_epoch: u64,
+    },
+    AssignmentControls {
         device_id: String,
         connection_epoch: u64,
     },
@@ -228,6 +232,10 @@ pub enum Response {
     OnboardProfiles {
         device_id: String,
         backup: crate::devices::onboard::Backup,
+    },
+    AssignmentControls {
+        device_id: String,
+        inventory: Option<crate::devices::assignment_controls::Inventory>,
     },
     HeadsetMic {
         device_id: String,

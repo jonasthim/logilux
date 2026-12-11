@@ -48,6 +48,7 @@ impl App {
             readings: Default::default(),
             firmware: Default::default(),
             onboard: Default::default(),
+            assignment_inventory: Default::default(),
             headset_mic: Default::default(),
             headset_mic_gain: None,
             wheel_range_draft: None,

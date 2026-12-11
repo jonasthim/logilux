@@ -1,3 +1,12 @@
+## Read-only device buttons in Assignments
+
+The Assignments page reads the selected HID++ mouse or keyboard's button
+table. Physical controls are displayed separately from optional native
+functions, with the original control ID and advertised capabilities.
+The read is connection-bound and does not change button reporting.
+IPC 21 adds the query. Saved assignments retain their existing key codes.
+[Button readback](research/2026-12-11-assignment-controls.md)
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio

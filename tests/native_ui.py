@@ -105,7 +105,7 @@ request_details=[]
 if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
-if os.environ.get('QA_MODE')=='onboard_profiles':
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse]
  onboard_backup={
@@ -166,6 +166,13 @@ def serve():
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+    elif op=='AssignmentControls':
+     target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
+     result={'AssignmentControls':{'device_id':mouse['id'],'inventory':{'feature_version':2,'controls':[
+      {'id':0x50,'default_task':0x38,'flags':0x01,'position':1,'group':1,'remap_group_mask':0},
+      {'id':0xc3,'default_task':0x48,'flags':0x31,'position':0,'group':2,'remap_group_mask':3},
+      {'id':0xc4,'default_task':0x4a,'flags':0x80,'position':0,'group':2,'remap_group_mask':0},
+     ]}}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
@@ -397,7 +404,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:

@@ -77,9 +77,79 @@ impl AssignmentDraft {
     }
 }
 impl App {
+    pub(super) fn assignment_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+    ) {
+        if !crate::devices::assignment_controls::supported_connection(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let reading = self.assignment_inventory.result(&device.id, epoch);
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Device buttons", 14.));
+            refresh = ui
+                .add_enabled(ready, egui::Button::new("Refresh buttons"))
+                .clicked()
+                || (ready && reading.is_none());
+        });
+        match reading {
+            Some(Ok(Some(inventory))) => {
+                let configurable = inventory
+                    .controls
+                    .iter()
+                    .filter(|control| control.can_reprogram())
+                    .count();
+                let noun = if configurable == 1 {
+                    "button"
+                } else {
+                    "buttons"
+                };
+                ui.label(format!("{configurable} reprogrammable {noun} reported"));
+                egui::CollapsingHeader::new("Reported physical controls")
+                    .id_salt(&device.id)
+                    .show(ui, |ui| {
+                        for control in inventory.controls.iter().filter(|row| !row.is_virtual()) {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(mono(format!("Control 0x{:04X}", control.id), 12.));
+                                ui.label(format!("Default task 0x{:04X}", control.default_task));
+                                if control.can_reprogram() {
+                                    ui.label("Reprogrammable");
+                                }
+                                if control.can_divert() {
+                                    ui.label("Temporary software reporting");
+                                }
+                            });
+                        }
+                    });
+            }
+            Some(Ok(None)) => {
+                ui.label("This device did not advertise a button table.");
+            }
+            Some(Err(message)) => {
+                ui.colored_label(CAUTION, message);
+            }
+            None => {
+                ui.label("Waiting for device buttons…");
+            }
+        }
+        if refresh {
+            self.send(Request::AssignmentControls {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
+    }
+
     pub(super) fn assignments(
         &mut self,
         ui: &mut egui::Ui,
+        device: &crate::devices::Device,
         profile: &mut Profile,
         changed: &mut bool,
     ) {
@@ -91,6 +161,7 @@ impl App {
             )
             .color(MUTED),
         );
+        self.assignment_controls(ui, device);
         ui.add_space(16.);
         egui::Grid::new("binding_table")
             .num_columns(3)

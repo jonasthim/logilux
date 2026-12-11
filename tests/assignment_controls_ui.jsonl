@@ -1,0 +1,15 @@
+{"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["Device buttons","1 reprogrammable button reported","Reported physical controls","Input code"]}
+{"action":"click_text","text":"Reported physical controls"}
+{"action":"assert_text","contains":["Default task","Temporary software reporting"],"absent":["0x00C4"]}
+{"action":"capture","path":"assignment-device-buttons.png"}
+{"action":"fail","ops":["AssignmentControls"]}
+{"action":"click_text","text":"Refresh buttons"}
+{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Temporary software reporting"]}
+{"action":"fail","ops":[]}
+{"action":"devices","ids":[]}
+{"action":"devices","ids":["qa-mouse"]}
+{"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["1 reprogrammable button reported"]}
+{"action":"assert_ops","sequence":["AssignmentControls","AssignmentControls","AssignmentControls"],"counts":{"AssignmentControls":3,"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}
+{"action":"quit"}

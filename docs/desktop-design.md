@@ -349,6 +349,18 @@ of firmware installation is shown on its own row.
 
 [Synthetic PRO X 2 firmware view](images/firmware-inventory/receiver.png).
 
+## Device buttons in Assignments
+
+The Assignments page reads the button table on a compatible HID++ mouse
+or keyboard when opened, including before a profile exists. The page shows
+the number of physical controls the device marks as reprogrammable.
+Expand **Reported physical controls** for IDs, default tasks and capabilities.
+**Refresh buttons** retries a failed read. A reconnect invalidates readings
+from the previous connection. The saved assignment editor still uses Linux
+key codes. [Verification and limits](research/2026-12-11-assignment-controls.md)
+
+![Assignments page with a synthetic HID++ button table](images/assignment-device-buttons.png)
+
 ## Automatic controls (0.8.4)
 
 Connected supported camera, PRO X2 and HID++ devices read automatically, selected

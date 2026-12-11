@@ -111,6 +111,8 @@ struct App {
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
+    assignment_inventory:
+        device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
@@ -343,6 +345,27 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::AssignmentControls {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let inventory = match &result {
+                        Ok(Response::AssignmentControls {
+                            device_id: returned,
+                            inventory,
+                        }) if returned == device_id => Ok(inventory.clone()),
+                        Ok(_) => Err("The button response did not match this device".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.assignment_inventory
+                        .complete(device_id, *connection_epoch, inventory);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             if let Some(Request::HeadsetMic {
                 device_id,
                 connection_epoch,
@@ -547,7 +570,8 @@ impl App {
                         | Response::FirmwareVersions { .. }
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
-                        | Response::OnboardProfiles { .. } => {}
+                        | Response::OnboardProfiles { .. }
+                        | Response::AssignmentControls { .. } => {}
                         Response::Playback(_) => {
                             self.notice = Some((
                                 "Unexpected playback status reply. Refresh the service status."

@@ -1209,6 +1209,17 @@ impl Service {
                 let backup = crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
                 return Ok(Response::OnboardProfiles { device_id, backup });
             }
+            Request::AssignmentControls { device_id, .. } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                let inventory =
+                    crate::devices::assignment_controls::read(&self.sysfs, &connections, &device)?;
+                return Ok(Response::AssignmentControls {
+                    device_id,
+                    inventory,
+                });
+            }
             Request::HeadsetMic {
                 device_id, change, ..
             } => {
