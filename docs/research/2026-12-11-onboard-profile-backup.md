@@ -1,0 +1,40 @@
+# HID++ onboard profile backup
+
+The service opens the selected, current HID++ connection and discovers feature
+`0x8100` before reading. It reads memory layout 1 using the device's reported
+sector size and user directory at `0x0000`. It validates the directory and
+each referenced sector with CRC-16/CCITT-FALSE, then checks the directory and
+device connection again. The 16-byte requests stay within each sector, including
+the overlapping final read of a 255-byte sector.
+
+The JSON archive contains the model and USB IDs, format IDs, complete directory,
+and each slot's address, raw flag and sector bytes. A blank user directory,
+unsupported layout, checksum failure or interrupted read returns an error.
+Only the stored user directory and profile sectors are collected. Factory
+profiles and separate macro storage are outside the archive. The flag is
+preserved as raw data because its meaning varies across references. This is a
+read-only workflow. Restoring or editing onboard memory requires future work.
+
+The service checks the device connection before and after the operation.
+The directory re-read and checksums can detect changes during capture.
+A writer that updates a profile sector without changing the directory can
+still produce a checksum-valid capture while the read is in progress.
+Obtain backups while other tools are idle.
+
+The Rust fixture exercises the actual request framing with generated sectors.
+It checks the two supported chunk layouts, exact raw bytes, directory bounds,
+checksum failures, changed data and truncated or interrupted replies. The
+CRC fixtures were generated independently with Python's `binascii.crc_hqx`.
+Private X11 and Wayland runs each passed 20 desktop commands, including the
+exact clipboard JSON, read failure and reconnect. The CLI client accepted valid
+JSON and returned errors without writing to stdout on a mismatched response or
+failed checksum. Physical hardware acceptance is pending. The development host
+provided a StreamCam and PRO X 2 LIGHTSPEED during this check.
+
+Wire references cover sector geometry and chunk reads, directory structure
+and checksums. [Solaar's reader](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py)
+and [OpenMouse protocol notes](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/docs/logitech-onboard-profiles.md).
+
+The desktop and CLI use IPC 15 for this operation. Existing saved profiles keep
+their schema. Reopen the updated desktop app after installing it so it can
+upgrade the service.

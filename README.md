@@ -15,6 +15,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off.
+- Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
@@ -83,12 +84,9 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[Logilux 0.14.1](https://github.com/jonasthim/logilux/releases/tag/v0.14.1)
-fixes PRO X 2 live EQ readback and reports confirmed headset disconnects.
-It includes automatic headset output selection and auxiliary microphone
-and stereo playback layout support. IPC 14 requires the app and
-background service from the same build.
-[Download verification](docs/research/2026-12-11-0.14.1-release-acceptance.md).
+Download the latest stable build for your distribution. The release page
+lists the packages, checksums and changes for that version.
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -414,7 +412,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Current builds use database and profile schema 7 and IPC 14. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–6. Earlier builds reject schema 7, which protects the automatic device settings preference and saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Current builds use database and profile schema 7 and IPC 15. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–6. Earlier builds reject schema 7, which protects the automatic device settings preference and saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -422,6 +420,7 @@ logilux devices
 logilux doctor
 logilux probe
 logilux firmware DEVICE_ID
+logilux onboard-profiles DEVICE_ID > onboard-backup.json
 logilux camera
 logilux profiles create Desktop
 logilux profiles list
@@ -435,6 +434,9 @@ logilux macros run UUID
 logilux macros stop
 logilux stop
 ```
+
+For a device connected through a receiver, run `logilux probe RECEIVER_ID`
+and use the paired device's returned ID for `logilux onboard-profiles`.
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 

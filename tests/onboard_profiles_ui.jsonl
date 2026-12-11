@@ -1,0 +1,20 @@
+{"action":"route","query":"g502 x device"}
+{"action":"assert_text","contains":["Onboard memory","Read onboard profiles"],"absent":["Copy backup JSON"]}
+{"action":"assert_ops","sequence":[],"counts":{"OnboardProfiles":0}}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"assert_text","contains":["2 onboard profiles read and checksums verified","Copy backup JSON"]}
+{"action":"capture","path":"onboard-profiles.png"}
+{"action":"click_text","text":"Copy backup JSON"}
+{"action":"assert_clipboard_onboard"}
+{"action":"fail","ops":["OnboardProfiles"]}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Copy backup JSON"]}
+{"action":"fail","ops":[]}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"assert_text","contains":["Copy backup JSON"]}
+{"action":"devices","ids":[]}
+{"action":"devices","ids":["qa-mouse"]}
+{"action":"route","query":"g502 x device"}
+{"action":"assert_text","contains":["Read onboard profiles"],"absent":["Copy backup JSON"]}
+{"action":"assert_ops","sequence":["OnboardProfiles","OnboardProfiles","OnboardProfiles"],"counts":{"OnboardProfiles":3,"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}
+{"action":"quit"}

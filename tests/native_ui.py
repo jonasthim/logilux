@@ -79,6 +79,18 @@ request_details=[]
 if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
+if os.environ.get('QA_MODE')=='onboard_profiles':
+ mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ snapshot['devices']=[mouse]
+ onboard_backup={
+  'schema_version':1,'model_id':mouse['model_id'],'usb_id':mouse['usb_id'],
+  'memory_model':1,'profile_format':7,'macro_format':1,'sector_size':255,
+  'directory_hex':'000400ff00010100ffff0000'+'ff'*241+'3668',
+  'profiles':[
+   {'slot':1,'address':4,'flag':0,'data_hex':bytes(range(253)).hex()+'1d69'},
+   {'slot':2,'address':1,'flag':1,'data_hex':bytes(reversed(range(253))).hex()+'91c1'},
+  ],
+ }
 
 def serve():
  global service_build,camera_writes,camera_editing
@@ -110,14 +122,24 @@ def serve():
      target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':camera_connection(),'controls':controls}}
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
-     elif target.get('hidpp'):result={'HidppStates':[{'device':target,'state':{}}]}
+     elif target.get('hidpp'):
+      state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else {}
+      result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
     elif op=='FirmwareVersions':
-     target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
-     result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
-      {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None},
-      {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
+     target=req['request']['data'];assert target['connection_epoch']>0
+     if os.environ.get('QA_MODE')=='onboard_profiles':
+      assert target['device_id']==mouse['id']
+      result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}
+     else:
+      assert target['device_id']==headset['id']
+      result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
+       {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None},
+       {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
+    elif op=='OnboardProfiles':
+     target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
+     result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
     elif op=='CameraEditing':
      edit=req['request']['data'];assert uuid.UUID(edit['session'])
      camera_editing=edit['devices'];assert set(camera_editing)<={camera['id']}
@@ -305,7 +327,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -459,6 +481,9 @@ try:
    assert data['id'] not in [p['id'] for p in snapshot['profiles']];continue
   if action=='assert_clipboard_saved':
    assert json.loads(clipboard_text())==snapshot['profiles'][0], 'Saved clipboard body differs from persisted fixture profile'
+   continue
+  if action=='assert_clipboard_onboard':
+   assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
    continue
   if action=='assert_clipboard_report':
    raw=clipboard_text();data=json.loads(raw);assert data['application']['name']=='Logilux';assert data['inventory']['profiles']==len(snapshot['profiles'])

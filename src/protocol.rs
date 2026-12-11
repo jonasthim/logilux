@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +101,10 @@ pub enum Request {
         device_id: String,
     },
     FirmwareVersions {
+        device_id: String,
+        connection_epoch: u64,
+    },
+    OnboardProfiles {
         device_id: String,
         connection_epoch: u64,
     },
@@ -205,6 +209,10 @@ pub enum Response {
     FirmwareVersions {
         device_id: String,
         versions: Vec<crate::devices::firmware::Versions>,
+    },
+    OnboardProfiles {
+        device_id: String,
+        backup: crate::devices::onboard::Backup,
     },
     CameraControls {
         device_id: String,

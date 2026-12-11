@@ -106,7 +106,8 @@ struct App {
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
-    firmware: device_controls::FirmwareRead,
+    firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
+    onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
     topology_pending: bool,
     device_access: device_access::Setup,
     preferences: presentation::Preferences,
@@ -311,6 +312,28 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::OnboardProfiles {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let backup = match &result {
+                        Ok(Response::OnboardProfiles {
+                            device_id: returned,
+                            backup,
+                        }) if returned == device_id => Ok(backup.clone()),
+                        Ok(_) => {
+                            Err("The onboard profile response did not match this device".into())
+                        }
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.onboard.complete(device_id, *connection_epoch, backup);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             match result {
                 Err(error) => {
                     self.camera_request_failed(request.as_ref(), &error.message);
@@ -446,7 +469,9 @@ impl App {
                         self.voice_saved_while_live = false;
                     }
                     match response {
-                        Response::ServiceInfo(_) | Response::FirmwareVersions { .. } => {}
+                        Response::ServiceInfo(_)
+                        | Response::FirmwareVersions { .. }
+                        | Response::OnboardProfiles { .. } => {}
                         Response::Playback(_) => {
                             self.notice = Some((
                                 "Unexpected playback status reply. Refresh the service status."

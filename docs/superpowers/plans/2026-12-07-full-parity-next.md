@@ -27,7 +27,8 @@ G HUB PRO X2 UI controls have also been observed in the working Windows VM.
 - [x] Implement HID++2 short/long/very-long framing, dynamic feature discovery, software-ID correlation, bounded failure recovery and recorded error/notification fixtures. See the [family increment](../../research/device-families.md).
 - [ ] Add DPI, report rate and device-bound constraints from libratbag/Logitech public references; model capability presence alone cannot enable a write.
 - [ ] Implement original Rust LIGHTSYNC effect rendering/transport and zone mapping with actual capability queries. Add lighting preview and device readback where available.
-- [ ] Add onboard profile read/export before writes; validate checksums, page boundaries and interrupted-write recovery using recorded images. Test on a supported device before advertising persistence.
+- [x] Add read-only onboard profile export and exercise directory checksums, profile checksums, read interruptions and sector boundaries with generated fixtures. [Reader evidence](../../research/2026-12-11-onboard-profile-backup.md)
+- [ ] Verify recorded sector images and a physical device. Implement writes and verify interrupted-write recovery before advertising persistence.
 
 ## 4. Racing, firmware, pairing and integration surfaces
 

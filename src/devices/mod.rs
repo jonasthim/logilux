@@ -5,6 +5,7 @@ pub mod centurion;
 pub mod firmware;
 pub mod hidpp;
 pub mod hidpp_controls;
+pub mod onboard;
 pub mod registry;
 pub mod transport;
 pub(crate) mod video;

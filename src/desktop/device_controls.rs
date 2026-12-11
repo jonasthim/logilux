@@ -1,28 +1,32 @@
 use super::*;
-use crate::devices::firmware::Versions;
 use presentation::{Feature, Support};
 
-type VersionRead = std::result::Result<Vec<Versions>, String>;
+type ReadResult<T> = std::result::Result<T, String>;
 
-#[derive(Default)]
-pub(super) struct FirmwareRead(Option<FirmwareResult>);
+pub(super) struct ConnectionRead<T>(Option<ConnectionResult<T>>);
 
-struct FirmwareResult {
+struct ConnectionResult<T> {
     device_id: String,
     epoch: u64,
-    result: VersionRead,
+    result: ReadResult<T>,
 }
 
-impl FirmwareRead {
-    pub fn complete(&mut self, device_id: &str, epoch: u64, result: VersionRead) {
-        self.0 = Some(FirmwareResult {
+impl<T> Default for ConnectionRead<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T> ConnectionRead<T> {
+    pub fn complete(&mut self, device_id: &str, epoch: u64, result: ReadResult<T>) {
+        self.0 = Some(ConnectionResult {
             device_id: device_id.into(),
             epoch,
             result,
         });
     }
 
-    fn result(&self, device_id: &str, epoch: u64) -> Option<&VersionRead> {
+    fn result(&self, device_id: &str, epoch: u64) -> Option<&ReadResult<T>> {
         self.0
             .as_ref()
             .filter(|read| read.device_id == device_id && read.epoch == epoch)
@@ -129,6 +133,69 @@ impl App {
         ui.separator();
     }
 
+    fn onboard_profiles(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        if self
+            .readings
+            .hidpp
+            .get(&device.id)
+            .and_then(|state| state.onboard_mode)
+            .is_none()
+        {
+            return;
+        }
+        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let mut read = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Onboard memory", 14.));
+            read = ui
+                .add_enabled(ready, egui::Button::new("Read onboard profiles"))
+                .clicked();
+        });
+        match self
+            .onboard
+            .result(&device.id, epoch)
+            .filter(|_| self.connected && !self.topology_pending)
+        {
+            Some(Ok(backup)) => {
+                let count = backup.profiles.len();
+                let noun = if count == 1 { "profile" } else { "profiles" };
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!(
+                        "{count} onboard {noun} read and checksums verified"
+                    ));
+                    if ui
+                        .add_enabled(ready && !read, egui::Button::new("Copy backup JSON"))
+                        .clicked()
+                    {
+                        match serde_json::to_string_pretty(backup) {
+                            Ok(json) => {
+                                ui.ctx().copy_text(json);
+                                self.notice = Some(("Onboard profile backup copied".into(), false));
+                            }
+                            Err(error) => self.notice = Some((error.to_string(), true)),
+                        }
+                    }
+                });
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            None => {
+                ui.label("Export a read-only copy of the saved onboard profile sectors.");
+            }
+        }
+        ui.separator();
+        if read {
+            self.send(Request::OnboardProfiles {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
+    }
+
     pub(super) fn identity(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
         ui.heading("Device");
         ui.label(RichText::new("Identity and available support for this interface.").color(MUTED));
@@ -165,6 +232,7 @@ impl App {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             self.wheel_readback(ui, d);
+            self.onboard_profiles(ui, d);
             self.firmware_versions(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
