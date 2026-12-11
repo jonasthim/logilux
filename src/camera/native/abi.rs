@@ -127,4 +127,5 @@ pub const ENUM_INTERVALS: libc::c_ulong = ioc(3, 75, std::mem::size_of::<FrameIn
 pub const MJPG: u32 = u32::from_le_bytes(*b"MJPG");
 pub const YUYV: u32 = u32::from_le_bytes(*b"YUYV");
 pub const EXT_PIX_FORMAT: u32 = 0x00200000;
+pub const TIME_PER_FRAME: u32 = 0x1000;
 pub const PRIV_MAGIC: u32 = 0xfeedcafe;

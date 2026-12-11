@@ -292,6 +292,8 @@ fn run_worker<M: DeviceMonitor>(
             &pending,
             Some(
                 Request::ProbeDevice { .. }
+                    | Request::FirmwareVersions { .. }
+                    | Request::OnboardProfiles { .. }
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
                     | Request::SetCameraControl(_)
@@ -566,9 +568,21 @@ mod tests {
     }
     #[test]
     fn hotplug_during_blocked_getter_invalidates_before_rejecting_its_old_reply() {
-        blocked_device_operation_is_fenced(Request::ProbeDevice {
-            device_id: "fixture".into(),
-        });
+        for request in [
+            Request::ProbeDevice {
+                device_id: "fixture".into(),
+            },
+            Request::FirmwareVersions {
+                device_id: "fixture".into(),
+                connection_epoch: 1,
+            },
+            Request::OnboardProfiles {
+                device_id: "fixture".into(),
+                connection_epoch: 1,
+            },
+        ] {
+            blocked_device_operation_is_fenced(request);
+        }
     }
     #[test]
     fn hotplug_during_camera_adjustment_invalidates_before_its_reply() {
@@ -600,7 +614,10 @@ mod tests {
                 move |request| {
                     if matches!(
                         request,
-                        Request::ProbeDevice { .. } | Request::SetCameraControl(_)
+                        Request::ProbeDevice { .. }
+                            | Request::FirmwareVersions { .. }
+                            | Request::OnboardProfiles { .. }
+                            | Request::SetCameraControl(_)
                     ) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();

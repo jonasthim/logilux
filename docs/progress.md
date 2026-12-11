@@ -1,3 +1,23 @@
+## Camera preview rate negotiation
+
+Preview now selects a discrete or ranged rate advertised for the negotiated
+format. It keeps the driver's rate when interval enumeration is unavailable.
+Restoration accepts equivalent fractions and retains an interval that needs
+retry. The real StreamCam advertised different 720p rates for MJPEG and YUYV
+in a read-only query. Generated driver replies cover negotiation and cleanup.
+[Camera rate verification](research/2026-12-11-preview-frame-intervals.md)
+
+## Onboard profile backup
+
+The explicit Device-page read and CLI export collect the HID++ user directory
+and its referenced profiles through the current device connection. A failed
+checksum, incomplete sector, changed directory or replaced device prevents an
+export. Generated USB replies verified four wire and sector cases. Private
+X11 and Wayland each passed 20 commands, including clipboard export, failed
+reads and reconnect. A private CLI fixture verified stdout JSON, a mismatched
+response and a checksum error. Physical mouse acceptance and writes remain
+open. [Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
+
 ## 0.16.0 public downloads and 0.17 release review
 
 The 0.16.0 release passed verification of all nine public downloads.

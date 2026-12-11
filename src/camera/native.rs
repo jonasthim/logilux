@@ -1,4 +1,5 @@
 mod abi;
+mod interval;
 mod io;
 use crate::{
     camera::decode::{
@@ -327,6 +328,10 @@ mod tests {
             "requestbuffers":size_of::<RequestBuffers>(),"capability":size_of::<crate::camera::Capability>(),
             "fmtdesc":size_of::<FormatDesc>(),"frmsizeenum":size_of::<FrameSize>(),
             "frmivalenum":size_of::<FrameInterval>(),"streamparm":size_of::<StreamParm>(),
+            "interval_min":offset_of!(FrameInterval,data),
+            "interval_max":offset_of!(FrameInterval,data)+8,
+            "interval_step":offset_of!(FrameInterval,data)+16,
+            "stream_interval":offset_of!(StreamParm,data)+8,"timeperframe":TIME_PER_FRAME,
             "querycap":crate::camera::QUERY_CAP,"g_fmt":G_FMT,"s_fmt":S_FMT,"reqbufs":REQBUFS,"querybuf":QUERYBUF,
             "qbuf":QBUF,"dqbuf":DQBUF,"streamon":STREAMON,"streamoff":STREAMOFF,
             "enum_fmt":ENUM_FMT,"enum_sizes":ENUM_SIZES,"enum_intervals":ENUM_INTERVALS,

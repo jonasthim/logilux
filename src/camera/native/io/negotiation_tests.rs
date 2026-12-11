@@ -5,6 +5,8 @@ use std::{any::Any, cell::RefCell, rc::Rc};
 struct Kernel {
     pixels: PixFormat,
     interval: (u32, u32),
+    advertised_intervals: Vec<(u32, [u32; 6])>,
+    restored_interval: Option<(u32, u32)>,
     events: Vec<String>,
     optional_error: Option<i32>,
     optional_request: Option<libc::c_ulong>,
@@ -65,7 +67,15 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
             {
                 return error(errno);
             }
-            return error(libc::EINVAL);
+            let v = data.downcast_mut::<FrameInterval>().unwrap();
+            assert_eq!(
+                (v.width, v.height, v.pixel_format),
+                (k.pixels.width, k.pixels.height, k.pixels.pixel_format)
+            );
+            let Some(&(kind, data)) = k.advertised_intervals.get(v.index as usize) else {
+                return error(libc::EINVAL);
+            };
+            (v.kind, v.data) = (kind, data);
         }
         G_FMT => {
             k.events.push("get-format".into());
@@ -81,7 +91,7 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
                 return error(errno);
             }
             let v = data.downcast_mut::<StreamParm>().unwrap();
-            v.data[0] = 0x1000;
+            v.data[0] = TIME_PER_FRAME;
             (v.data[2], v.data[3]) = k.interval;
         }
         S_FMT => {
@@ -126,9 +136,14 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
         }
         S_PARM => {
             let v = data.downcast_mut::<StreamParm>().unwrap();
-            k.interval = (v.data[2], v.data[3]);
             k.events
                 .push(format!("set-interval:{}/{}", v.data[2], v.data[3]));
+            if k.pixels.width == 1920
+                && let Some(interval) = k.restored_interval
+            {
+                (v.data[2], v.data[3]) = interval;
+            }
+            k.interval = (v.data[2], v.data[3]);
         }
         REQBUFS => {
             let v = data.downcast_mut::<RequestBuffers>().unwrap();
@@ -145,6 +160,8 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
     let k = Rc::new(RefCell::new(Kernel {
         pixels: original(),
         interval: (1, 24),
+        advertised_intervals: vec![],
+        restored_interval: None,
         events: vec![],
         optional_error: None,
         optional_request: None,
@@ -257,6 +274,108 @@ fn optional_unsupported_ioctls_keep_supported_capture_usable() {
             }
         }
     }
+}
+
+#[test]
+fn preview_requests_only_advertised_discrete_or_ranged_intervals() {
+    let discrete = |numerator, denominator| (1, [numerator, denominator, 0, 0, 0, 0]);
+    let cases = [
+        (vec![discrete(1, 36), discrete(1, 24)], (1, 24)),
+        (vec![discrete(1, 24), discrete(1001, 30000)], (1001, 30000)),
+        (vec![(2, [1, 60, 1, 15, 1, 1])], (1, 30)),
+        (vec![(2, [1, 25, 1, 10, 1, 1])], (1, 25)),
+        (vec![(3, [1, 60, 1, 15, 1, 100])], (11, 300)),
+        (vec![(3, [1, 21, 1, 15, 1, 43])], (1, 21)),
+        (
+            vec![(3, [1, u32::MAX, u32::MAX, 1, 1, u32::MAX])],
+            (47721859, 1431655765),
+        ),
+    ];
+    for (advertised, expected) in cases {
+        let (mut io, k) = fixture();
+        k.borrow_mut().advertised_intervals = advertised;
+        io.negotiate().unwrap();
+        assert_eq!(k.borrow().interval, expected);
+        io.restore().unwrap();
+        assert_original(&k.borrow());
+    }
+}
+
+#[test]
+fn absent_interval_enumeration_keeps_the_negotiated_driver_default() {
+    let (mut io, k) = fixture();
+    io.negotiate().unwrap();
+    assert_eq!(k.borrow().interval, (1, 15));
+    assert!(
+        !k.borrow()
+            .events
+            .iter()
+            .any(|e| e.starts_with("set-interval:"))
+    );
+    io.restore().unwrap();
+    assert_original(&k.borrow());
+}
+
+#[test]
+fn discrete_enumeration_accepts_the_limit_and_rejects_an_unterminated_list() {
+    let advertised = (1, [1, 24, 0, 0, 0, 0]);
+    let (mut io, k) = fixture();
+    k.borrow_mut().advertised_intervals = vec![advertised; 128];
+    io.negotiate().unwrap();
+    assert_eq!(k.borrow().interval, (1, 24));
+    io.restore().unwrap();
+    k.borrow_mut().advertised_intervals.push(advertised);
+    let error = io.negotiate().unwrap_err().to_string();
+    assert!(error.contains("interval enumeration exceeded its limit"));
+    io.restore().unwrap();
+    assert_original(&k.borrow());
+}
+
+#[test]
+fn invalid_baselines_or_advertised_intervals_never_trigger_rate_changes() {
+    for (kind, data) in [
+        (1, [0, 30, 0, 0, 0, 0]),
+        (2, [1, 10, 1, 20, 1, 1]),
+        (3, [1, 60, 1, 15, 0, 100]),
+        (4, [1, 30, 0, 0, 0, 0]),
+    ] {
+        let (mut io, k) = fixture();
+        k.borrow_mut().advertised_intervals = vec![(kind, data)];
+        assert!(io.negotiate().is_err());
+        assert!(
+            !k.borrow()
+                .events
+                .iter()
+                .any(|e| e.starts_with("set-interval:"))
+        );
+        io.restore().unwrap();
+        assert_original(&k.borrow());
+    }
+    let (mut io, k) = fixture();
+    k.borrow_mut().interval = (0, 0);
+    assert!(io.negotiate().is_err());
+    assert!(!k.borrow().events.iter().any(|e| e == "set-format"));
+}
+
+#[test]
+fn restoration_requires_the_saved_rate_and_accepts_equivalent_fractions() {
+    let (mut io, k) = fixture();
+    io.negotiate().unwrap();
+    k.borrow_mut().restored_interval = Some((1, 25));
+    assert!(io.restore().is_err());
+    k.borrow_mut().restored_interval = Some((2, 48));
+    io.restore().unwrap();
+    assert_eq!(k.borrow().interval, (2, 48));
+    assert_eq!(k.borrow().pixels.width, 1920);
+    assert_eq!(
+        k.borrow()
+            .events
+            .iter()
+            .filter(|e| *e == "restore-format")
+            .count(),
+        1,
+        "retry may restore the interval without writing the already restored format"
+    );
 }
 
 #[test]

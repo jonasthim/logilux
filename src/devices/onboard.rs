@@ -1,0 +1,424 @@
+//! Read the user profile directory and its referenced sectors on HID++ 0x8100.
+use super::{Connections, Device, hidpp::Hidpp, registry, transport::Transport};
+use crate::error::{Error, Result};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+const READ_SIZE: usize = 16;
+const DIRECTORY: u16 = 0;
+const READ_MEMORY: u8 = 5;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Backup {
+    pub schema_version: u32,
+    pub model_id: String,
+    pub usb_id: String,
+    pub memory_model: u8,
+    pub profile_format: u8,
+    pub macro_format: u8,
+    pub sector_size: u16,
+    pub directory_hex: String,
+    pub profiles: Vec<ProfileSector>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ProfileSector {
+    pub slot: u8,
+    pub address: u16,
+    pub flag: u8,
+    pub data_hex: String,
+}
+
+struct Geometry {
+    memory_model: u8,
+    profile_format: u8,
+    macro_format: u8,
+    slots: u8,
+    sectors: u8,
+    size: u16,
+}
+
+impl Geometry {
+    fn parse(reply: &[u8]) -> Result<Self> {
+        let header = reply
+            .first_chunk::<9>()
+            .ok_or_else(|| Error::Protocol("Incomplete onboard memory geometry".into()))?;
+        let geometry = Self {
+            memory_model: header[0],
+            profile_format: header[1],
+            macro_format: header[2],
+            slots: header[3],
+            sectors: header[6],
+            size: u16::from_be_bytes([header[7], header[8]]),
+        };
+        // These bounds limit the explicit service operation; profile payloads
+        // stay opaque so their internal formats do not affect sector reads.
+        if geometry.memory_model != 1
+            || geometry.profile_format == 0
+            || !(1..=32).contains(&geometry.slots)
+            || geometry.sectors <= geometry.slots
+            || !(READ_SIZE..=1024).contains(&usize::from(geometry.size))
+            || usize::from(geometry.size) < 4 * (usize::from(geometry.slots) + 1) + 2
+        {
+            return Err(Error::Unavailable(
+                "The device reports an unsupported onboard memory layout".into(),
+            ));
+        }
+        Ok(geometry)
+    }
+
+    fn entries(&self, raw: &[u8]) -> Result<Vec<(u16, u8)>> {
+        if raw.iter().all(|&byte| byte == 0) || raw.iter().all(|&byte| byte == 0xff) {
+            return Err(no_profiles());
+        }
+        check_crc(DIRECTORY, raw)?;
+        let mut entries = Vec::new();
+        let mut seen = BTreeSet::new();
+        let (directory_entries, _) = raw[..raw.len() - 2].as_chunks::<4>();
+        for entry in directory_entries {
+            let address = u16::from_be_bytes([entry[0], entry[1]]);
+            if address == 0xffff {
+                return if entries.is_empty() {
+                    Err(no_profiles())
+                } else {
+                    Ok(entries)
+                };
+            }
+            if !(1..u16::from(self.sectors)).contains(&address)
+                || !seen.insert(address)
+                || entries.len() == usize::from(self.slots)
+            {
+                return Err(Error::Protocol(
+                    "Invalid onboard profile address or slot count in the directory".into(),
+                ));
+            }
+            entries.push((address, entry[2]));
+        }
+        Err(Error::Protocol(
+            "Onboard profile directory has no end marker".into(),
+        ))
+    }
+}
+
+fn no_profiles() -> Error {
+    Error::Unavailable("The device has no saved user profiles in onboard memory".into())
+}
+
+pub(crate) fn read(sysfs: &Path, connections: &Connections, device: &Device) -> Result<Backup> {
+    let address = device
+        .hidpp
+        .as_ref()
+        .filter(|address| address.reports.long || address.reports.very_long)
+        .ok_or_else(|| {
+            Error::Unavailable("This connection has no onboard profile reader".into())
+        })?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
+    let backup = read_hidpp(&mut client, &device.model_id, &device.usb_id)?;
+    registry::verify_identity(&mut client, address)?;
+    if !connections.owns_hid(sysfs, device) {
+        return Err(Error::Unavailable(
+            "Device connection changed during the onboard profile read".into(),
+        ));
+    }
+    Ok(backup)
+}
+
+fn read_hidpp<T: Transport>(client: &mut Hidpp<T>, model_id: &str, usb_id: &str) -> Result<Backup> {
+    let feature = client.feature(0x8100)?.ok_or_else(|| {
+        Error::Unavailable("The device did not advertise onboard profiles".into())
+    })?;
+    let geometry = Geometry::parse(&client.request(feature.index, 0, &[])?)?;
+    read_profiles(&geometry, model_id, usb_id, |params| {
+        client.request(feature.index, READ_MEMORY, &params)
+    })
+}
+
+fn read_profiles(
+    geometry: &Geometry,
+    model_id: &str,
+    usb_id: &str,
+    mut chunk: impl FnMut([u8; 4]) -> Result<Vec<u8>>,
+) -> Result<Backup> {
+    let mut read = |address| read_sector(address, geometry.size, &mut chunk);
+    let directory = read(DIRECTORY)?;
+    let entries = geometry.entries(&directory)?;
+    let mut profiles = Vec::with_capacity(entries.len());
+    for (index, (address, flag)) in entries.into_iter().enumerate() {
+        let bytes = read(address)?;
+        check_crc(address, &bytes)?;
+        profiles.push(ProfileSector {
+            slot: index as u8 + 1,
+            address,
+            flag,
+            data_hex: encode_hex(&bytes),
+        });
+    }
+    if read(DIRECTORY)? != directory {
+        return Err(Error::Unavailable(
+            "The onboard profile directory changed during the read. Try again.".into(),
+        ));
+    }
+    Ok(Backup {
+        schema_version: 1,
+        model_id: model_id.into(),
+        usb_id: usb_id.into(),
+        memory_model: geometry.memory_model,
+        profile_format: geometry.profile_format,
+        macro_format: geometry.macro_format,
+        sector_size: geometry.size,
+        directory_hex: encode_hex(&directory),
+        profiles,
+    })
+}
+
+fn read_sector(
+    address: u16,
+    size: u16,
+    chunk: &mut impl FnMut([u8; 4]) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    let size = usize::from(size);
+    let mut bytes = Vec::with_capacity(size);
+    let [hi, lo] = address.to_be_bytes();
+    while bytes.len() < size {
+        // A 255-byte sector needs a tail read at 239, since 240 would
+        // request one byte past the sector.
+        let offset = bytes.len().min(size - READ_SIZE);
+        let [offset_hi, offset_lo] = (offset as u16).to_be_bytes();
+        let reply = chunk([hi, lo, offset_hi, offset_lo])?;
+        let data = reply
+            .first_chunk::<READ_SIZE>()
+            .ok_or_else(|| Error::Protocol("Incomplete onboard memory read".into()))?;
+        let overlap = bytes.len() - offset;
+        if bytes[offset..] != data[..overlap] {
+            return Err(Error::Unavailable(
+                "Onboard memory changed during the read. Try again.".into(),
+            ));
+        }
+        bytes.extend_from_slice(&data[overlap..]);
+    }
+    Ok(bytes)
+}
+
+fn check_crc(address: u16, raw: &[u8]) -> Result<()> {
+    let (data, stored) = raw.split_last_chunk::<2>().expect("validated sector size");
+    if crc(data) != u16::from_be_bytes(*stored) {
+        return Err(Error::Protocol(format!(
+            "Onboard sector {address:04x} failed its checksum"
+        )));
+    }
+    Ok(())
+}
+
+fn crc(data: &[u8]) -> u16 {
+    data.iter().fold(0xffff, |mut value, &byte| {
+        value ^= u16::from(byte) << 8;
+        for _ in 0..8 {
+            let polynomial = if value & 0x8000 == 0 { 0 } else { 0x1021 };
+            value = (value << 1) ^ polynomial;
+        }
+        value
+    })
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").expect("writing to a String");
+    }
+    hex
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::devices::hidpp::ReportSupport;
+
+    const GEOMETRY: [u8; 9] = [1, 7, 1, 5, 1, 8, 16, 0, 255];
+    const DIRECTORY_HEAD: [u8; 12] = [0, 4, 0, 255, 0, 1, 1, 0, 255, 255, 0, 0];
+
+    // CRC constants were generated independently with binascii.crc_hqx.
+    fn directory() -> Vec<u8> {
+        let mut bytes = vec![255; 255];
+        bytes[..12].copy_from_slice(&DIRECTORY_HEAD);
+        bytes[253..].copy_from_slice(&[0x36, 0x68]);
+        bytes
+    }
+
+    fn sector(address: u16) -> Vec<u8> {
+        match address {
+            0 => directory(),
+            4 => (0..253).chain([0x1d, 0x69]).collect(),
+            1 => (0..253).rev().chain([0x91, 0xc1]).collect(),
+            _ => panic!("unexpected sector {address}"),
+        }
+    }
+
+    #[derive(Default)]
+    struct Wire {
+        reads: Vec<(u16, u16)>,
+        reply: Option<Vec<u8>>,
+    }
+
+    impl Transport for Wire {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            let payload = match data[2..4] {
+                [0, 0x1c] => {
+                    self.reply = Some(vec![16, 255, 0, 0x1c, 2, 0, data[6]]);
+                    return Ok(());
+                }
+                [0, 0x0c] => {
+                    assert_eq!(&data[4..7], &[0x81, 0, 0]);
+                    vec![0x1e, 0, 0]
+                }
+                [0x1e, 0x0c] => GEOMETRY.to_vec(),
+                [0x1e, 0x5c] => {
+                    assert_eq!(data.len(), 20);
+                    let address = u16::from_be_bytes([data[4], data[5]]);
+                    let offset = u16::from_be_bytes([data[6], data[7]]);
+                    self.reads.push((address, offset));
+                    sector(address)[usize::from(offset)..][..16].to_vec()
+                }
+                _ => panic!("Unexpected HID++ function {:02x?}", &data[2..4]),
+            };
+            let mut reply = vec![0; 20];
+            reply[..4].copy_from_slice(&[17, 255, data[2], data[3]]);
+            reply[4..][..payload.len()].copy_from_slice(&payload);
+            self.reply = Some(reply);
+            Ok(())
+        }
+
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.reply.take().ok_or(Error::Timeout)
+        }
+    }
+
+    #[test]
+    fn backup_uses_only_read_commands_and_keeps_unaligned_sector_bytes() {
+        let mut client = Hidpp::connect(
+            Wire::default(),
+            255,
+            ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+        )
+        .unwrap();
+        let backup = read_hidpp(&mut client, "fixture", "046d:1234").unwrap();
+        assert_eq!(
+            client.transport.reads,
+            [0, 4, 1, 0]
+                .into_iter()
+                .flat_map(|address| (0..240).step_by(16).chain([239]).map(move |o| (address, o)))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(backup.sector_size, 255);
+        assert_eq!((backup.memory_model, backup.profile_format), (1, 7));
+        assert_eq!(backup.directory_hex, encode_hex(&directory()));
+        assert_eq!(
+            backup.profiles,
+            vec![
+                ProfileSector {
+                    slot: 1,
+                    address: 4,
+                    flag: 0,
+                    data_hex: encode_hex(&sector(4)),
+                },
+                ProfileSector {
+                    slot: 2,
+                    address: 1,
+                    flag: 1,
+                    data_hex: encode_hex(&sector(1)),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn invalid_geometry_and_directory_entries_never_select_a_sector() {
+        for header in [
+            vec![1, 7, 1],
+            vec![2, 7, 1, 5, 1, 8, 16, 0, 255],
+            vec![1, 7, 1, 5, 1, 8, 16, 0, 15],
+            vec![1, 7, 1, 6, 1, 8, 16, 0, 28],
+            vec![1, 7, 1, 5, 1, 8, 16, 8, 0],
+        ] {
+            assert!(Geometry::parse(&header).is_err());
+        }
+        let geometry = Geometry::parse(&GEOMETRY).unwrap();
+        for address in [0u16, 4, 16, 0x101] {
+            let mut bytes = directory();
+            bytes[4..6].copy_from_slice(&address.to_be_bytes());
+            let sum = crc(&bytes[..253]);
+            bytes[253..].copy_from_slice(&sum.to_be_bytes());
+            assert!(geometry.entries(&bytes).is_err());
+        }
+        for empty in [vec![0; 255], vec![255; 255]] {
+            assert!(matches!(
+                geometry.entries(&empty),
+                Err(Error::Unavailable(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn failed_chunk_checksum_and_changed_directory_refuse_backup() {
+        let geometry = Geometry::parse(&GEOMETRY).unwrap();
+        for failure in [
+            "timeout",
+            "short",
+            "overlap",
+            "profile crc",
+            "directory changed",
+        ] {
+            let mut second_pass = false;
+            let mut directory_reads = 0;
+            let result = read_profiles(&geometry, "fixture", "046d:1234", |params| {
+                let address = u16::from_be_bytes([params[0], params[1]]);
+                let offset = usize::from(u16::from_be_bytes([params[2], params[3]]));
+                let mut bytes = sector(address)[offset..][..16].to_vec();
+                if address == 0 && offset == 0 {
+                    directory_reads += 1;
+                    second_pass = directory_reads > 1;
+                }
+                match (failure, address, offset) {
+                    ("timeout", 4, 16) => return Err(Error::Timeout),
+                    ("short", 4, 16) => bytes.truncate(3),
+                    ("overlap", 4, 239) | ("profile crc", 4, 16) => bytes[0] ^= 1,
+                    ("directory changed", 0, 0) if second_pass => bytes[2] ^= 1,
+                    _ => {}
+                }
+                Ok(bytes)
+            });
+            let expected = match failure {
+                "timeout" => "timed out",
+                "short" => "Incomplete",
+                "profile crc" => "failed its checksum",
+                _ => "changed during the read",
+            };
+            assert!(
+                result.unwrap_err().to_string().contains(expected),
+                "{failure}"
+            );
+        }
+    }
+
+    #[test]
+    fn aligned_sectors_use_no_overlapping_tail() {
+        let mut offsets = Vec::new();
+        let bytes = read_sector(1, 32, &mut |args| {
+            offsets.push(args[3]);
+            Ok(vec![args[3]; 16])
+        })
+        .unwrap();
+        assert_eq!(offsets, [0, 16]);
+        assert_eq!(bytes[..16], [0; 16]);
+        assert_eq!(bytes[16..], [16; 16]);
+    }
+}

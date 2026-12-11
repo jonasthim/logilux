@@ -289,6 +289,16 @@ LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-wayland"
 LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
 ```
 
+Run the onboard profile reader and desktop export against generated HID++
+sectors and a private service. The UI case checks the clipboard JSON and
+retires the result after a read failure or reconnect.
+
+```bash
+cargo test --locked --lib devices::onboard
+QA_MODE=onboard_profiles python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
+QA_MODE=onboard_profiles LOGILUX_UI_BACKEND=wayland python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
+```
+
 Run the foreground selection integration check with Xvfb, Openbox and
 `python3-xlib` installed. It starts an isolated X11 window manager and a
 private Logilux daemon using the built app and its adjacent audio helper.

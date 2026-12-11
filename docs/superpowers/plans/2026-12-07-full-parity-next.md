@@ -4,7 +4,8 @@ Full Linux G HUB remains the target. This plan continues after the shared Rust i
 
 ## 1. Complete connected-device audio and camera paths
 
-- [ ] Add a Rust-owned live camera preview with explicit Start/Stop, bounded capture/decoder queues, disconnect handling and guaranteed process/buffer cleanup. Enumerate actual formats/rates rather than assuming a vendor mode. QA lifecycle with synthetic frames before opening the user's camera.
+- [x] Add Rust-owned live camera preview with explicit Start/Stop, bounded capture and decoding, disconnect handling and process/buffer cleanup. Negotiate the format and advertised rate. [Rate negotiation](../../research/2026-12-11-preview-frame-intervals.md)
+- [ ] Verify physical camera preview and format/interval restoration across supported drivers and disconnect conditions.
 - [ ] Query PipeWire graph and introduce explicitly selected virtual output/microphone routing; route existing independent DSP only after sample-rate/channel and lifecycle tests. Restore prior links/route state on disable/failure. Test with virtual nodes before touching the user's default audio.
 - [ ] Reconstruct headset microphone gain/mute and hardware EQ/preset semantics from pinned native feature references and Linux traces. Verify setter readback on deliberately chosen settings, then restore originals; log actual physical acceptance separately.
 - [ ] Analyze available Blue VO!CE/native plugin binaries using REA static analysis and retain original evidence. Define measurable filter/compressor/gate contracts; vendor equivalence requires independent reference output or acoustic tests, not UI labels.
@@ -27,7 +28,8 @@ G HUB PRO X2 UI controls have also been observed in the working Windows VM.
 - [x] Implement HID++2 short/long/very-long framing, dynamic feature discovery, software-ID correlation, bounded failure recovery and recorded error/notification fixtures. See the [family increment](../../research/device-families.md).
 - [ ] Add DPI, report rate and device-bound constraints from libratbag/Logitech public references; model capability presence alone cannot enable a write.
 - [ ] Implement original Rust LIGHTSYNC effect rendering/transport and zone mapping with actual capability queries. Add lighting preview and device readback where available.
-- [ ] Add onboard profile read/export before writes; validate checksums, page boundaries and interrupted-write recovery using recorded images. Test on a supported device before advertising persistence.
+- [x] Add read-only onboard profile export and exercise directory checksums, profile checksums, read interruptions and sector boundaries with generated fixtures. [Reader evidence](../../research/2026-12-11-onboard-profile-backup.md)
+- [ ] Verify recorded sector images and a physical device. Implement writes and verify interrupted-write recovery before advertising persistence.
 
 ## 4. Racing, firmware, pairing and integration surfaces
 

@@ -93,7 +93,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|camera|doctor|profiles|macros|stop|device-access] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             // SAFETY: the handler only stores to a lock-free atomic flag.
@@ -161,6 +161,31 @@ fn run() -> Result<()> {
                 ));
             }
             println!("{}", serde_json::to_string_pretty(&versions)?);
+        }
+        "onboard-profiles" => {
+            let Some(device_id) = args.get(1).filter(|_| args.len() == 2) else {
+                return Err(Error::Protocol(
+                    "Usage: logilux onboard-profiles DEVICE_ID".into(),
+                ));
+            };
+            ensure_service(&state)?;
+            let response = Client::new(&state).request(Request::OnboardProfiles {
+                device_id: device_id.clone(),
+                connection_epoch: 0,
+            })?;
+            match response {
+                Response::OnboardProfiles {
+                    device_id: returned,
+                    backup,
+                } if returned == *device_id => {
+                    println!("{}", serde_json::to_string_pretty(&backup)?);
+                }
+                _ => {
+                    return Err(Error::Protocol(
+                        "The onboard profile response did not match this device".into(),
+                    ));
+                }
+            }
         }
         "doctor" => {
             let audio = logilux::audio::sinks();
