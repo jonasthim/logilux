@@ -1,3 +1,15 @@
+## Surround device visibility evidence
+
+The native permission probe can distinguish explicit PipeWire permissions
+from inherited entries in a private session. The fixture restored exactly
+the existing read/execute mask for one client, preserved the existing
+deny for another and left an inherited baseline untouched. It also
+preserved a different permission set by a second write during the test.
+A staged sink accepted the same visibility restrictions while unrouted.
+The desktop surround route still needs inheritance restoration and a way
+to apply the policy before a new endpoint becomes usable.
+[Visibility tests](research/2026-12-11-spatial-playback-integration.md#preserving-device-visibility-for-different-clients)
+
 ## Surround format discovery and default-output recovery
 
 The private same-name prototype keeps its 5.1 or 7.1 endpoint in a

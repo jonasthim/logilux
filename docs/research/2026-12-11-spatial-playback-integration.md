@@ -205,6 +205,32 @@ and game checks.
 python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --external-owner
 ```
 
+### Preserving device visibility for different clients
+
+The private visibility fixture reads native PipeWire permission rows by
+client serial. The raw rows distinguish an explicit object mask from
+inheritance, which the formatted `pw-cli get-permissions` output cannot
+always show. A simulated client with read and execute access recovered
+that exact mask after temporary hiding. A previously denied client and
+a client using inherited permissions stayed unchanged. When the fixture
+set a different object mask while visibility was held, cleanup preserved
+the new mask. A separate unrouted test sink initially inherited visibility
+for the client denied access to the original sink. Applying the existing
+per-client restrictions to that new sink produced matching effective
+permissions without widening its grants. The private server kept its
+defaults and exposed no hardware.
+[PipeWire client permissions](https://docs.pipewire.org/group__pw__client.html)
+
+The permission rows alone cannot identify a second writer that stores the
+same mask. Desktop integration still needs restoration of inherited entries
+and a way to apply the policy before a new endpoint becomes usable. The
+fixture leaves the test sink unrouted while it checks those restrictions.
+
+```sh
+cargo build --locked --no-default-features --example pipewire_permission_snapshot --example pipewire_policy_client
+python3 tests/private_audio.py --out target/surround-visibility -- python3 tests/surround_visibility.py target/debug/examples/pipewire_permission_snapshot target/debug/examples/pipewire_policy_client
+```
+
 ## Smart filter with the original output left visible
 
 A private PipeWire 1.6.12 and WirePlumber 0.5.21 session kept the stereo
