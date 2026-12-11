@@ -1,3 +1,14 @@
+## Microphone input association
+
+The microphone picker follows a unique compatible input on the selected USB
+device and retains explicit or running input choices. A fresh verification
+during capture setup checks the automatic input against the physical USB
+association and PipeWire serial. Live inventory distinguished the physical
+PRO X 2 receiver from the StreamCam and playback monitors without capturing
+audio. Generated fixtures exercise duplicate receivers, lost or replaced
+nodes, and switching between automatic and explicit choices.
+[Input verification](research/2026-12-11-associated-microphone-input.md)
+
 ## PRO X 2 receiver microphone controls
 
 The Microphone page reads and applies capture gain and mute to the ALSA

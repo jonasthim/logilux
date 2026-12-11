@@ -231,10 +231,15 @@ impl Drop for CaptureStream {
         let _ = self.finish();
     }
 }
-fn selected_input(source: &str, deadline: Instant) -> Result<crate::capture::SourceTarget> {
-    crate::capture::SourceTarget::from_pactl(
+fn selected_input(
+    source: &str,
+    deadline: Instant,
+    verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+) -> Result<crate::capture::SourceTarget> {
+    crate::capture::SourceTarget::from_pactl_verified(
         &control(&["--format=json", "list", "sources"], deadline)?,
         source,
+        verify,
     )
 }
 
@@ -449,9 +454,19 @@ impl VoiceJob {
         config: &VoiceConfig,
         helper: &Path,
     ) -> Result<Self> {
+        Self::start_verified(state, source, config, helper, |_| Ok(()))
+    }
+
+    pub(crate) fn start_verified(
+        state: &Path,
+        source: &str,
+        config: &VoiceConfig,
+        helper: &Path,
+        verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+    ) -> Result<Self> {
         let setup_end = Instant::now() + Duration::from_secs(4);
         let processor = VoiceStream::new(config)?;
-        let input = selected_input(source, setup_end)?;
+        let input = selected_input(source, setup_end, verify)?;
         let state = fs::canonicalize(state)?;
         let metadata = fs::symlink_metadata(&state)?;
         if !metadata.is_dir()
@@ -540,6 +555,15 @@ impl VoiceJob {
         })
     }
     pub fn restart(&mut self, source: &str, config: &VoiceConfig) -> Result<()> {
+        self.restart_verified(source, config, |_| Ok(()))
+    }
+
+    pub(crate) fn restart_verified(
+        &mut self,
+        source: &str,
+        config: &VoiceConfig,
+        verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+    ) -> Result<()> {
         if self.is_finished() {
             return Err(Error::Unavailable(
                 "Microphone processing is no longer running".into(),
@@ -548,7 +572,7 @@ impl VoiceJob {
         let deadline = Instant::now() + Duration::from_secs(5);
         let setup_end = deadline - Duration::from_secs(1);
         let processor = VoiceStream::new(config)?;
-        let input = selected_input(source, setup_end)?;
+        let input = selected_input(source, setup_end, verify)?;
         let mut capture = CaptureStream::start(&input, &self.helper, setup_end)?;
         capture.wait_for_pcm_until(setup_end.min(Instant::now() + Duration::from_secs(1)))?;
         let (reply, acknowledged) = mpsc::sync_channel(0);

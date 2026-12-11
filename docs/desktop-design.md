@@ -73,6 +73,13 @@ level. **Mute input** and **Unmute input** act immediately. A failure clears the
 displayed readback and offers a refresh. The screenshot uses a synthetic
 receiver and profile. [Receiver microphone](images/headset-microphone-mixer/receiver-microphone.png)
 
+The microphone picker shows the input associated with the selected USB
+device when there is exactly one compatible source. It prompts for a choice
+when the association is unavailable or ambiguous. Explicit choices remain
+visible if disconnected, and a running input stays selected during processing.
+The screenshot uses a synthetic receiver and source.
+[Automatic microphone input](images/associated-microphone/automatic-microphone.png)
+
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
 
 Draft recovery exports serialize the current editor locally, without service

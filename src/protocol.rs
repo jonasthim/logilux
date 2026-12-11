@@ -138,12 +138,12 @@ pub enum Request {
     },
     CancelMacro,
     StartMicrophone {
-        source: String,
+        source: crate::audio::CaptureChoice,
         profile_id: Uuid,
         device_id: String,
     },
     RestartMicrophone {
-        source: String,
+        source: crate::audio::CaptureChoice,
         profile_id: Uuid,
         device_id: String,
     },

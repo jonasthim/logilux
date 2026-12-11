@@ -226,7 +226,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
         .unwrap();
     let Response::Snapshot(started) = client
         .request(Request::StartMicrophone {
-            source: format!("{name}.monitor"),
+            source: format!("{name}.monitor").into(),
             profile_id: profile.id,
             device_id: "test".into(),
         })
@@ -328,7 +328,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
     client.request(Request::SelectProfile { id: a.id }).unwrap();
     let Response::Snapshot(started) = client
         .request(Request::StartMicrophone {
-            source: format!("{name}.monitor"),
+            source: format!("{name}.monitor").into(),
             profile_id: b.id,
             device_id: "test".into(),
         })
@@ -772,7 +772,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     assert!(
         client
             .request(Request::RestartMicrophone {
-                source: source.clone(),
+                source: source.clone().into(),
                 profile_id: a.id,
                 device_id: "synthetic".into()
             })
@@ -780,7 +780,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     );
     let Response::Snapshot(started) = client
         .request(Request::StartMicrophone {
-            source: source.clone(),
+            source: source.clone().into(),
             profile_id: a.id,
             device_id: "synthetic".into(),
         })
@@ -792,7 +792,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     let old_capture = capture_child(daemon.child.id());
     let Response::Snapshot(restarted) = client
         .request(Request::RestartMicrophone {
-            source: source.clone(),
+            source: source.clone().into(),
             profile_id: b.id,
             device_id: "synthetic".into(),
         })
@@ -813,7 +813,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     assert!(
         client
             .request(Request::RestartMicrophone {
-                source: source.clone(),
+                source: source.clone().into(),
                 profile_id: b.id,
                 device_id: "synthetic".into()
             })
@@ -835,7 +835,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         assert!(
             client
                 .request(Request::RestartMicrophone {
-                    source: input,
+                    source: input.into(),
                     profile_id,
                     device_id: device_id.into()
                 })
@@ -874,7 +874,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     assert!(
         client
             .request(Request::RestartMicrophone {
-                source,
+                source: source.into(),
                 profile_id: b.id,
                 device_id: "synthetic".into()
             })

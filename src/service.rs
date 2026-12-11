@@ -731,13 +731,14 @@ impl Service {
                 vec![]
             }
         };
-        let audio_sources = match crate::audio::sources() {
-            Ok(sources) => sources,
-            Err(error) => {
-                diagnostics.push(error.to_string());
-                vec![]
-            }
-        };
+        let audio_sources =
+            match crate::audio::sources_for_devices(&self.sysfs, &devices, &connections) {
+                Ok(sources) => sources,
+                Err(error) => {
+                    diagnostics.push(error.to_string());
+                    vec![]
+                }
+            };
         if let Some(error) = &voice.error {
             diagnostics.push(format!("Microphone processing: {error}"));
         }
@@ -1244,11 +1245,12 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                let job = crate::voice::VoiceJob::start_with_helper(
+                let job = crate::voice::VoiceJob::start_verified(
                     &self.state_dir,
-                    &source,
+                    source.name(),
                     config,
                     &self.audio_helper,
+                    |rows| source.verify(&self.sysfs, &device_id, rows),
                 )?;
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
@@ -1279,7 +1281,9 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                job.restart(&source, config)?;
+                job.restart_verified(source.name(), config, |rows| {
+                    source.verify(&self.sysfs, &device_id, rows)
+                })?;
                 self.last_voice_status = job.status();
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
@@ -1805,7 +1809,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let module = std::str::from_utf8(&module).unwrap().trim();
         service
             .dispatch(Request::StartMicrophone {
-                source: source.clone(),
+                source: source.clone().into(),
                 profile_id: baseline.id,
                 device_id: device.into(),
             })

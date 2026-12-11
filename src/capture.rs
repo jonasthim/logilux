@@ -27,6 +27,14 @@ pub struct SourceTarget {
 }
 impl SourceTarget {
     pub fn from_pactl(bytes: &[u8], selected: &str) -> Result<Self> {
+        Self::from_pactl_verified(bytes, selected, |_| Ok(()))
+    }
+
+    pub(crate) fn from_pactl_verified(
+        bytes: &[u8],
+        selected: &str,
+        verify: impl FnOnce(&[Value]) -> Result<()>,
+    ) -> Result<Self> {
         if bytes.len() > 1024 * 1024
             || !name(selected)
             || crate::audio::is_processed_source(selected)
@@ -37,6 +45,7 @@ impl SourceTarget {
         if rows.len() > 256 {
             return Err(invalid("Capture inventory exceeds its limit"));
         }
+        verify(&rows)?;
         let mut names = HashSet::new();
         let mut serials = HashSet::new();
         let mut indexes = HashSet::new();

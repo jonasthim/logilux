@@ -251,6 +251,12 @@ If another app changes the level or the receiver reconnects, use
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 
+**Automatic input** selects a single compatible PipeWire input associated with
+the current USB headset or microphone. When none or several match, choose an
+input in the list. You can choose a different microphone explicitly, and
+return to **Automatic input** at any time. While processing runs, automatic
+selection keeps the active input. [Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
+
 If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
 of the desktop session and sign back in. Logilux can then clear the stale FIFO.
 This applies to a microphone export left by an older build. Current microphone

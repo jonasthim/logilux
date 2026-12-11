@@ -1,9 +1,14 @@
 use super::*;
+use crate::audio::{CaptureChoice, unique_device_source};
 use crate::dsp::VoiceConfig;
 impl App {
     pub(super) fn microphone_input_available(&self) -> bool {
-        self.editor.snapshot.audio_sources.iter().any(|source| {
-            source.name == self.microphone_selection && !source.monitor && !source.processed
+        self.editor.selected_device.as_deref().is_some_and(|id| {
+            self.microphone_input(id).is_some_and(|input| {
+                self.editor.snapshot.audio_sources.iter().any(|source| {
+                    source.name == input.name() && !source.monitor && !source.processed
+                })
+            })
         })
     }
     pub(super) fn microphone_restart_needed(&self) -> bool {
@@ -12,20 +17,20 @@ impl App {
                 || (!self.microphone_selection.is_empty()
                     && self.microphone_selection != self.editor.snapshot.voice.input))
     }
-    fn seed_microphone_selection(&mut self, sources: &[crate::audio::AudioSource]) {
+    pub(super) fn microphone_input(&self, device_id: &str) -> Option<CaptureChoice> {
         if !self.microphone_selection.is_empty() {
-            return;
+            return Some(self.microphone_selection.clone().into());
         }
-        if !self.editor.snapshot.voice.input.is_empty() {
-            self.microphone_selection = self.editor.snapshot.voice.input.clone();
-        } else {
-            self.microphone_selection = sources
-                .iter()
-                .find(|source| source.name.contains("PRO_X_2"))
-                .or(sources.first())
-                .map(|source| source.name.clone())
-                .unwrap_or_default();
+        let live = &self.editor.snapshot.voice.input;
+        if self.voice_running() && !live.is_empty() {
+            return Some(live.clone().into());
         }
+        let (source, serial) =
+            unique_device_source(&self.editor.snapshot.audio_sources, device_id)?;
+        Some(CaptureChoice::Device {
+            device_source: source.name.clone(),
+            serial,
+        })
     }
     pub(super) fn voice_controls(
         &mut self,
@@ -214,7 +219,6 @@ impl App {
             .filter(|s| !s.monitor && !s.processed)
             .cloned()
             .collect::<Vec<_>>();
-        self.seed_microphone_selection(&sources);
         let status = self.editor.snapshot.voice.clone();
         let running = self.voice_running();
         card().show(ui, |ui| {
@@ -222,10 +226,23 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 let mut enabled = !config.bypass;
                 if widgets::toggle(ui, &mut enabled, "Processing").changed() { config.bypass = !enabled; *changed = true; }
-                let name = sources.iter().find(|s| s.name == self.microphone_selection).map(|s| s.description.as_str()).unwrap_or(if self.microphone_selection.is_empty() { "No microphone available" } else { "Selected input unavailable" });
+                let selected = self.microphone_input(device_id);
+                let name = match &selected {
+                    Some(input) => sources.iter().find(|s| s.name == input.name())
+                        .map_or("Selected input unavailable", |s| s.description.as_str()),
+                    None if sources.is_empty() => "No microphone available",
+                    None => "Choose a microphone input",
+                };
                 egui::ComboBox::from_id_salt("microphone_input").width(208.).selected_text(name).show_ui(ui, |ui| {
                     ui.set_max_width(320.);
-                    for source in &sources { ui.selectable_value(&mut self.microphone_selection, source.name.clone(), &source.description); }
+                    if ui.selectable_label(self.microphone_selection.is_empty(), "Automatic input").clicked() {
+                        self.microphone_selection.clear();
+                    }
+                    for source in &sources {
+                        if ui.selectable_label(self.microphone_selection == source.name, &source.description).clicked() {
+                            self.microphone_selection = source.name.clone();
+                        }
+                    }
                 });
                 if running { widgets::meter(ui,status.peak); }
                 let phase = if status.phase.is_empty() { "Stopped" } else { &status.phase };
@@ -233,8 +250,10 @@ impl App {
                 let saved = self.editor.snapshot.profiles.iter().any(|p| p.id == profile_id && p.devices.contains_key(device_id));
                 let can_start = !running && !self.mic_start_pending && !self.editor.dirty && !*changed && self.pending == 0 && saved && self.microphone_input_available();
                 let start = if can_start { widgets::primary("Start microphone") } else { egui::Button::new("Start microphone") };
-                if ui.add_enabled(can_start, start).on_hover_text("Captures the selected input and creates Logilux Microphone. Save changes first.").clicked() {
-                    self.send(Request::StartMicrophone { source: self.microphone_selection.clone(), profile_id, device_id: device_id.into() });
+                if ui.add_enabled(can_start, start).on_hover_text("Captures the selected input and creates Logilux Microphone. Save changes first.").clicked()
+                    && let Some(source) = self.microphone_input(device_id)
+                {
+                    self.send(Request::StartMicrophone { source, profile_id, device_id: device_id.into() });
                 }
                 if ui.add_enabled(running || self.mic_start_pending || status.error.is_some(), egui::Button::new("Stop")).clicked() { self.stop_voice(); }
             });
