@@ -437,3 +437,14 @@ a running stream in the same format.
 The 25-command desktop flow passes on private X11 and Weston Wayland. It
 saves 5.1 and 7.1 formats, confirms the old route continues in its saved
 format, and checks the new format after Stop and Start.
+
+
+## Active service upgrade notice
+
+When a verified older service still holds work, Gear names the older
+version and the specific active reservations. The explanation appears
+on the upgrade screen. The explicit Restart action ends the named work
+and the button shows progress during the handoff. The normal device
+view returns after a matching service answers with an inventory.
+
+![Synthetic upgrade notice showing a reserved microphone session](images/service-upgrade/active-microphone.png)

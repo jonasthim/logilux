@@ -1735,3 +1735,10 @@ owned stereo recorder on three PipeWire versions. It also checked that
 changing the saved layout requires Stop and Start, and that stopping
 removes the export.
 [Surround playback verification](research/2026-12-11-spatial-playback-integration.md).
+
+
+The active-work upgrade screen now shows the older version and the
+specific reservation, with a single notice on the page. X11 and Weston
+Wayland each completed the seven-command synthetic microphone handoff.
+They verified one explicit Shutdown and zero profile or hardware writes.
+The application test confirms that unsaved profile edits survive the handoff.

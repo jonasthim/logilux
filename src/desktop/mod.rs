@@ -308,7 +308,8 @@ impl App {
                         self.connected = false;
                     }
                     self.upgrade = error.upgrade;
-                    if automatic.is_none() || !error.reachable {
+                    // The upgrade screen already explains the old service and its work.
+                    if self.upgrade.is_none() && (automatic.is_none() || !error.reachable) {
                         self.notice = Some((error.message, true));
                     }
                 }

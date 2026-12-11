@@ -66,7 +66,11 @@ impl App {
                         && ui
                             .add_enabled(
                                 self.pending == 0,
-                                widgets::primary("Restart service · stops active work"),
+                                widgets::primary(if self.pending == 0 {
+                                    "Restart service · stops active work"
+                                } else {
+                                    "Restarting service…"
+                                }),
                             )
                             .clicked()
                     {
