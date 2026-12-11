@@ -1,3 +1,11 @@
+## Logilux 0.21.0 published
+
+The stable workflow published nine files. The downloaded AppImage passed
+runtime checks and eight desktop flows covering USB audio discovery, shared
+model identity and wheel controls. The AUR recipe is available in the
+GitHub release. The AUR upload job requires repository setup.
+[Release acceptance](research/2026-12-11-0.21.0-release-acceptance.md)
+
 ## Native surround using the existing output
 
 The private PipeWire smart filter routes explicit 5.1 and 7.1 streams
