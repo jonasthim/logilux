@@ -117,3 +117,33 @@ multichannel export until automatic format negotiation and reversible
 handoff on supported devices are verified.
 [PipeWire adapter](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/audioconvert/audioadapter.c)
 [PulseAudio compatibility server](https://github.com/PipeWire/pipewire/blob/1.6.12/src/modules/module-protocol-pulse/collect.c)
+
+## Discovering surround under the existing headset name
+
+A second private experiment used WirePlumber 0.5.21 and PipeWire 1.6.12.
+The stock separate-node policy hid the synthetic stereo sink and exposed
+a filter-chain sink with 5.1 or 7.1. PulseAudio reported one output for
+the headset, plus the unrelated baseline sink. A client chose its channel
+count and order from the advertised map, and the captured stereo levels
+matched the independent reference within 0.0005 at each ear. The private
+session exposed no hardware and kept both defaults.
+[WirePlumber software DSP policy](https://pipewire.pages.freedesktop.org/wireplumber/policies/software_dsp.html)
+[PipeWire filter chain](https://docs.pipewire.org/page_module_filter_chain.html)
+
+Giving both nodes the original headset name preserved application discovery,
+but a PulseAudio playback request using that name initially linked to the
+hidden stereo node. The same-name prototype fixed this by binding the
+filter chain to the stereo sink's exact serial and using WirePlumber's
+smart filter rule to route an application's selection through the
+multichannel frontend. Both layouts then passed the level check through the
+original name. The frontend and stereo follower still had different object
+serials. [WirePlumber smart filters](https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html)
+
+Killing the policy owner and restarting WirePlumber without the filter
+brought the original stereo device back for new clients. In both layouts
+the selected playback stream stayed connected to the PulseAudio server but
+had no sink after five seconds. The replacement session manager picked the
+stereo device and failed to activate its links. Allowing links to the hidden
+node without exposing it produced the same result. This prototype remains
+outside the shipped route. It needs reliable handoff for already-playing
+streams and physical game and headset verification.
