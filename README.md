@@ -19,6 +19,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
+- Racing wheel readback under **Gear → wheel → Device**. Logilux shows the steering range reported by the Linux driver for G29, G920 and Xbox G923. G29 also shows whether the accelerator and brake are combined when the driver reports it. Use **Refresh wheel** to reread the current values. This panel is read-only.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.

@@ -90,6 +90,45 @@ impl App {
         }
     }
 
+    fn wheel_readback(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        if !crate::devices::wheel::supported(device) {
+            return;
+        }
+        let ready = self.connected && !self.topology_pending;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Wheel settings", 14.));
+            if ui
+                .add_enabled(
+                    ready && self.pending == 0,
+                    egui::Button::new("Refresh wheel"),
+                )
+                .clicked()
+            {
+                self.send(Request::Snapshot);
+            }
+        });
+        if !ready {
+            ui.label("Waiting for device inventory…");
+        } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id) {
+            ui.label(format!("Steering range: {}°", settings.range_degrees));
+            if let Some(combined) = settings.combined_pedals {
+                ui.label(if combined {
+                    "Accelerator and brake combined"
+                } else {
+                    "Accelerator and brake separate"
+                });
+            }
+        } else {
+            ui.colored_label(CAUTION, "Steering range unavailable from the Linux driver.");
+        }
+        ui.label(
+            RichText::new("Read from the Linux driver.")
+                .small()
+                .color(MUTED),
+        );
+        ui.separator();
+    }
+
     pub(super) fn identity(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
         ui.heading("Device");
         ui.label(RichText::new("Identity and available support for this interface.").color(MUTED));
@@ -125,6 +164,7 @@ impl App {
         ui.add_space(18.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
+            self.wheel_readback(ui, d);
             self.firmware_versions(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),

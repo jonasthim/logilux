@@ -791,6 +791,7 @@ impl Service {
                 },
                 |monitor| monitor.resolve(&profiles),
             );
+        let wheels = crate::devices::wheel::readbacks(&self.sysfs, &physical, &connections);
         Ok(Snapshot {
             profiles,
             selected: self.store.selected_profile()?,
@@ -800,6 +801,7 @@ impl Service {
             macros: self.store.macros()?,
             devices,
             hidpp_states: self.device_registry.states(),
+            wheels,
             audio,
             audio_sources,
             voice,

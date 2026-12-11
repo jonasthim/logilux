@@ -8,6 +8,7 @@ pub mod hidpp_controls;
 pub mod registry;
 pub mod transport;
 pub(crate) mod video;
+pub mod wheel;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

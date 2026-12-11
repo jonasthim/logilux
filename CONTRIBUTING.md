@@ -622,3 +622,18 @@ The service fixture uses Python 3 and a private generated camera backend. It als
 attachment and same-port re-enumeration while focus remains active.
 The desktop fixture delays the editor's reservation, then checks live
 editing and Discard after the camera is released.
+
+### Racing wheel driver readback
+
+```sh
+cargo test --locked --lib devices::wheel::tests
+cargo build --locked --bin logilux
+QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+```
+
+The Rust tests use synthetic sysfs trees and a private service socket. The
+desktop tests use synthetic device snapshots. For physical acceptance,
+record the USB ID, bound driver and range shown under **Device**, then check
+that a detached wheel stops reporting its previous range. See the [driver
+evidence](docs/research/2026-12-11-linux-wheel-readback.md).

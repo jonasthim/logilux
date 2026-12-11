@@ -5,7 +5,7 @@ fn svg(kind: &str) -> &'static str {
         "CAMERA" => include_str!("../../assets/design/devices/camera.svg"),
         "MOUSE" => include_str!("../../assets/design/devices/mouse.svg"),
         "KEYBOARD" => include_str!("../../assets/design/devices/keyboard.svg"),
-        "WHEEL" | "RACING_WHEEL" | "PEDALS" | "SHIFTER" | "H_SHIFTER" => {
+        "STEERING_WHEEL" | "WHEEL" | "RACING_WHEEL" | "PEDALS" | "SHIFTER" | "H_SHIFTER" => {
             include_str!("../../assets/design/devices/wheel.svg")
         }
         "HEADSET" | "SPEAKER" | "MICROPHONE" | "EARBUDS" => {

@@ -1,3 +1,16 @@
+## Racing wheel driver readback
+
+The Device page reads the steering range of a bound Logitech G29, G920 or
+Xbox G923. It also shows G29 accelerator and brake combination when available.
+Four Rust scenarios passed, including a private service snapshot that returns
+the current range, refreshes a changed value and clears it after detachment.
+Duplicate serials, composite interfaces, invalid attributes, conflicting
+values and same-port replacement were verified with synthetic sysfs.
+Private X11 and Wayland fixtures each passed 13 commands with zero hardware
+writes. The screenshot uses a synthetic G29.
+The [source and acceptance note](research/2026-12-11-linux-wheel-readback.md)
+records the model scope and remaining physical verification.
+
 ## Hosted Cargo artifact location correction
 
 The first 0.14.0 package run stops before executing audio tests because the driver

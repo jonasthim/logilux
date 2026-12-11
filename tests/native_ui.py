@@ -43,6 +43,13 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
+if os.environ.get('QA_MODE')=='wheel_readback':
+ g29=device('046d:c24f','STEERING_WHEEL','G29')
+ g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
+ snapshot.update(devices=[g29,g920],wheels={
+  g29['id']:{'range_degrees':540,'combined_pedals':True},
+  g920['id']:{'range_degrees':900,'combined_pedals':None},
+ })
 if os.environ.get('QA_MODE')=='camera_profile':
  linked=copy.deepcopy(profile)
  linked.update(id=str(uuid.uuid4()), name='Example Call', application='/usr/bin/example-call', follow_camera=True)
