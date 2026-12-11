@@ -349,6 +349,20 @@ of firmware installation is shown on its own row.
 
 [Synthetic PRO X 2 firmware view](images/firmware-inventory/receiver.png).
 
+## Capture keys in saved assignments
+
+On **Gear → device → Assignments**, choose **Capture input** or **Capture
+output** and press a key while the capture dialog has focus. For a chord,
+choose **Capture chord**, hold Ctrl, Shift or Alt, then press a key. Press
+Escape or choose **Cancel** to keep the prior field value. The numeric
+fields also accept Linux codes for keys that the desktop cannot capture.
+Click **Save binding to draft** before saving the profile. A chord such as
+Ctrl+S fills the field when capture is open.
+
+![Chord capture on a synthetic assignment profile](images/assignment-key-capture.png)
+
+[Verification and limits](research/2026-12-11-assignment-key-capture.md)
+
 ## Automatic controls (0.8.4)
 
 Connected supported camera, PRO X2 and HID++ devices read automatically, selected

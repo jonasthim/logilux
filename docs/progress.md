@@ -2193,3 +2193,14 @@ LADSPA effects inside a private PipeWire graph. A generated microphone
 signal measured the enabled Blue VO!CE limiter boost, and a generated
 playback stream measured the saved EQ band. Removing each graph restored
 the signal while retaining the original endpoints. [Processor evidence](research/2026-12-11-in-place-audio-processor.md).
+
+
+## Focused capture for saved assignment fields
+
+The Assignments editor can capture physical input and output keys and
+modifier chords while its dialog has focus. Capture fills the current field.
+A separate action adds the binding to the draft, and the ordinary profile
+save persists it. The numeric editing path still covers Linux codes outside
+the desktop's key mapping.
+
+[Assignment key capture](research/2026-12-11-assignment-key-capture.md)

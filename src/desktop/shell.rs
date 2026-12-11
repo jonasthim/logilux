@@ -25,6 +25,7 @@ impl App {
             macro_dirty: false,
             key_code: 57,
             assignment_draft: Default::default(),
+            assignment_key_capture: None,
             json_open: false,
             json_buffer: String::new(),
             json_export: false,
@@ -167,6 +168,7 @@ impl App {
     }
     pub(super) fn navigate(&mut self, destination: Destination) {
         self.cancel_macro_recording();
+        self.assignment_key_capture = None;
         match destination {
             Destination::Gear => self.page = Page::Devices,
             Destination::Profiles => self.page = Page::Profiles,
