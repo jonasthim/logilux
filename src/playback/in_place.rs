@@ -117,16 +117,23 @@ impl InPlaceRoute {
             Err(error) => return Err(error),
             _ => return Err(Error::Protocol("Unexpected direct surround status".into())),
         }
-        let mut child = process::AudioHelper::spawn(
+        let mut child = match process::AudioHelper::spawn(
             surround_command(helper, "start-surround", &spec),
             setup_end,
             cancel,
-        )?;
-        child.wait_ready(setup_end, cancel)?;
+        ) {
+            Err(Error::Timeout) => return Ok(None),
+            result => result?,
+        };
 
-        // Let the policy finish attaching to an existing stream. Applications
-        // that discover channels from the device still need the export.
-        let attach_end = Instant::now() + Duration::from_millis(350);
+        // A late helper may already own a lease. Skip attachment, then use
+        // the same verified release as an unattached helper before fallback.
+        let attach_budget = match child.wait_ready(setup_end, cancel) {
+            Ok(()) => Duration::from_millis(350),
+            Err(Error::Timeout) => Duration::ZERO,
+            Err(error) => return Err(error),
+        };
+        let attach_end = Instant::now() + attach_budget;
         while Instant::now() < attach_end {
             child.ensure_live()?;
             match process::output(
@@ -207,5 +214,67 @@ impl InPlaceRoute {
 
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
         self.child.release(deadline)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_layout::ChannelLayout;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn a_late_surround_helper_only_allows_fallback_after_clean_release() {
+        for release_succeeds in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let helper = directory.path().join("helper");
+            fs::write(
+                &helper,
+                r#"#!/bin/sh
+case "$1" in
+    status-surround) printf 'inactive\n' ;;
+    start-surround)
+        : > "${0%/*}/started"
+        if IFS= read -r line; then exit 2; fi
+        if [ -f "${0%/*}/release-fails" ]; then
+            printf 'fixture release failed\n' >&2
+            exit 1
+        fi
+        : > "${0%/*}/released"
+        ;;
+    *) exit 2 ;;
+esac
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+            if !release_succeeds {
+                fs::write(directory.path().join("release-fails"), "").unwrap();
+            }
+            let result = InPlaceRoute::try_start(
+                &helper,
+                OutputTarget {
+                    name: "fixture-headset".into(),
+                    index: 7,
+                    serial: 31,
+                    layout: ChannelLayout::Stereo,
+                },
+                PlaybackConfig {
+                    layout: PlaybackLayout::Surround51,
+                    ..Default::default()
+                },
+                Instant::now() + Duration::from_secs(5),
+                &AtomicBool::new(false),
+            );
+            assert!(directory.path().join("started").exists());
+            assert_eq!(directory.path().join("released").exists(), release_succeeds);
+            if release_succeeds {
+                assert!(matches!(result, Ok(None)));
+            } else {
+                assert!(
+                    matches!(result, Err(Error::Unavailable(message)) if message.contains("fixture release failed"))
+                );
+            }
+        }
     }
 }
