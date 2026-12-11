@@ -192,8 +192,9 @@ Create a profile and open a device. **Save profile** persists settings;
 **Apply to device** separately writes saved hardware settings. Camera controls
 preview immediately, and **Discard** restores their prior values.
 Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
-The headset operation report includes the receiver's error code when its
-Centurion bridge rejects a request.
+If a receiver refuses a request, Logilux checks whether the headset is
+connected. A confirmed disconnect shows a power or connection message.
+When the connection state is unclear, the report includes the receiver error.
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
 

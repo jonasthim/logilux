@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 const SOFTWARE_ID: u8 = 0x0d;
+const REQUEST_TIMEOUT: Duration = Duration::from_millis(600);
 fn protocol(message: &str) -> Error {
     Error::Protocol(message.into())
 }
@@ -74,20 +75,38 @@ pub fn encode_bridge(
     }
     Ok(frames)
 }
+enum BridgeReply {
+    Unrelated,
+    Rejected(u8),
+    Data(Vec<u8>),
+}
+
+fn receiver_rejection(code: u8) -> Error {
+    Error::Protocol(format!(
+        "Receiver rejected the Centurion bridge request (error {code:02x})"
+    ))
+}
+
 pub fn parse_bridge(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result<Option<Vec<u8>>> {
+    match decode_bridge_reply(report, bridge, feature, fn_sw)? {
+        BridgeReply::Unrelated => Ok(None),
+        BridgeReply::Rejected(code) => Err(receiver_rejection(code)),
+        BridgeReply::Data(bytes) => Ok(Some(bytes)),
+    }
+}
+
+fn decode_bridge_reply(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result<BridgeReply> {
     let Some(p) = payload(report)? else {
-        return Ok(None);
+        return Ok(BridgeReply::Unrelated);
     };
     if let [0xff, rejected_bridge, send, code, ..] = p
         && *rejected_bridge == bridge
         && *send == (0x10 | (fn_sw & 0x0f))
     {
-        return Err(Error::Protocol(format!(
-            "Receiver rejected the Centurion bridge request (error {code:02x})"
-        )));
+        return Ok(BridgeReply::Rejected(*code));
     }
     if p.len() < 2 || p[0] != bridge || p[1] != 0x10 {
-        return Ok(None);
+        return Ok(BridgeReply::Unrelated);
     }
     if p.len() < 7 {
         return Err(protocol("Truncated bridge response"));
@@ -98,7 +117,7 @@ pub fn parse_bridge(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result
     }
     let inner = &p[4..];
     if inner[0] != 0 {
-        return Ok(None);
+        return Ok(BridgeReply::Unrelated);
     }
     if inner[1] == 0xff && inner.len() >= 5 && inner[2] == feature && inner[3] == fn_sw {
         return Err(Error::Protocol(format!(
@@ -107,9 +126,9 @@ pub fn parse_bridge(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result
         )));
     }
     if inner[1] != feature || inner[2] != fn_sw {
-        return Ok(None);
+        return Ok(BridgeReply::Unrelated);
     }
-    Ok(Some(inner[3..].to_vec()))
+    Ok(BridgeReply::Data(inner[3..].to_vec()))
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Feature {
@@ -140,7 +159,12 @@ impl<T: Transport> Centurion<T> {
         let mut params = vec![0, SOFTWARE_ID];
         params.extend_from_slice(&[0, 3]);
         transport.send(&frame(&params, 0)?)?;
-        let response = Self::wait_direct(&mut transport, 0, SOFTWARE_ID)?;
+        let response = Self::wait_direct(
+            &mut transport,
+            0,
+            SOFTWARE_ID,
+            Instant::now() + REQUEST_TIMEOUT,
+        )?;
         if response.len() < 3 || response[0] == 0 {
             return Err(Error::Unavailable(
                 "Centurion bridge feature is unavailable".into(),
@@ -152,8 +176,12 @@ impl<T: Transport> Centurion<T> {
             healthy: true,
         })
     }
-    fn wait_direct(transport: &mut T, feature: u8, fn_sw: u8) -> Result<Vec<u8>> {
-        let deadline = Instant::now() + Duration::from_millis(600);
+    fn wait_direct(
+        transport: &mut T,
+        feature: u8,
+        fn_sw: u8,
+        deadline: Instant,
+    ) -> Result<Vec<u8>> {
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -184,7 +212,7 @@ impl<T: Transport> Centurion<T> {
         result
     }
     fn request_inner(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
-        let deadline = Instant::now() + Duration::from_millis(600);
+        let deadline = Instant::now() + REQUEST_TIMEOUT;
         for report in encode_bridge(self.bridge, feature, function, SOFTWARE_ID, params)? {
             self.transport.send(&report)?;
         }
@@ -194,12 +222,31 @@ impl<T: Transport> Centurion<T> {
                 return Err(Error::Timeout);
             }
             let report = self.transport.receive(remaining)?;
-            if let Some(reply) =
-                parse_bridge(&report, self.bridge, feature, (function << 4) | SOFTWARE_ID)?
+            match decode_bridge_reply(&report, self.bridge, feature, (function << 4) | SOFTWARE_ID)?
             {
-                return Ok(reply);
+                BridgeReply::Unrelated => {}
+                BridgeReply::Data(reply) => return Ok(reply),
+                BridgeReply::Rejected(code) => {
+                    if let Ok(true) = self.receiver_is_disconnected(deadline) {
+                        return Err(Error::Unavailable(
+                            "Headset is powered off or not connected".into(),
+                        ));
+                    }
+                    return Err(receiver_rejection(code));
+                }
             }
         }
+    }
+    fn receiver_is_disconnected(&mut self, deadline: Instant) -> Result<bool> {
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
+        // The direct status function uses a different response header from a bridge
+        // acknowledgement or result. Never send another command to the headset here.
+        self.transport
+            .send(&frame(&[self.bridge, SOFTWARE_ID], 0)?)?;
+        let status = Self::wait_direct(&mut self.transport, self.bridge, SOFTWARE_ID, deadline)?;
+        Ok(matches!(status.as_slice(), [_, _, 0, 0, ..]))
     }
     pub fn feature(&mut self, id: u16) -> Result<Feature> {
         let data = self.request(0, 0, &id.to_be_bytes())?;

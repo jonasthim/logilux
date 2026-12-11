@@ -20,10 +20,24 @@ SendFragment software ID. An unrelated receiver, function or software ID
 still leaves the request waiting for its own reply. The existing session
 invalidation stops follow-up commands on that failed transaction.
 
-The regression failed on the previous parser and passed after the change.
-Nine bridge tests, four EQ vectors and 714 full-suite tests passed in the
-private Linux build container, with 43 opt-in cases ignored by the normal
-suite. Formatting and strict Clippy passed.
+The local receiver returned the same rejection while the headset was offline.
+With software ID `0x0e`, the outer payload was `ff 03 1e 0b`. A separate
+direct receiver session returned status `03 7a 00 00 01`, with zero
+connected headsets. The captured transcripts have SHA-256 digests
+`0539b158acf4dd5316dee91d68143e69993d0b14164e4359eff5651b30241061` and
+`ea5cae72d6e95666da84ad2c1931e1dc540a190c304187f850572bc66b661119`.
+
+Logilux issues one direct status request on a correlated rejection. It takes
+the remaining time from the original 600 ms deadline and uses a distinct
+response header. The fixed path reports a confirmed zero connection count,
+preserves the original error when the count is nonzero or unknown, and
+requires reopening after failure. The packet replay verifies the exact
+direct frame and the absence of a fourth command after rejection.
+
+The two added regressions reproduced the missing rejection and disconnect
+classification. Ten bridge tests, four EQ vectors and 715 full-suite tests
+passed, with 43 opt-in cases ignored by the normal suite. Formatting and
+strict Clippy passed.
 
 ## G HUB reference
 
@@ -37,7 +51,20 @@ The following are virtual addresses in that pinned executable.
 | The application uses both selector values | The call at `0x1423e1954` uses the caller flag shifted left by seven as the write selector. The read at `0x1423e116d` also chooses between the two selectors. Another read at `0x1423e1e05` passes `0x80` directly. |
 | A setting response and a save event use separate paths | The setting method registers a callback identified by its EQ setting-response diagnostic. The event handler at `0x141e85860` dispatches an EQ-saved event when the function is zero and the event bytes are nonempty. |
 
-This identifies the next hardware comparison. Record the two getter selectors
-on the same receiver and identify which user action selects each write path.
-The earlier readback mismatch remains unresolved. No physical setting was
-changed during this inspection.
+The whole-binary REA/Ghidra import reached its 330-second analysis timeout.
+The addresses above come from PE unwind and RTTI data and targeted disassembly.
+
+## Connected headset getter comparison
+
+When the headset came online, the patched application returned five EQ bands
+through its normal probe command and a private service. Two interleaved reads
+per selector returned the same frequencies, gains and Q values from the same
+receiver. Selector `0x00` returned prefix `0x80`. Selector `0x80` returned
+prefix `0x00`. The two observed prefixes distinguish the replies. The shared
+band values establish only the current read snapshots.
+
+The recorded four-read transcript has SHA-256 digest
+`03aa4d6d1d878fb82f83262fdc3b95a1a9122d57208b8433534f172d046cbc33`.
+All physical operations were discovery and getters. The original setter
+mismatch still needs a controlled write and restore capture that identifies
+which user action reaches each of the reference write paths.

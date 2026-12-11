@@ -1647,8 +1647,10 @@ level with the same binaries and thresholds.
 
 ## 2026-12-11 PRO X 2 receiver diagnostics
 
-A captured receiver error from the pinned HeadsetControl test now reaches the
-operation report with its error code. Before the fix the matching reply was
-ignored. The new fixture also checks unrelated responses stay ignored. The
-five-band EQ setter still requires exact parameter readback.
+The receiver returned the previously documented bridge rejection while the
+headset was offline. The revised transaction uses one direct receiver status
+query to confirm disconnection or preserve the original error. The exact
+wire fixtures cover both outcomes and verify session invalidation. The
+application read all five bands when the headset came online. Both selectors
+returned identical band values with different reply prefixes.
 [Transaction evidence](research/2026-12-11-pro-x2-eq-transactions.md).
