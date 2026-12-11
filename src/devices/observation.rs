@@ -79,6 +79,11 @@ impl Hid {
         self.usb.as_ref().map(|u| u.path.as_path())
     }
 
+    pub(super) fn usb_identity(&self) -> Option<[u64; 4]> {
+        let usb = self.usb.as_ref()?;
+        Some([self.directory.dev, self.directory.ino, usb.dev, usb.ino])
+    }
+
     pub fn usb_product(&self, vid: u16, pid: u16) -> Option<String> {
         let usb = self.usb.as_ref()?;
         let read_id = |file| {

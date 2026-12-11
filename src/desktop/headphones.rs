@@ -408,6 +408,21 @@ impl App {
                 *changed |= previous != s.playback_layout;
             }
         });
-        ui.label(RichText::new("After Start, select Logilux Headphones in your app or sound settings. System defaults stay unchanged.").small().color(MUTED));
+        let playback = &self.editor.snapshot.playback;
+        if playback.phase == "Running"
+            && self.current_device().is_some_and(|device| {
+                playback
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.device_id == device.id)
+            })
+        {
+            let guidance = if playback.in_place {
+                "EQ is active on your selected output."
+            } else {
+                "Select Logilux Headphones in your app or sound settings."
+            };
+            ui.label(RichText::new(guidance).small().color(MUTED));
+        }
     }
 }

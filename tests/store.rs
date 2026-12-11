@@ -243,7 +243,7 @@ fn invalid_or_deleted_persistent_profile_never_leaves_a_dangling_override() {
 }
 
 #[test]
-fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
+fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("profiles.db");
     let mut store = Store::open(&path).unwrap();
@@ -253,6 +253,7 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
     profile.follow_playback_eq = true;
     profile.follow_microphone = true;
     profile.follow_camera = true;
+    profile.follow_wheel_range = true;
     profile.devices.insert(
         "headset".into(),
         DeviceSettings {
@@ -260,14 +261,26 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
             ..Default::default()
         },
     );
+    profile.devices.insert(
+        "wheel".into(),
+        DeviceSettings {
+            wheel_range: Some(540),
+            ..Default::default()
+        },
+    );
     let saved = store.save_profile(&profile, 0).unwrap();
     let exported: serde_json::Value =
         serde_json::from_slice(&store.export_profile(saved.id).unwrap()).unwrap();
-    assert_eq!(exported["schema_version"], 7, "0.16.0 accepts schema 6");
+    assert_eq!(
+        exported["schema_version"], 8,
+        "existing releases accept up to schema 7"
+    );
     assert_eq!(exported["apply_on_activation"], true);
     assert_eq!(exported["follow_playback_eq"], true);
     assert_eq!(exported["follow_microphone"], true);
     assert_eq!(exported["follow_camera"], true);
+    assert_eq!(exported["follow_wheel_range"], true);
+    assert_eq!(exported["devices"]["wheel"]["wheel_range"], 540);
     assert_eq!(
         exported["devices"]["headset"]["playback_layout"],
         "Surround71"
@@ -276,7 +289,10 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
     let version: u32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 7, "0.16.0 opens a schema 6 database");
+    assert_eq!(
+        version, 8,
+        "existing releases open up to a schema 7 database"
+    );
     assert!(store.profile(saved.id).unwrap().apply_on_activation);
     let copy = store.duplicate_profile(saved.id, "Copy").unwrap();
     assert!(
@@ -284,7 +300,9 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
             && !copy.follow_playback_eq
             && !copy.follow_microphone
             && !copy.follow_camera
+            && !copy.follow_wheel_range
     );
+    assert_eq!(copy.devices["wheel"].wheel_range, Some(540));
     let mut import = Store::open(std::path::Path::new(":memory:")).unwrap();
     let imported = import
         .import_profile(&serde_json::to_vec(&exported).unwrap())
@@ -293,6 +311,7 @@ fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
     assert!(!imported.follow_playback_eq);
     assert!(!imported.follow_microphone);
     assert!(!imported.follow_camera);
+    assert!(!imported.follow_wheel_range);
     assert_eq!(imported.devices, saved.devices);
 }
 

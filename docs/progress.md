@@ -1,3 +1,144 @@
+## Macro recording and edited profile copies
+
+The recorder reserves unmodified F11 and F12 to finish or discard a
+recording using the keyboard. Both commands stay out of the macro.
+Edited copies and draft exports retain the saved wheel range and reset
+automatic activation. Imports and normal duplicates use the same reset.
+
+Rust CI refreshes and installs dependencies from the signed Ubuntu 24.04
+archive. The default runner includes an unused vendor repository that
+returned HTTP 403 before the build could start. The scoped commands
+passed in a clean Ubuntu container with an unreachable source configured
+alongside the Ubuntu archive.
+
+## Direct audio setup in the AppImage
+
+The AppImage includes the archive installer's user-scoped audio
+setup. Settings can install, update and remove the component without
+administrator authentication. Both GUI actions passed from the built
+AppImage on private X11 and Weston Wayland displays. The CLI smoke test
+checked that the installed DSP module and policy matched the packaged
+files and that removing setup deleted the owned files. A fresh private
+PipeWire session used the installed component for measured stereo EQ
+and microphone processing without changing its devices or defaults.
+[Audio verification](research/2026-12-11-in-place-audio-processor.md)
+
+## Direct audio setup from the portable archive
+
+The ordinary portable installer now stages its Rust audio module and
+WirePlumber component for the next systemd user audio session. The
+environment configuration appends the portable paths, preserving any
+existing LADSPA search path and giving the native component precedence.
+Installer tests cover replacement and removal of the owned files and
+preserve a user-modified configuration file. [Portable audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Combined 0.22.0 candidate
+
+The candidate combines direct PipeWire stereo EQ and microphone effects,
+the surround transport repair, focused macro recording, and wheel
+settings. The desktop worker preserves queued and in-flight reconnect
+checks for the wheel, headset microphone, firmware and onboard reads.
+Saved profiles use schema 8 and service IPC uses version 20.
+
+The merged source passed 805 workspace tests, strict Clippy and package
+contract checks. Eight private X11 and Weston Wayland flows completed
+start and stop on the existing audio devices, wheel range profile edits,
+and pedal mode confirmation. All eight cleaned up their state and
+performed zero physical writes. [Release notes](releases/v0.22.0.md)
+
+## Surround input at larger PipeWire buffer sizes
+
+The service captures the owned 5.1 or 7.1 playback export through its
+verified PipeWire monitor. The monitor capture and stereo output helpers
+use bounded local sockets that can carry full periods on hosts with small
+pipes. The focused service test passes both layouts with a forced
+2,048-frame quantum and confirms direction, restart and cleanup on Ubuntu
+22.04, Ubuntu 26.04 and Arch. The earlier FIFO version reproduced missing
+or distorted directional audio.
+[Surround transport evidence](research/2026-12-11-spatial-playback-integration.md)
+
+## Microphone effects through the existing input
+
+The service prefers the selected compatible PipeWire input when the native
+WirePlumber component is active. The original input stays in the device
+list while Start, saved-settings Restart and Stop control its effect.
+Generated capture verifies Blue VO!CE limiter gain, continued recording
+and restoration after Stop and policy restart.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Native package support for in-place stereo EQ
+
+The DEB, RPM and AUR staging paths install the Logilux component alongside
+the distribution's WirePlumber policy. It applies the graph to the
+verified PipeWire adapter and tracks active EQ leases for cleanup across
+policy restarts. A private restart preserved the existing device, session
+defaults and an independent effect. Package installation starts no audio
+service and the component loads with the next audio session.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## In-place stereo EQ through the service
+
+The existing Playback EQ controls prefer the physical stereo sink when the
+compatible WirePlumber policy is present. Start and Update also work while
+the sink is idle. Stop closes the policy lease and checks for remaining EQ
+controls. The private service
+test checks the saved profile revision, idle startup and updates, Stop,
+restart and profile removal. The desktop identifies the active output path.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Start and stop for in-place playback EQ
+
+The Rust helper holds the selected sink's graph through a PipeWire client
+connection. The private WirePlumber policy extension uses the distribution's
+filter-graph allocator and removes the request when the connection ends.
+The test covers Start, duplicate Start, Stop, restart, helper termination
+and selected-sink removal while an independent effect and second playback
+sink remain active. Desktop and installer integration are still open.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Native control of the selected in-place EQ
+
+The audio helper binds a sink by its current PipeWire serial and checks
+the bound node's name, class, serial and the graph's unique control names.
+It writes only the ten EQ gains and verifies their readback. The private
+session exercises a wrong sink, a wrong graph and a recreated sink with
+the same name. The desktop still needs to attach and remove its graph.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## In-place playback EQ edits
+
+The existing playback route and the PipeWire module share a two-curve
+crossfade with preallocated histories. The private PipeWire test measures
+PCM at the selected sink during live EQ edits and a rejected gain update.
+A second playing sink stays at the same level. The active stream, device
+list, independent graph and session defaults survive the changes.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## In-place audio package payloads
+
+The release packager requires the Rust LADSPA build alongside the app and
+audio helper. Native packages install it into their standard LADSPA directory.
+The portable archive and AppImage carry the same binary inside their payloads.
+Package checks cover file ownership, loadability and removal. The desktop
+service still uses its existing virtual audio routes.
+
+## In-place audio lifecycle
+
+A private session exercised WirePlumber-owned graph slots for the Logilux
+microphone processor and playback EQ. Each graph was attached and removed
+during an active stream. An independent effect and the existing device names,
+IDs and defaults survived both transitions. Exact runtime device targeting
+and settings updates remain open.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Steering range adjustment
+
+The wheel Device page can submit one explicit steering range change when
+the bound driver exposes a writable range. The service revalidates the
+wheel and attribute, the last read degrees, and the reported limits, then
+reads the result. IPC 18 adds the adjustment request and keeps profile
+schema 7. [Steering range verification](research/2026-12-11-wheel-steering-range.md)
+
 ## Wheel driver coverage
 
 The existing readback panel now supports steering range on the PlayStation
@@ -2007,3 +2148,34 @@ has gained focus. A same-port reconnect uses a new baseline and preserves
 the manual editor reservation. The synthetic service fixture verifies
 attachment, replacement between inventory observations and restoration on
 exit with the new baseline.
+
+The Device page now applies and verifies pedal modes through the same
+wheel worker as steering range. The service rejects unsupported modes
+before writing and rechecks the device and driver afterward. Generated
+sysfs and both private desktops passed. Physical wheel acceptance
+remains open. [Pedal mode evidence](research/2026-12-11-wheel-pedal-modes.md).
+
+Steering range can now be saved in a profile, applied explicitly and
+switched by an opted-in application profile. The driver validates the
+game and desktop ranges before the service takes ownership. The generated
+G920 test exercised manual Apply, focus changes and safe fallback handling.
+The desktop workflow passed on private X11 and Weston Wayland.
+[Wheel range profile evidence](research/2026-12-11-wheel-range-profiles.md).
+
+The Macro editor captures timed shortcuts while focused and appends
+the finished recording to the draft. Private X11 and Weston Wayland
+fixtures verified cancellation, exact saved steps and normal clipboard
+shortcuts outside recording. Device-selected capture and hardware
+triggers remain open. [Recording evidence](research/2026-12-11-focused-macro-recording.md).
+
+Private PipeWire tests verified in-place gain changes on capture and on an
+application playback stream, preserving the original endpoints and device
+list. Target-specific smart filters also rerouted new and existing clients
+and returned them to their original links on stop. Logilux DSP integration
+remains open. [In-place audio evidence](research/2026-12-11-in-place-audio.md).
+
+The shared Logilux voice processor and playback equalizer now run as
+LADSPA effects inside a private PipeWire graph. A generated microphone
+signal measured the enabled Blue VO!CE limiter boost, and a generated
+playback stream measured the saved EQ band. Removing each graph restored
+the signal while retaining the original endpoints. [Processor evidence](research/2026-12-11-in-place-audio-processor.md).

@@ -298,6 +298,7 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
                     | Request::SetCameraControl(_)
+                    | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
             )
         );
@@ -305,6 +306,7 @@ fn run_worker<M: DeviceMonitor>(
             &pending,
             Some(
                 Request::SetCameraControl(_)
+                    | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
                     | Request::HeadsetMic {
                         change: Some(_),
@@ -538,6 +540,7 @@ mod tests {
                 value: 30,
                 expected_current: 10,
             }),
+            wheel_range_request(),
             headset_mic_request(Some(crate::headset_mic::Change::Gain(100))),
         ] {
             queued_device_mutation_is_fenced(operation);
@@ -628,12 +631,27 @@ mod tests {
             },
         ));
     }
-
     #[test]
     fn hotplug_during_headset_mic_adjustment_invalidates_before_its_reply() {
         blocked_device_operation_is_fenced(headset_mic_request(Some(
             crate::headset_mic::Change::Mute(true),
         )));
+    }
+
+    #[test]
+    fn hotplug_during_wheel_adjustment_invalidates_before_its_reply() {
+        blocked_device_operation_is_fenced(wheel_range_request());
+    }
+
+    fn wheel_range_request() -> Request {
+        Request::AdjustWheel {
+            device_id: "fixture".into(),
+            change: crate::devices::wheel::Adjustment::Range(crate::devices::wheel::RangeChange {
+                connection: [1, 2, 3, 4, 5, 6],
+                expected_degrees: 540,
+                degrees: 720,
+            }),
+        }
     }
     fn blocked_device_operation_is_fenced(operation: Request) {
         let (tx, rx, wake) = request_channel().unwrap();
@@ -657,6 +675,7 @@ mod tests {
                             | Request::OnboardProfiles { .. }
                             | Request::HeadsetMic { .. }
                             | Request::SetCameraControl(_)
+                            | Request::AdjustWheel { .. }
                     ) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();

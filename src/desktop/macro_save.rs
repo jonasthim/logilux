@@ -2,7 +2,12 @@ use super::*;
 
 impl App {
     pub(super) fn save_macro(&mut self) {
-        if !self.macro_dirty || self.pending > 0 || self.modal_open() || self.palette_open {
+        if !self.macro_dirty
+            || self.pending > 0
+            || self.modal_open()
+            || self.palette_open
+            || self.macro_recording.is_some()
+        {
             return;
         }
         let Some(definition) = self.macro_draft.clone() else {
@@ -14,7 +19,7 @@ impl App {
         }
     }
     pub(super) fn discard_macro(&mut self) {
-        if self.pending > 0 {
+        if self.pending > 0 || self.macro_recording.is_some() {
             return;
         }
         self.macro_draft = self

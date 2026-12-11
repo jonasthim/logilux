@@ -1,0 +1,16 @@
+{"action":"route","query":"g29 device"}
+{"action":"assert_text","contains":["Steering range","540","New range","Apply range"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0}}
+{"action":"capture","path":"wheel-range-control.png"}
+{"action":"click_text","text":"540°","region":[408,534,60,42]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"720"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0}}
+{"action":"click_text","text":"Apply range"}
+{"action":"assert_text","contains":["Steering range","720"]}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["900","Read-only range access"],"absent":["Apply range"]}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1}}
+{"action":"quit"}

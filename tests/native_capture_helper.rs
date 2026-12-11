@@ -96,6 +96,9 @@ fn generated_source(root: &std::path::Path, layout: SourceLayout) -> (Children, 
         SourceLayout::Stereo => "front-left,front-right",
         SourceLayout::AuxMono => "aux0",
         SourceLayout::AuxStereo => "aux0,aux1",
+        SourceLayout::Surround51 | SourceLayout::Surround71 => {
+            panic!("The microphone fixture requires a mono or stereo input")
+        }
     };
     let player = Command::new("pacat")
         .args([

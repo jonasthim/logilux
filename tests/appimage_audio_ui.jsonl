@@ -1,0 +1,10 @@
+{"action":"route","query":"settings"}
+{"action":"assert_text","contains":["Direct audio setup","Set up direct audio"]}
+{"action":"click_text","text":"Set up direct audio"}
+{"action":"assert_text","contains":["Update direct audio setup","Remove setup"]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"settings-direct-audio.png"}
+{"action":"click_text","text":"Remove setup"}
+{"action":"assert_text","contains":["Set up direct audio"],"absent":["Remove setup"]}
+{"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0,"SaveProfile":0,"StartPlaybackEq":0,"StartMicrophone":0,"Shutdown":0}}
+{"action":"quit"}

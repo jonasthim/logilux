@@ -1,4 +1,4 @@
-//! Pipe-sink arguments and exact module ownership fingerprints.
+//! Virtual sink arguments and exact module ownership fingerprints.
 use crate::error::{Error, Result};
 use std::{
     collections::HashSet,
@@ -70,6 +70,7 @@ pub(super) struct ExportPlan {
     pub(super) fifo: PathBuf,
     pub(super) sink: String,
     pub(super) arguments: Vec<String>,
+    pub(super) monitor: bool,
 }
 fn invalid(message: &str) -> Error {
     Error::Protocol(message.into())
@@ -85,18 +86,35 @@ fn quote(value: &str) -> Result<String> {
 }
 impl ExportPlan {
     pub(super) fn new(root: &Path, id: uuid::Uuid, layout: InputLayout) -> Result<Self> {
+        Self::with_transport(root, id, layout, false)
+    }
+    pub(super) fn for_monitor(root: &Path, id: uuid::Uuid, layout: InputLayout) -> Result<Self> {
+        if layout == InputLayout::Stereo {
+            return Err(invalid("Playback monitor requires a surround layout"));
+        }
+        Self::with_transport(root, id, layout, true)
+    }
+    fn with_transport(
+        root: &Path,
+        id: uuid::Uuid,
+        layout: InputLayout,
+        monitor: bool,
+    ) -> Result<Self> {
         if !root.is_absolute() {
             return Err(invalid(
                 "Playback export requires an absolute private state path",
             ));
         }
         let fifo = root.join(format!("playback-{}.fifo", id.simple()));
-        let file = fifo
-            .to_str()
-            .ok_or_else(|| invalid("Playback export path must be UTF-8"))?;
         let sink = format!("logilux_headphones_{}", id.simple());
-        let arguments = vec![
-            format!("file={}", quote(file)?),
+        let mut arguments = Vec::new();
+        if !monitor {
+            let file = fifo
+                .to_str()
+                .ok_or_else(|| invalid("Playback export path must be UTF-8"))?;
+            arguments.push(format!("file={}", quote(file)?));
+        }
+        arguments.extend([
             format!("sink_name={sink}"),
             format!("format={FORMAT}"),
             format!("rate={RATE_HZ}"),
@@ -108,13 +126,21 @@ impl ExportPlan {
                     "device.description='Logilux Headphones' priority.session=0 node.virtual=true"
                 )?
             ),
-        ];
+        ]);
         Ok(Self {
             layout,
             fifo,
             sink,
             arguments,
+            monitor,
         })
+    }
+    pub(super) fn module_name(&self) -> &'static str {
+        if self.monitor {
+            "module-null-sink"
+        } else {
+            "module-pipe-sink"
+        }
     }
     /// Pulse's JSON module list may omit IDs. The short format retains the
     /// ID/name/argument/empty-column tuple; compare our entire argument string, not a path
@@ -146,7 +172,7 @@ impl ExportPlan {
                     return Err(invalid("Too many audio modules"));
                 }
             }
-            if name != "module-pipe-sink" || arguments != expected {
+            if name != self.module_name() || arguments != expected {
                 continue;
             }
             if fields.next() != Some("") {

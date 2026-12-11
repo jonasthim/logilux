@@ -23,8 +23,9 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
-- Racing wheel readback under **Gear → wheel → Device**. Logilux shows the steering range from supported Linux drivers for G29, G920, G923, G PRO, and RS50. On G29 and PlayStation G923 it also shows the pedal mode when available. Use **Refresh wheel** to reread the current values. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md)
-- Macro editing and cancellable Linux key-code playback; audio output volume controls.
+- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
+- Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
+- Record timed shortcuts in the Macro editor, edit their steps and play saved macros with cancellable Linux key-code playback. Audio output volume controls are also available.
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
@@ -136,6 +137,16 @@ sh scripts/install-user.sh
 
 The installer adds the binary, desktop entry, original icon, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
 
+The portable archive installer also registers the bundled audio component
+for your systemd user session. With compatible PipeWire and WirePlumber,
+sign out and back in to use stereo EQ and microphone effects on your
+existing audio devices. Audio setup runs as your normal user. The
+installer keeps existing LADSPA search paths and gives a native
+Logilux package precedence. In the AppImage, open **Settings → Direct
+audio setup → Set up direct audio** to install the same component for
+your account. **Remove setup** removes those files. Sign out and back in
+after either action.
+
 ## Editing profiles
 
 Choose a profile in the title bar or Profiles list to open its editor. If there
@@ -185,7 +196,8 @@ same output device and playback format. Leaving the app restores the curve
 you last applied to the running route. Use **Start EQ** to open a route.
 Enable **Use saved microphone processing when active** to switch a running
 microphone to the linked profile's saved processing for the same device.
-The selected input and the **Logilux Microphone** source stay connected.
+The selected input stays connected, including the **Logilux Microphone** export
+when the virtual route is active.
 Leaving the app restores the last manually started or restarted processing.
 For a linked app that needs a camera preset, save its image settings, enable
 **Apply saved camera settings when active** and save the profile. Logilux
@@ -251,7 +263,19 @@ If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal cleanup, and save. Choose the input and press **Start microphone**. Select **Logilux Microphone** in your calling or recording app. Capture begins only after Start; Stop removes the virtual source and keeps your default input. Save, then use **Restart microphone** to hear edited settings while processing is running. A Stop mic button stays in the header while processing is active. Restart keeps the same virtual input and calling-app connection while replacing the capture and processor. Invalid replacements preserve the running stream. To switch inputs with a saved profile, select another microphone and choose Restart; no preset edit or save is needed. A missing selected input stays unavailable until you explicitly choose another one. Reopening the window uses the active input.
+On the **Microphone** page, select a preset, adjust Equalizer or Signal
+cleanup, and save. Choose the input and press **Start microphone**. With the
+Logilux WirePlumber component loaded, compatible 48 kHz PipeWire inputs
+process audio on the microphone already selected in your apps. The
+Microphone page confirms when effects are active on that input. Older
+stacks and other inputs can use the virtual **Logilux Microphone** source.
+Select that source in your calling or recording app when Logilux creates it.
+
+Save, then use **Restart microphone** to hear edited settings on the current
+route. **Stop microphone** removes the effects or virtual source and keeps
+your default input. Reopening the window uses the active input. To switch
+to another compatible microphone, select it and choose Restart. Stop first
+when moving from direct processing to an input that needs the virtual route.
 
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
@@ -272,12 +296,19 @@ On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
 clarity**. In 0.14.0, the headset's compatible output is automatic.
 Choose only when that device has multiple compatible outputs. Save the profile,
-then press **Start EQ**. Select
-**Logilux Headphones** as the output in the application you want to process.
+then press **Start EQ**. The DEB, RPM and AUR packages and the portable
+archive installer install the Logilux WirePlumber component. With PipeWire 1.6 and compatible
+WirePlumber policy, stereo EQ runs on the selected output and apps keep
+their device selection. The component loads when a new audio session starts,
+such as after signing out and back in. AppImage users can set up the component
+in **Settings**. When the Headphones
+page displays **Logilux Headphones**, select that output in the app you want
+to process.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
-settings. Logilux sends the binaural mix to the headset's stereo output.
+settings. Surround uses the **Logilux Headphones** output to accept
+multichannel audio. Logilux sends the binaural mix to the headset's stereo output.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. The running profile/revision stays visible, and **Stop EQ**
@@ -304,8 +335,8 @@ for headsets/speakers; microphone-only devices retain their microphone workflow.
 On KDE Plasma, the volume panel can hide virtual devices: enable **Show virtual
 devices** in its menu. This filtering and option are present in the
 [upstream volume applet](https://github.com/KDE/plasma-pa/blob/12b04d70bb7e2c3b156356bc7b4b3174f29adb08/applet/main.qml#L779).
-Select **Logilux Microphone** as an input or **Logilux Headphones** as an output
-in the receiving application. An app using a hardware-only ALSA device list may
+When a virtual route is active, select **Logilux Microphone** as an input or
+**Logilux Headphones** as an output in the receiving application. An app using a hardware-only ALSA device list may
 expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
 backend when available so it can enumerate server sources and sinks by name.
 
@@ -394,7 +425,16 @@ all ordinary app processes unprivileged. Its repair/status commands are
 `logilux device-access setup` and `logilux device-access status`; normal onboarding
 uses the installer or GUI.
 
-Macro playback requires access to `/dev/uinput`. Physical recording, hardware triggers, while-held playback and text/layout conversion remain unfinished. Automated tests use fake event sinks; physical desktop input acceptance is still open.
+In **Macros**, select or create a macro and choose **Record**. Type the
+shortcut while the Logilux window has focus. Press **F11** or choose
+**Finish recording** to append its keys and delays to the draft. Press
+**F12** or choose **Cancel recording** to discard it. Losing focus or
+reaching the 60-second limit also discards it. Use **Save macro** to keep
+the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
+
+Macro playback requires access to `/dev/uinput`. Device-selected recording,
+hardware triggers, while-held playback and text/layout conversion remain open.
+Playback automation uses fake event sinks and physical acceptance remains open.
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
@@ -431,7 +471,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Current development builds use database and profile schema 7 and IPC 17. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–6. Earlier builds reject schema 7, which protects the automatic device settings preference and saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.22.0 uses database and profile schema 8 and IPC 20. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -459,7 +499,7 @@ and use the paired device's returned ID for `logilux onboard-profiles`.
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 
-To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
+To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. This removes the installer’s audio component and environment link. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
 
 ## Contributing
 

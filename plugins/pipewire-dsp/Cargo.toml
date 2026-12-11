@@ -1,0 +1,18 @@
+[package]
+name = "logilux-pipewire-dsp"
+version = "0.22.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Logilux audio effects for in-place PipeWire filter graphs"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+logilux = { path = "../..", default-features = false }
+libc = "0.2"
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }

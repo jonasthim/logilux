@@ -22,7 +22,7 @@ class Installer(unittest.TestCase):
             self.assertIn('logilux-audio is missing', result.stderr)
             self.assertEqual(old.read_text(), 'existing app')
             self.assertFalse((prefix / 'bin/logilux-audio').exists())
-    def exercise(self, exit_code):
+    def exercise(self, exit_code, *, with_audio=False):
         temporary = tempfile.TemporaryDirectory(prefix='logilux installer ')
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -33,7 +33,10 @@ class Installer(unittest.TestCase):
         helper.write_text('#!/bin/sh\necho paired-helper\n')
         helper.chmod(0o755)
         trace = root / 'trace'
-        env = dict(os.environ, SETUP_TRACE=str(trace), SETUP_EXIT_CODE=str(exit_code))
+        env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / 'config'),
+                   SETUP_TRACE=str(trace), SETUP_EXIT_CODE=str(exit_code))
+        if with_audio:
+            (root / 'liblogilux_pipewire_dsp.so').write_bytes(b'Logilux DSP fixture')
         prefix = root / 'user prefix'
         args = ['sh', str(ROOT / 'scripts/install-user.sh'), '--prefix', str(prefix), '--binary', str(fake)]
         result = subprocess.run(args, env=env, text=True, capture_output=True)
@@ -54,5 +57,44 @@ class Installer(unittest.TestCase):
         self.assertTrue((prefix / 'bin/logilux').is_file())
         self.assertIn('Set up device access', result.stderr)
         self.assertEqual(trace.read_text().splitlines(), ['device-access setup'])
+    def test_portable_audio_installs_replaces_and_removes_its_own_payload(self):
+        prefix, trace, env, result = self.exercise(0, with_audio=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root = Path(env['HOME'])
+        audio = prefix / 'share/logilux/audio'
+        environment = Path(env['XDG_CONFIG_HOME']) / 'environment.d/70-logilux-portable-audio.conf'
+        self.assertEqual(environment.readlink(), audio / 'current/environment.conf')
+        first = (audio / 'current').resolve()
+        module = audio / 'current/ladspa/liblogilux_pipewire_dsp.so'
+        self.assertEqual(module.read_bytes(), b'Logilux DSP fixture')
+        policy = audio / 'current/share/wireplumber'
+        for path in ('wireplumber.conf.d/51-logilux-eq.conf', 'scripts/logilux/eq-leases.lua'):
+            self.assertEqual((policy / path).read_bytes(),
+                             (ROOT / 'packaging/wireplumber' / Path(path).name).read_bytes())
+        self.assertIn('${XDG_DATA_DIRS:-/usr/local/share:/usr/share}', environment.read_text())
+        self.assertIn('${LADSPA_PATH:-', environment.read_text())
+        (root / module.name).write_bytes(b'Replacement DSP fixture')
+        install = ['sh', str(ROOT / 'scripts/install-user.sh'), '--prefix', str(prefix)]
+        subprocess.run(install + ['--binary', str(root / 'fake-logilux')], env=env, check=True, capture_output=True)
+        self.assertEqual(module.read_bytes(), b'Replacement DSP fixture')
+        self.assertFalse(first.exists())
+        subprocess.run(install + ['--uninstall'], env=env, check=True, capture_output=True)
+        self.assertFalse(environment.is_symlink())
+        self.assertFalse(audio.exists())
+        self.assertEqual(trace.read_text().splitlines(), ['device-access setup'] * 2)
+
+    def test_existing_audio_configuration_remains_owned_by_the_user(self):
+        prefix, _, env, first = self.exercise(0, with_audio=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        root = Path(env['HOME'])
+        environment = Path(env['XDG_CONFIG_HOME']) / 'environment.d/70-logilux-portable-audio.conf'
+        environment.unlink()
+        environment.write_text('# User audio configuration\n')
+        script = ['sh', str(ROOT / 'scripts/install-user.sh'), '--prefix', str(prefix)]
+        conflict = subprocess.run(script + ['--binary', str(root / 'fake-logilux')], env=env, capture_output=True, text=True)
+        self.assertNotEqual(conflict.returncode, 0)
+        self.assertIn('different portable audio installation or configuration', conflict.stderr)
+        subprocess.run(script + ['--uninstall'], env=env, check=True, capture_output=True)
+        self.assertEqual(environment.read_text(), '# User audio configuration\n')
 if __name__ == '__main__':
     unittest.main()

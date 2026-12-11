@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 7;
+pub const PROFILE_SCHEMA: u32 = 8;
+pub(crate) const MAX_MACRO_STEPS: usize = 4096;
 
 pub type Result<T> = std::result::Result<T, ModelError>;
 #[derive(Debug, thiserror::Error)]
@@ -23,12 +24,22 @@ pub struct Profile {
     pub follow_microphone: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_camera: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_wheel_range: bool,
     pub persistent: bool,
     pub revision: u64,
     pub devices: BTreeMap<String, DeviceSettings>,
     pub bindings: BTreeMap<u16, Assignment>,
 }
 impl Profile {
+    pub(crate) fn disable_automatic_activation(&mut self) {
+        self.apply_on_activation = false;
+        self.follow_playback_eq = false;
+        self.follow_microphone = false;
+        self.follow_camera = false;
+        self.follow_wheel_range = false;
+    }
+
     pub fn new(name: &str) -> Result<Self> {
         validate_name(name.trim())?;
         Ok(Self {
@@ -40,6 +51,7 @@ impl Profile {
             follow_playback_eq: false,
             follow_microphone: false,
             follow_camera: false,
+            follow_wheel_range: false,
             persistent: false,
             revision: 0,
             devices: BTreeMap::new(),
@@ -113,6 +125,8 @@ pub struct DeviceSettings {
     pub onboard_eq: Option<[i8; 5]>,
     #[serde(default)]
     pub camera: BTreeMap<u32, i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_range: Option<u16>,
     #[serde(default)]
     pub voice: crate::dsp::VoiceConfig,
 }
@@ -128,12 +142,18 @@ impl Default for DeviceSettings {
             playback_layout: PlaybackLayout::Stereo,
             onboard_eq: None,
             camera: BTreeMap::new(),
+            wheel_range: None,
             voice: crate::dsp::VoiceConfig::default(),
         }
     }
 }
 impl DeviceSettings {
     pub fn validate(&self) -> Result<()> {
+        require(
+            self.wheel_range
+                .is_none_or(|degrees| (40..=2700).contains(&degrees)),
+            "Saved steering range must be between 40 and 2700 degrees",
+        )?;
         require(
             crate::dsp::VoiceStream::new(&self.voice).is_ok(),
             "Invalid microphone processing configuration",
@@ -250,7 +270,7 @@ impl MacroDefinition {
         validate_name(&self.name)?;
         require(!self.id.is_nil(), "Macro identity is missing")?;
         require(
-            !self.steps.is_empty() && self.steps.len() <= 4096,
+            !self.steps.is_empty() && self.steps.len() <= MAX_MACRO_STEPS,
             "A macro requires 1–4096 steps",
         )?;
         if let RepeatMode::Count(count) = self.mode {

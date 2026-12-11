@@ -44,8 +44,8 @@ Opening the GUI starts the service. Capturing microphone audio requires choosing
 
 Live camera image edits require a selected profile and take effect before Save.
 Save keeps matching previewed settings; Discard restores tracked values. Both
-control reads and writes run through an owned bounded internal helper. Use the
-matching IPC13 desktop/service pair for 0.13.0; schemas are unchanged.
+control reads and writes run through an owned bounded internal helper. Use
+the app and service from the same build when testing camera controls.
 
 ## Test a change
 
@@ -68,8 +68,8 @@ Run the tests for the path you changed. CI uses the following commands. High-pas
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
 cargo test --release --locked --test highpass --test native_limiter --test native_gating
 ```
 
@@ -258,6 +258,75 @@ Its service is synthetic IPC; actual worker/service audio is tested separately
 with tests/private_audio.py. The mode scenario switches Playback/Onboard without
 mutations. Neither changes host audio or writes physical devices.
 
+The developer in-place audio check requires a PipeWire build with internal
+filter-graph support. The private server starts with hardware monitors off.
+
+```sh
+cargo test --locked -p logilux-pipewire-dsp
+cargo build --release --locked -p logilux-pipewire-dsp
+cargo run --release --locked -p logilux-pipewire-dsp --example verification_graphs -- \
+  "$PWD/target/release/liblogilux_pipewire_dsp.so" > target/in-place-graphs.jsonl
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/in-place-audio -- \
+  python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl"
+```
+
+To verify that WirePlumber can add and remove Logilux processing during an
+active audio stream while preserving an independent effect, reuse those
+graphs in a private WirePlumber 0.5.19 session. This also measures live EQ
+updates at the selected sink and checks that a second sink stays unchanged.
+The native audio helper verifies the sink and graph before writing and checks
+the control readback. The fixture also tests rejected requests against a
+different graph and a replaced sink. The lease fixture installs the same
+separate WirePlumber component as the native packages, using private data
+and configuration directories. It checks Start, Stop, duplicate Start,
+forced helper termination and removal of the selected sink.
+
+```sh
+cargo build --release --locked --no-default-features --example pipewire_policy_client
+cargo build --release --locked --no-default-features --bin logilux-audio
+python3 tests/in_place_audio.py target/in-place-graphs.jsonl \
+  --write-policy target/in-place-policy.json --eq-leases
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-policy --wireplumber-filter-rules target/in-place-policy.json \
+  --wireplumber-eq-leases -- \
+  python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl" \
+  --policy-client "$PWD/target/release/examples/pipewire_policy_client" \
+  --eq-helper "$PWD/target/release/logilux-audio" --eq-leases
+```
+
+Run the same policy with the actual profile store and service socket to
+verify that Start and saved-curve updates work on an idle stereo sink:
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-service --wireplumber-eq-leases -- \
+  cargo test --locked --no-default-features --test playback_service \
+  service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output -- --ignored
+```
+
+Verify recovery with active EQ while replacing WirePlumber in the same private
+PipeWire session:
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-recovery --wireplumber-eq-leases --expect-wireplumber-restart -- \
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
+```
+
+For microphone effects, the private fixture keeps one recording stream
+connected during Start, a Blue VO!CE gain change, helper failure and
+WirePlumber restart. It measures the captured signal and checks device
+identity and session defaults.
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-microphone --wireplumber-eq-leases --expect-wireplumber-restart -- \
+  python3 tests/microphone_leases.py "$PWD/target/release/logilux-audio"
+```
+
+Pass `--aux` after the helper path to exercise the one-channel AUX0 profile
+reported by the PRO X 2 receiver.
+
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh
@@ -268,6 +337,16 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
+
+The macro recording fixture sends synthetic keyboard events to a private
+window. It checks cancel, a modifier chord, timed steps and the exact saved
+sequence. Repeat with `LOGILUX_UI_BACKEND=wayland` for Weston.
+
+```sh
+cargo test --locked --all-features macro_recording
+cargo build --locked --all-features --bins
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/macro_recording_ui.jsonl
+```
 
 The HID++ profile-application checks cover connection reuse, the complete
 transaction deadline and readback using synthetic devices and scripted
@@ -316,6 +395,19 @@ Repeat with `LOGILUX_UI_BACKEND=wayland` for the Wayland check.
 ```bash
 cargo test --locked --no-default-features --lib devices::wheel
 QA_MODE=wheel_driver_coverage python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
+```
+
+The adjustment fixtures cover steering range, pedal modes, explicit Apply
+and a read-only wheel. The service tests use generated sysfs attributes.
+Repeat the desktop cases with `LOGILUX_UI_BACKEND=wayland` for Wayland.
+
+```bash
+cargo test --locked --no-default-features --lib devices::wheel
+cargo build --locked --bin logilux
+QA_MODE=wheel_range LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
+QA_MODE=wheel_pedals LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
+cargo test --locked --lib saved_wheel_range_applies_manually
+QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```
 
 Run the onboard profile reader and desktop export against generated HID++
@@ -486,6 +578,10 @@ cargo test --release --locked --no-default-features --test character
 python3 tests/character_voice_ui.py
 LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
 ```
+
+Rust CI installs its build dependencies from the Ubuntu 24.04 runner's
+`/etc/apt/sources.list.d/ubuntu.sources`. This keeps the build independent
+of preinstalled vendor repositories.
 
 Rust CI caches build artifacts by Ubuntu 24/toolchain/Cargo.lock and saves
 successful compilation before GUI acceptance, with a same-toolchain/distro

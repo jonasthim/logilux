@@ -53,3 +53,32 @@ milliseconds with optimization. The package workflow now optimizes the
 Logilux test package so the embedded renderer runs under conditions closer to
 the shipped app. The PCM check retains its level, direction and timing
 requirements and reports measured levels if a future run fails.
+
+## Large PipeWire buffers and small Linux pipes
+
+A private PipeWire 1.6.12 test reproduced missing directional audio even in
+an optimized build. The host limited the export FIFO to 8,192 bytes. At a
+1,024-frame quantum a 5.1 float32 period needs 24,576 bytes, and the FIFO
+probe received 851,968 bytes at that quantum versus 2,543,616 at 128 frames
+for equivalent playback. The monitor stream still carried the generated
+channels at 1,024 frames. The PipeWire pipe tunnel stops writing the current
+buffer when its nonblocking write cannot proceed.
+[PipeWire pipe tunnel implementation](https://github.com/PipeWire/pipewire/blob/1.6.12/src/modules/module-pipe-tunnel.c)
+
+The candidate creates the surround export with the PipeWire Pulse server's
+null sink and verifies the module, layout, node identity and ordered monitor
+links. The existing Rust capture helper passes interleaved surround PCM to
+the renderer through a local socket. A second local socket carries the
+stereo mix to the playback helper. The candidate recovers both old FIFO
+markers and new monitor markers using the matching module arguments.
+
+The optimized service test passed 5.1 and 7.1 at a forced 2,048-frame
+quantum on PipeWire 0.3.48, 1.6.2 and 1.6.12. Ubuntu 22.04, Ubuntu 26.04
+and Arch used the same Ubuntu 22.04 binaries. Independent tones met the same
+absolute level and near-ear-to-far-ear thresholds. The test also verified
+that a format change requires Stop and Start and that Stop removes the
+export. The private server kept its defaults and exposed zero physical
+devices. The 5.1 and 7.1 modes still need a user-selectable multichannel
+output because the associated headset exposes stereo. The existing virtual
+playback service cases and the direct stereo EQ service case also passed on
+the host's PipeWire 1.6.12.

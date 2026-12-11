@@ -1,4 +1,4 @@
-//! Bounded ordered physical layouts shared by inventory, native formats and proofs.
+//! Bounded ordered layouts shared by inventory, native formats and proofs.
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -8,6 +8,8 @@ pub enum ChannelLayout {
     Stereo,
     AuxMono,
     AuxStereo,
+    Surround51,
+    Surround71,
 }
 impl ChannelLayout {
     pub fn from_inventory(row: &serde_json::Value) -> Result<Self> {
@@ -47,18 +49,26 @@ impl ChannelLayout {
             Self::Stereo => &["FL", "FR"],
             Self::AuxMono => &["AUX0"],
             Self::AuxStereo => &["AUX0", "AUX1"],
+            Self::Surround51 => &["FL", "FR", "FC", "LFE", "RL", "RR"],
+            Self::Surround71 => &["FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"],
         }
+    }
+    pub fn is_surround(self) -> bool {
+        matches!(self, Self::Surround51 | Self::Surround71)
     }
     pub fn frame_bytes(self) -> usize {
         self.channels().len() * 4
     }
     pub fn require_stereo(self) -> Result<Self> {
-        match self {
-            Self::Stereo | Self::AuxStereo => Ok(self),
-            _ => Err(Error::Unavailable(format!(
-                "Playback channel layout '{}' is unsupported; choose a stereo device profile",
-                if self == Self::Mono { "mono" } else { "aux0" }
-            ))),
-        }
+        let label = match self {
+            Self::Stereo | Self::AuxStereo => return Ok(self),
+            Self::Mono => "mono",
+            Self::AuxMono => "aux0",
+            Self::Surround51 => "5.1",
+            Self::Surround71 => "7.1",
+        };
+        Err(Error::Unavailable(format!(
+            "Playback channel layout '{label}' is unsupported; choose a stereo device profile"
+        )))
     }
 }

@@ -9,7 +9,7 @@ import compiled_audio
 
 
 class CompiledGate(unittest.TestCase):
-    def run_stub(self, output, *, build_layout=False, include_profiles=True):
+    def run_stub(self, output, *, build_layout=False, include_profiles=True, in_place=False, policy=False):
         with tempfile.TemporaryDirectory(prefix='compiled-audio-gate-') as name:
             root = Path(name)
             deps = root / ('debug/build/logilux/owned-fixture/out' if build_layout else 'debug/deps')
@@ -19,8 +19,10 @@ class CompiledGate(unittest.TestCase):
                 if suite == 'linked_audio_profiles' and not include_profiles:
                     continue
                 path = deps / suite
-                listing = '\n'.join(name + ': test' for name in compiled_audio.EXPECTED[suite])
-                run_output = output or f"test result: ok. {len(compiled_audio.EXPECTED[suite])} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+                names = (compiled_audio.EXPECTED_IN_PLACE.get(suite, []) if in_place
+                         else compiled_audio.EXPECTED[suite])
+                listing = '\n'.join(name + ': test' for name in names)
+                run_output = output or f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
                 path.write_text('#!/usr/bin/env python3\nimport sys\nprint(' + repr(listing) + " if '--list' in sys.argv else " + repr(run_output) + ')\n')
                 path.chmod(0o700)
                 target = {'kind': ['lib'], 'name': 'logilux'} if suite == 'linked_audio_profiles' else {'kind': ['test'], 'name': suite}
@@ -30,7 +32,13 @@ class CompiledGate(unittest.TestCase):
             manifest = root / 'artifacts.jsonl'
             manifest.write_text('\n'.join(map(json.dumps, artifacts)))
             receipt = root / 'receipt.json'
-            result = subprocess.run(['python3', str(Path(compiled_audio.__file__)), '--artifacts', str(manifest), '--build-root', str(root), '--receipt', str(receipt)], env={**os.environ, 'LOGILUX_PRIVATE_AUDIO': '1', 'XDG_RUNTIME_DIR': '/tmp/logilux-audio-qa-gate'}, capture_output=True, text=True)
+            command = ['python3', str(Path(compiled_audio.__file__)), '--artifacts', str(manifest),
+                       '--build-root', str(root), '--receipt', str(receipt)]
+            if in_place:
+                command.append('--in-place')
+            result = subprocess.run(command, env={**os.environ, 'LOGILUX_PRIVATE_AUDIO': '1',
+                                    'LOGILUX_PRIVATE_EQ_LEASES': '1' if policy else '0',
+                                    'XDG_RUNTIME_DIR': '/tmp/logilux-audio-qa-gate'}, capture_output=True, text=True)
             return result
 
     def test_zero_tests_cannot_pass_the_release_gate(self):
@@ -54,6 +62,14 @@ class CompiledGate(unittest.TestCase):
     def test_incomplete_execution_of_a_correct_inventory_is_rejected(self):
         with self.assertRaises(AssertionError):
             compiled_audio.validate_summary('test result: ok. 0 passed; 0 failed; 0 ignored;', 5)
+
+    def test_in_place_gate_runs_only_with_its_policy_fixture(self):
+        without_policy = self.run_stub(None, in_place=True)
+        self.assertNotEqual(without_policy.returncode, 0)
+        self.assertIn('Use --in-place with the private WirePlumber policy', without_policy.stderr)
+        result = self.run_stub(None, in_place=True, policy=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count('"suite":'), 2)
 
     def test_binary_or_helper_hash_mismatch_is_rejected(self):
         with self.assertRaises(AssertionError):

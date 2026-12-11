@@ -113,7 +113,7 @@ impl App {
         });
         if !ready {
             ui.label("Waiting for device inventory…");
-        } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id) {
+        } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id).copied() {
             ui.label(format!("Steering range: {}°", settings.range_degrees));
             if let Some(mode) = settings.pedal_mode {
                 use crate::devices::wheel::PedalMode;
@@ -122,6 +122,22 @@ impl App {
                     PedalMode::AcceleratorBrake => "Accelerator and brake combined",
                     PedalMode::AcceleratorClutch => "Accelerator and clutch combined",
                 });
+            }
+            if let Some(control) = settings.range_control {
+                self.wheel_range_editor(ui, &device.id, settings.range_degrees, control);
+            } else {
+                self.wheel_range_draft = None;
+                ui.label(
+                    RichText::new("Read-only range access in this session.")
+                        .small()
+                        .color(MUTED),
+                );
+            }
+            self.wheel_profile_range(ui, &device.id);
+            if let Some((mode, control)) = settings.pedal_mode.zip(settings.pedal_control) {
+                self.wheel_pedal_editor(ui, &device.id, mode, control);
+            } else {
+                self.wheel_pedal_draft = None;
             }
         } else {
             ui.colored_label(CAUTION, "Steering range unavailable from the Linux driver.");
@@ -132,6 +148,164 @@ impl App {
                 .color(MUTED),
         );
         ui.separator();
+    }
+
+    fn wheel_profile_range(&mut self, ui: &mut egui::Ui, device_id: &str) {
+        let Some(profile) = self.editor.draft.as_mut() else {
+            return;
+        };
+        let saved = profile
+            .devices
+            .get(device_id)
+            .and_then(|settings| settings.wheel_range);
+        let proposed = self
+            .wheel_range_draft
+            .as_ref()
+            .filter(|(id, _)| id == device_id)
+            .map(|(_, change)| change.degrees);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(saved.map_or_else(
+                || "No profile range".into(),
+                |degrees| format!("Profile range: {degrees}°"),
+            ));
+            if ui
+                .add_enabled(
+                    self.pending == 0 && proposed.is_some() && proposed != saved,
+                    egui::Button::new("Use range in profile"),
+                )
+                .clicked()
+            {
+                profile
+                    .devices
+                    .entry(device_id.into())
+                    .or_default()
+                    .wheel_range = proposed;
+                self.editor.dirty = true;
+            }
+            if saved.is_some()
+                && ui
+                    .add_enabled(self.pending == 0, egui::Button::new("Clear profile range"))
+                    .clicked()
+                && let Some(settings) = profile.devices.get_mut(device_id)
+            {
+                settings.wheel_range = None;
+                self.editor.dirty = true;
+            }
+        });
+    }
+
+    fn wheel_range_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        current: u16,
+        control: crate::devices::wheel::RangeControl,
+    ) {
+        use crate::devices::wheel::{Adjustment, RangeChange};
+        if self.wheel_range_draft.as_ref().is_none_or(|(id, change)| {
+            id != device_id
+                || change.connection != control.connection
+                || change.expected_degrees != current
+        }) {
+            self.wheel_range_draft = Some((
+                device_id.into(),
+                RangeChange {
+                    connection: control.connection,
+                    expected_degrees: current,
+                    degrees: current,
+                },
+            ));
+        }
+        let (_, change) = self
+            .wheel_range_draft
+            .as_mut()
+            .expect("range draft was populated");
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("New range");
+                ui.add_enabled(
+                    self.pending == 0,
+                    egui::DragValue::new(&mut change.degrees)
+                        .range(control.min_degrees..=control.max_degrees)
+                        .suffix("°"),
+                );
+                ui.add_enabled(
+                    self.pending == 0 && change.degrees != current,
+                    egui::Button::new("Apply range"),
+                )
+                .clicked()
+            })
+            .inner;
+        if submit {
+            let change = *change;
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::Range(change),
+            });
+        }
+    }
+
+    fn wheel_pedal_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        current: crate::devices::wheel::PedalMode,
+        control: crate::devices::wheel::PedalControl,
+    ) {
+        use crate::devices::wheel::{Adjustment, PedalChange, PedalMode};
+        if self.wheel_pedal_draft.as_ref().is_none_or(|(id, change)| {
+            id != device_id
+                || change.connection != control.connection
+                || change.expected_mode != current
+                || (change.mode == PedalMode::AcceleratorClutch && !control.accelerator_clutch)
+        }) {
+            self.wheel_pedal_draft = Some((
+                device_id.into(),
+                PedalChange {
+                    connection: control.connection,
+                    expected_mode: current,
+                    mode: current,
+                },
+            ));
+        }
+        let (_, change) = self
+            .wheel_pedal_draft
+            .as_mut()
+            .expect("pedal draft was populated");
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("Pedal mode");
+                ui.add_enabled_ui(self.pending == 0, |ui| {
+                    egui::ComboBox::from_id_salt(("pedal-mode", device_id))
+                        .selected_text(change.mode.label())
+                        .show_ui(ui, |ui| {
+                            for mode in [
+                                PedalMode::Separate,
+                                PedalMode::AcceleratorBrake,
+                                PedalMode::AcceleratorClutch,
+                            ] {
+                                if mode != PedalMode::AcceleratorClutch
+                                    || control.accelerator_clutch
+                                {
+                                    ui.selectable_value(&mut change.mode, mode, mode.label());
+                                }
+                            }
+                        });
+                });
+                ui.add_enabled(
+                    self.pending == 0 && change.mode != current,
+                    egui::Button::new("Apply pedal mode"),
+                )
+                .clicked()
+            })
+            .inner;
+        if submit {
+            let change = Adjustment::Pedals(*change);
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change,
+            });
+        }
     }
 
     fn onboard_profiles(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
@@ -222,12 +396,34 @@ impl App {
                 );
             });
         });
-        if d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
+        let wheel = crate::devices::wheel::supported(d);
+        let saved_wheel = wheel
+            && self.editor.draft.as_ref().is_some_and(|draft| {
+                self.editor.snapshot.profiles.iter().any(|saved| {
+                    saved.id == draft.id
+                        && saved
+                            .devices
+                            .get(&d.id)
+                            .is_some_and(|settings| settings.wheel_range.is_some())
+                })
+            });
+        if saved_wheel || d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
             let saved = self
                 .editor
                 .draft
                 .as_ref()
-                .filter(|p| p.devices.contains_key(&d.id))
+                .filter(|p| {
+                    p.devices.get(&d.id).is_some_and(|settings| {
+                        !wheel
+                            || settings.wheel_range.is_some()
+                                && self
+                                    .editor
+                                    .snapshot
+                                    .wheels
+                                    .get(&d.id)
+                                    .is_some_and(|settings| settings.range_control.is_some())
+                    })
+                })
                 .map(|p| (p.id, p.revision));
             if ui.add_enabled(!self.editor.dirty&&self.pending==0&&saved.is_some(),egui::Button::new("Apply saved settings")).on_hover_text("Writes the supported saved hardware settings for this device. Physical write verification may still be pending.").clicked()&&let Some((profile_id,expected_revision))=saved{self.send(Request::ApplyDevice{device_id:d.id.clone(),profile_id,expected_revision});}
         }

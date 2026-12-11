@@ -12,8 +12,6 @@ use std::{
     fs::{self, File},
     os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    sync::mpsc,
-    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -200,7 +198,7 @@ fn operate(
 // Keep the service responsive if an ALSA driver delays a control request.
 // At most one operation can be outstanding, including one that timed out.
 #[derive(Default)]
-pub(crate) struct Worker(Option<JoinHandle<()>>);
+pub(crate) struct Worker(crate::device_operation::Worker);
 
 impl Worker {
     pub fn request(
@@ -219,37 +217,17 @@ impl Worker {
         budget: Duration,
         operation: impl FnOnce(Instant) -> Result<State> + Send + 'static,
     ) -> Result<State> {
-        if self.active() {
-            return Err(Error::Unavailable(
-                "Waiting for the previous microphone operation. Refresh again when it finishes."
-                    .into(),
-            ));
-        }
-        if let Some(previous) = self.0.take() {
-            let _ = previous.join();
-        }
-        let (tx, rx) = mpsc::sync_channel(1);
-        let deadline = Instant::now() + budget;
-        self.0 = Some(
-            thread::Builder::new()
-                .name("headset-microphone".into())
-                .spawn(move || {
-                    let _ = tx.send(operation(deadline));
-                })?,
-        );
-        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(result) => {
-                if let Some(worker) = self.0.take() {
-                    let _ = worker.join();
-                }
-                result
-            }
-            Err(_) => Err(Error::Unavailable("Microphone operation did not finish in time. Refresh the actual settings before retrying.".into())),
-        }
+        self.0.exchange(
+            "headset-microphone",
+            "Waiting for the previous microphone operation. Refresh again when it finishes.",
+            "Microphone operation did not finish in time. Refresh the actual settings before retrying.",
+            budget,
+            operation,
+        )
     }
 
     pub fn active(&self) -> bool {
-        self.0.as_ref().is_some_and(|worker| !worker.is_finished())
+        self.0.active()
     }
 }
 
@@ -323,41 +301,6 @@ mod tests {
             error
                 .to_string()
                 .contains("more than one ALSA control device")
-        );
-    }
-
-    #[test]
-    fn timeout_retains_one_owner_and_blocks_another_operation() {
-        let mut worker = Worker::default();
-        let (release, stalled) = mpsc::channel();
-        let expected = State {
-            connection: [0; 3],
-            raw_gain: 74,
-            gain: 100,
-            muted: false,
-        };
-        let error = worker
-            .exchange(Duration::from_millis(5), move |_| {
-                stalled.recv().unwrap();
-                Ok(expected)
-            })
-            .unwrap_err();
-        assert!(error.to_string().contains("did not finish in time"));
-        assert!(worker.active());
-        assert!(
-            worker
-                .exchange(Duration::from_millis(5), |_| panic!(
-                    "second operation started"
-                ))
-                .is_err()
-        );
-        release.send(()).unwrap();
-        worker.0.take().unwrap().join().unwrap();
-        assert_eq!(
-            worker
-                .exchange(Duration::from_secs(1), move |_| Ok(expected))
-                .unwrap(),
-            expected
         );
     }
 }

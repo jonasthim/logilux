@@ -175,6 +175,7 @@ impl App {
                 p.follow_playback_eq &= p.application.is_some();
                 p.follow_microphone &= p.application.is_some();
                 p.follow_camera &= p.application.is_some();
+                p.follow_wheel_range &= p.application.is_some();
                 changed = true;
             }
             let status = match self.editor.snapshot.application_detection {
@@ -217,6 +218,9 @@ impl App {
                     .changed();
                 changed |= ui.checkbox(&mut p.follow_camera, "Apply saved camera settings when active")
                     .on_hover_text("Use saved camera settings while this app is in the foreground. Leaving it restores the previous camera values.")
+                    .changed();
+                changed |= ui.checkbox(&mut p.follow_wheel_range, "Apply saved steering range when active")
+                    .on_hover_text("Switch to this game's saved steering range. Save a range for the same wheel in the desktop fallback profile.")
                     .changed();
             }
         });

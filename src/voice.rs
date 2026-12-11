@@ -1,4 +1,5 @@
 //! Explicitly started, independent Rust microphone processing over PipeWire.
+mod in_place;
 #[path = "voice/legacy.rs"]
 mod legacy;
 #[path = "voice/processing.rs"]
@@ -13,14 +14,15 @@ use std::{
     fs,
     io::{Read, Write},
     os::{
-        fd::AsRawFd,
+        fd::{AsRawFd, OwnedFd},
         unix::{
             fs::{FileTypeExt, MetadataExt},
+            net::UnixStream,
             process::CommandExt,
         },
     },
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -37,10 +39,16 @@ pub struct VoiceStatus {
     pub output: String,
     pub frames: u64,
     pub peak: f32,
+    #[serde(default)]
+    pub in_place: bool,
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followed_profile: Option<VoiceProfile>,
 }
+
+pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
+const VIRTUAL_INPUT_REQUIRED: &str =
+    "This input uses the virtual microphone. Stop the current processor before switching inputs.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoiceProfile {
@@ -52,6 +60,88 @@ pub struct VoiceProfile {
 pub(crate) struct FollowVoice {
     pub profile: VoiceProfile,
     pub config: VoiceConfig,
+}
+
+pub(crate) struct SessionJob(SessionRoute);
+
+enum SessionRoute {
+    Virtual(Box<VoiceJob>),
+    InPlace(Box<in_place::Job>),
+}
+
+impl SessionJob {
+    pub(crate) fn start_verified(
+        state: &Path,
+        source: &str,
+        config: &VoiceConfig,
+        helper: &Path,
+        verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+    ) -> Result<Self> {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let (input, compatible) = input_for_service(source, deadline, verify)?;
+        if compatible
+            && let Some(job) = in_place::Job::try_start(helper, input.clone(), config, deadline)?
+        {
+            return Ok(Self(SessionRoute::InPlace(Box::new(job))));
+        }
+        Ok(Self(SessionRoute::Virtual(Box::new(
+            VoiceJob::start_resolved(state, input, config, helper, deadline)?,
+        ))))
+    }
+
+    pub(crate) fn restart_verified(
+        &mut self,
+        source: &str,
+        config: &VoiceConfig,
+        verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+    ) -> Result<()> {
+        match &mut self.0 {
+            SessionRoute::Virtual(job) => job.restart_verified(source, config, verify),
+            SessionRoute::InPlace(job) => {
+                let (input, compatible) =
+                    input_for_service(source, Instant::now() + Duration::from_secs(1), verify)?;
+                if !compatible {
+                    return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
+                }
+                job.restart(input, config)
+            }
+        }
+    }
+
+    pub(crate) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
+        match &mut self.0 {
+            SessionRoute::Virtual(job) => job.follow_profile(desired, now),
+            SessionRoute::InPlace(job) => job.follow_profile(desired, now),
+        }
+    }
+
+    pub(crate) fn follow_error(&self) -> Option<&str> {
+        match &self.0 {
+            SessionRoute::Virtual(job) => job.follow_error(),
+            SessionRoute::InPlace(job) => job.follow_error(),
+        }
+    }
+
+    pub(crate) fn status(&self) -> VoiceStatus {
+        match &self.0 {
+            SessionRoute::Virtual(job) => job.status(),
+            SessionRoute::InPlace(job) => job.status(),
+        }
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        match &self.0 {
+            SessionRoute::Virtual(job) => job.is_finished(),
+            SessionRoute::InPlace(job) => job.is_finished(),
+        }
+    }
+
+    pub(crate) fn stop(self) -> VoiceStatus {
+        match self.0 {
+            SessionRoute::Virtual(job) => job.stop(),
+            SessionRoute::InPlace(job) => job.stop(),
+        }
+    }
 }
 
 fn quote(value: &str) -> Result<String> {
@@ -166,13 +256,13 @@ impl Drop for Capture {
         self.stop();
     }
 }
-struct CaptureStream {
+pub(crate) struct CaptureStream {
     capture: Capture,
-    reader: ChildStdout,
+    pub(crate) reader: std::fs::File,
     errors: Option<JoinHandle<String>>,
 }
 impl CaptureStream {
-    fn ensure_live(&mut self) -> Result<()> {
+    pub(crate) fn ensure_live(&mut self) -> Result<()> {
         if self.capture.stopped || crate::playback::process::exited(self.capture.child.id())? {
             return Err(Error::Unavailable("Native audio helper has ended".into()));
         }
@@ -214,7 +304,7 @@ impl CaptureStream {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    fn finish(&mut self) -> String {
+    pub(crate) fn finish(&mut self) -> String {
         self.capture.stop();
         self.errors
             .take()
@@ -243,6 +333,27 @@ fn selected_input(
     )
 }
 
+fn input_for_service(
+    source: &str,
+    deadline: Instant,
+    verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+) -> Result<(crate::capture::SourceTarget, bool)> {
+    let mut at_voice_rate = false;
+    let input = selected_input(source, deadline, |rows| {
+        verify(rows)?;
+        at_voice_rate = rows.iter().any(|row| {
+            row["name"] == source
+                && row["sample_specification"]
+                    .as_str()
+                    .and_then(|spec| spec.split_whitespace().last())
+                    == Some("48000Hz")
+        });
+        Ok(())
+    })?;
+    let compatible = at_voice_rate && !input.monitor;
+    Ok((input, compatible))
+}
+
 struct Replacement {
     capture: CaptureStream,
     processor: VoiceStream,
@@ -261,8 +372,44 @@ impl CaptureStream {
         Self::from_command(command, deadline)
     }
     fn from_command(command: Command, deadline: Instant) -> Result<Self> {
+        Self::spawn(command, None, deadline, &AtomicBool::new(false))
+    }
+    pub(crate) fn surround_monitor(
+        input: &crate::capture::SourceTarget,
+        helper: &Path,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        // A 2048-frame 7.1 period occupies 64 KiB. Use a socket pair for the
+        // helper handoff so it can buffer an entire period on small-pipe hosts.
+        let (reader, writer) = UnixStream::pair()?;
+        let name = format!("logilux_surround_{}", uuid::Uuid::new_v4().simple());
+        let mut command = Command::new(helper);
+        command
+            .args([
+                "capture",
+                &serde_json::json!({"target":input,"name":name}).to_string(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(OwnedFd::from(writer)))
+            .stderr(Stdio::piped());
+        Self::spawn(
+            command,
+            Some(OwnedFd::from(reader).into()),
+            deadline,
+            cancel,
+        )
+    }
+    fn spawn(
+        command: Command,
+        reader: Option<std::fs::File>,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
         let mut capture = Capture::spawn(command, deadline)?;
-        let reader = capture.child.stdout.take().expect("piped capture");
+        let reader = reader.unwrap_or_else(|| {
+            OwnedFd::from(capture.child.stdout.take().expect("piped capture")).into()
+        });
         let errors = capture.child.stderr.take().expect("piped errors");
         let error_reader = std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -286,7 +433,7 @@ impl CaptureStream {
         {
             return Err(std::io::Error::last_os_error().into());
         }
-        if let Err(error) = stream.wait_acknowledgement(deadline) {
+        if let Err(error) = stream.wait_acknowledgement(deadline, cancel) {
             let details = stream.finish();
             return Err(if details.is_empty() {
                 error
@@ -296,14 +443,15 @@ impl CaptureStream {
         }
         Ok(stream)
     }
-    fn wait_acknowledgement(&mut self, deadline: Instant) -> Result<()> {
+    fn wait_acknowledgement(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
         let expected = crate::playback::HELPER_READY.as_bytes();
         let mut bytes = vec![0; expected.len()];
         let mut used = 0;
-        let cancelled = AtomicBool::new(false);
         while used < bytes.len() {
             self.ensure_live()?;
-            ready(&self.reader, libc::POLLIN, &cancelled, &cancelled, deadline)?;
+            if !ready(&self.reader, libc::POLLIN, cancel, cancel, deadline)? {
+                return Err(Error::Unavailable("Native capture setup cancelled".into()));
+            }
             self.ensure_live()?;
             match self.reader.read(&mut bytes[used..]) {
                 Ok(0) => {
@@ -465,8 +613,18 @@ impl VoiceJob {
         verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
     ) -> Result<Self> {
         let setup_end = Instant::now() + Duration::from_secs(4);
-        let processor = VoiceStream::new(config)?;
         let input = selected_input(source, setup_end, verify)?;
+        Self::start_resolved(state, input, config, helper, setup_end)
+    }
+
+    fn start_resolved(
+        state: &Path,
+        input: crate::capture::SourceTarget,
+        config: &VoiceConfig,
+        helper: &Path,
+        setup_end: Instant,
+    ) -> Result<Self> {
+        let processor = VoiceStream::new(config)?;
         let state = fs::canonicalize(state)?;
         let metadata = fs::symlink_metadata(&state)?;
         if !metadata.is_dir()
@@ -489,7 +647,7 @@ impl VoiceJob {
         let mut capture = CaptureStream::start(&input, helper, setup_end)?;
         let status = Arc::new(Mutex::new(VoiceStatus {
             phase: "Waiting for audio".into(),
-            input: source.into(),
+            input: input.source,
             output,
             ..Default::default()
         }));
@@ -851,7 +1009,7 @@ mod tests {
         assert_eq!(unsafe { libc::getpgid(descendant.pid) }, group);
         let mut stream = CaptureStream {
             capture: owner,
-            reader: reader.into_inner(),
+            reader: OwnedFd::from(reader.into_inner()).into(),
             errors: None,
         };
         let deadline = Instant::now() + Duration::from_secs(1);
@@ -965,7 +1123,7 @@ mod tests {
             .spawn()
             .unwrap();
         CaptureStream {
-            reader: child.stdout.take().unwrap(),
+            reader: OwnedFd::from(child.stdout.take().unwrap()).into(),
             capture: Capture {
                 child,
                 creator: None,
@@ -988,7 +1146,7 @@ mod tests {
             .spawn()
             .unwrap();
         let stream = CaptureStream {
-            reader: child.stdout.take().unwrap(),
+            reader: OwnedFd::from(child.stdout.take().unwrap()).into(),
             capture: Capture {
                 child,
                 creator: None,

@@ -21,6 +21,7 @@ impl App {
             notice: None,
             new_profile: "Desktop".into(),
             macro_draft: None,
+            macro_recording: None,
             macro_dirty: false,
             key_code: 57,
             assignment_draft: Default::default(),
@@ -49,9 +50,12 @@ impl App {
             onboard: Default::default(),
             headset_mic: Default::default(),
             headset_mic_gain: None,
+            wheel_range_draft: None,
+            wheel_pedal_draft: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),
+            portable_audio: Default::default(),
             preferences,
             last_device: None,
             pending_apply: Default::default(),
@@ -162,6 +166,7 @@ impl App {
         };
     }
     pub(super) fn navigate(&mut self, destination: Destination) {
+        self.cancel_macro_recording();
         match destination {
             Destination::Gear => self.page = Page::Devices,
             Destination::Profiles => self.page = Page::Profiles,
@@ -202,10 +207,12 @@ impl App {
         }
     }
     pub(super) fn request_minimize(&mut self, ctx: &egui::Context) {
+        self.cancel_macro_recording();
         self.preview.stop();
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
     }
     pub(super) fn request_close(&mut self, ctx: &egui::Context) {
+        self.cancel_macro_recording();
         self.preview.stop();
         if self.profile_switch.is_some() {
             return;
@@ -845,7 +852,12 @@ impl App {
                                             && self.pending == 0
                                             && !self.camera_live.busy()
                                             && device.as_ref().is_some_and(|d| {
-                                                profile.devices.contains_key(&d.id)
+                                                profile.devices.get(&d.id).is_some_and(|settings| {
+                                                    !crate::devices::wheel::supported(d)
+                                                        || settings.wheel_range.is_some()
+                                                            && self.editor.snapshot.wheels.get(&d.id)
+                                                                .is_some_and(|live| live.range_control.is_some())
+                                                })
                                             });
                                         if ui
                                             .add_enabled(

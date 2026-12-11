@@ -12,6 +12,10 @@ name: Release packages
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
       - 'tests/private_audio.py'
+      - 'tests/in_place_audio.py'
+      - 'tests/microphone_leases.py'
+      - 'tests/wireplumber_eq_recovery.py'
+      - 'examples/pipewire_policy_client.rs'
       - 'tests/test_private_audio.py'
       - 'tests/compiled_audio.py'
       - 'tests/test_compiled_audio.py'
@@ -25,6 +29,8 @@ name: Release packages
       - 'tests/release_ui.jsonl'
       - 'packaging/**'
       - 'docs/releases/**'
+      - 'plugins/pipewire-dsp/**'
+      - 'src/dsp/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
   workflow_dispatch:
@@ -107,6 +113,10 @@ jobs:
           cargo +stable test --locked --all-features
           cargo +stable test --release --locked --test highpass --test native_limiter --test native_gating --test character
           cargo +stable build --release --locked --all-features
+          cargo +stable test --release --locked -p logilux-pipewire-dsp
+          cargo +stable build --release --locked -p logilux-pipewire-dsp
+          cargo +stable build --release --locked -p logilux-pipewire-dsp --example verification_graphs
+          cargo +stable build --release --locked --no-default-features --example pipewire_policy_client
           python3 tests/release_packaging.py
           python3 tests/device_access_install.py
           python3 -m unittest discover -s tests -p test_private_audio.py
@@ -156,12 +166,18 @@ jobs:
             mkdir -p "target/private-audio-$stack-ci"
             docker run --rm --network=none \
               -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
+              -e LOGILUX_QA_TEST_STACK="$stack" \
               -v "$PWD:/source:ro" -v "$PWD/target/private-audio-ci:/qa:ro" \
               -v "$PWD/target/private-audio-$stack-ci:/results" -w /source "logilux-audio-$stack-qa" bash -c '
                 set +e
                 python3 tests/private_audio.py --out /results/tests -- python3 tests/compiled_audio.py --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/tests/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
                 audio_status=$?
                 cat /results/tests/tests.log
+                if [[ "$LOGILUX_QA_TEST_STACK" == arch && "$audio_status" == 0 ]]; then
+                  LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/in-place --wireplumber-eq-leases -- python3 tests/compiled_audio.py --in-place --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/in-place/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
+                  audio_status=$?
+                  cat /results/in-place/tests.log
+                fi
                 exit "$audio_status"
               '
           done
@@ -184,6 +200,15 @@ jobs:
             --runtime-file target/appimage-tools/runtime dist/release/Logilux.AppDir \
             "dist/release/Logilux-$VERSION-x86_64.AppImage"
           "dist/release/Logilux-$VERSION-x86_64.AppImage" --appimage-extract-and-run --help
+          (
+            packaged_image="$PWD/dist/release/Logilux-$VERSION-x86_64.AppImage"
+            dsp="$PWD/target/release/liblogilux_pipewire_dsp.so"
+            workdir="$(mktemp -d)"
+            trap 'rm -rf "$workdir"' EXIT
+            cd "$workdir"
+            "$packaged_image" --appimage-extract usr/lib/ladspa/liblogilux_pipewire_dsp.so
+            cmp "$dsp" squashfs-root/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+          )
           python3 scripts/appimage-runtime-provenance.py \
             --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json \
             --image "dist/release/Logilux-$VERSION-x86_64.AppImage" --out target/runtime-prefix-receipt.json
