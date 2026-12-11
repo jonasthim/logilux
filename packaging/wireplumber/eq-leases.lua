@@ -223,6 +223,7 @@ do
   local recovering = {}
   for serial in pairs(applied) do recovering[serial] = true end
   local removing = {}
+  local programmed = {}
   local lease, receipt
   local marker = ImplMetadata("logilux-in-place-surround-v1")
   local installed = 0
@@ -323,23 +324,61 @@ do
     })
   end
 
-  local function has_surround_graph(node, instance)
+  local function read_curve(props)
+    local raw = props["logilux.surround.curve"]
+    if not raw or #raw > 1024 then return nil end
+    local object = Json.Raw(raw)
+    if not object:is_object() then return nil end
+    local curve = object:parse()
+    if not valid_instance(curve.revision) or type(curve.gains) ~= "table"
+        or #curve.gains ~= #eq_names then return nil end
+    for _, gain in ipairs(curve.gains) do
+      if type(gain) ~= "number" or not (gain >= -12 and gain <= 12) then return nil end
+    end
+    return curve
+  end
+
+  local function curve_controls(lease)
+    local label = #lease.positions == 6 and "logilux_surround_51" or "logilux_surround_71"
+    local controls = {}
+    for _, side in ipairs({ "left", "right" }) do
+      local prefix = label .. "_" .. lease.instance .. "_" .. side .. "_eq:"
+      for index, key in ipairs(eq_names) do controls[prefix .. key] = lease.curve.gains[index] end
+    end
+    return controls
+  end
+
+  local function write_curve(node, controls)
+    local values = {}
+    for key, gain in pairs(controls) do
+      values[#values + 1] = key
+      values[#values + 1] = Pod.Float(gain)
+    end
+    node:set_params("Props", Pod.Object {
+      "Spa:Pod:Object:Param:Props", "Props", params = Pod.Struct(values),
+    })
+  end
+
+  local function graph_readback(node, controls)
     for pod in node:iterate_params("Props") do
       local parsed = pod:parse()
       local params = parsed and parsed.properties and parsed.properties.params
       if type(params) == "table" then
-        local left, right = false, false
+        local found, seen, verified = 0, {}, true
         for index = 1, #params, 2 do
           local name = params[index]
-          if type(name) == "string" then
-            left = left or name:find(instance .. "_left_eq:", 1, true) ~= nil
-            right = right or name:find(instance .. "_right_eq:", 1, true) ~= nil
+          local expected = controls[name]
+          if expected ~= nil and not seen[name] then
+            seen[name] = true
+            found = found + 1
+            local value = fixed(params[index + 1])
+            verified = verified and type(value) == "number" and math.abs(value - expected) < 0.0001
           end
         end
-        if left and right then return true end
+        if found == 2 * #eq_names then return true, verified end
       end
     end
-    return false
+    return false, false
   end
 
   local function find_sink(serial, name)
@@ -349,10 +388,11 @@ do
     }
   end
 
-  local function report_attachment(state)
-    if receipt.state ~= state then
-      marker:set(0, receipt.key, nil, state and state .. ":" .. receipt.target or nil)
+  local function report_attachment(state, revision)
+    if receipt.state ~= state or receipt.revision ~= revision then
+      marker:set(0, receipt.key, nil, state and state .. ":" .. receipt.target .. ":" .. revision or nil)
       receipt.state = state
+      receipt.revision = revision
     end
   end
 
@@ -363,26 +403,19 @@ do
     local instance, layout = props["logilux.surround.instance"], props["logilux.surround.layout"]
     local request = props["logilux.surround.request"]
     local challenge = props["logilux.surround.challenge"]
-    local raw = props["logilux.surround.gains"]
+    local curve = read_curve(props)
     if lease or receipt or not owner or (next(applied) and prior ~= owner)
         or not valid_serial(serial) or not valid_endpoint(name)
         or not valid_instance(instance) or not valid_instance(request) or not valid_instance(challenge)
-        or not layouts[layout]
-        or not raw or #raw > 1024
+        or not layouts[layout] or not curve
         or not find_sink(serial, name) then
       return
     end
-    local array = Json.Raw(raw)
-    if not array:is_array() then return end
-    local gains = array:parse()
-    if #gains ~= #eq_names then return end
-    for _, gain in ipairs(gains) do
-      if type(gain) ~= "number" or not (gain >= -12 and gain <= 12) then return end
-    end
     lease = {
       owner = owner, sink = serial, name = name, instance = instance,
-      positions = layouts[layout], graph = build_graph(layout, instance, gains),
+      layout = layout, positions = layouts[layout], curve = curve,
     }
+    lease.controls = curve_controls(lease)
     if not save() then
       lease = nil
       return
@@ -391,7 +424,7 @@ do
       key = "logilux.surround." .. request,
       target = instance .. ":" .. serial .. ":" .. layout .. ":" .. challenge,
     }
-    report_attachment("ready")
+    report_attachment("ready", curve.revision)
   end
 
   local schedule
@@ -414,14 +447,16 @@ do
         end
       end
     end
-    local attached = false
+    local attached, verified = false, true
     for node in streams:iterate { type = "node" } do
       local serial = node.properties["object.serial"]
       local destination = destinations[node["bound-id"]]
       local enabled = target_id and destination == target_id
           and supports_format(node, lease.positions)
-      local graph_matches = enabled and applied[serial] == lease.instance
-          and has_surround_graph(node, lease.instance)
+      local graph_matches, curve_matches = false, false
+      if enabled and applied[serial] == lease.instance then
+        graph_matches, curve_matches = graph_readback(node, lease.controls)
+      end
       if recovering[serial] and enabled then
         recovering[serial] = nil
         if applied[serial] == lease.instance and not graph_matches then
@@ -429,6 +464,7 @@ do
         end
       end
       attached = attached or graph_matches
+      verified = verified and (not enabled or curve_matches)
       -- When WirePlumber restarts it may need to restore the playback links.
       -- The same owner can keep its existing graph until the route is known.
       local awaiting_route = recovering[serial] and lease and applied[serial] == lease.instance
@@ -436,7 +472,8 @@ do
       if enabled and not applied[serial] then
         applied[serial] = lease.instance
         if save() then
-          set_graph(node, lease.instance, lease.graph)
+          set_graph(node, lease.instance, build_graph(lease.layout, lease.instance, lease.curve.gains))
+          programmed[serial] = lease.curve.revision
         else
           applied[serial] = nil
         end
@@ -448,20 +485,24 @@ do
           removing[serial] = nil
           if not err then
             applied[serial] = nil
+            programmed[serial] = nil
             recovering[serial] = nil
             save()
             schedule()
           end
         end)
+      elseif graph_matches and not curve_matches and programmed[serial] ~= lease.curve.revision then
+        programmed[serial] = lease.curve.revision
+        write_curve(node, lease.controls)
       end
     end
     if lease then
-      report_attachment(attached and "attached" or "ready")
+      report_attachment(attached and "attached" or "ready", verified and lease.curve.revision or receipt.revision)
     elseif receipt and not next(applied) then
       report_attachment(nil)
       receipt = nil
     elseif receipt then
-      report_attachment("ready")
+      report_attachment("ready", receipt.revision)
     end
   end
 
@@ -523,12 +564,22 @@ do
     local serial = node.properties["object.serial"]
     if applied[serial] then
       applied[serial] = nil
+      programmed[serial] = nil
       recovering[serial] = nil
       save()
       schedule()
     end
   end)
   clients:connect("object-added", function (_, client)
+    client:connect("notify::properties", function ()
+      if not lease or client.properties["object.serial"] ~= lease.owner then return end
+      local curve = read_curve(client.properties)
+      if curve and curve.revision ~= lease.curve.revision then
+        lease.curve = curve
+        lease.controls = curve_controls(lease)
+        schedule()
+      end
+    end)
     if ready then claim(client) end
     schedule()
   end)

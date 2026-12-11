@@ -300,13 +300,21 @@ sink. A stereo stream stayed dry when the surround policy was enabled.
 Both device selections, the device list and defaults stayed stable except
 for the explicit stream moves. The test read only its generated PCM.
 
-The Rust graph applies the saved playback EQ after the binaural mix, with
+The Rust graph applies the playback EQ after the binaural mix, with
 independent history for each ear. Both layouts loaded the same +6 dB,
 1 kHz band. The measured output matched the combined binaural and
-equalizer response at every fixture tone. Setting both EQ controls to
-zero while the stream was playing restored the flat-EQ binaural response.
-The same stream and sink stayed connected. Moving the stream back to the
-selected output reapplied the fixture's saved curve.
+equalizer response at every fixture tone. The owning native helper then
+requested a flat curve and verified the controls on both ears. The same
+stream stayed connected and its output matched the flat-EQ binaural
+response. An out-of-range update left that response intact.
+
+The helper sends each curve revision on its own PipeWire connection.
+WirePlumber verifies the values on matching streams before acknowledging
+the update. When playback moves to another output, the helper can store
+the desired curve for the next attachment. The unrelated output keeps
+its direct mix. Tests measured the new curve when the same stream
+returned to the selected sink and after a WirePlumber restart. Stop or
+owner exit releases both the graph and the desired revision.
 
 PulseAudio still advertises the sink as stereo. Applications must send
 the multichannel format explicitly. Automatic game format discovery and

@@ -15,8 +15,10 @@ use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    io::{Read, Write},
+    fs::File,
+    io::{self, Read, Write},
     mem::zeroed,
+    os::fd::AsFd,
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
@@ -50,10 +52,57 @@ pub(super) struct SurroundSpec {
     request: Option<Uuid>,
 }
 
-#[derive(Clone, Copy)]
-enum SurroundReceipt {
-    Ready,
-    Attached,
+struct SurroundReceipt {
+    attached: bool,
+    curve: Uuid,
+}
+
+fn curve_property(revision: Uuid, gains: &[f32]) -> String {
+    serde_json::json!({ "revision": revision.simple().to_string(), "gains": gains }).to_string()
+}
+
+struct SurroundInput {
+    reader: File,
+    bytes: [u8; 40],
+    buffered: usize,
+}
+
+impl SurroundInput {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            reader: File::from(io::stdin().as_fd().try_clone_to_owned()?),
+            bytes: [0; 40],
+            buffered: 0,
+        })
+    }
+
+    fn request(&mut self, session: &mut Session) -> Result<bool> {
+        let count = match self.reader.read(&mut self.bytes[self.buffered..]) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(false),
+            other => other?,
+        };
+        if count == 0 {
+            if self.buffered != 0 {
+                return Err(Error::Protocol("Incomplete surround EQ update".into()));
+            }
+            return Ok(true);
+        }
+        self.buffered += count;
+        if self.buffered == self.bytes.len() {
+            self.buffered = 0;
+            let (words, _) = self.bytes.as_chunks();
+            let gains = std::array::from_fn(|band| f32::from_le_bytes(words[band]));
+            let status = if gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
+                session.update_surround_curve(&gains)?;
+                "Curve verified"
+            } else {
+                "Curve rejected"
+            };
+            writeln!(io::stdout(), "{status}")?;
+            io::stdout().flush()?;
+        }
+        Ok(false)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -245,8 +294,8 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             ("logilux.surround.request", request.simple().to_string()),
             ("logilux.surround.challenge", challenge.simple().to_string()),
             (
-                "logilux.surround.gains",
-                serde_json::to_string(&effect.expected)?,
+                "logilux.surround.curve",
+                curve_property(challenge, &effect.expected),
             ),
         ])?),
         (
@@ -346,7 +395,8 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     session.wait_for_receipt(true)?;
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease()?;
+    let mut input = SurroundInput::new()?;
+    session.hold_lease(|session| input.request(session))?;
 
     // Listen before ending ownership so Stop can verify that the policy clears
     // an acknowledged lease, even if the metadata subscription is asynchronous.
@@ -367,15 +417,15 @@ pub(super) fn surround_status(spec: SurroundSpec) -> Result<()> {
         session.watch_receipt()?;
         session.sync()?;
     }
-    let status = match (session.state.policy, session.state.receipt) {
+    let status = match (session.state.policy, session.state.receipt.as_ref()) {
         (None, _) => "unavailable",
         (Some((_, _, serial)), _) if session.metadata_serial != Some(serial) => {
             return Err(unavailable(
                 "WirePlumber changed during the surround status check",
             ));
         }
-        (_, Some(SurroundReceipt::Attached)) => "attached",
-        (_, Some(SurroundReceipt::Ready)) => "ready",
+        (_, Some(receipt)) if receipt.attached => "attached",
+        (_, Some(_)) => "ready",
         (_, None) => "inactive",
     };
     println!("{status}");
@@ -458,7 +508,7 @@ pub(super) fn stage_surround(spec: SurroundSpec) -> Result<()> {
     session.sync()?;
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease()?;
+    session.hold_lease(|_| Ok(true))?;
     let mut request = [0];
     if std::io::stdin().read(&mut request)? == 0 {
         return Ok(());
@@ -574,7 +624,7 @@ fn start_effect(effect: Effect) -> Result<()> {
     drop(warmup);
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease()?;
+    session.hold_lease(|_| Ok(true))?;
     drop(session);
     let mut detached = connect(effect, false)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
@@ -892,15 +942,13 @@ impl Session {
         Ok(())
     }
 
-    fn hold_lease(&mut self) -> Result<()> {
+    fn hold_lease(&mut self, mut input: impl FnMut(&mut Self) -> Result<bool>) -> Result<()> {
         let mut receipt_missing_since = None;
         loop {
             if let Some(error) = self.state.error.take() {
                 return Err(error);
             }
-            if control_ready()? {
-                // The caller holds stdin open for the life of the effect.
-                // EOF or an unexpected message closes this connection.
+            if control_ready()? && input(self)? {
                 return Ok(());
             }
             if self.state.receipt_key.is_some() {
@@ -919,6 +967,30 @@ impl Session {
             }
             ffi::checked(unsafe { ffi::iterate(self.loop_)? })?;
         }
+    }
+
+    fn update_surround_curve(&mut self, gains: &[f32; 10]) -> Result<()> {
+        let revision = Uuid::new_v4();
+        let properties =
+            Properties::new(&[("logilux.surround.curve", curve_property(revision, gains))])?;
+        unsafe { properties.update_core(self.core)? };
+        let deadline = Instant::now() + Duration::from_millis(650);
+        while Instant::now() < deadline {
+            self.watch_receipt()?;
+            self.iterate()?;
+            if self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
+                && self
+                    .state
+                    .receipt
+                    .as_ref()
+                    .is_some_and(|receipt| receipt.curve == revision)
+            {
+                return Ok(());
+            }
+        }
+        Err(unavailable(
+            "WirePlumber did not verify the surround EQ update",
+        ))
     }
 
     fn write_microphone(&mut self, values: &[f32]) -> Result<()> {
@@ -1236,6 +1308,7 @@ fn parse_surround_receipt(value: &CStr, effect: &Effect) -> Option<SurroundRecei
     let serial = fields.next()?.parse::<u64>().ok()?;
     let received_layout = fields.next()?;
     let reply = Uuid::try_parse(fields.next()?).ok()?;
+    let curve = Uuid::try_parse(fields.next()?).ok()?;
     if fields.next().is_some()
         || effect.graph != instance
         || effect.serial != serial
@@ -1245,8 +1318,14 @@ fn parse_surround_receipt(value: &CStr, effect: &Effect) -> Option<SurroundRecei
         return None;
     }
     match phase {
-        "ready" => Some(SurroundReceipt::Ready),
-        "attached" => Some(SurroundReceipt::Attached),
+        "ready" => Some(SurroundReceipt {
+            attached: false,
+            curve,
+        }),
+        "attached" => Some(SurroundReceipt {
+            attached: true,
+            curve,
+        }),
         _ => None,
     }
 }

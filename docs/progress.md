@@ -1,3 +1,15 @@
+## Live EQ on direct surround
+
+The owning Rust helper now updates the direct surround curve on its
+existing PipeWire connection. WirePlumber reads back the new values on
+both ears before acknowledging an update to a matching playing stream.
+Private 5.1 and 7.1 tests retain the stream and sink during edits, reject
+an out-of-range gain, and verify the latest curve on its return from an
+unrelated output and after WirePlumber restarts. The desktop continues
+to use the surround export.
+
+[Audio evidence](research/2026-12-11-spatial-playback-integration.md#processing-inside-the-application-stream)
+
 ## Direct surround attachment status
 
 The direct surround helper distinguishes a ready WirePlumber lease from a

@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import struct
 import subprocess
 import sys
@@ -470,8 +471,6 @@ def verify_stream_policy(layout, channels, output, helper, restart):
     spec = {"sink": SINK, "serial": int(sinks[SINK][1]), "graph": instance, "request": uuid.uuid4().hex,
             "layout": "Surround51" if channels == 6 else "Surround71",
             "gains": [0.0] * 5 + [STREAM_EQ_BOOST] + [0.0] * 4}
-    label = "logilux_surround_51" if channels == 6 else "logilux_surround_71"
-    eq_ports = [f"{label}_{instance}_{side}_eq:eq_1000" for side in ("left", "right")]
 
     def rejected(request, reason):
         response = subprocess.run([helper, "start-surround", json.dumps(request)], input="",
@@ -486,6 +485,18 @@ def verify_stream_policy(layout, channels, output, helper, restart):
 
     def expect_status(expected):
         wait_for(lambda: policy_status() == expected, f"Surround lease did not report {expected}")
+
+    def update_curve(owner, boost, expected="Curve verified", fragmented=False):
+        frame = struct.pack("<10f", *([0.0] * 5 + [boost] + [0.0] * 4))
+        if fragmented:
+            owner.stdin.buffer.write(frame[:7])
+            owner.stdin.buffer.flush()
+            assert not select.select([owner.stdout], [], [], 0.02)[0]
+            frame = frame[7:]
+        owner.stdin.buffer.write(frame)
+        owner.stdin.buffer.flush()
+        assert select.select([owner.stdout], [], [], 2)[0], "Surround EQ update timed out"
+        assert owner.stdout.readline().strip() == expected
 
     def after(path):
         start = path.stat().st_size if path.exists() else 0
@@ -525,15 +536,6 @@ def verify_stream_policy(layout, channels, output, helper, restart):
 
         verify_target(SINK)
         dry = after(output)
-        node_id = stream["properties"]["object.id"]
-
-        def flatten_eq():
-            command("pw-cli", "set-param", node_id, "Props",
-                    json.dumps({"params": [eq_ports[0], 0.0, eq_ports[1], 0.0]}))
-            readback = command("pw-cli", "enum-params", node_id, "Props")
-            for port in eq_ports:
-                assert port in readback, port
-
         with effect_lease(helper, "start-surround", spec) as active:
             measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
             verify_target(SINK)
@@ -545,26 +547,30 @@ def verify_stream_policy(layout, channels, output, helper, restart):
             assert not other_pcm.exists() or other_pcm.stat().st_size == 0
             rejected(spec, "did not accept the direct surround request")
 
-            flatten_eq()
+            update_curve(active, 0.0, fragmented=True)
             measure(after(output), tones, channels)
             verify_target(SINK)
+            update_curve(active, 13.0, "Curve rejected")
+            measure(after(output), tones, channels)
 
             command("pactl", "move-sink-input", str(index), other_name)
             verify_target(other_name)
-            verify_downmix(after(other_pcm), dry, tones)
             expect_status("ready")
+            update_curve(active, 3.0)
+            verify_downmix(after(other_pcm), dry, tones)
 
             command("pactl", "move-sink-input", str(index), SINK)
             verify_target(SINK)
-            measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            measure(after(output), tones, channels, eq_boost=3.0)
             expect_status("attached")
 
-            flatten_eq()
-            measure(after(output), tones, channels)
             old_policy = wait_for(policy_serial, "WirePlumber did not register")
             restart.touch()
             wait_for(lambda: (serial := policy_serial()) and serial != old_policy, "WirePlumber did not re-register")
             verify_target(SINK)
+            measure(after(output), tones, channels, eq_boost=3.0)
+            expect_status("attached")
+            update_curve(active, STREAM_EQ_BOOST)
             measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
             expect_status("attached")
             assert active.poll() is None, active.returncode
@@ -584,6 +590,7 @@ def verify_stream_policy(layout, channels, output, helper, restart):
         assert player.poll() is None, player.returncode
     print(f"{layout} restored the owned surround effect on restart and removed it on Stop and owner loss.")
     print(f"{layout} status reflected the graph and selected sink through moves, restart and release.")
+    print(f"{layout} preserved the verified EQ revision on both ears across changes in stream routing.")
 
 
 def chain_config(graph, layout, transparent=False):
