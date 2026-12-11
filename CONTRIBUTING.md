@@ -270,6 +270,20 @@ LADSPA_PATH="$PWD/target/debug" python3 tests/private_audio.py --out target/in-p
   python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl"
 ```
 
+To verify that WirePlumber can add and remove Logilux processing during an
+active audio stream while preserving an independent effect, reuse those
+graphs in a private WirePlumber 0.5.19 session:
+
+```sh
+cargo build --locked --no-default-features --example pipewire_policy_client
+python3 tests/in_place_audio.py target/in-place-graphs.jsonl \
+  --write-policy target/in-place-policy.json
+LADSPA_PATH="$PWD/target/debug" python3 tests/private_audio.py \
+  --out target/in-place-policy --wireplumber-filter-rules target/in-place-policy.json -- \
+  python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl" \
+  --policy-client "$PWD/target/debug/examples/pipewire_policy_client"
+```
+
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh

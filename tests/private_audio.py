@@ -108,6 +108,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("target/private-audio"))
     parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--wireplumber-filter-rules", type=Path)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -125,6 +126,16 @@ def main():
         mounted_hardware = any(any(Path('/dev').glob(pattern)) for pattern in ('snd', 'video*', 'media*', 'v4l-subdev*'))
         allow_legacy = os.environ.get('LOGILUX_QA_ISOLATED_CONTAINER') == '1' and container and not mounted_hardware
         config_mode, config_proofs = wireplumber_configuration(root / 'wp', allow_legacy=allow_legacy)
+        if args.wireplumber_filter_rules is not None:
+            if config_mode != 'profiles':
+                parser.error("--wireplumber-filter-rules requires a WirePlumber 0.5 layout")
+            rules = json.loads(args.wireplumber_filter_rules.read_text())
+            if not isinstance(rules, list):
+                parser.error("--wireplumber-filter-rules requires a JSON array")
+            fragments = root / 'wp/wireplumber.conf.d'
+            fragments.mkdir(mode=0o700)
+            (fragments / '90-logilux-qa.conf').write_text(
+                'node.filter-graph.rules = ' + json.dumps(rules) + '\n')
         env = dict(os.environ, XDG_RUNTIME_DIR=str(root / "runtime"),
                    PIPEWIRE_RUNTIME_DIR=str(root / "runtime"), PIPEWIRE_REMOTE="pipewire-0",
                    PULSE_SERVER="unix:" + str(root / "runtime/pulse/native"),

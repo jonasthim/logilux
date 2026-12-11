@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
 """Measure the Logilux filters through unchanged endpoints on a private server."""
 import array
+import argparse
+from contextlib import contextmanager
 import json
 import math
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
+
+
+TARGETS = (
+    ("capture", "logilux_dsp_test_mic", "logilux_dsp_test_mic"),
+    ("playback", "logilux_dsp_test_player", "logilux_dsp_test_sink.monitor"),
+)
 
 
 def command(*args):
@@ -26,10 +35,21 @@ def endpoints():
             for kind in ("sinks", "sources")}
 
 
+def capture_command(source):
+    return ["parec", "--raw", "--format=s16le", "--rate=48000", "--channels=1",
+            "--latency-msec=25", "--device", source]
+
+
+def rms_amplitude(pcm):
+    data = array.array("h")
+    data.frombytes(pcm)
+    assert len(data) >= 500, len(data)
+    return math.sqrt(sum(x * x for x in data) / len(data))
+
+
 def amplitude(source):
     with subprocess.Popen(
-        ["parec", "--raw", "--format=s16le", "--rate=48000", "--channels=1",
-         "--latency-msec=25", "--device", source],
+        capture_command(source),
         stdout=subprocess.PIPE,
     ) as recorder:
         try:
@@ -43,10 +63,7 @@ def amplitude(source):
                 recorder.kill()
                 recorder.wait(timeout=2)
                 raise
-    data = array.array("h")
-    data.frombytes(pcm[-min(9600, len(pcm) - len(pcm) % 2):])
-    assert len(data) >= 500, (source, len(data))
-    return math.sqrt(sum(x * x for x in data) / len(data))
+    return rms_amplitude(pcm[:len(pcm) - len(pcm) % 2][-9600:])
 
 
 def set_graph(node, graph):
@@ -77,11 +94,100 @@ def measure(target, source, graph, expected_range):
             "endpoint_id": node, "device_list_unchanged": True}
 
 
+def write_policy(path, graphs):
+    attenuation = {"nodes": [
+        {"type": "builtin", "label": "linear", "name": "attenuator", "control": {"Mult": 0.5}}
+    ]}
+    rules = []
+    for (direction, target, _), graph in zip(TARGETS, graphs, strict=True):
+        for owner, effect in (("other", attenuation), ("logilux", json.loads(graph))):
+            rules.append({
+                "matches": [{"node.name": target}],
+                "conditions": [{"matches": [
+                    {"logilux.qa.filter-lease": f"{owner}-{direction}"}
+                ]}],
+                "actions": {"create-filter-graph": [effect]},
+            })
+    path.write_text(json.dumps(rules, indent=2) + "\n")
+
+
+@contextmanager
+def running_client(argv, **kwargs):
+    with subprocess.Popen(argv, **kwargs) as client:
+        try:
+            yield client
+            assert client.poll() is None, (argv, client.returncode)
+        finally:
+            if client.poll() is None:
+                client.terminate()
+            try:
+                client.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                client.kill()
+                client.wait(timeout=2)
+
+
+def measure_policy(direction, target, source, policy_client):
+    node = node_id(target)
+    device = node_id(source.removesuffix(".monitor"))
+    names = endpoints()
+    last_end = 0
+    sample_window = 9600
+    recorder_name = "logilux_dsp_test_recorder"
+
+    def sample(recording):
+        nonlocal last_end
+        deadline = time.monotonic() + 2
+        # Skip buffered samples from before the policy change. The same
+        # recorder stays open for all five measurements.
+        before = os.fstat(recording.fileno()).st_size
+        earliest = max(before, last_end) + sample_window * 3
+        while (end := os.fstat(recording.fileno()).st_size) < earliest:
+            assert time.monotonic() < deadline, (source, before, end)
+            time.sleep(0.02)
+        last_end = end - end % 2
+        assert node_id(target) == node and endpoints() == names
+        assert node_id(source.removesuffix(".monitor")) == device
+        return rms_amplitude(os.pread(recording.fileno(), sample_window, last_end - sample_window))
+
+    capture = [*capture_command(source), f"--property=node.name={recorder_name}"]
+    with tempfile.TemporaryFile(dir=os.environ["PIPEWIRE_RUNTIME_DIR"]) as recording, \
+            running_client(capture, stdout=recording):
+        baseline = sample(recording)
+        recorder = node_id(recorder_name)
+        assert baseline > 2000, (source, baseline)
+        # These connections request policy without creating audio nodes.
+        with running_client([policy_client, f"other-{direction}"]):
+            other_effect = sample(recording)
+            assert 0.45 < other_effect / baseline < 0.55, (source, baseline, other_effect)
+            with running_client([policy_client, f"logilux-{direction}"]):
+                both_effects = sample(recording)
+                assert 1.85 < both_effects / other_effect < 2.10, (source, other_effect, both_effects)
+            restored_other = sample(recording)
+            assert 0.90 < restored_other / other_effect < 1.10, (source, other_effect, restored_other)
+        restored = sample(recording)
+        assert 0.90 < restored / baseline < 1.10, (source, baseline, restored)
+        assert node_id(recorder_name) == recorder
+    return {"baseline_rms": baseline, "other_effect_rms": other_effect,
+            "both_effects_rms": both_effects, "after_logilux_disconnect_rms": restored_other,
+            "restored_rms": restored, "filter_target_id": node, "device_id": device,
+            "continuous_recording_id": recorder, "device_list_unchanged": True}
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("graphs", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write-policy", type=Path)
+    mode.add_argument("--policy-client", type=Path)
+    args = parser.parse_args()
+    graphs = args.graphs.read_text().splitlines()
+    if args.write_policy:
+        write_policy(args.write_policy, graphs)
+        return
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert os.environ.get("LOGILUX_PRIVATE_AUDIO") == "1"
     assert runtime.parent.name.startswith("logilux-audio-qa-")
-    microphone, equalizer = Path(sys.argv[1]).read_text().splitlines()
     # Keep a deterministic 125 Hz signal feeding the synthetic microphone.
     writer = """
 import array, math, sys
@@ -111,12 +217,12 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
              "--device=logilux_dsp_test_sink", "--property=node.name=logilux_dsp_test_player",
              "--latency-msec=25", str(tone)]))
         time.sleep(0.5)
-        report = {
-            "capture": measure("logilux_dsp_test_mic", "logilux_dsp_test_mic",
-                               microphone, (1.85, 2.10)),
-            "playback": measure("logilux_dsp_test_player", "logilux_dsp_test_sink.monitor",
-                                equalizer, (1.85, 2.10)),
-        }
+        report = {}
+        for (direction, target, source), graph in zip(TARGETS, graphs, strict=True):
+            if args.policy_client:
+                report[direction] = measure_policy(direction, target, source, args.policy_client)
+            else:
+                report[direction] = measure(target, source, graph, (1.85, 2.10))
         assert all(child.poll() is None for child in children)
         print(json.dumps(report), flush=True)
     finally:

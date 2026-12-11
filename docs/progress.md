@@ -1,3 +1,12 @@
+## In-place audio lifecycle
+
+A private session exercised WirePlumber-owned graph slots for the Logilux
+microphone processor and playback EQ. Each graph was attached and removed
+during an active stream. An independent effect and the existing device names,
+IDs and defaults survived both transitions. Exact runtime device targeting
+and settings updates remain open.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## Steering range adjustment
 
 The wheel Device page can submit one explicit steering range change when

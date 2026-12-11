@@ -21,10 +21,24 @@ increased by 1.99× on playback and 1.99× on capture. Removing the graphs resto
 baseline. The original source, playback route, endpoint IDs, device list
 and defaults remained intact. The proof used zero physical devices.
 
+The lifecycle follow-up let WirePlumber assign and track its graph slots
+through conditional rules. The two test rules for each target were triggered
+by Rust clients whose connections carried a rule name and created no audio
+nodes. An independent half-gain effect was active before the Logilux effect
+started. Logilux doubled the measured level relative to that effect alone.
+Disconnecting the Logilux client restored the half-gain level, and disconnecting
+the other client restored the original level. The same recording and playback
+streams remained active throughout. The original targets, PulseAudio device list
+and session defaults stayed stable. The fixture used WirePlumber 0.5.19's
+`node.filter-graph.rules` and matched a client property in its rule condition.
+[WirePlumber 0.5.19 rule implementation](https://github.com/PipeWire/wireplumber/blob/0.5.19/lib/wp/dynamic-rules.c)
+
 Current releases still offer **Logilux Microphone** and **Logilux Headphones**.
-The desktop service still needs a lifecycle for selecting, attaching and
-removing its own in-place graph on the observed device. Packaging also
-needs to install the module into the PipeWire server's LADSPA search path.
+The lifecycle fixture uses static rules for synthetic targets and fixed DSP
+settings. The desktop service still needs a way to select the exact device
+instance, update its live settings, and detect when the requested graph
+actually loads. Packaging also needs to install the module into the PipeWire
+server's LADSPA search path.
 The private harness supplied its own search path. The current proof covers
 microphone processing and playback EQ. Binaural surround, desktop version
 matrix testing and physical PRO X 2 acceptance are open.
