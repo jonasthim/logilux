@@ -1,3 +1,4 @@
+mod brio;
 pub mod capture;
 pub mod control;
 pub mod control_helper;
@@ -403,10 +404,12 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
 }
 /// Run only in an owned deadline-bounded child; never on the service thread.
 pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
-    let (path, file) = open_capture_node(device)?;
-    let connection = connection_in(&file, &path, Path::new("/sys"))?;
-    let controls = controls_on_file(&file)?;
-    if connection_in(&file, &path, Path::new("/sys"))? != connection {
+    use control::ControlIo;
+
+    let mut camera = control::NativeControlIo::open(device)?;
+    let connection = camera.connection()?;
+    let controls = camera.controls()?;
+    if camera.connection()? != connection {
         return Err(Error::Unavailable(
             "Camera connection changed while reading controls".into(),
         ));

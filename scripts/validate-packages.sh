@@ -27,8 +27,9 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     export DEBIAN_FRONTEND=noninteractive
     # Ubuntu container images exclude docs globally; retain our license notices.
     echo "path-include=/usr/share/doc/logilux/*" > /etc/dpkg/dpkg.cfg.d/zz-logilux-docs
-    bash /source/scripts/refresh-package-index.sh
-    apt-get install -y --no-install-recommends /packages/*.deb
+    source /source/scripts/ubuntu-qa-packages.sh
+    refresh_ubuntu_package_index
+    install_ubuntu_packages /packages/*.deb
     logilux --help
     logilux-audio --version
     logilux device-access status
@@ -37,7 +38,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test -f /usr/lib/udev/rules.d/60-logilux.rules
     test -f /usr/lib/modules-load.d/logilux.conf
     cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
-    apt-get install -y --no-install-recommends python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
+    install_ubuntu_packages python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
     python3 /source/tests/device_access_policy.py
     useradd -m qa
     runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib/ladspa/liblogilux_pipewire_dsp.so
@@ -171,8 +172,9 @@ LOGILUX_ARCH_QA
 # container; no setuid fixture is installed on the runner or in release packages.
 run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
   export DEBIAN_FRONTEND=noninteractive
-  bash /source/scripts/refresh-package-index.sh
-  apt-get install -y --no-install-recommends python3 util-linux libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxcb1 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1 libudev1
+  source /source/scripts/ubuntu-qa-packages.sh
+  refresh_ubuntu_package_index
+  install_ubuntu_packages python3 util-linux libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxcb1 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1 libudev1
   useradd -m qa
   python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec
 LOGILUX_ADMIN_QA
