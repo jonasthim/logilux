@@ -1705,3 +1705,17 @@ captured explicit bypass and processing differences. Private Linux export
 tests and a standalone Rust binaural prototype establish the transport and
 directional rendering boundaries for integration.
 [Reference and remaining checks](research/2026-12-11-pro-x2-spatial-reference.md).
+
+## 0.14.1 publication
+
+The stable release shipped the PRO X 2 receiver and live EQ corrections
+on 11 December. The second stable build passed all hosted gates. All nine
+public assets, the exact source archive, runtime and normal FUSE mount
+passed independent checks. The release-page link now points to the tagged
+EQ transaction report.
+[Download and hardware evidence](research/2026-12-11-0.14.1-release-acceptance.md).
+
+The downloaded binaries also passed the 34-case private audio suite on
+all three PipeWire versions. The release image passed twelve additional
+native flows with 422 commands across X11 and Weston Wayland. Both camera
+recovery flows completed all six manual reads.

@@ -13,7 +13,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
-- PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 candidate passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
+- PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Stereo playback EQ in Headphones, with draggable bands, original presets, automatic device output selection and saved-revision Start/Update/Stop controls.
@@ -81,12 +81,12 @@ Signal cleanup controls with synthetic fixture data.
 
 ## Downloads
 
-[Logilux 0.14.0](https://github.com/jonasthim/logilux/releases/tag/v0.14.0)
-automatically selects the headset's compatible playback output when there is
-one. It also supports auxiliary mono and stereo microphone layouts and
-auxiliary stereo playback. IPC 14 requires the app and background service
-from the same build. Physical PRO X 2 audio acceptance remains open.
-[Download verification](docs/research/2026-12-11-0.14.0-release-acceptance.md).
+[Logilux 0.14.1](https://github.com/jonasthim/logilux/releases/tag/v0.14.1)
+fixes PRO X 2 live EQ readback and reports confirmed headset disconnects.
+It includes automatic headset output selection and auxiliary microphone
+and stereo playback layout support. IPC 14 requires the app and
+background service from the same build.
+[Download verification](docs/research/2026-12-11-0.14.1-release-acceptance.md).
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
