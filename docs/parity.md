@@ -46,7 +46,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Assignments / G-SHIFT | Partial | Typed saved key/chord/macro/text/program bindings; diversion/physical execution unfinished |
 | LIGHTSYNC effects | Partial |8070/8071 zone discovery, Off/Static/Breathing/Cycle RAM setters where advertised; available readback checked; other effects/transports/sync and physical acceptance unfinished |
 | Onboard memory profiles | Unfinished | Requires model-specific read/write and persistence validation |
-| Racing/wheels/pedals | Unfinished | Catalogue facts only; protocol/calibration/force feedback adapters needed |
+| Racing/wheels/pedals | Linux driver readback for G29, G920 and Xbox G923 | Device shows the reported steering range and the G29 accelerator/brake mode when available. Hardware acceptance, writes, axis calibration and force feedback remain open. [Wheel readback evidence](research/2026-12-11-linux-wheel-readback.md) |
 | Installed firmware versions | Implemented for advertised HID++2 and PRO X 2 LIGHTSPEED | Read-only firmware entities in Device and the CLI. Verified the physical PRO X 2 USB receiver with headset off. Powered headset and general HID++ physical acceptance remain open. [Evidence](research/2026-12-11-firmware-inventory.md) |
 | Firmware update / pairing | Unfinished | No flashing or pairing commands; validation/recovery workflows needed |
 | Lua / SDK / integrations | Unfinished | Public desktop boundary and UI surface identified; Rust runtime/SDK integration needed |

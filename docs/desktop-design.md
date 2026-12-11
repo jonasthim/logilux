@@ -53,6 +53,12 @@ scrolls independently, including at the minimum window size.
 
 [Catalogue at 940×640 with the details scrolled](images/catalogue-viewport/catalogue-compact.png).
 
+On a connected G29, G920 or Xbox G923, **Device** shows the steering
+range reported by the Linux driver. The G29 also shows whether the accelerator
+and brake report a combined axis when that value is available. The read-only
+panel marks missing observations as unavailable and offers **Refresh wheel**.
+The screenshot uses a synthetic G29. [Wheel settings](images/wheel-readback/wheel-readback.png)
+
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
