@@ -5,8 +5,10 @@ mod highpass;
 pub mod native_gating;
 pub mod native_limiter;
 pub mod pipewire;
+mod smooth_eq;
 use crate::error::{Error, Result};
 pub use highpass::{HighPass, HighPassConfig};
+pub use smooth_eq::SmoothEqualizer;
 pub const FREQUENCIES: [f64; 10] = [
     31.25, 62.5, 125., 250., 500., 1000., 2000., 4000., 8000., 16000.,
 ];
@@ -137,9 +139,7 @@ impl Equalizer {
         if !rate.is_finite()
             || !(44100.0..=192000.0).contains(&rate)
             || !(1..=8).contains(&channels)
-            || gains
-                .iter()
-                .any(|g| !g.is_finite() || !(-12.0..=12.0).contains(g))
+            || !Self::valid_gains(&gains)
         {
             return Err(Error::Protocol(
                 "Invalid equalizer sample rate, channels or gains".into(),
@@ -147,12 +147,23 @@ impl Equalizer {
         }
         Ok(Self {
             channels,
-            filters: std::array::from_fn(|i| {
-                Biquad::peaking(rate, FREQUENCIES[i], f64::from(gains[i]))
-            }),
+            filters: Self::filters(rate, gains),
             state: vec![[[0.; 2]; 10]; channels],
             bypass: false,
         })
+    }
+
+    fn valid_gains(gains: &[f32; 10]) -> bool {
+        gains.iter().all(|gain| (-12.0..=12.0).contains(gain))
+    }
+
+    fn filters(rate: f64, gains: [f32; 10]) -> [Biquad; 10] {
+        std::array::from_fn(|i| Biquad::peaking(rate, FREQUENCIES[i], f64::from(gains[i])))
+    }
+
+    fn prepare_curve(&mut self, rate: f64, gains: [f32; 10]) {
+        self.filters = Self::filters(rate, gains);
+        self.set_bypass(gains == [0.; 10]);
     }
     pub fn process(&mut self, input: &[f32], output: &mut [f32]) -> Result<()> {
         if input.len() != output.len()
@@ -187,6 +198,9 @@ impl Equalizer {
     }
 
     fn sample(&mut self, i: usize, input: f32) -> f32 {
+        if self.bypass {
+            return input;
+        }
         let mut x = f64::from(input);
         for (filter, state) in self
             .filters

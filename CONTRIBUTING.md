@@ -272,7 +272,8 @@ LADSPA_PATH="$PWD/target/debug" python3 tests/private_audio.py --out target/in-p
 
 To verify that WirePlumber can add and remove Logilux processing during an
 active audio stream while preserving an independent effect, reuse those
-graphs in a private WirePlumber 0.5.19 session:
+graphs in a private WirePlumber 0.5.19 session. This also measures live EQ
+updates at the selected sink and checks that a second sink stays unchanged.
 
 ```sh
 cargo build --locked --no-default-features --example pipewire_policy_client

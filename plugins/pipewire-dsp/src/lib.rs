@@ -1,7 +1,7 @@
 //! LADSPA 1.1 ABI for the PipeWire filter graph. The host owns all port buffers.
 use libc::{c_char, c_int, c_ulong, c_void};
 use logilux::dsp::{
-    Equalizer, VoiceStream,
+    SmoothEqualizer, VoiceStream,
     pipewire::{EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT, voice_config},
 };
 use std::{mem::size_of, ptr, slice};
@@ -143,7 +143,7 @@ pub extern "C" fn ladspa_descriptor(index: c_ulong) -> *const Descriptor {
 
 enum Processor {
     Voice(Box<VoiceStream>),
-    Eq(Box<Equalizer>),
+    Eq(Box<SmoothEqualizer>),
 }
 
 struct Instance {
@@ -187,8 +187,11 @@ unsafe extern "C" fn activate(handle: Handle) {
             .and_then(|config| VoiceStream::new(&config).ok())
             .map(|voice| Processor::Voice(Box::new(voice)))
     } else {
-        unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) }
-            .and_then(|values| Equalizer::new(instance.rate as f64, 1, values).ok())
+        let controls = unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) };
+        let rate = instance.rate as f64;
+        controls
+            .and_then(|values| SmoothEqualizer::new(rate, 1, values).ok())
+            .or_else(|| SmoothEqualizer::new(rate, 1, [0.; 10]).ok())
             .map(|equalizer| Processor::Eq(Box::new(equalizer)))
     };
 }
@@ -226,7 +229,16 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     }
     let result = match &mut instance.processor {
         Some(Processor::Voice(voice)) => voice.process_samples(samples),
-        Some(Processor::Eq(eq)) => eq.process_in_place(samples),
+        Some(Processor::Eq(eq)) => {
+            if let Some(values) =
+                unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) }
+            {
+                // Preserve the last accepted curve if a host supplies an
+                // invalid control. Retuning reuses the filter state buffers.
+                let _ = eq.update(values);
+            }
+            eq.process_in_place(samples)
+        }
         None => return,
     };
     if result.is_err() {
@@ -243,7 +255,7 @@ unsafe extern "C" fn cleanup(handle: Handle) {
 mod tests {
     use super::*;
     use logilux::dsp::{
-        VoiceConfig, bluevoice, character::CharacterVoice, pipewire::voice_controls,
+        Equalizer, VoiceConfig, bluevoice, character::CharacterVoice, pipewire::voice_controls,
     };
 
     fn render(id: c_ulong, controls: &mut [f32], samples: &mut [f32]) {

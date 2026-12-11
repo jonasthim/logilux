@@ -17,6 +17,8 @@ TARGETS = (
     ("capture", "logilux_dsp_test_mic", "logilux_dsp_test_mic"),
     ("playback", "logilux_dsp_test_player", "logilux_dsp_test_sink.monitor"),
 )
+PLAYBACK_SINK = "logilux_dsp_test_sink"
+OTHER_SINK = "logilux_dsp_other_sink"
 
 
 def command(*args):
@@ -100,6 +102,8 @@ def write_policy(path, graphs):
     ]}
     rules = []
     for (direction, target, _), graph in zip(TARGETS, graphs, strict=True):
+        if direction == "playback":
+            target = PLAYBACK_SINK
         for owner, effect in (("other", attenuation), ("logilux", json.loads(graph))):
             rules.append({
                 "matches": [{"node.name": target}],
@@ -128,50 +132,77 @@ def running_client(argv, **kwargs):
 
 
 def measure_policy(direction, target, source, policy_client):
+    playback = direction == "playback"
+    if playback:
+        target = PLAYBACK_SINK
     node = node_id(target)
-    device = node_id(source.removesuffix(".monitor"))
+    other_device = node_id(OTHER_SINK) if playback else None
     names = endpoints()
-    last_end = 0
-    sample_window = 9600
-    recorder_name = "logilux_dsp_test_recorder"
+    stream_name = "logilux_dsp_test_player" if playback else "logilux_dsp_test_recorder"
 
-    def sample(recording):
-        nonlocal last_end
+    def sample(recording, sample_window):
         deadline = time.monotonic() + 2
         # Skip buffered samples from before the policy change. The same
-        # recorder stays open for all five measurements.
+        # stream stays open for every measurement.
         before = os.fstat(recording.fileno()).st_size
-        earliest = max(before, last_end) + sample_window * 3
+        earliest = before + sample_window * 3
         while (end := os.fstat(recording.fileno()).st_size) < earliest:
             assert time.monotonic() < deadline, (source, before, end)
             time.sleep(0.02)
-        last_end = end - end % 2
+        end -= end % 2
         assert node_id(target) == node and endpoints() == names
-        assert node_id(source.removesuffix(".monitor")) == device
-        return rms_amplitude(os.pread(recording.fileno(), sample_window, last_end - sample_window))
+        return rms_amplitude(os.pread(recording.fileno(), sample_window, end - sample_window))
 
-    capture = [*capture_command(source), f"--property=node.name={recorder_name}"]
-    with tempfile.TemporaryFile(dir=os.environ["PIPEWIRE_RUNTIME_DIR"]) as recording, \
-            running_client(capture, stdout=recording):
-        baseline = sample(recording)
-        recorder = node_id(recorder_name)
+    def set_gain(gain):
+        name = "logilux_equalizer:eq_1000"
+        command("pw-cli", "set-param", str(node), "Props", json.dumps({"params": [name, gain]}))
+        assert name in command("pw-cli", "enum-params", str(node), "Props")
+
+    runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
+    # A null-sink monitor taps the graph before the sink's output processing.
+    # Read the pipe sink's PCM directly to measure the selected sink itself.
+    capture = (["cat", str(runtime / "sink.fifo")] if playback else
+               [*capture_command(source), f"--property=node.name={stream_name}"])
+    sample_window = 19200 if playback else 9600
+    with tempfile.TemporaryFile(dir=runtime) as recording, running_client(capture, stdout=recording):
+        baseline = sample(recording, sample_window)
+        stream = node_id(stream_name)
+        other_baseline = amplitude(f"{OTHER_SINK}.monitor") if playback else None
+        live = {}
         assert baseline > 2000, (source, baseline)
         # These connections request policy without creating audio nodes.
         with running_client([policy_client, f"other-{direction}"]):
-            other_effect = sample(recording)
+            other_effect = sample(recording, sample_window)
             assert 0.45 < other_effect / baseline < 0.55, (source, baseline, other_effect)
             with running_client([policy_client, f"logilux-{direction}"]):
-                both_effects = sample(recording)
+                both_effects = sample(recording, sample_window)
                 assert 1.85 < both_effects / other_effect < 2.10, (source, other_effect, both_effects)
-            restored_other = sample(recording)
+                if playback:
+                    set_gain(0.0)
+                    flat = sample(recording, sample_window)
+                    assert 0.90 < flat / other_effect < 1.10, (source, other_effect, flat)
+                    set_gain(13.0)
+                    rejected = sample(recording, sample_window)
+                    assert 0.90 < rejected / flat < 1.10, (source, flat, rejected)
+                    set_gain(6.0)
+                    boosted = sample(recording, sample_window)
+                    assert 0.90 < boosted / both_effects < 1.10, (source, both_effects, boosted)
+                    other_current = amplitude(f"{OTHER_SINK}.monitor")
+                    assert other_baseline > 2000 and 0.90 < other_current / other_baseline < 1.10
+                    assert node_id(OTHER_SINK) == other_device
+                    live = {"live_flat_rms": flat, "invalid_gain_rms": rejected,
+                            "live_boosted_rms": boosted,
+                            "other_device_baseline_rms": other_baseline,
+                            "other_device_current_rms": other_current}
+            restored_other = sample(recording, sample_window)
             assert 0.90 < restored_other / other_effect < 1.10, (source, other_effect, restored_other)
-        restored = sample(recording)
+        restored = sample(recording, sample_window)
         assert 0.90 < restored / baseline < 1.10, (source, baseline, restored)
-        assert node_id(recorder_name) == recorder
+        assert node_id(stream_name) == stream
     return {"baseline_rms": baseline, "other_effect_rms": other_effect,
             "both_effects_rms": both_effects, "after_logilux_disconnect_rms": restored_other,
-            "restored_rms": restored, "filter_target_id": node, "device_id": device,
-            "continuous_recording_id": recorder, "device_list_unchanged": True}
+            "restored_rms": restored, "filter_target_id": node,
+            "continuous_stream_id": stream, "device_list_unchanged": True, **live}
 
 
 def main():
@@ -204,8 +235,14 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
     modules = []
     children = []
     try:
+        if args.policy_client:
+            modules.append(command(
+                "pactl", "load-module", "module-pipe-sink", f"sink_name={PLAYBACK_SINK}",
+                f"file={runtime / 'sink.fifo'}", "format=s16le", "rate=48000",
+                "channels=2", "sink_properties=priority.session=-200"))
+        other_sink = OTHER_SINK if args.policy_client else PLAYBACK_SINK
         modules.append(command(
-            "pactl", "load-module", "module-null-sink", "sink_name=logilux_dsp_test_sink",
+            "pactl", "load-module", "module-null-sink", f"sink_name={other_sink}",
             "channels=2", "sink_properties=priority.session=-200"))
         modules.append(command(
             "pactl", "load-module", "module-pipe-source", "source_name=logilux_dsp_test_mic",
@@ -214,8 +251,12 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
         children.append(subprocess.Popen([sys.executable, "-c", writer, str(fifo)]))
         children.append(subprocess.Popen(
             ["paplay", "--raw", "--format=s16le", "--rate=48000", "--channels=2",
-             "--device=logilux_dsp_test_sink", "--property=node.name=logilux_dsp_test_player",
+            f"--device={PLAYBACK_SINK}", "--property=node.name=logilux_dsp_test_player",
              "--latency-msec=25", str(tone)]))
+        if args.policy_client:
+            children.append(subprocess.Popen(
+                ["paplay", "--raw", "--format=s16le", "--rate=48000", "--channels=2",
+                 f"--device={OTHER_SINK}", "--latency-msec=25", str(tone)]))
         time.sleep(0.5)
         report = {}
         for (direction, target, source), graph in zip(TARGETS, graphs, strict=True):

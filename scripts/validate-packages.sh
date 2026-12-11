@@ -96,10 +96,22 @@ LOGILUX_FEDORA_QA
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
   cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
-  pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa
+  pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa \
+    pipewire pipewire-pulse wireplumber libpulse dbus
   python3 /source/tests/device_access_policy.py
   useradd -m qa
   runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+  audio_qa=$(mktemp -d)
+  chown qa "$audio_qa"
+  qa_examples=/source/target/release/examples
+  runuser -u qa -- "$qa_examples/verification_graphs" /usr/lib/ladspa/liblogilux_pipewire_dsp.so > "$audio_qa/graphs.jsonl"
+  runuser -u qa -- python3 /source/tests/in_place_audio.py "$audio_qa/graphs.jsonl" --write-policy "$audio_qa/rules.json"
+  audio_status=0
+  runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/results" \
+    --wireplumber-filter-rules "$audio_qa/rules.json" -- python3 /source/tests/in_place_audio.py \
+    "$audio_qa/graphs.jsonl" --policy-client "$qa_examples/pipewire_policy_client" || audio_status=$?
+  find "$audio_qa/results" -maxdepth 1 -name tests.log -exec cat {} \;
+  test "$audio_status" -eq 0
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   pacman -R --noconfirm logilux-bin
   test ! -f /usr/bin/logilux

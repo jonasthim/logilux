@@ -69,6 +69,8 @@ cargo test --release --locked --test highpass --test native_limiter --test nativ
 cargo build --release --locked --all-features
 cargo test --release --locked -p logilux-pipewire-dsp
 cargo build --release --locked -p logilux-pipewire-dsp
+cargo build --release --locked -p logilux-pipewire-dsp --example verification_graphs
+cargo build --release --locked --no-default-features --example pipewire_policy_client
 release_version=$(python3 -c 'import re; print(re.search(r"^version = \"([0-9.]+)\"", open("Cargo.toml").read(), re.M)[1])')
 python3 scripts/package-release.py --version "$release_version" --out dist/local-check
 rsvg-convert -w 256 -h 256 packaging/logilux.svg -o dist/local-check/Logilux.AppDir/logilux.png
@@ -96,6 +98,9 @@ Build it beside the two executables. Debian and AUR install it in
 `/usr/lib/ladspa`. The x86-64 RPM installs it in `/usr/lib64/ladspa`.
 The package checks compare the installed module with the AppDir copy, load
 its LADSPA entry point as an ordinary user and check package removal.
+On Arch the package check also runs the private PipeWire test using the
+installed module and default search path. It plays audio on two sinks,
+changes the EQ on one and measures both before removing the package.
 AppImage and portable tar carry the module inside their payloads. Audio-server
 activation from those portable formats and desktop control of all in-place
 graphs remain in development.

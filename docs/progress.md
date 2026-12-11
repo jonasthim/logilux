@@ -1,3 +1,12 @@
+## In-place playback EQ edits
+
+The existing playback route and the PipeWire module share a two-curve
+crossfade with preallocated histories. The private PipeWire test measures
+PCM at the selected sink during live EQ edits and a rejected gain update.
+A second playing sink stays at the same level. The active stream, device
+list, independent graph and session defaults survive the changes.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## In-place audio package payloads
 
 The release packager requires the Rust LADSPA build alongside the app and

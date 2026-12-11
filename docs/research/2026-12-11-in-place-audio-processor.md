@@ -39,6 +39,18 @@ settings. The desktop service still needs a way to select the exact device
 instance, update its live settings, and detect when the requested graph
 actually loads.
 
+For playback, a follow-up measured PCM leaving a synthetic PipeWire sink
+while a second sink played the same tone. The policy attached the EQ to
+that sink. With the stream still running, a gain edit changed the measured
+level from Flat to the 6 dB boost. An out-of-range gain left the last valid
+curve active. The second sink retained its original level and both default
+devices stayed the same. PipeWire exposes the namespaced EQ control through
+the node's Props. The plugin and the existing playback route crossfade
+between curves over 20 ms using the same Rust processor. This fixture uses
+a fixed policy for synthetic nodes. Desktop selection and attachment still
+need to follow the exact live hardware connection.
+[PipeWire filter graph control implementation](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/filter-graph/filter-graph.c)
+
 The candidate packaging puts the Rust module in the default LADSPA search
 path with Debian, RPM and AUR. AppImage and the portable archive carry it in
 their payloads. An already-running PipeWire server needs a module installation

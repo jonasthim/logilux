@@ -12,6 +12,8 @@ name: Release packages
       - 'scripts/*aur*'
       - 'tests/release_packaging.py'
       - 'tests/private_audio.py'
+      - 'tests/in_place_audio.py'
+      - 'examples/pipewire_policy_client.rs'
       - 'tests/test_private_audio.py'
       - 'tests/compiled_audio.py'
       - 'tests/test_compiled_audio.py'
@@ -111,6 +113,8 @@ jobs:
           cargo +stable build --release --locked --all-features
           cargo +stable test --release --locked -p logilux-pipewire-dsp
           cargo +stable build --release --locked -p logilux-pipewire-dsp
+          cargo +stable build --release --locked -p logilux-pipewire-dsp --example verification_graphs
+          cargo +stable build --release --locked --no-default-features --example pipewire_policy_client
           python3 tests/release_packaging.py
           python3 tests/device_access_install.py
           python3 -m unittest discover -s tests -p test_private_audio.py
