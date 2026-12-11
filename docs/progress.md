@@ -2193,3 +2193,18 @@ LADSPA effects inside a private PipeWire graph. A generated microphone
 signal measured the enabled Blue VO!CE limiter boost, and a generated
 playback stream measured the saved EQ band. Removing each graph restored
 the signal while retaining the original endpoints. [Processor evidence](research/2026-12-11-in-place-audio-processor.md).
+
+
+## Wait for the microphone input inventory to reach the desktop
+
+The microphone fixture had used the service's three-second polling interval
+as a fixed delay. GitHub CI reached the assertion with the previous input
+still on screen. The fixture now waits for the selected input to become
+unavailable when it disappears and for its label to return when reconnected.
+It checks the same exact restart and stop requests as before.
+
+Two hosted resize runs on different commits observed an owned X11 window
+that never became viewable. Local X11 and Wayland resize runs passed. The
+X11 fixture now records the window manager's startup events and its final
+window inventory, including on failure. The seven pointer-driven checks
+and their existing time limits are unchanged.
