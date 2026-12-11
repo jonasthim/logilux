@@ -237,6 +237,28 @@ impl AudioHelper {
         self.acknowledgement.clear();
         self.wait_ready(deadline, cancel)
     }
+
+    pub(super) fn update_surround(
+        &mut self,
+        gains: [f32; 10],
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
+        check(deadline, cancel)?;
+        if !self.is_ready()? {
+            return Err(Error::Protocol(
+                "Surround helper has not acknowledged readiness".into(),
+            ));
+        }
+        let mut frame = [0; 40];
+        for (bytes, gain) in frame.as_chunks_mut::<4>().0.iter_mut().zip(gains) {
+            *bytes = gain.to_le_bytes();
+        }
+        self.writer()?.write_all(&frame)?;
+        self.expected = super::SURROUND_CURVE_VERIFIED.as_bytes();
+        self.acknowledgement.clear();
+        self.wait_ready(deadline, cancel)
+    }
     pub(super) fn stop(&mut self) -> Result<()> {
         if self.process.0.is_some() {
             self.process.finish()?;

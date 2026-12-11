@@ -30,6 +30,8 @@ pub const HELPER_READY: &str = concat!("READY ", env!("CARGO_PKG_VERSION"), " 1\
 pub const SURROUND_ACTIVATE: [u8; 1] = *b"A";
 #[doc(hidden)]
 pub const SURROUND_ACTIVE: &str = "ACTIVE\n";
+#[doc(hidden)]
+pub const SURROUND_CURVE_VERIFIED: &str = "Curve verified\n";
 pub const EQ_POLICY: &str = concat!("EQ_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
 
 /// Installed binaries and the portable AppDir keep the helper beside the app.

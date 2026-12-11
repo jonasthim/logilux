@@ -343,11 +343,25 @@ Stop and owner loss clear the status. The independent PCM measurements
 verify that the reported attachments actually process generated audio.
 
 The private runner exercises the packaged policy and helper with generated
-PCM and two synthetic outputs. The desktop continues to offer the
-multichannel export for surround. Its channel map remains discoverable by
-applications that select a format from the device's advertised capabilities.
+PCM and two synthetic outputs. The playback worker now checks direct
+attachment when starting a saved 5.1 or 7.1 profile. It uses the same
+stereo headset route when the policy verifies a compatible playing stream.
+Without that proof it releases the trial lease before starting the existing
+virtual output. That output retains its multichannel advertisement for apps
+that select a format from device capabilities. The worker reserves time for
+fallback within the service's existing Start deadline.
 
 ```sh
 cargo build --locked --no-default-features --bin logilux-audio
 python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --surround-helper target/debug/logilux-audio --stream-policy
+```
+
+The service test starts the matching stream before Start, then verifies
+the existing output, a saved-revision EQ change and Stop through the private
+socket. It checks generated audio, the same stream identity and unchanged
+sink inventory for both layouts. The companion test starts with no compatible
+stream and measures both virtual-route layouts at a 2,048-frame quantum.
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/service-direct-surround --wireplumber-eq-leases -- cargo --config profile.test.package.logilux.opt-level=3 test --locked --no-default-features --test playback_service saved_surround_formats -- --ignored --test-threads=1
 ```

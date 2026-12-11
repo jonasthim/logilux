@@ -315,15 +315,9 @@ fn worker(
     } = start;
     let route = (|| {
         let setup_end = deadline - Duration::from_millis(100);
-        if config.layout == PlaybackLayout::Stereo
-            && let Some(target) = pinned.as_ref()
-            && let Some(route) = InPlaceRoute::try_start(
-                &helper,
-                target.clone(),
-                config.gains,
-                setup_end,
-                &shared.cancel,
-            )?
+        if let Some(target) = pinned.as_ref()
+            && let Some(route) =
+                InPlaceRoute::try_start(&helper, target.clone(), config, setup_end, &shared.cancel)?
         {
             server::recover(&RouteDirectory::open(&root)?, &mut Pactl, setup_end)?;
             return Ok(Route::InPlace(route));

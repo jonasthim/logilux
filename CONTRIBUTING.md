@@ -712,6 +712,10 @@ and the Arch image run the identical clients read-only with hardware monitors
 disabled. All three stacks must pass 37 functional cases with their original
 defaults and zero hardware devices. Compare `compiled-inputs.json` before
 claiming the same-input result.
+Stacks with the installed in-place policy also run three service cases for
+stereo EQ, microphone effects and direct 5.1/7.1 playback. The surround
+case verifies live EQ on the existing sink. The base suite exercises the
+multichannel export.
 The [release workflow](.github/workflows/release.yml) records the exact mounts
 and commands. Never substitute host audio or install QA packages on the host.
 

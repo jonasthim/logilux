@@ -1,3 +1,15 @@
+## Start direct surround through the playback service
+
+The playback worker now keeps the normal headset output when it verifies
+that a matching 48 kHz surround stream is already playing. It applies the
+saved EQ and verifies later updates through the existing Start, Update and
+Stop requests. Both 5.1 and 7.1 keep the same stream and sink in generated
+audio tests. Without a verified attachment, the worker releases its trial
+lease before starting the existing multichannel export. The export path
+passed both formats at a 2,048-frame quantum in the optimized audio suite.
+
+[Service evidence](research/2026-12-11-spatial-playback-integration.md#processing-inside-the-application-stream)
+
 ## Live EQ on direct surround
 
 The owning Rust helper now updates the direct surround curve on its

@@ -94,11 +94,11 @@ impl SurroundInput {
             let gains = std::array::from_fn(|band| f32::from_le_bytes(words[band]));
             let status = if gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
                 session.update_surround_curve(&gains)?;
-                "Curve verified"
+                logilux::playback::SURROUND_CURVE_VERIFIED
             } else {
-                "Curve rejected"
+                "Curve rejected\n"
             };
-            writeln!(io::stdout(), "{status}")?;
+            io::stdout().write_all(status.as_bytes())?;
             io::stdout().flush()?;
         }
         Ok(false)
@@ -974,7 +974,7 @@ impl Session {
         let properties =
             Properties::new(&[("logilux.surround.curve", curve_property(revision, gains))])?;
         unsafe { properties.update_core(self.core)? };
-        let deadline = Instant::now() + Duration::from_millis(650);
+        let deadline = Instant::now() + Duration::from_millis(450);
         while Instant::now() < deadline {
             self.watch_receipt()?;
             self.iterate()?;
