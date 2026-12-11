@@ -58,7 +58,9 @@ Write fixtures verify the setter and report readback for an advertised
 target and a default restore. They exercise an incompatible group, a replaced
 connection, stale reporting state, software diversion and conflicting
 readback.
-The desktop worker invalidates in-flight replies when the device reconnects.
+The desktop worker refuses to send a queued remap while a device topology
+change awaits processing. It invalidates in-flight replies on topology changes,
+so the user can read the current mapping before another attempt.
 The 20-command desktop fixture passed on X11 and Weston Wayland. It covers
 automatic inventory, mapping and read failures, plus read on reconnect
 without writing settings or profiles.

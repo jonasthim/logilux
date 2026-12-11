@@ -310,6 +310,10 @@ fn run_worker<M: DeviceMonitor>(
                 Request::SetCameraControl(_)
                     | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
+                    | Request::AssignmentReporting {
+                        change: Some(_),
+                        ..
+                    }
                     | Request::HeadsetMic {
                         change: Some(_),
                         ..
@@ -543,6 +547,15 @@ mod tests {
                 expected_current: 10,
             }),
             wheel_range_request(),
+            Request::AssignmentReporting {
+                device_id: "fixture".into(),
+                connection_epoch: 1,
+                control_id: 0xc3,
+                change: Some(crate::devices::assignment_controls::Remap {
+                    observation: uuid::Uuid::new_v4(),
+                    target_id: 0x50,
+                }),
+            },
             headset_mic_request(Some(crate::headset_mic::Change::Gain(100))),
         ] {
             queued_device_mutation_is_fenced(operation);

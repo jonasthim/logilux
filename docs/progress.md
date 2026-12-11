@@ -15,7 +15,8 @@ before asserting restoration status.
 
 Generated HID++ replies now cover forced raw movement and raw wheel
 reporting. The native remap path leaves controls using either mode alone,
-and the desktop explains why the current mapping is read-only.
+and the desktop explains why the current mapping is read-only. Pending device
+changes prevent the worker from dispatching any queued remap.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
