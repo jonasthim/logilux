@@ -25,6 +25,7 @@ mod profiles;
 mod readings;
 mod settings;
 mod shell;
+mod steam_picker;
 mod support_report;
 mod theme;
 mod voice;
@@ -116,6 +117,7 @@ struct App {
     notice_key: Option<(String, bool)>,
     close_requested: bool,
     profile_switch: Option<profile_switch::Transition>,
+    steam_picker: steam_picker::Picker,
     copy_save: Option<profile_copy::PendingCopy>,
     palette_open: bool,
     palette_focus: bool,
@@ -218,6 +220,7 @@ impl App {
     fn modal_open(&self) -> bool {
         self.camera_live.restoring()
             || self.profile_switch.is_some()
+            || self.steam_picker.is_open()
             || self.support_report.is_some()
             || self.json_open
             || self.delete_profile.is_some()
@@ -862,6 +865,8 @@ impl eframe::App for App {
             self.support_report_dialog(ui.ctx());
         } else if self.profile_switch.is_some() {
             self.profile_switch_dialog(ui.ctx());
+        } else if self.steam_picker.is_open() {
+            self.steam_picker_dialog(ui.ctx());
         } else {
             self.dialogs(ui.ctx());
             self.close_dialog(ui.ctx());

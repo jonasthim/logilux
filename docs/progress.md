@@ -1762,8 +1762,59 @@ Published 0.14.2 passed all nine public downloads, 34 audio cases on each of
 three Linux stacks and 14 native desktop flows. The checks include normal
 AppImage mounts and extraction mode. [Release acceptance](research/2026-12-11-0.14.2-release-acceptance.md).
 
+Published 0.15.0 passed all nine public downloads, 35 audio cases on each of
+three Linux stacks and 16 native desktop flows. The downloaded tests cover
+surround format selection and service handoff as well as camera and input
+recovery. [Release acceptance](research/2026-12-11-0.15.0-release-acceptance.md).
+
+The playback recovery fixture now derives the duplicate stereo marker
+from its FIFO path. This preserves the route ID when it starts with the
+same digits as the surround suffix.
+
 Catalogue previously capped its results at 500 pixels. The viewport check
 reproduced the missing lower rows in a 1280×960 window. The revised layout
 shows those rows and keeps model details reachable at 940×640. X11 and
 Wayland checks scrolled from the lower area to the 150th model, found the
 BRIO by USB ID, and returned to the top after clearing search.
+
+The private X11 daemon now selects a profile by a local foreground process's
+exact executable. The integration test distinguishes programs with the same
+basename, ignores a client-reported PID, and verifies fallback for duplicate
+links, application exit and display loss. It also checks the persistent
+override. The editor test keeps an unsaved draft attached to its own profile
+while the active profile changes.
+
+The same selection path supports KDE Plasma 6 Wayland through KWin's
+session scripting interface. A private KWin test covers native window focus,
+fallback, the persistent override, sender validation, compositor restart and
+script cleanup. [Application profile verification](research/2026-12-11-application-profiles.md).
+The combined candidate passed 724 full and 544 headless Rust tests, strict
+Clippy and formatting. The private desktop proofs cover both native focus
+sources and the synthetic Profiles screen.
+
+Steam links allow separate profiles for games that share the same executable.
+The private X11 daemon selected two different profiles from two windows of
+one executable and retained its executable fallback. The private KWin
+fixture selected a Steam-linked native Wayland window and restored native
+matching when it closed. The picker passed on both desktops with local
+game fixtures and an exact saved ID. The service now starts foreground
+monitoring at launch for saved links. Private X11 and KWin tests restarted
+the daemon and observed that monitoring resumed before the first client
+request. [Steam link verification](research/2026-12-11-steam-profile-links.md).
+
+The 0.16.0 release-package PR run reached the deliberately full Unix listener
+fixture and exceeded its 200 ms wall-clock assertion under hosted load. The
+fixture now keeps the queue full until the client returns an explicit deadline
+error, with a separate three-second watchdog for a stuck connect. The client
+still receives the same 60 ms deadline. This changes test scheduling tolerance
+only.
+
+One 0.16.0 hosted X11 resize run stayed connected to its fixture service but
+could not find the managed window in the EWMH client list. The resize fixture
+now also observes reparented windows in the private Openbox tree and identifies
+the spawned process by its window PID or title. It still requires a mapped
+managed window and drives every resize with native pointer events. A startup
+failure now shows the backend and observed client properties.
+The fixed fixture completed seven pointer checks locally on both Openbox and
+Weston. A second Openbox run suppressed the EWMH client-list property and
+completed all seven checks using the reparented window.

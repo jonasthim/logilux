@@ -232,9 +232,13 @@ fn run() -> Result<()> {
                     } else if matches!(action, "status" | "persistent") {
                         println!(
                             "{}",
-                            serde_json::to_string_pretty(
-                                &serde_json::json!({"selected":snapshot.selected,"persistent_profile":snapshot.persistent_profile})
-                            )?
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "selected": snapshot.selected,
+                                "active_profile": snapshot.active_profile(),
+                                "persistent_profile": snapshot.persistent_profile,
+                                "foreground_profile": snapshot.foreground_profile,
+                                "application_detection": snapshot.application_detection,
+                            }))?
                         );
                     } else {
                         println!("{}", serde_json::to_string_pretty(&snapshot.profiles)?)

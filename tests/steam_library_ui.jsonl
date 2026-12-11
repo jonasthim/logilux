@@ -1,0 +1,17 @@
+{"action":"click_text","text":"Profiles"}
+{"action":"click_text","text":"Steam library"}
+{"action":"assert_text","contains":["Example Space Game","Example Racing Game","971234","Cancel"]}
+{"action":"capture","path":"steam-library.png"}
+{"action":"click_text","text":"Search apps or"}
+{"action":"text","text":"971234"}
+{"action":"assert_text","contains":["Example Space Game"],"absent":["Example Racing Game"]}
+{"action":"click_text","text":"Cancel"}
+{"action":"assert_profile_application","value":null}
+{"action":"click_text","text":"Steam library"}
+{"action":"click_text","text":"Example Space Game"}
+{"action":"assert_profile_application","value":null}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_application","value":"steam:971234"}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
+{"action":"quit"}

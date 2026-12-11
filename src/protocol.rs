@@ -8,12 +8,25 @@ use uuid::Uuid;
 pub const VERSION: u32 = 14;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApplicationDetection {
+    #[default]
+    Unconfigured,
+    Waiting,
+    Unavailable,
+    Ready,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Snapshot {
     pub profiles: Vec<Profile>,
     pub selected: Option<Uuid>,
     #[serde(default)]
     pub persistent_profile: Option<Uuid>,
+    #[serde(default)]
+    pub foreground_profile: Option<Uuid>,
+    #[serde(default)]
+    pub application_detection: ApplicationDetection,
     pub macros: Vec<MacroDefinition>,
     pub devices: Vec<Device>,
     #[serde(default)]
@@ -29,6 +42,13 @@ pub struct Snapshot {
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
+}
+impl Snapshot {
+    pub fn active_profile(&self) -> Option<Uuid> {
+        self.persistent_profile
+            .or(self.foreground_profile)
+            .or(self.selected)
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", content = "data")]

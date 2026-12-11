@@ -277,7 +277,38 @@ LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-x11" python3 tests/native_ui.py < t
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-wayland" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
 LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
 ```
-The Rust CI workflow runs the same sequence. Recovery/report clipboard acceptance
+
+Run the foreground selection integration check with Xvfb, Openbox and
+`python3-xlib` installed. It starts an isolated X11 window manager and a
+private Logilux daemon using the built app and its adjacent audio helper.
+
+```bash
+python3 tests/application_profiles.py --out target/application-profiles
+```
+
+For KDE Plasma 6 Wayland, install KWin, Konsole, `qdbus6` and the D-Bus tools.
+The fixture starts a private bus and virtual compositor.
+
+```bash
+python3 tests/application_profiles_kwin.py --out target/application-profiles-kwin
+```
+
+The focus fixtures include generated Steam environment variables, with two X11
+windows sharing an executable and a separate Steam-linked native Wayland
+window in KWin. Both restart the private daemon with saved links and check
+that monitoring starts before sending an IPC request to the restarted
+process. To check the desktop picker with installed-app fixtures, run:
+
+```sh
+QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui" \
+  python3 tests/native_ui.py < tests/steam_library_ui.jsonl
+```
+
+The picker fixture uses a private home and generated Steam manifests. It
+searches by App ID, checks that Cancel and choosing an item leave the
+saved profile alone, then verifies a single explicit save.
+
+Recovery/report clipboard acceptance
 also reads the actual selection on that isolated X11 server:
 
 ```sh

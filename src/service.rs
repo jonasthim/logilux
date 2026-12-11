@@ -1,4 +1,5 @@
 use crate::{
+    application_focus,
     client::read_message,
     error::{Error, Result},
     protocol::*,
@@ -31,6 +32,7 @@ pub struct Service {
     store: Store,
     state_dir: PathBuf,
     _lock: File,
+    application_focus: Option<application_focus::Monitor>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
     device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
@@ -173,6 +175,7 @@ impl Service {
             store,
             state_dir: state.into(),
             _lock: lock,
+            application_focus: None,
             headset_states: std::collections::BTreeMap::new(),
             device_registry: Default::default(),
             macro_job: None,
@@ -200,6 +203,9 @@ impl Service {
         })
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
+        if let Err(error) = self.refresh_application_focus() {
+            eprintln!("Application profiles: {error}");
+        }
         while !stop.load(Ordering::Relaxed)
             && !TERMINATE.load(Ordering::Relaxed)
             && !self.shutdown_requested
@@ -215,6 +221,9 @@ impl Service {
                 }
                 Err(e) => return Err(e.into()),
             }
+        }
+        if let Some(monitor) = self.application_focus.take() {
+            monitor.finish();
         }
         Ok(())
     }
@@ -346,6 +355,35 @@ impl Service {
             },
         ))
     }
+    fn refresh_application_focus(&mut self) -> Result<()> {
+        use crate::application_link::ApplicationLink;
+
+        let profiles = self.store.profiles()?;
+        let mut links = profiles
+            .iter()
+            .filter_map(|profile| {
+                profile
+                    .application
+                    .as_deref()
+                    .and_then(ApplicationLink::parse)
+            })
+            .peekable();
+        if links.peek().is_none() {
+            if let Some(monitor) = self.application_focus.take() {
+                monitor.finish();
+            }
+            return Ok(());
+        }
+        let read_steam_ids = links.any(|link| matches!(link, ApplicationLink::Steam(_)));
+        if let Some(monitor) = &self.application_focus {
+            monitor.set_read_steam_ids(read_steam_ids);
+        } else {
+            self.application_focus =
+                application_focus::Monitor::start(&self.state_dir, read_steam_ids);
+        }
+        Ok(())
+    }
+
     fn snapshot(&mut self) -> Result<Snapshot> {
         self.reap_macro();
         let voice = self.voice_status();
@@ -386,10 +424,35 @@ impl Service {
                 };
             }
         }
+        let profiles = self.store.profiles()?;
+        let persistent_profile = self.store.persistent_profile()?;
+        let (application_detection, foreground_profile) =
+            self.application_focus.as_ref().map_or_else(
+                || {
+                    let has_links = profiles.iter().any(|profile| {
+                        profile
+                            .application
+                            .as_deref()
+                            .and_then(crate::application_link::ApplicationLink::parse)
+                            .is_some()
+                    });
+                    (
+                        if has_links {
+                            ApplicationDetection::Unavailable
+                        } else {
+                            ApplicationDetection::Unconfigured
+                        },
+                        None,
+                    )
+                },
+                |monitor| monitor.resolve(&profiles),
+            );
         Ok(Snapshot {
-            profiles: self.store.profiles()?,
+            profiles,
             selected: self.store.selected_profile()?,
-            persistent_profile: self.store.persistent_profile()?,
+            persistent_profile,
+            foreground_profile: foreground_profile.filter(|_| persistent_profile.is_none()),
+            application_detection,
             macros: self.store.macros()?,
             devices,
             hidpp_states: self.device_registry.states(),
@@ -473,6 +536,7 @@ impl Service {
                 expected_revision,
             } => {
                 self.store.save_profile(&profile, expected_revision)?;
+                self.refresh_application_focus()?;
             }
             Request::DuplicateProfile { id, name } => {
                 return Ok(Response::ProfileCreated(
@@ -495,6 +559,7 @@ impl Service {
                     self.stop_playback();
                 }
                 self.store.delete_profile(id)?;
+                self.refresh_application_focus()?;
             }
             Request::SetPersistentProfile { id } => {
                 if let Some(id) = id {
@@ -516,6 +581,7 @@ impl Service {
             }
             Request::ImportProfile { json } => {
                 self.store.import_profile(json.as_bytes())?;
+                self.refresh_application_focus()?;
             }
             Request::ExportProfile { id } => {
                 return Ok(Response::ProfileExport(

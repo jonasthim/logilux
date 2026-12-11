@@ -1,0 +1,5 @@
+{"action":"click_text","text":"Profiles"}
+{"action":"assert_text","contains":["Example Game","Active","foreground app","Application executable","Make active sets the fallback"]}
+{"action":"capture","path":"application-profile.png"}
+{"action":"assert_ops","sequence":[],"counts":{"SelectProfile":0,"SaveProfile":0,"ApplyDevice":0,"StartMicrophone":0,"StopMicrophone":0,"StartPlaybackEq":0,"StopPlaybackEq":0}}
+{"action":"quit"}

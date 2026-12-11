@@ -20,7 +20,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
-The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -155,8 +155,22 @@ preserving the original saved profile. This is also a way to keep your work afte
 a revision conflict. The editor opens the copy after a confirmed save; newer
 in-flight edits stay open instead. Saving waits for pending operations.
 
-Use **Make active** on Profiles to activate a saved profile. Hardware settings
-still use the separate **Apply to device** action.
+On X11 or KDE Plasma 6 Wayland, link a program in Profiles and save. Enter the
+absolute path of its executable or use **Steam library** to search installed
+Steam apps by name or App ID. You can also enter a link such as `steam:730`.
+When the program is in the foreground, Logilux selects its profile. A Steam
+link takes precedence if the focused local process supplies a matching Steam
+App ID and its executable also has a profile. The background service starts
+monitoring saved links at launch, so the Logilux window can stay closed.
+**Make active** sets the
+fallback for unlinked apps. **Persistent profile** takes priority over
+application links. Keep each link unique. Ambiguous links and unavailable
+detection use the fallback. The path under `/proc/<pid>/exe` identifies the
+executable after any launcher or symlink.
+Hardware settings use **Apply to device**. Audio jobs and the editor continue
+to use the profiles they were opened with. Other Wayland desktops use **Make
+active** for manual selection. `logilux profiles status` reports the active,
+fallback and persistent profile IDs and whether detection is available.
 
 ![Unsaved profile switching](docs/images/v0.7.0/profile-switch.png)
 

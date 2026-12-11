@@ -44,6 +44,10 @@ snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
+if os.environ.get('QA_MODE')=='application_focus':
+ linked=copy.deepcopy(profile)
+ linked.update(id=str(uuid.uuid4()),name='Example Game',application='/usr/bin/example-game')
+ snapshot.update(profiles=[profile,linked],foreground_profile=linked['id'],application_detection='ready')
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
@@ -170,6 +174,12 @@ try:
  listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
  thread=threading.Thread(target=serve,daemon=True);thread.start()
  session=NativeSession(qa,state,backend,desktop=os.environ.get("LOGILUX_UI_DESKTOP")=="1");session.start();env=session.app_env
+ if os.environ.get('QA_MODE')=='steam_library':
+  fixture_home=state/'steam-fixture-home';fixture_home.mkdir()
+  env.update(HOME=str(fixture_home),SNAP_USER_DATA=str(fixture_home/'snap'))
+  steamapps=Path(env['XDG_DATA_HOME'])/'Steam'/'steamapps';steamapps.mkdir(parents=True)
+  for app_id,name in [(971234,'Example Space Game'),(971235,'Example Racing Game')]:
+   (steamapps/f'appmanifest_{app_id}.acf').write_text(f'"AppState" {{ "appid" "{app_id}" "name" "{name}" "installdir" "{name}" "StateFlags" "4" }}\n')
  log=(qa/'ui-fixture.log').open('w')
  app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(root/'target/release/logilux')),'gui','--state-dir',str(state)],env=env,stdout=log,stderr=log,start_new_session=True)
  from Xlib import display as xd,X,XK
@@ -374,6 +384,10 @@ try:
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
+   continue
+  if action=='assert_profile_application':
+   actual=snapshot['profiles'][0]['application']
+   assert actual==command['value'],actual
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
