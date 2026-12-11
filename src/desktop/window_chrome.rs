@@ -1,6 +1,9 @@
-//! Native resize interaction for the custom frameless window.
+//! Native startup and resize behavior for the custom frameless window.
 use eframe::egui;
 pub(super) fn initialize(ctx: &egui::Context) {
+    // eframe shows the window after its first paint. Allow that frame even
+    // if the viewport is reported hidden while eframe is starting up.
+    ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
     // In pinned winit, one-point increments also clamp interactive Wayland
     // configure sizes against our minimum when a compositor ignores its hint.
     // Maximized/fullscreen/tiled sizes remain compositor-controlled.
@@ -100,6 +103,28 @@ pub(super) fn resize_edges(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_startup_requests_a_single_paint_without_a_ui_pass() {
+        let ctx = egui::Context::default();
+        let root = egui::ViewportId::ROOT;
+        let mut input = egui::RawInput::default();
+        input.viewports.get_mut(&root).unwrap().occluded = Some(true);
+        initialize(&ctx);
+
+        let output = ctx.run_logic(&input, |ctx| {
+            assert_eq!(ctx.input(|state| state.viewport().visible()), Some(false));
+        });
+        assert!(matches!(
+            output.viewport_commands[&root].as_slice(),
+            [
+                egui::ViewportCommand::RequestPaintWhileHidden,
+                egui::ViewportCommand::ResizeIncrements(Some(size)),
+            ] if *size == egui::vec2(1., 1.)
+        ));
+        assert!(ctx.run_logic(&input, |_| {}).viewport_commands.is_empty());
+    }
+
     fn frame(
         ctx: &egui::Context,
         events: Vec<egui::Event>,
