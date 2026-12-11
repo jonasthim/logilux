@@ -8,6 +8,8 @@ model = next(m for m in json.loads((root / 'data/device-catalog.json').read_text
 camera = dict(id='qa-camera', model_id='4kpro', name='BRIO 4K STREAM', kind='CAMERA',
               usb_id='046d:086b', hid_path=None, capabilities=model['capabilities'],
               status='USB video camera detected; read controls to check access and supported settings', battery=None)
+fov = dict(id=0x10000001, name='Field of view', kind=3, minimum=65, maximum=90,
+           step=1, default=-1, current=78, flags=0, menu={'65': '65°', '78': '78°', '90': '90°'})
 commands = [
     {'action': 'fixture', 'values': {'devices': [camera]}},
     {'action': 'route', 'query': 'brio image'},
@@ -25,6 +27,18 @@ commands = [
     {'action': 'capture', 'path': 'brio-video-only-940.png'},
     {'action': 'assert_ops', 'sequence': ['CameraControls'] * 2,
      'counts': {'CameraControls': 2, 'SaveProfile': 0, 'ApplyDevice': 0, 'StartMicrophone': 0, 'RestartMicrophone': 0}},
+    {'action': 'resize', 'width': 1280, 'height': 800},
+    {'action': 'camera_fixture', 'controls': [fov]},
+    {'action': 'click_text', 'text': 'Refresh controls'},
+    {'action': 'assert_text', 'contains': ['Field of view', '78', 'FRAMING AND POWER']},
+    {'action': 'click_text', 'text': '78°', 'region': [980, 522, 70, 28]},
+    {'action': 'assert_text', 'contains': ['65', '78', '90']},
+    {'action': 'capture', 'path': 'brio-field-of-view.png'},
+    {'action': 'click_text', 'text': '65°'},
+    {'action': 'assert_camera_hardware', 'id': fov['id'], 'value': 65},
+    {'action': 'click_text', 'text': 'Discard', 'region': [300, 700, 980, 100]},
+    {'action': 'assert_camera_hardware', 'id': fov['id'], 'value': 78},
+    {'action': 'assert_camera_writes', 'count': 2},
     {'action': 'quit'},
 ]
 out = root / 'target/brio-camera-ui'

@@ -1,3 +1,13 @@
+## BRIO field of view
+
+BRIO cameras that expose the documented Logitech extension can show 65°,
+78°, and 90° in the existing Image framing controls. The camera helper
+validates the extension descriptor and the current value before exposing it.
+The control shares the ordinary live-adjustment and profile readback paths.
+Physical read/write verification is pending.
+
+[BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
+
 ## 0.23.0 direct surround candidate
 
 The playback worker keeps the regular headset output when it verifies a
@@ -2229,3 +2239,17 @@ save persists it. The numeric editing path still covers Linux codes outside
 the desktop's key mapping.
 
 [Assignment key capture](research/2026-12-11-assignment-key-capture.md)
+
+## Wait for the microphone input inventory to reach the desktop
+
+The microphone fixture had used the service's three-second polling interval
+as a fixed delay. GitHub CI reached the assertion with the previous input
+still on screen. The fixture now waits for the selected input to become
+unavailable when it disappears and for its label to return when reconnected.
+It checks the same exact restart and stop requests as before.
+
+Two hosted resize runs on different commits observed an owned X11 window
+that never became viewable. Local X11 and Wayland resize runs passed. The
+X11 fixture now records the window manager's startup events and its final
+window inventory, including on failure. The seven pointer-driven checks
+and their existing time limits are unchanged.
