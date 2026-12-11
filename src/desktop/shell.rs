@@ -26,6 +26,7 @@ impl App {
             key_code: 57,
             assignment_draft: Default::default(),
             assignment_key_capture: None,
+            captured_assignment_key: None,
             json_open: false,
             json_buffer: String::new(),
             json_export: false,

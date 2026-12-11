@@ -118,17 +118,57 @@ impl KeyCapture {
     }
 }
 
+fn event_key(event: &egui::Event) -> Option<(egui::Key, bool)> {
+    let egui::Event::Key {
+        key,
+        physical_key,
+        pressed,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    Some((physical_key.unwrap_or(*key), *pressed))
+}
+
 impl App {
     pub(super) fn capture_assignment_keys(&mut self, ctx: &egui::Context) {
-        let Some(capture) = self.assignment_key_capture else {
+        let capture = self.assignment_key_capture;
+        if capture.is_none() && self.captured_assignment_key.is_none() {
             return;
-        };
+        }
         let selection = ctx.input_mut(|input| {
-            let selection = if !input.focused || input.viewport().close_requested() {
-                Some(CaptureResult::Cancel)
-            } else {
-                input.events.iter().find_map(|event| capture.event(event))
-            };
+            if !macro_recording::window_captures_keys(input) {
+                self.captured_assignment_key = None;
+                input
+                    .events
+                    .retain(|event| !macro_recording::keyboard_event(event));
+                return capture.map(|_| CaptureResult::Cancel);
+            }
+            if self.captured_assignment_key.is_some() {
+                input.events.retain(|event| {
+                    if let Some((key, pressed)) = event_key(event)
+                        && self.captured_assignment_key == Some(key)
+                    {
+                        if !pressed {
+                            self.captured_assignment_key = None;
+                        }
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
+            let capture = capture?;
+            let mut events = input.events.iter();
+            let selection = events
+                .find_map(|event| capture.event(event).zip(event_key(event)))
+                .map(|(result, (key, _))| {
+                    if !events.any(|event| event_key(event) == Some((key, false))) {
+                        self.captured_assignment_key = Some(key);
+                    }
+                    result
+                });
             input
                 .events
                 .retain(|event| !macro_recording::keyboard_event(event));
@@ -139,8 +179,10 @@ impl App {
         };
         self.assignment_key_capture = None;
         match (capture, selection) {
-            (KeyCapture::Input, CaptureResult::Key(code)) => self.key_code = code,
-            (KeyCapture::Output, CaptureResult::Key(code)) => self.assignment_draft.key = code,
+            (Some(KeyCapture::Input), CaptureResult::Key(code)) => self.key_code = code,
+            (Some(KeyCapture::Output), CaptureResult::Key(code)) => {
+                self.assignment_draft.key = code
+            }
             (_, CaptureResult::Chord(keys)) => {
                 self.assignment_draft.chord = keys
                     .iter()
@@ -164,6 +206,7 @@ impl App {
         let modal = egui::Modal::new(egui::Id::unique("assignment_key_capture")).show(ctx, |ui| {
             ui.set_min_width(350.);
             ui.label(title(instruction, 18.));
+            ui.label("Use the number row and left-side modifiers. Enter Linux codes for keypad keys and right-side modifiers.");
             ui.button("Cancel").clicked()
         });
         if modal.inner || modal.should_close() {
@@ -333,6 +376,84 @@ mod tests {
                 .event(&event(Some(egui::Key::A), egui::Modifiers::NONE, true))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn capture_cancels_when_focus_leaves_and_returns_in_one_frame() {
+        let root = tempfile::tempdir().unwrap();
+        let (tx, _) = std::sync::mpsc::channel();
+        let (_, rx) = std::sync::mpsc::channel();
+        let mut app = App::new(root.path().into(), tx, rx);
+        app.assignment_key_capture = Some(KeyCapture::Output);
+        let events = vec![
+            egui::Event::WindowFocused(false),
+            egui::Event::WindowFocused(true),
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: Some(egui::Key::A),
+                modifiers: egui::Modifiers::NONE,
+                pressed: true,
+                repeat: false,
+            },
+        ];
+        let ctx = egui::Context::default();
+        let mut frame = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                app.capture_assignment_keys(ui.ctx());
+                assert!(app.assignment_key_capture.is_none());
+                assert_eq!(app.assignment_draft.key, 57);
+                assert!(!ui.ctx().input(|input| input.key_pressed(egui::Key::A)));
+            },
+        );
+        frame.textures_delta.clear();
+    }
+
+    #[test]
+    fn captured_shortcut_is_consumed_until_its_key_is_released() {
+        let root = tempfile::tempdir().unwrap();
+        let (tx, _) = std::sync::mpsc::channel();
+        let (_, rx) = std::sync::mpsc::channel();
+        let mut app = App::new(root.path().into(), tx, rx);
+        let ctx = egui::Context::default();
+        for key in [egui::Key::S, egui::Key::K] {
+            app.assignment_key_capture = Some(KeyCapture::Chord);
+            for (pressed, repeat, shortcut_available) in [
+                (true, false, false),
+                (true, true, false),
+                (false, false, false),
+                (true, false, true),
+                (false, false, false),
+            ] {
+                let events = vec![egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    modifiers: egui::Modifiers::CTRL,
+                    pressed,
+                    repeat,
+                }];
+                let mut frame = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        app.capture_assignment_keys(ui.ctx());
+                        assert!(app.assignment_key_capture.is_none());
+                        assert_eq!(
+                            ui.ctx()
+                                .input_mut(|input| input.consume_key(egui::Modifiers::CTRL, key)),
+                            shortcut_available
+                        );
+                    },
+                );
+                frame.textures_delta.clear();
+            }
+        }
+        assert_eq!(app.assignment_draft.chord, "29, 37");
     }
 
     #[test]

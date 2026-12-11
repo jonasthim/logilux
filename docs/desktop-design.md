@@ -354,10 +354,12 @@ of firmware installation is shown on its own row.
 On **Gear → device → Assignments**, choose **Capture input** or **Capture
 output** and press a key while the capture dialog has focus. For a chord,
 choose **Capture chord**, hold Ctrl, Shift or Alt, then press a key. Press
-Escape or choose **Cancel** to keep the prior field value. The numeric
-fields also accept Linux codes for keys that the desktop cannot capture.
-Click **Save binding to draft** before saving the profile. A chord such as
-Ctrl+S fills the field when capture is open.
+Escape or choose **Cancel** to keep the prior field value. Leaving the window
+also cancels capture, even if focus quickly returns. Use the number row and
+left-side modifiers in the capture dialog. Enter keypad and right-side modifier
+codes in the numeric fields. Click **Save binding to draft** before saving the
+profile. While capturing Ctrl+S or Ctrl+K, the shortcut stays suppressed until
+you release its key.
 
 ![Chord capture on a synthetic assignment profile](images/assignment-key-capture.png)
 

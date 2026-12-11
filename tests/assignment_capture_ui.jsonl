@@ -13,7 +13,7 @@
 {"action":"click_text","text":"Key"}
 {"action":"click_text","text":"Chord"}
 {"action":"click_text","text":"Capture chord"}
-{"action":"assert_text","contains":["Hold Ctrl, Shift or Alt"]}
+{"action":"assert_text","contains":["Hold Ctrl, Shift or Alt","left-side modifiers","keypad keys and right-side modifiers"]}
 {"action":"capture","path":"assignment-key-capture.png"}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}

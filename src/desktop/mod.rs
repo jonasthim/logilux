@@ -88,6 +88,7 @@ struct App {
     key_code: u16,
     assignment_draft: assignments::AssignmentDraft,
     assignment_key_capture: Option<assignments::KeyCapture>,
+    captured_assignment_key: Option<egui::Key>,
     json_open: bool,
     json_buffer: String,
     json_export: bool,
@@ -878,7 +879,9 @@ impl eframe::App for App {
         // eframe also runs logic while minimized/occluded, without a UI pass.
         self.receive();
         self.check_macro_recording(ctx);
-        if self.assignment_key_capture.is_some() && !ctx.input(|input| input.focused) {
+        if (self.assignment_key_capture.is_some() || self.captured_assignment_key.is_some())
+            && !ctx.input(macro_recording::window_captures_keys)
+        {
             self.capture_assignment_keys(ctx);
         }
         self.reconcile_camera_preview(ctx);

@@ -2,18 +2,24 @@
 
 The saved Assignments editor uses the macro recorder's physical-key mapping
 for manual input, output and modifier chord capture. Capture is active only
-in its focused dialog. Escape cancels. Keyboard events handled while the
-dialog is active stay out of profile shortcuts and clipboard handling. Keys
-that the desktop cannot map can still be entered by Linux code. Chord capture
-supports Ctrl, Shift and Alt with one physical key. The numeric chord editor
-continues to accept the full saved format.
+in its focused dialog. Escape or any focus loss cancels, including a loss and
+return of focus in one frame. Keyboard events in the dialog stay out of profile
+shortcuts and clipboard handling. The captured key stays consumed until release,
+including any repeat events after the dialog closes.
+
+The desktop library folds keypad keys into their main-keyboard equivalents and
+exposes modifiers without distinguishing left from right. Capture uses the
+number-row codes and represents Ctrl, Shift and Alt with their left-side codes.
+Enter keypad or right-side modifier codes directly in the numeric fields. The
+numeric chord editor continues to accept the full saved format.
 
 Capture fills a form field, **Save binding to draft** adds to the profile
 editor, and the ordinary save persists the existing binding format.
 The saved profile schema and IPC are unchanged.
 
-The Rust test verifies physical-key precedence and rejects repeats, missing
-physical key codes and modified keys in single-key fields. The 24-command
+Rust coverage verifies physical-key precedence, focus cancellation, and held
+Ctrl+S and Ctrl+K across separate frames. Single-key fields reject modified
+keys and capture ignores repeats and missing physical key codes. The 24-command
 desktop fixture passed on X11 and Weston Wayland. It exercised input and
 output capture, Escape, Ctrl+S as chord input and the explicit profile save.
 The saved profile contained the expected two bindings, with one save request

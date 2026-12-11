@@ -222,6 +222,16 @@ pub(super) fn linux_key(key: Key) -> Option<u16> {
     })
 }
 
+pub(super) fn window_captures_keys(input: &eframe::egui::InputState) -> bool {
+    input.focused
+        && input.viewport().minimized != Some(true)
+        && !input.viewport().close_requested()
+        && !input
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::WindowFocused(false)))
+}
+
 pub(super) fn keyboard_event(event: &Event) -> bool {
     matches!(
         event,
@@ -379,15 +389,7 @@ impl App {
                 .macro_draft
                 .as_ref()
                 .is_none_or(|draft| !recording.matches(draft))
-            || !ctx.input(|input| {
-                input.focused
-                    && input.viewport().minimized != Some(true)
-                    && !input.viewport().close_requested()
-                    && !input
-                        .events
-                        .iter()
-                        .any(|event| matches!(event, Event::WindowFocused(false)))
-            })
+            || !ctx.input(window_captures_keys)
         {
             self.cancel_macro_recording();
         } else {
