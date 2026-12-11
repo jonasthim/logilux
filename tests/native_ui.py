@@ -292,6 +292,9 @@ try:
  session=NativeSession(qa,state,backend,desktop=os.environ.get("LOGILUX_UI_DESKTOP")=="1");session.start();env=session.app_env
  if os.environ.get('QA_MODE')=='gnome_setup':
   env['XDG_CURRENT_DESKTOP']='GNOME'
+ if os.environ.get('QA_MODE')=='appimage_audio':
+  fixture_home=state/'audio-fixture-home';fixture_home.mkdir(mode=0o700)
+  env['HOME']=str(fixture_home)
  if os.environ.get('QA_MODE')=='steam_library':
   fixture_home=state/'steam-fixture-home';fixture_home.mkdir()
   env.update(HOME=str(fixture_home),SNAP_USER_DATA=str(fixture_home/'snap'))

@@ -30,7 +30,10 @@ fi
 mkdir -p -- "$config_home/environment.d"
 # Lock the configuration directory across installs with different prefixes.
 exec 9<"$config_home/environment.d"
-flock -x 9
+if ! flock -x -w 8 9; then
+    printf '%s\n' 'Audio setup is busy. Wait for the other installation and retry.' >&2
+    exit 1
+fi
 if [ -L "$audio_root" ]; then
     printf '%s\n' 'Audio installation directory is a symbolic link.' >&2
     exit 1
@@ -62,7 +65,14 @@ if [ "$mode" = remove ]; then
 fi
 [ "$mode" = install ] || exit 2
 module=$3
-policy=$(CDPATH='' cd -- "$(dirname -- "$0")/../packaging/wireplumber" && pwd)
+if [ "$#" -eq 4 ]; then
+    fragment=$4/wireplumber.conf.d/51-logilux-eq.conf
+    policy=$4/scripts/logilux/eq-leases.lua
+else
+    source=$(CDPATH='' cd -- "$(dirname -- "$0")/../packaging/wireplumber" && pwd)
+    fragment=$source/51-logilux-eq.conf
+    policy=$source/eq-leases.lua
+fi
 if { [ -e "$environment" ] || [ -L "$environment" ]; } && ! owns_environment; then
     printf '%s\n' 'A different portable audio installation or configuration already uses this file.' >&2
     exit 1
@@ -80,8 +90,8 @@ cleanup() {
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
 install -D -m 644 -- "$module" "$stage/ladspa/liblogilux_pipewire_dsp.so"
-install -D -m 644 -- "$policy/51-logilux-eq.conf" "$stage/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf"
-install -D -m 644 -- "$policy/eq-leases.lua" "$stage/share/wireplumber/scripts/logilux/eq-leases.lua"
+install -D -m 644 -- "$fragment" "$stage/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf"
+install -D -m 644 -- "$policy" "$stage/share/wireplumber/scripts/logilux/eq-leases.lua"
 # Append the portable assets so native policy and existing libraries take precedence.
 {
     printf '%s\n' "XDG_DATA_DIRS=\"\${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$current/share\""

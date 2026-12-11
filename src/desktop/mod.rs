@@ -18,6 +18,7 @@ mod macros;
 mod overview;
 mod palette;
 mod playback;
+mod portable_audio;
 mod presentation;
 mod profile_copy;
 mod profile_recovery;
@@ -116,6 +117,7 @@ struct App {
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
     topology_pending: bool,
     device_access: device_access::Setup,
+    portable_audio: portable_audio::Setup,
     preferences: presentation::Preferences,
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
@@ -891,6 +893,7 @@ impl eframe::App for App {
         }
         self.reconcile_camera_preview(ui.ctx());
         self.poll_device_access();
+        self.poll_portable_audio();
         if let Some(d) = self
             .editor
             .snapshot

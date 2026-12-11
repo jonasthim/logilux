@@ -1,3 +1,15 @@
+## Direct audio setup in the AppImage
+
+The AppImage includes the archive installer's user-scoped audio
+setup. Settings can install, update and remove the component without
+administrator authentication. Both GUI actions passed from the built
+AppImage on private X11 and Weston Wayland displays. The CLI smoke test
+checked that the installed DSP module and policy matched the packaged
+files and that removing setup deleted the owned files. A fresh private
+PipeWire session used the installed component for measured stereo EQ
+and microphone processing without changing its devices or defaults.
+[Audio verification](research/2026-12-11-in-place-audio-processor.md)
+
 ## Direct audio setup from the portable archive
 
 The ordinary portable installer now stages its Rust audio module and

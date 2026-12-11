@@ -163,6 +163,12 @@ class Packaging(unittest.TestCase):
                 self.assertGreater((stage / 'usr/share/doc/logilux' / name).stat().st_size, 0)
             unit = (stage / 'usr/lib/systemd/user/logilux.service').read_text()
             self.assertIn('ExecStart=/usr/bin/logilux daemon', unit)
+            appdir = tmp / 'Logilux.AppDir'
+            release.stage_appimage(ROOT, stage, appdir)
+            audio_setup = 'usr/libexec/logilux/install-user-audio.sh'
+            self.assertFalse((stage / audio_setup).exists())
+            self.assertEqual((appdir / audio_setup).read_bytes(),
+                             (ROOT / 'scripts/install-user-audio.sh').read_bytes())
             archive = release.portable_archive(ROOT, binary, tmp, VERSION)
             with tarfile.open(archive) as tar:
                 names = tar.getnames()

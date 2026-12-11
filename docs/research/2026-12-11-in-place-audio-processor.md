@@ -172,3 +172,18 @@ With only the portable payload, the portable policy loaded. With a native
 policy already present, the native policy loaded. Stereo EQ and microphone
 effects passed the measured service tests in both sessions. Each kept the
 original devices and defaults, with zero physical devices available.
+
+## AppImage setup
+
+The AppImage exposes the same installer in Settings and through the
+`audio-setup` command. The action resolves the DSP module, WirePlumber
+script and configuration beside the running AppImage executable. It
+copies those files into the account's portable setup so audio sessions
+can load them after the AppImage closes.
+
+The built AppImage passed install and removal on X11 and Weston Wayland,
+plus a CLI check that compared the installed DSP and policy to the
+packaged files. A subsequent private PipeWire session applied stereo EQ
+and microphone effects through the installed component, preserving the
+original devices and defaults. The tested helper and service bytes
+matched the AppImage. The fixtures exposed zero physical audio devices.

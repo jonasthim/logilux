@@ -113,8 +113,11 @@ LADSPA and XDG data locations. A fresh systemd user audio session
 activates the component on a compatible stack. The installer does
 not restart the audio server. Check install, replacement and ownership
 preservation with `python3 tests/device_access_install.py`.
-AppImage launches can use the compatible component already loaded by
-the host's WirePlumber session.
+The AppImage bundles the same unprivileged installer. Settings and
+`audio-setup install` install the AppImage's own module and policy.
+`audio-setup remove` removes the user setup. Package acceptance
+checks the extracted AppImage's installed module bytes and exercises
+setup and removal in Settings with a synthetic service and home.
 
 Camera preview uses an internal mode of `logilux`, rather than a third packaged
 executable. The native factory pins the running app before an upgrade can replace

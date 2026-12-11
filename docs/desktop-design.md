@@ -396,6 +396,15 @@ Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
 Settings also offers **Repair device access** to reapply an installed policy
 after deferred activation, with explicit administrator authentication.
 
+The AppImage offers **Set up direct audio** in Settings. It installs
+the bundled PipeWire and WirePlumber component for the current user
+in a local job. Users can update or remove the setup from the same
+card. Signing out and back in activates the change. The existing
+Headphones and Microphone controls report whether an effect runs on
+the selected audio device.
+
+![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
+
 ## Measured voice-stage timing in 0.12.0
 
 The existing microphone transport note now states that noise reduction,

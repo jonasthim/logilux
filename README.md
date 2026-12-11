@@ -142,8 +142,10 @@ for your systemd user session. With compatible PipeWire and WirePlumber,
 sign out and back in to use stereo EQ and microphone effects on your
 existing audio devices. Audio setup runs as your normal user. The
 installer keeps existing LADSPA search paths and gives a native
-Logilux package precedence. Direct AppImage launches can use the
-component when a native or portable installation has already enabled it.
+Logilux package precedence. In the AppImage, open **Settings → Direct
+audio setup → Set up direct audio** to install the same component for
+your account. **Remove setup** removes those files. Sign out and back in
+after either action.
 
 ## Editing profiles
 
@@ -263,7 +265,7 @@ If another app changes the level or the receiver reconnects, use
 
 On the **Microphone** page, select a preset, adjust Equalizer or Signal
 cleanup, and save. Choose the input and press **Start microphone**. With the
-development WirePlumber component loaded, compatible 48 kHz PipeWire inputs
+Logilux WirePlumber component loaded, compatible 48 kHz PipeWire inputs
 process audio on the microphone already selected in your apps. The
 Microphone page confirms when effects are active on that input. Older
 stacks and other inputs can use the virtual **Logilux Microphone** source.
@@ -298,8 +300,8 @@ then press **Start EQ**. The DEB, RPM and AUR packages and the portable
 archive installer install the Logilux WirePlumber component. With PipeWire 1.6 and compatible
 WirePlumber policy, stereo EQ runs on the selected output and apps keep
 their device selection. The component loads when a new audio session starts,
-such as after signing out and back in. AppImage and portable launches can
-use a compatible component already installed on the host. When the Headphones
+such as after signing out and back in. AppImage users can set up the component
+in **Settings**. When the Headphones
 page displays **Logilux Headphones**, select that output in the app you want
 to process.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside

@@ -26,6 +26,13 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     python3 -c "import ctypes; ctypes.CDLL(\"libxkbcommon-x11.so.0\")"
     runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit) LOGILUX_UI_OUT=/tmp/logilux-ui-appimage python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
+    appimage=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)
+    audio_home=$(runuser -u qa -- mktemp -d)
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup install | grep -Fx '{"installed":true}'
+    cmp "$audio_home/.local/share/logilux/audio/current/ladspa/liblogilux_pipewire_dsp.so" /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup remove | grep -Fx '{"installed":false}'
+    test ! -L "$audio_home/config/environment.d/70-logilux-portable-audio.conf"
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 QA_MODE=appimage_audio LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-ui-appimage-audio python3 /source/tests/native_ui.py < /source/tests/appimage_audio_ui.jsonl
     # Existing policy must offer activation repair; reject auth with inert helper.
     printf "#!/bin/sh\n# LOGILUX_INERT_AUTH_CANCELLATION\nexit 126\n" > /usr/bin/pkexec
     chmod 755 /usr/bin/pkexec

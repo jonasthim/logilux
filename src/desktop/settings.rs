@@ -171,6 +171,7 @@ impl App {
         );
         ui.add_space(12.);
         self.device_access_card(ui);
+        self.portable_audio_card(ui);
         ui.add_space(12.);
         ui.columns(2, |cols| {
             card().show(&mut cols[0], |ui| {

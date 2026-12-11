@@ -106,6 +106,16 @@ def portable_archive(root, binary, out, version):
     return path
 
 
+def stage_appimage(root, native, appdir):
+    shutil.copytree(native, appdir)
+    copy(root / 'packaging/AppRun', appdir / 'AppRun', 0o755)
+    copy(root / 'scripts/install-user-audio.sh',
+         appdir / 'usr/libexec/logilux/install-user-audio.sh')
+    (appdir / 'logilux.desktop').symlink_to('usr/share/applications/logilux.desktop')
+    (appdir / 'logilux.svg').symlink_to('usr/share/icons/hicolor/scalable/apps/logilux.svg')
+    (appdir / '.DirIcon').symlink_to('logilux.png')
+
+
 def aur_recipe(out, version, archive):
     aur = out / 'aur'
     aur.mkdir(exist_ok=True)
@@ -269,12 +279,7 @@ def main():
         except ValueError as error:
             parser.error(str(error))
         native_packages(stage, out, version, temp)
-        appdir = out / 'Logilux.AppDir'
-        shutil.copytree(stage, appdir)
-        copy(ROOT / 'packaging/AppRun', appdir / 'AppRun', 0o755)
-        (appdir / 'logilux.desktop').symlink_to('usr/share/applications/logilux.desktop')
-        (appdir / 'logilux.svg').symlink_to('usr/share/icons/hicolor/scalable/apps/logilux.svg')
-        (appdir / '.DirIcon').symlink_to('logilux.png')
+        stage_appimage(ROOT, stage, out / 'Logilux.AppDir')
         archive = portable_archive(ROOT, args.binary, out, version)
         aur_recipe(out, version, archive)
     print(json.dumps({'version': version, 'archive': str(archive)}))

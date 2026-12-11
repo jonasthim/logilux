@@ -82,6 +82,28 @@ fn run() -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(());
     }
+    if args.first().is_some_and(|arg| arg == "audio-setup") {
+        let action = match args.as_slice() {
+            [_, action] if matches!(action.as_str(), "status" | "install" | "remove") => action,
+            _ => {
+                return Err(Error::Protocol(
+                    "Usage: logilux audio-setup status | install | remove".into(),
+                ));
+            }
+        };
+        let installer =
+            logilux::portable_audio::Installer::from_running_app().ok_or_else(|| {
+                Error::Unavailable("Run audio-setup from the AppImage as your normal user.".into())
+            })?;
+        if action != "status" {
+            installer.apply(action == "install")?;
+        }
+        println!(
+            "{}",
+            serde_json::json!({"installed": installer.installed()})
+        );
+        return Ok(());
+    }
     let mut state = state_directory()?;
     if let Some(index) = args.iter().position(|a| a == "--state-dir") {
         if index + 1 >= args.len() {
@@ -93,7 +115,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             // SAFETY: the handler only stores to a lock-free atomic flag.
