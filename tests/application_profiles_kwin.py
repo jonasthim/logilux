@@ -95,6 +95,12 @@ def exercise(binary, out, state):
         steam_window = spawn("steam-terminal", [konsole, "--separate", "-e", "sleep", "25"],
                              {"SteamAppId": "730", "SteamGameId": "730", "STEAM_COMPAT_APP_ID": "730"})
         observe(steam)
+        request(service_state, "Shutdown")
+        assert service.wait(timeout=6) == 0
+        wait_for(loaded, False, "focus script removed before service restart")
+        service = spawn("restarted-daemon", [binary, "daemon", "--state-dir", service_state])
+        wait_for(loaded, True, "service reloads KWin script before any client connects")
+        observe(steam)
         NativeSession.stop_process(steam_window)
         observe(linked)
 
@@ -111,7 +117,7 @@ def exercise(binary, out, state):
         wait_for(loaded, False, "focus script removed on service shutdown")
         return {"executable_path": True, "foreign_bus_callback_ignored": True, "exit_fallback": True,
                 "persistent_override": True, "display_loss_fallback": True,
-                "steam_id_selected_from_focused_process": True,
+                "steam_id_selected_from_focused_process": True, "background_monitor_started_on_restart": True,
                 "last_link_unloaded_script": True, "compositor_reconnect": True, "shutdown_unloaded_script": True}
     finally:
         for child in reversed(children):

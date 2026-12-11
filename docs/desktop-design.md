@@ -460,6 +460,8 @@ cancelled without altering the draft.
 The list and Gear show the active profile. Opening a profile in the editor
 holds it through later focus changes. **Make active** sets the fallback,
 and the persistent selector holds its profile through focus changes.
+The service monitors configured links even while the desktop window is
+closed.
 The executable field reports when the desktop session lacks detection.
 
 ![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)

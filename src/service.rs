@@ -203,6 +203,9 @@ impl Service {
         })
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
+        if let Err(error) = self.refresh_application_focus() {
+            eprintln!("Application profiles: {error}");
+        }
         while !stop.load(Ordering::Relaxed)
             && !TERMINATE.load(Ordering::Relaxed)
             && !self.shutdown_requested
@@ -352,6 +355,35 @@ impl Service {
             },
         ))
     }
+    fn refresh_application_focus(&mut self) -> Result<()> {
+        use crate::application_link::ApplicationLink;
+
+        let profiles = self.store.profiles()?;
+        let mut links = profiles
+            .iter()
+            .filter_map(|profile| {
+                profile
+                    .application
+                    .as_deref()
+                    .and_then(ApplicationLink::parse)
+            })
+            .peekable();
+        if links.peek().is_none() {
+            if let Some(monitor) = self.application_focus.take() {
+                monitor.finish();
+            }
+            return Ok(());
+        }
+        let read_steam_ids = links.any(|link| matches!(link, ApplicationLink::Steam(_)));
+        if let Some(monitor) = &self.application_focus {
+            monitor.set_read_steam_ids(read_steam_ids);
+        } else {
+            self.application_focus =
+                application_focus::Monitor::start(&self.state_dir, read_steam_ids);
+        }
+        Ok(())
+    }
+
     fn snapshot(&mut self) -> Result<Snapshot> {
         self.reap_macro();
         let voice = self.voice_status();
@@ -394,21 +426,16 @@ impl Service {
         }
         let profiles = self.store.profiles()?;
         let persistent_profile = self.store.persistent_profile()?;
-        let has_links = profiles.iter().any(|profile| {
-            profile
-                .application
-                .as_deref()
-                .and_then(crate::application_link::ApplicationLink::parse)
-                .is_some()
-        });
-        if has_links && self.application_focus.is_none() {
-            self.application_focus = application_focus::Monitor::start(&self.state_dir);
-        } else if !has_links && let Some(monitor) = self.application_focus.take() {
-            monitor.finish();
-        }
         let (application_detection, foreground_profile) =
             self.application_focus.as_ref().map_or_else(
                 || {
+                    let has_links = profiles.iter().any(|profile| {
+                        profile
+                            .application
+                            .as_deref()
+                            .and_then(crate::application_link::ApplicationLink::parse)
+                            .is_some()
+                    });
                     (
                         if has_links {
                             ApplicationDetection::Unavailable
@@ -509,6 +536,7 @@ impl Service {
                 expected_revision,
             } => {
                 self.store.save_profile(&profile, expected_revision)?;
+                self.refresh_application_focus()?;
             }
             Request::DuplicateProfile { id, name } => {
                 return Ok(Response::ProfileCreated(
@@ -531,6 +559,7 @@ impl Service {
                     self.stop_playback();
                 }
                 self.store.delete_profile(id)?;
+                self.refresh_application_focus()?;
             }
             Request::SetPersistentProfile { id } => {
                 if let Some(id) = id {
@@ -552,6 +581,7 @@ impl Service {
             }
             Request::ImportProfile { json } => {
                 self.store.import_profile(json.as_bytes())?;
+                self.refresh_application_focus()?;
             }
             Request::ExportProfile { id } => {
                 return Ok(Response::ProfileExport(

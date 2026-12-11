@@ -284,7 +284,9 @@ python3 tests/application_profiles_kwin.py --out target/application-profiles-kwi
 
 The focus fixtures include generated Steam environment variables, with two X11
 windows sharing an executable and a separate Steam-linked native Wayland
-window in KWin. To check the desktop picker with installed-app fixtures, run:
+window in KWin. Both restart the private daemon with saved links and check
+that monitoring starts before sending an IPC request to the restarted
+process. To check the desktop picker with installed-app fixtures, run:
 
 ```sh
 QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui" \

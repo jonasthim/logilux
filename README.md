@@ -160,7 +160,9 @@ absolute path of its executable or use **Steam library** to search installed
 Steam apps by name or App ID. You can also enter a link such as `steam:730`.
 When the program is in the foreground, Logilux selects its profile. A Steam
 link takes precedence if the focused local process supplies a matching Steam
-App ID and its executable also has a profile. **Make active** sets the
+App ID and its executable also has a profile. The background service starts
+monitoring saved links at launch, so the Logilux window can stay closed.
+**Make active** sets the
 fallback for unlinked apps. **Persistent profile** takes priority over
 application links. Keep each link unique. Ambiguous links and unavailable
 detection use the fallback. The path under `/proc/<pid>/exe` identifies the

@@ -85,11 +85,15 @@ def exercise(binary, out, state):
         env = session.app_env | {"PULSE_SERVER": f"unix:{state}/no-audio", "PIPEWIRE_RUNTIME_DIR": str(state)}
         for key in ("SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"):
             env.pop(key, None)
-        with (out / "daemon.log").open("w") as log:
-            service = subprocess.Popen([binary, "daemon", "--state-dir", state], env=env,
-                                       stdout=log, stderr=log, start_new_session=True)
-        children.append(service)
-        wait_for((state / "service.sock").is_socket, True, "service socket")
+        def start_service(log_name):
+            with (out / log_name).open("w") as log:
+                service = subprocess.Popen([binary, "daemon", "--state-dir", state], env=env,
+                                           stdout=log, stderr=log, start_new_session=True)
+            children.append(service)
+            wait_for((state / "service.sock").is_socket, True, "service socket")
+            return service
+
+        service = start_service("daemon.log")
         connection = display.Display(session.display)
         active = connection.intern_atom("_NET_ACTIVE_WINDOW")
         root = connection.screen().root
@@ -166,8 +170,25 @@ def exercise(binary, out, state):
         focus(first_window)
         observe(first_id)
 
+        _, _, startup_window = launch("first", os.getpid(), 730)
+        focus(startup_window)
+        request(state, "Shutdown")
+        assert service.wait(timeout=6) == 0
+        service = start_service("restarted-daemon.log")
+
+        def focus_worker_running():
+            for name in Path(f"/proc/{service.pid}/task").glob("*/comm"):
+                with suppress(FileNotFoundError):
+                    if name.read_text().strip() == "logilux-applica":
+                        return True
+            return False
+
+        wait_for(focus_worker_running, True, "daemon starts foreground monitoring before any request")
+        observe(game_one)
+
         NativeSession.stop_process(second)
         NativeSession.stop_process(first)
+        focus(unrelated_window)
         observe(None)
         connection.close()
         connection = None
@@ -177,7 +198,7 @@ def exercise(binary, out, state):
         assert service.wait(timeout=6) == 0
         return {"executable_path": True, "same_basename": True, "forged_client_pid_ignored": True,
                 "unrelated_app_fallback": True, "persistent_override": True, "ambiguous_link_fallback": True,
-                "steam_titles_share_executable": True,
+                "steam_titles_share_executable": True, "background_monitor_started_on_restart": True,
                 "exited_app_fallback": True, "display_loss_fallback": True}
     finally:
         if connection is not None:

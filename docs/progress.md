@@ -1778,4 +1778,7 @@ The private X11 daemon selected two different profiles from two windows of
 one executable and retained its executable fallback. The private KWin
 fixture selected a Steam-linked native Wayland window and restored native
 matching when it closed. The picker passed on both desktops with local
-game fixtures and an exact saved ID. [Steam link verification](research/2026-12-11-steam-profile-links.md).
+game fixtures and an exact saved ID. The service now starts foreground
+monitoring at launch for saved links. Private X11 and KWin tests restarted
+the daemon and observed that monitoring resumed before the first client
+request. [Steam link verification](research/2026-12-11-steam-profile-links.md).

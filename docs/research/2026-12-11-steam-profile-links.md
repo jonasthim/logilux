@@ -31,3 +31,10 @@ Wayland. It filtered two synthetic games by App ID, cancelled without
 saving, and verified that choosing and saving generated exactly one
 `SaveProfile` for `steam:971234` with no hardware writes.
 Actual Steam or Proton game launches remain to be verified.
+
+Both focus fixtures restart the daemon with a linked app already focused.
+The X11 fixture observes the monitor thread before the first IPC request.
+The KWin fixture queries the compositor and observes the focus script
+before connecting to the service. Then each verifies the Steam-linked
+profile. The checks failed against the previous build and passed after the
+service began configuring its monitor at launch.

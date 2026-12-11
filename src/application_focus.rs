@@ -75,14 +75,14 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
-    pub(crate) fn start(state_dir: &Path) -> Option<Self> {
+    pub(crate) fn start(state_dir: &Path, read_steam_ids: bool) -> Option<Self> {
         let sample = Arc::new(Mutex::new(Sample {
             detection: ApplicationDetection::Waiting,
             foreground: None,
             observed_at: Instant::now(),
         }));
         let stop = Arc::new(AtomicBool::new(false));
-        let steam_links = Arc::new(AtomicBool::new(false));
+        let steam_links = Arc::new(AtomicBool::new(read_steam_ids));
         let worker = thread::Builder::new()
             .name("logilux-application-focus".into())
             .spawn({
@@ -107,19 +107,11 @@ impl Monitor {
         })
     }
 
+    pub(crate) fn set_read_steam_ids(&self, enabled: bool) {
+        self.steam_links.store(enabled, Ordering::Relaxed);
+    }
+
     pub(crate) fn resolve(&self, profiles: &[Profile]) -> (ApplicationDetection, Option<Uuid>) {
-        self.steam_links.store(
-            profiles.iter().any(|profile| {
-                matches!(
-                    profile
-                        .application
-                        .as_deref()
-                        .and_then(ApplicationLink::parse),
-                    Some(ApplicationLink::Steam(_))
-                )
-            }),
-            Ordering::Relaxed,
-        );
         let Ok(sample) = self.sample.lock() else {
             return (ApplicationDetection::Unavailable, None);
         };
