@@ -579,6 +579,10 @@ python3 tests/character_voice_ui.py
 LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < target/character-voice-ui/commands.jsonl
 ```
 
+Rust CI installs its build dependencies from the Ubuntu 24.04 runner's
+`/etc/apt/sources.list.d/ubuntu.sources`. This keeps the build independent
+of preinstalled vendor repositories.
+
 Rust CI caches build artifacts by Ubuntu 24/toolchain/Cargo.lock and saves
 successful compilation before GUI acceptance, with a same-toolchain/distro
 fallback for older dependency caches. Locked builds revalidate changed
@@ -638,7 +642,10 @@ session daemon unprivileged. `python3 tests/device_access_install.py` and
 `python3 tests/release_packaging.py` use inert binaries/temporary destinations;
 Rust policy tests use temporary filesystems. Do not trigger host udev or load
 modules for synthetic QA. Full package activation/removal checks belong in the
-disposable containers used by `scripts/validate-packages.sh`.
+disposable containers used by `scripts/validate-packages.sh`. Missing
+images have up to three pull attempts. The Ubuntu containers also allow
+up to three attempts for a complete signed APT index refresh. Installation
+and removal checks run once and retain their original exit status.
 
 For the camera preview-control backend, run these generated/no-device checks:
 

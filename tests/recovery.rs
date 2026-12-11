@@ -37,13 +37,22 @@ fn edited_copy_resets_identity_and_keeps_settings_with_unicode_name_bounds() {
     let mut draft = Profile::new(&"å".repeat(80)).unwrap();
     draft.revision = 7;
     draft.persistent = true;
+    draft.application = Some("/fixture/game".into());
+    draft.follow_wheel_range = true;
+    draft.devices.entry("wheel".into()).or_default().wheel_range = Some(540);
     let copy = edited_copy(&draft, "Gaming copy").unwrap();
     assert_ne!(copy.id, draft.id);
     assert_eq!(copy.revision, 0);
     assert!(!copy.persistent);
+    assert!(!copy.follow_wheel_range);
+    assert_eq!(copy.application, draft.application);
+    assert_eq!(copy.devices, draft.devices);
     assert_eq!(copy.name, "Gaming copy");
     let recovered: Profile = serde_json::from_str(&draft_export(&draft).unwrap()).unwrap();
     assert_eq!(recovered.name.chars().count(), 80);
+    assert!(!recovered.follow_wheel_range);
+    assert_eq!(recovered.application, draft.application);
+    assert_eq!(recovered.devices, draft.devices);
     recovered.validate().unwrap();
 }
 #[test]

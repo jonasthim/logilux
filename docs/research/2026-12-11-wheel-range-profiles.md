@@ -24,6 +24,8 @@ retain their desktop-mode restriction. Physical acceptance remains open.
 
 Schema 8 adds an optional steering range and an independent application
 opt-in, which defaults off for existing, copied and imported profiles.
+**Save edited copy** and draft recovery exports also reset the opt-in
+and preserve the saved steering value.
 IPC 20 updates both app and daemon together. The schema guard prevents an
 older build from opening a state database already opened by schema 8.
 

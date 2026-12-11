@@ -427,10 +427,11 @@ all ordinary app processes unprivileged. Its repair/status commands are
 uses the installer or GUI.
 
 In **Macros**, select or create a macro and choose **Record**. Type the
-shortcut while the Logilux window has focus, then choose **Finish recording**
-to append its keys and delays to the draft. Inspect the steps and use
-**Save macro** to keep them. Cancel, losing focus, or reaching the 60-second
-limit discards the recording. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
+shortcut while the Logilux window has focus. Press **F11** or choose
+**Finish recording** to append its keys and delays to the draft. Press
+**F12** or choose **Cancel recording** to discard it. Losing focus or
+reaching the 60-second limit also discards it. Use **Save macro** to keep
+the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
 
 Macro playback requires access to `/dev/uinput`. Device-selected recording,
 hardware triggers, while-held playback and text/layout conversion remain open.

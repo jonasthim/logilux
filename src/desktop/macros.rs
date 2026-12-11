@@ -119,7 +119,7 @@ impl App {
         if let Some(recording) = &self.macro_recording {
             ui.heading(&d.name);
             ui.colored_label(CAUTION, "Recording keyboard input");
-            ui.label("Type in this window, then finish to append the steps to your draft.");
+            ui.label("Type in this window. F11 finishes the recording and F12 discards it.");
             ui.label(format!("{} steps captured", recording.step_count()));
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Finish recording").clicked() {

@@ -237,6 +237,32 @@ fn keyboard_event(event: &Event) -> bool {
     )
 }
 
+enum RecordingAction {
+    Finish,
+    Cancel,
+}
+
+fn recording_action(event: &Event) -> Option<RecordingAction> {
+    let Event::Key {
+        key,
+        pressed: true,
+        repeat: false,
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if *modifiers != Modifiers::NONE {
+        return None;
+    }
+    match key {
+        Key::F11 => Some(RecordingAction::Finish),
+        Key::F12 => Some(RecordingAction::Cancel),
+        _ => None,
+    }
+}
+
 // Keep the raw chord available to the recorder. Outside recording, preserve
 // the native selection commands and ask the platform to supply paste data.
 pub(super) fn clipboard_shortcuts(ctx: &Context) {
@@ -380,14 +406,22 @@ impl App {
         }
         let now = Instant::now();
         let mut full = false;
+        let mut action = None;
         ctx.input_mut(|input| {
             input.events.retain(|event| {
                 if !keyboard_event(event) {
                     return true;
                 }
-                if !full && let Some(recording) = self.macro_recording.as_mut() {
-                    recording.event(event, now);
-                    full = recording.over_capacity();
+                if !full
+                    && action.is_none()
+                    && let Some(recording) = self.macro_recording.as_mut()
+                {
+                    if let Some(shortcut) = recording_action(event) {
+                        action = Some(shortcut);
+                    } else {
+                        recording.event(event, now);
+                        full = recording.over_capacity();
+                    }
                 }
                 false
             });
@@ -398,6 +432,12 @@ impl App {
                 "Recording exceeded the macro step limit and was discarded.".into(),
                 true,
             ));
+        } else {
+            match action {
+                Some(RecordingAction::Finish) => self.finish_macro_recording(),
+                Some(RecordingAction::Cancel) => self.cancel_macro_recording(),
+                None => {}
+            }
         }
     }
 }

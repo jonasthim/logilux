@@ -12,11 +12,39 @@ Wayland fixtures confirm apply and restore. Saved assignments retain their
 existing key codes. Physical testing remains open. The foreground camera
 regression test now waits for the controller to consume the worker reply
 before asserting restoration status.
+
 Generated HID++ replies now cover forced raw movement and raw wheel
 reporting. The native remap path leaves controls using either mode alone,
 and the desktop explains why the current mapping is read-only.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
+
+## Retry distribution downloads during package validation
+
+The first 0.22.0 release run built the packages and verified the AppImage
+before Docker Hub authentication timed out while fetching Ubuntu 22.04.
+The clean distribution validator now retries a missing image download
+up to three attempts before it starts that container. Each installation
+and removal check still runs once.
+
+The second 0.22.0 run passed Ubuntu 22.04 installation and removal.
+In Ubuntu 24.04, the archive delivered an index whose size disagreed
+with its signed release metadata. Ubuntu package acceptance now requires
+a complete signed index refresh and retries transient APT failures up to
+three attempts before installation.
+
+## Macro recording and edited profile copies
+
+The recorder reserves unmodified F11 and F12 to finish or discard a
+recording using the keyboard. Both commands stay out of the macro.
+Edited copies and draft exports retain the saved wheel range and reset
+automatic activation. Imports and normal duplicates use the same reset.
+
+Rust CI refreshes and installs dependencies from the signed Ubuntu 24.04
+archive. The default runner includes an unused vendor repository that
+returned HTTP 403 before the build could start. The scoped commands
+passed in a clean Ubuntu container with an unreachable source configured
+alongside the Ubuntu archive.
 
 ## Direct audio setup in the AppImage
 

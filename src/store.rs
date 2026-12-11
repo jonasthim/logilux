@@ -128,11 +128,7 @@ impl Store {
         copy.name = identity.name;
         copy.revision = 0;
         copy.persistent = false;
-        copy.apply_on_activation = false;
-        copy.follow_playback_eq = false;
-        copy.follow_microphone = false;
-        copy.follow_camera = false;
-        copy.follow_wheel_range = false;
+        copy.disable_automatic_activation();
         self.save_profile(&copy, 0)
     }
     pub fn delete_profile(&mut self, id: Uuid) -> Result<()> {
@@ -227,11 +223,7 @@ impl Store {
         let mut profile: Profile = serde_json::from_slice(bytes)?;
         profile.validate()?;
         profile.revision = 0;
-        profile.apply_on_activation = false;
-        profile.follow_playback_eq = false;
-        profile.follow_microphone = false;
-        profile.follow_camera = false;
-        profile.follow_wheel_range = false;
+        profile.disable_automatic_activation();
         self.save_profile(&profile, 0)
     }
     pub fn save_macro(&mut self, definition: &MacroDefinition) -> Result<()> {
