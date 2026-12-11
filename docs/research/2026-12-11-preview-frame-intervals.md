@@ -20,8 +20,11 @@ advertised 1280×720 MJPEG rate and 10 fps as the highest 1280×720 YUYV rate.
 The current format reported 640×480 YUYV at 30 fps. The query did not start
 streaming or change settings. The generated kernel fixture exercises
 discrete and ranged negotiation, the driver fallback, malformed metadata,
-and restoration after success or failure. Physical streaming and
-restoration with this build are still pending.
+the enumeration bound, and restoration after success or failure. The
+private X11 and Wayland desktop fixtures each passed 84 generated-video
+commands across ordinary preview, compact controls and recovery. Each run
+released every capture lease. Physical streaming and restoration with this
+build are still pending.
 
 [Linux frame interval enumeration](https://docs.kernel.org/userspace-api/media/v4l/vidioc-enum-frameintervals.html)
 and [Linux streaming parameters](https://docs.kernel.org/userspace-api/media/v4l/vidioc-g-parm.html)
