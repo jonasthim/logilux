@@ -99,8 +99,9 @@ replacing an existing app.
 
 The clean-distribution validator allows up to three pulls for each missing
 image and up to three attempts to refresh the Ubuntu package indexes.
-A valid, complete index refresh is required before installation. Package
-installation, application checks and removal run once per container.
+Ubuntu also retries fetching package archives up to three times. APT verifies
+the signed indexes and supplies the downloaded dependencies to a single
+installation. Application checks and removal run once per container.
 
 Releases package the Rust LADSPA module for in-place audio.
 Build it beside the two executables. Debian and AUR install it in

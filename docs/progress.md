@@ -12,6 +12,10 @@ with its signed release metadata. Ubuntu package acceptance now requires
 a complete signed index refresh and retries transient APT failures up to
 three attempts before installation.
 
+The 0.23.0 preview then failed to resolve Ubuntu's security archive while
+fetching dependencies after a successful index refresh. The validator now
+retries dependency downloads before a single install from the local cache.
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a
