@@ -307,8 +307,12 @@ to process.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
-settings. Surround uses the **Logilux Headphones** output to accept
-multichannel audio. Logilux sends the binaural mix to the headset's stereo output.
+settings. Starting in 0.23.0, Logilux can process a matching 48 kHz surround
+stream already playing through the selected headset when you start EQ.
+On compatible PipeWire and WirePlumber, that stream keeps its current output.
+When the app or game needs to discover a multichannel device, start EQ before
+playing and select **Logilux Headphones**. Logilux sends the binaural mix to
+the headset's stereo output.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. The running profile/revision stays visible, and **Stop EQ**
@@ -471,7 +475,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Logilux 0.22.0 uses database and profile schema 8 and IPC 20. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.23.0 uses database and profile schema 8 and IPC 20. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

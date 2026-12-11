@@ -78,7 +78,40 @@ and Arch used the same Ubuntu 22.04 binaries. Independent tones met the same
 absolute level and near-ear-to-far-ear thresholds. The test also verified
 that a format change requires Stop and Start and that Stop removes the
 export. The private server kept its defaults and exposed zero physical
-devices. The 5.1 and 7.1 modes still need a user-selectable multichannel
+devices. In 0.22.0, the 5.1 and 7.1 modes use a selectable multichannel
 output because the associated headset exposes stereo. The existing virtual
 playback service cases and the direct stereo EQ service case also passed on
 the host's PipeWire 1.6.12.
+
+## Surround on the existing headset output
+
+The 0.23.0 playback service asks the updated WirePlumber component for
+an attachment receipt when starting a saved 5.1 or 7.1 layout. The
+policy matches the headset by name and serial and checks the incoming
+48 kHz stream's channel positions. The receipt confirms that the
+requested graph is attached to a compatible stream. Without that proof,
+the worker releases the tentative policy connection before starting
+the normal multichannel export.
+
+Updates travel through the active audio helper. The policy reads back the
+curve on both ears before returning an acknowledgement for a matching
+stream. The service then confirms the saved profile revision. A change
+of playback format still uses Stop and Start.
+
+The private service fixture starts an explicit multichannel stream
+before Start EQ. It observes directional audio and verifies a live
++6 dB band change on the same stream and sink through the actual
+service socket. Stop preserves the stream and sink inventory. The
+companion fixture starts with no compatible stream and verifies both
+export layouts at a 2,048-frame quantum. Synthetic X11 and Wayland
+fixtures verify the desktop's selected-output guidance. These checks
+use generated audio and no physical devices.
+
+The headset still advertises stereo. Automatic game format discovery
+uses the existing **Logilux Headphones** output.
+[Native policy and restart evidence](https://github.com/jonasthim/logilux/blob/9e7106b/docs/research/2026-12-11-spatial-playback-integration.md#processing-inside-the-application-stream)
+
+```sh
+cargo build --locked --release -p logilux-pipewire-dsp
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/service-direct-surround --wireplumber-eq-leases -- cargo --config profile.test.package.logilux.opt-level=3 test --locked --no-default-features --test playback_service saved_surround_formats -- --ignored --test-threads=1
+```
