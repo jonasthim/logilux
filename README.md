@@ -96,8 +96,8 @@ AUR recipe and requires registry credentials to upload the package to AUR.
 
 AppImage extract-and-run launches use independent private directories. The
 download includes the pinned runtime source, patch, build recipe, dependency
-notices and complete libfuse source archive. Normal FUSE mounting remains a
-separate open acceptance item. The 0.13.1 camera footer fix and live-control
+notices and complete libfuse source archive. The downloaded 0.14.0 AppImage
+passed ordinary FUSE launches on X11 and Wayland. The 0.13.1 camera footer fix and live-control
 Discard behavior carry forward.
 [0.13.1 evidence](docs/research/2026-12-10-0.13.1-release-acceptance.md).
 

@@ -1695,3 +1695,13 @@ ordered map, 48 kHz rate, two channels and float32 format at startup and
 during route monitoring. Modules are still removed using exact ownership
 fingerprints. Private PipeWire 0.3.48, 1.6.2 and 1.6.12 all report the same
 stereo PCM description. This is the format check for the existing route.
+
+## PRO X 2 spatial render reference
+
+REA and controlled Wine runs identified and exercised the installed PRO X 2
+renderer on 48 kHz stereo, six-channel, and eight-channel synthetic input.
+Two matching 32-case state measurements and a 71-case streaming matrix
+captured explicit bypass and processing differences. Private Linux export
+tests and a standalone Rust binaural prototype establish the transport and
+directional rendering boundaries for integration.
+[Reference and remaining checks](research/2026-12-11-pro-x2-spatial-reference.md).
