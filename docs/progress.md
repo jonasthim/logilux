@@ -11,6 +11,10 @@ nodes, and switching between automatic and explicit choices.
 
 ## PRO X 2 receiver microphone controls
 
+The desktop discards old microphone replies after a reconnect and prevents
+queued edits from reaching the replacement receiver. X11 and Wayland both
+verified lowering and restoring input gain to 100% in the synthetic mixer.
+
 The Microphone page reads and applies capture gain and mute to the ALSA
 control node owned by the selected USB receiver. The physical receiver
 reported 74 of 74 gain steps and capture unmuted, matching an independent
