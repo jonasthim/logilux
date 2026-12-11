@@ -1808,3 +1808,13 @@ fixture now keeps the queue full until the client returns an explicit deadline
 error, with a separate three-second watchdog for a stuck connect. The client
 still receives the same 60 ms deadline. This changes test scheduling tolerance
 only.
+
+One 0.16.0 hosted X11 resize run stayed connected to its fixture service but
+could not find the managed window in the EWMH client list. The resize fixture
+now also observes reparented windows in the private Openbox tree and identifies
+the spawned process by its window PID or title. It still requires a mapped
+managed window and drives every resize with native pointer events. A startup
+failure now shows the backend and observed client properties.
+The fixed fixture completed seven pointer checks locally on both Openbox and
+Weston. A second Openbox run suppressed the EWMH client-list property and
+completed all seven checks using the reparented window.

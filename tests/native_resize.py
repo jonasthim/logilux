@@ -41,13 +41,35 @@ try:
  native_display=x11.XOpenDisplay(session.display.encode());assert native_display
 
  client_list=connection.intern_atom('_NET_CLIENT_LIST')
+ client_pid=connection.intern_atom('_NET_WM_PID')
+ client_name=connection.intern_atom('_NET_WM_NAME')
+ wm_state=connection.intern_atom('WM_STATE')
+ observed=[]
  def mapped_client():
   managed=root.get_full_property(client_list,X.AnyPropertyType)
-  if managed is None:return None
-  for xid in managed.value:
-   candidate=connection.create_resource_object('window',int(xid))
+  managed_ids=set(map(int,managed.value)) if managed is not None else set()
+  clients=[connection.create_resource_object('window',xid) for xid in managed_ids]
+  # Openbox reparenting can be observed through the live window tree before
+  # its cached EWMH client list describes the same set of windows.
+  frames=root.query_tree().children
+  for frame in frames:
+   try:clients.extend(frame.query_tree().children)
+   except xe.BadWindow:continue
+  observed.clear()
+  for candidate in clients:
    try:
-    if candidate.get_wm_name()=='Logilux' and candidate.get_attributes().map_state==X.IsViewable:
+    mapped=candidate.get_attributes().map_state==X.IsViewable
+    title=candidate.get_wm_name()
+    modern=candidate.get_full_property(client_name,X.AnyPropertyType)
+    modern_title=modern.value if modern is not None else None
+    pid=candidate.get_full_property(client_pid,X.AnyPropertyType)
+    owner=int(pid.value[0]) if pid is not None and len(pid.value)==1 else None
+    state=candidate.get_full_property(wm_state,wm_state)
+    normal=state is not None and len(state.value)>=1 and state.value[0]==1
+    observed.append((candidate.id,title,modern_title,owner,mapped,normal))
+    if not mapped or not (candidate.id in managed_ids or normal):
+     continue
+    if owner==app.pid or (owner is None and (title=='Logilux' or modern_title==b'Logilux')):
      return candidate
    except xe.BadWindow:
     continue
@@ -60,7 +82,7 @@ try:
    window=max(visible,key=lambda w:w.get_geometry().width*w.get_geometry().height,default=None)
   else:window=mapped_client()
   if window:break
-  assert time.monotonic()<until,'No visible managed client/compositor window'
+  assert time.monotonic()<until,('No visible managed client/compositor window',BACKEND,observed)
   time.sleep(.025)
  # This places the initial test client only. All later dimension changes use
  # XTest pointer events, including the minimum-size and maximize checks.
