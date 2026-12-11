@@ -642,7 +642,10 @@ session daemon unprivileged. `python3 tests/device_access_install.py` and
 `python3 tests/release_packaging.py` use inert binaries/temporary destinations;
 Rust policy tests use temporary filesystems. Do not trigger host udev or load
 modules for synthetic QA. Full package activation/removal checks belong in the
-disposable containers used by `scripts/validate-packages.sh`.
+disposable containers used by `scripts/validate-packages.sh`. Missing
+images have up to three pull attempts. The Ubuntu containers also allow
+up to three attempts for a complete signed APT index refresh. Installation
+and removal checks run once and retain their original exit status.
 
 For the camera preview-control backend, run these generated/no-device checks:
 
@@ -716,6 +719,10 @@ and the Arch image run the identical clients read-only with hardware monitors
 disabled. All three stacks must pass 37 functional cases with their original
 defaults and zero hardware devices. Compare `compiled-inputs.json` before
 claiming the same-input result.
+Stacks with the installed in-place policy also run three service cases for
+stereo EQ, microphone effects and direct 5.1/7.1 playback. The surround
+case verifies live EQ on the existing sink. The base suite exercises the
+multichannel export.
 The [release workflow](.github/workflows/release.yml) records the exact mounts
 and commands. Never substitute host audio or install QA packages on the host.
 

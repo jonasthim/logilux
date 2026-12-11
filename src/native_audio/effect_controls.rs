@@ -8,13 +8,16 @@ use logilux::{
         pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
     },
     error::{Error, Result},
+    model::PlaybackLayout,
 };
 use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    io::Write,
+    fs::File,
+    io::{self, Read, Write},
     mem::zeroed,
+    os::fd::AsFd,
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
@@ -37,16 +40,85 @@ pub(super) struct MicrophoneSpec {
     config: VoiceConfig,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SurroundSpec {
+    sink: String,
+    serial: u64,
+    graph: Uuid,
+    gains: [f32; 10],
+    layout: PlaybackLayout,
+    request: Option<Uuid>,
+}
+
+struct SurroundReceipt {
+    attached: bool,
+    curve: Uuid,
+}
+
+fn curve_property(revision: Uuid, gains: &[f32]) -> String {
+    serde_json::json!({ "revision": revision.simple().to_string(), "gains": gains }).to_string()
+}
+
+struct SurroundInput {
+    reader: File,
+    bytes: [u8; 40],
+    buffered: usize,
+}
+
+impl SurroundInput {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            reader: File::from(io::stdin().as_fd().try_clone_to_owned()?),
+            bytes: [0; 40],
+            buffered: 0,
+        })
+    }
+
+    fn request(&mut self, session: &mut Session) -> Result<bool> {
+        let count = match self.reader.read(&mut self.bytes[self.buffered..]) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(false),
+            other => other?,
+        };
+        if count == 0 {
+            if self.buffered != 0 {
+                return Err(Error::Protocol("Incomplete surround EQ update".into()));
+            }
+            return Ok(true);
+        }
+        self.buffered += count;
+        if self.buffered == self.bytes.len() {
+            self.buffered = 0;
+            let (words, _) = self.bytes.as_chunks();
+            let gains = std::array::from_fn(|band| f32::from_le_bytes(words[band]));
+            let status = if gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
+                session.update_surround_curve(&gains)?;
+                logilux::playback::SURROUND_CURVE_VERIFIED
+            } else {
+                "Curve rejected\n"
+            };
+            io::stdout().write_all(status.as_bytes())?;
+            io::stdout().flush()?;
+        }
+        Ok(false)
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Kind {
     Playback,
     Microphone(SourceLayout),
+    Surround {
+        layout: &'static str,
+        request: Uuid,
+        challenge: Option<Uuid>,
+    },
 }
 
 impl Kind {
     fn class(self) -> &'static str {
         match self {
-            Self::Playback => "Audio/Sink",
+            Self::Playback | Self::Surround { .. } => "Audio/Sink",
             Self::Microphone(_) => "Audio/Source",
         }
     }
@@ -55,6 +127,7 @@ impl Kind {
         match self {
             Self::Playback => "logilux-in-place-eq-v1",
             Self::Microphone(_) => "logilux-in-place-mic-v1",
+            Self::Surround { .. } => "logilux-in-place-surround-v1",
         }
     }
 }
@@ -72,7 +145,9 @@ struct Watch {
     effect: Effect,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
-    policy: Option<u32>,
+    policy: Option<(u32, u32, u64)>,
+    receipt_key: Option<CString>,
+    receipt: Option<SurroundReceipt>,
     lease: bool,
     bound: bool,
     audio_convert: bool,
@@ -118,6 +193,32 @@ impl Effect {
         })
     }
 
+    fn surround(spec: SurroundSpec, challenge: Option<Uuid>) -> Result<Self> {
+        let request = spec.request.unwrap_or_else(Uuid::new_v4);
+        if request.is_nil() {
+            return Err(Error::Protocol("Invalid direct surround request ID".into()));
+        }
+        let layout = match spec.layout {
+            PlaybackLayout::Surround51 => "5.1",
+            PlaybackLayout::Surround71 => "7.1",
+            PlaybackLayout::Stereo => {
+                return Err(unavailable("Surround requires a multichannel layout"));
+            }
+        };
+        let mut effect = Self::playback(Spec {
+            sink: spec.sink,
+            serial: spec.serial,
+            graph: spec.graph,
+            gains: spec.gains,
+        })?;
+        effect.kind = Kind::Surround {
+            layout,
+            request,
+            challenge,
+        };
+        Ok(effect)
+    }
+
     fn microphone_parameters(&self, values: &[f32]) -> String {
         serde_json::json!({ "nodes": [{
             "type": "ladspa",
@@ -139,7 +240,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
     {
         return Err(Error::Protocol("Invalid in-place audio target".into()));
     }
-    let (graph_name, names) = match effect.kind {
+    let (graph_name, names): (String, &[&str]) = match effect.kind {
         Kind::Playback => (
             pipewire::equalizer_instance_name(effect.graph),
             EQ_NAMES.as_slice(),
@@ -148,6 +249,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             pipewire::microphone_instance_name(effect.graph),
             VOICE_CONTROL_NAMES,
         ),
+        Kind::Surround { .. } => (String::new(), &[]),
     };
     let controls = names
         .iter()
@@ -172,6 +274,45 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
                     .to_string(),
             ),
         ])?),
+        (
+            true,
+            Kind::Surround {
+                layout,
+                request,
+                challenge: Some(challenge),
+            },
+        ) => Some(Properties::new(&[
+            ("application.name", "Logilux surround".into()),
+            ("logilux.surround.sink", effect.name.clone()),
+            ("logilux.surround.serial", effect.serial.to_string()),
+            (
+                "logilux.surround.instance",
+                effect.graph.simple().to_string(),
+            ),
+            ("logilux.surround.layout", layout.into()),
+            ("logilux.surround.request", request.simple().to_string()),
+            ("logilux.surround.challenge", challenge.simple().to_string()),
+            (
+                "logilux.surround.curve",
+                curve_property(challenge, &effect.expected),
+            ),
+        ])?),
+        (
+            true,
+            Kind::Surround {
+                challenge: None, ..
+            },
+        ) => {
+            return Err(Error::Protocol(
+                "Missing direct surround lease challenge".into(),
+            ));
+        }
+    };
+    let receipt_key = match effect.kind {
+        Kind::Surround { request, .. } => {
+            Some(CString::new(format!("logilux.surround.{}", request.simple())).unwrap())
+        }
+        _ => None,
     };
     Session::connect(
         Watch {
@@ -179,6 +320,8 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             controls,
             target: None,
             policy: None,
+            receipt_key,
+            receipt: None,
             lease,
             bound: false,
             audio_convert: false,
@@ -239,6 +382,71 @@ pub(super) fn start_microphone(spec: MicrophoneSpec) -> Result<()> {
     start_effect(Effect::microphone(spec)?)
 }
 
+pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
+    let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
+    let mut session = connect(effect.clone(), true)?;
+    session.bind_target()?;
+    if !session.policy_available() {
+        return Err(unavailable(
+            "WirePlumber direct surround policy is unavailable",
+        ));
+    }
+    session.wait_for_receipt(true)?;
+    write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
+    std::io::stdout().flush()?;
+    let mut input = SurroundInput::new()?;
+    session.hold_lease(|session| input.request(session))?;
+
+    // Listen before ending ownership so Stop can verify that the policy clears
+    // an acknowledged lease, even if the metadata subscription is asynchronous.
+    let mut detached = connect(effect, false)?;
+    detached.wait_for_receipt(true)?;
+    drop(session);
+    detached.deadline = Instant::now() + Duration::from_millis(650);
+    detached.wait_for_receipt(false)
+}
+
+pub(super) fn surround_status(spec: SurroundSpec) -> Result<()> {
+    if spec.request.is_none() {
+        return Err(Error::Protocol("Missing direct surround request ID".into()));
+    }
+    let mut session = connect(Effect::surround(spec, None)?, false)?;
+    session.bind_target()?;
+    if session.policy_available() {
+        session.watch_receipt()?;
+        session.sync()?;
+    }
+    let status = match (session.state.policy, session.state.receipt.as_ref()) {
+        (None, _) => "unavailable",
+        (Some((_, _, serial)), _) if session.metadata_serial != Some(serial) => {
+            return Err(unavailable(
+                "WirePlumber changed during the surround status check",
+            ));
+        }
+        (_, Some(receipt)) if receipt.attached => "attached",
+        (_, Some(_)) => "ready",
+        (_, None) => "inactive",
+    };
+    println!("{status}");
+    Ok(())
+}
+
+fn control_ready() -> Result<bool> {
+    let mut stdin = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let result = unsafe { libc::poll(&mut stdin, 1, 0) };
+    if result < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error.into());
+        }
+    }
+    Ok(result > 0)
+}
+
 pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     let mut session = connect(Effect::microphone(spec)?, false)?;
     session.bind_target()?;
@@ -285,16 +493,18 @@ fn start_effect(effect: Effect) -> Result<()> {
     let missing = match effect.kind {
         Kind::Playback => "WirePlumber did not attach the Logilux EQ graph",
         Kind::Microphone(_) => "WirePlumber did not attach the Logilux microphone graph",
+        Kind::Surround { .. } => return Err(unavailable("Surround uses a stream lease")),
     };
     let warmup = session.wait_for_graph(missing)?;
     match effect.kind {
         Kind::Playback => session.apply_curve()?,
         Kind::Microphone(_) => session.verify_values(&effect.expected)?,
+        Kind::Surround { .. } => unreachable!("surround uses a stream lease"),
     }
     drop(warmup);
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease()?;
+    session.hold_lease(|_| Ok(true))?;
     drop(session);
     let mut detached = connect(effect, false)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
@@ -325,12 +535,16 @@ struct Session {
     core: *mut pw::pw_core,
     registry: *mut pw::pw_registry,
     node: *mut pw::pw_proxy,
+    metadata: *mut pw::pw_proxy,
+    metadata_serial: Option<u64>,
     core_hook: Box<spa::spa_hook>,
     registry_hook: Box<spa::spa_hook>,
     node_hook: Box<spa::spa_hook>,
+    metadata_hook: Box<spa::spa_hook>,
     _core_events: Box<pw::pw_core_events>,
     _registry_events: Box<pw::pw_registry_events>,
     _node_events: Box<pw::pw_node_events>,
+    metadata_events: Box<pw::pw_metadata_events>,
     entered: bool,
     deadline: Instant,
 }
@@ -349,12 +563,19 @@ impl Session {
             core: null_mut(),
             registry: null_mut(),
             node: null_mut(),
+            metadata: null_mut(),
+            metadata_serial: None,
             core_hook: Box::new(unsafe { zeroed() }),
             registry_hook: Box::new(unsafe { zeroed() }),
             node_hook: Box::new(unsafe { zeroed() }),
+            metadata_hook: Box::new(unsafe { zeroed() }),
             _core_events: Box::new(unsafe { zeroed() }),
             _registry_events: Box::new(unsafe { zeroed() }),
             _node_events: Box::new(unsafe { zeroed() }),
+            metadata_events: Box::new(pw::pw_metadata_events {
+                version: pw::PW_VERSION_METADATA_EVENTS,
+                property: Some(receipt_property),
+            }),
             entered: false,
             deadline: Instant::now() + Duration::from_secs(3),
         };
@@ -466,6 +687,7 @@ impl Session {
             return Err(unavailable(match self.state.effect.kind {
                 Kind::Playback => "Selected sink has no matching Logilux EQ graph",
                 Kind::Microphone(_) => "Selected input has no matching Logilux microphone graph",
+                Kind::Surround { .. } => "Surround uses a stream lease",
             }));
         }
         Ok(())
@@ -519,30 +741,136 @@ impl Session {
         }
     }
 
-    fn hold_lease(&mut self) -> Result<()> {
-        let mut stdin = libc::pollfd {
-            fd: libc::STDIN_FILENO,
-            events: libc::POLLIN,
-            revents: 0,
+    fn unbind_metadata(&mut self) {
+        if !self.metadata.is_null() {
+            unsafe {
+                ffi::remove_hook(&mut self.metadata_hook);
+                pw::pw_proxy_destroy(self.metadata);
+            }
+            self.metadata = null_mut();
+            *self.metadata_hook = unsafe { zeroed() };
+        }
+        self.metadata_serial = None;
+        self.state.receipt = None;
+    }
+
+    fn watch_receipt(&mut self) -> Result<()> {
+        if self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial) {
+            return Ok(());
+        }
+        self.unbind_metadata();
+        if let Some((id, version, serial)) = self.state.policy {
+            unsafe {
+                self.metadata = ffi::bind(
+                    self.registry,
+                    id,
+                    c"PipeWire:Interface:Metadata",
+                    version.min(pw::PW_VERSION_METADATA),
+                )?
+                .cast();
+                if self.metadata.is_null() {
+                    return Err(unavailable(
+                        "Cannot subscribe to WirePlumber surround status",
+                    ));
+                }
+                let data = (&mut *self.state as *mut Watch).cast();
+                ffi::checked(ffi::metadata_listen(
+                    self.metadata.cast(),
+                    &mut *self.metadata_hook,
+                    &*self.metadata_events,
+                    data,
+                )?)?;
+            }
+            self.metadata_serial = Some(serial);
+        }
+        Ok(())
+    }
+
+    fn wait_for_receipt(&mut self, accepted: bool) -> Result<()> {
+        let missing = if accepted {
+            "WirePlumber did not accept the direct surround request"
+        } else {
+            "WirePlumber did not release the direct surround effect"
         };
+        loop {
+            if Instant::now() >= self.deadline {
+                return Err(unavailable(missing));
+            }
+            self.watch_receipt()?;
+            self.sync().map_err(|error| {
+                if matches!(error, Error::Timeout) {
+                    unavailable(missing)
+                } else {
+                    error
+                }
+            })?;
+            if self.metadata_serial.is_some()
+                && self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
+                && self.state.receipt.is_some() == accepted
+            {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    fn iterate(&mut self) -> Result<()> {
+        ffi::checked(unsafe { ffi::iterate(self.loop_)? })?;
+        if let Some(error) = self.state.error.take() {
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn hold_lease(&mut self, mut input: impl FnMut(&mut Self) -> Result<bool>) -> Result<()> {
+        let mut receipt_missing_since = None;
         loop {
             if let Some(error) = self.state.error.take() {
                 return Err(error);
             }
-            let result = unsafe { libc::poll(&mut stdin, 1, 0) };
-            if result > 0 {
-                // The caller holds stdin open for the life of the effect.
-                // EOF or an unexpected message closes this connection.
+            if control_ready()? && input(self)? {
                 return Ok(());
             }
-            if result < 0 {
-                let error = std::io::Error::last_os_error();
-                if error.kind() != std::io::ErrorKind::Interrupted {
-                    return Err(error.into());
+            if self.state.receipt_key.is_some() {
+                self.watch_receipt()?;
+                if self.state.receipt.is_some() {
+                    receipt_missing_since = None;
+                } else {
+                    // The policy can restart while the PipeWire owner remains connected.
+                    let lost = receipt_missing_since.get_or_insert_with(Instant::now);
+                    if lost.elapsed() >= Duration::from_secs(3) {
+                        return Err(unavailable(
+                            "WirePlumber did not restore the direct surround effect",
+                        ));
+                    }
                 }
             }
             ffi::checked(unsafe { ffi::iterate(self.loop_)? })?;
         }
+    }
+
+    fn update_surround_curve(&mut self, gains: &[f32; 10]) -> Result<()> {
+        let revision = Uuid::new_v4();
+        let properties =
+            Properties::new(&[("logilux.surround.curve", curve_property(revision, gains))])?;
+        unsafe { properties.update_core(self.core)? };
+        let deadline = Instant::now() + Duration::from_millis(450);
+        while Instant::now() < deadline {
+            self.watch_receipt()?;
+            self.iterate()?;
+            if self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
+                && self
+                    .state
+                    .receipt
+                    .as_ref()
+                    .is_some_and(|receipt| receipt.attached && receipt.curve == revision)
+            {
+                return Ok(());
+            }
+        }
+        Err(unavailable(
+            "WirePlumber did not verify the surround EQ update",
+        ))
     }
 
     fn write_microphone(&mut self, values: &[f32]) -> Result<()> {
@@ -600,6 +928,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.unbind_metadata();
         unsafe {
             ffi::remove_hook(&mut self.node_hook);
             ffi::remove_hook(&mut self.registry_hook);
@@ -651,6 +980,9 @@ impl WarmupStream {
                 spa::SPA_DIRECTION_INPUT,
                 discard as unsafe extern "C" fn(*mut c_void),
             ),
+            Kind::Surround { .. } => {
+                return Err(unavailable("Surround does not open a setup stream"));
+            }
         };
         let mut properties = Properties::new(&[
             ("media.type", "Audio".into()),
@@ -781,10 +1113,12 @@ unsafe extern "C" fn global(
     let kind = unsafe { CStr::from_ptr(kind) };
     let state = unsafe { &mut *data.cast::<Watch>() };
     if kind == c"PipeWire:Interface:Metadata" {
-        if unsafe { ffi::dictionary(props) }.is_ok_and(|values| {
-            values.get("metadata.name").and_then(|v| v.as_str()) == Some(state.effect.kind.marker())
-        }) {
-            state.policy = Some(id);
+        if let Ok(values) = unsafe { ffi::dictionary(props) }
+            && values.get("metadata.name").and_then(|v| v.as_str())
+                == Some(state.effect.kind.marker())
+            && let Some(serial) = serial(&values)
+        {
+            state.policy = Some((id, version, serial));
         }
         return;
     }
@@ -809,11 +1143,70 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     if state.target.is_some_and(|(target, _)| target == id) {
         state.error = Some(unavailable("Selected PipeWire sink disappeared"));
     }
-    if state.policy == Some(id) {
+    if state.policy.is_some_and(|(policy, _, _)| policy == id) {
         state.policy = None;
-        if state.lease {
+        state.receipt = None;
+        if state.lease && state.receipt_key.is_none() {
             state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
         }
+    }
+}
+
+unsafe extern "C" fn receipt_property(
+    data: *mut c_void,
+    subject: u32,
+    key: *const c_char,
+    _kind: *const c_char,
+    value: *const c_char,
+) -> i32 {
+    if subject == pw::PW_ID_CORE {
+        let state = unsafe { &mut *data.cast::<Watch>() };
+        if key.is_null() {
+            state.receipt = None;
+        } else if Some(unsafe { CStr::from_ptr(key) }) == state.receipt_key.as_deref() {
+            state.receipt = if value.is_null() {
+                None
+            } else {
+                let value = unsafe { CStr::from_ptr(value) };
+                parse_surround_receipt(value, &state.effect)
+            };
+        }
+    }
+    0
+}
+
+fn parse_surround_receipt(value: &CStr, effect: &Effect) -> Option<SurroundReceipt> {
+    let Kind::Surround {
+        layout, challenge, ..
+    } = effect.kind
+    else {
+        return None;
+    };
+    let mut fields = value.to_str().ok()?.split(':');
+    let phase = fields.next()?;
+    let instance = Uuid::try_parse(fields.next()?).ok()?;
+    let serial = fields.next()?.parse::<u64>().ok()?;
+    let received_layout = fields.next()?;
+    let reply = Uuid::try_parse(fields.next()?).ok()?;
+    let curve = Uuid::try_parse(fields.next()?).ok()?;
+    if fields.next().is_some()
+        || effect.graph != instance
+        || effect.serial != serial
+        || layout != received_layout
+        || challenge.is_some_and(|expected| reply != expected)
+    {
+        return None;
+    }
+    match phase {
+        "ready" => Some(SurroundReceipt {
+            attached: false,
+            curve,
+        }),
+        "attached" => Some(SurroundReceipt {
+            attached: true,
+            curve,
+        }),
+        _ => None,
     }
 }
 

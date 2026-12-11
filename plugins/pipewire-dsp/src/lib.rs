@@ -1,8 +1,12 @@
 //! LADSPA 1.1 ABI for the PipeWire filter graph. The host owns all port buffers.
 use libc::{c_char, c_int, c_ulong, c_void};
-use logilux::dsp::{
-    SmoothEqualizer, VoiceStream,
-    pipewire::{EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT, voice_config},
+use logilux::{
+    dsp::{
+        SmoothEqualizer, VoiceStream,
+        pipewire::{EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT, voice_config},
+    },
+    model::PlaybackLayout,
+    playback::SurroundStream,
 };
 use std::{mem::size_of, ptr, slice};
 
@@ -11,9 +15,15 @@ const OUTPUT_AUDIO: c_int = 0x2 | 0x8;
 const INPUT_CONTROL: c_int = 0x1 | 0x4;
 const VOICE_ID: c_ulong = 0x4c5801;
 const EQ_ID: c_ulong = 0x4c5802;
+const SURROUND_51_ID: c_ulong = 0x4c5803;
+const SURROUND_71_ID: c_ulong = 0x4c5804;
 const AUDIO_PORTS: usize = 2;
 const VOICE_PORTS: usize = AUDIO_PORTS + VOICE_CONTROL_COUNT;
 const EQ_PORTS: usize = AUDIO_PORTS + EQ_C_NAMES.len();
+const SURROUND_51_CHANNELS: usize = 6;
+const SURROUND_71_CHANNELS: usize = 8;
+const SURROUND_51_PORTS: usize = SURROUND_51_CHANNELS + 2;
+const SURROUND_71_PORTS: usize = SURROUND_71_CHANNELS + 2;
 
 type Handle = *mut c_void;
 
@@ -75,11 +85,33 @@ const fn port_descriptors<const N: usize>() -> [c_int; N] {
     ports[1] = OUTPUT_AUDIO;
     ports
 }
+const fn surround_names<const N: usize>() -> PortNames<N> {
+    let channels = [c"FL", c"FR", c"FC", c"LFE", c"RL", c"RR", c"SL", c"SR"];
+    let mut names = [c"Right".as_ptr(); N];
+    names[N - 2] = c"Left".as_ptr();
+    let mut port = 0;
+    while port < N - 2 {
+        names[port] = channels[port].as_ptr();
+        port += 1;
+    }
+    PortNames(names)
+}
+
+const fn surround_descriptors<const N: usize>() -> [c_int; N] {
+    let mut ports = [INPUT_AUDIO; N];
+    ports[N - 2] = OUTPUT_AUDIO;
+    ports[N - 1] = OUTPUT_AUDIO;
+    ports
+}
 
 static VOICE_NAMES: PortNames<VOICE_PORTS> = port_names(VOICE_CONTROL_C_NAMES);
 static EQUALIZER_NAMES: PortNames<EQ_PORTS> = port_names(&EQ_C_NAMES);
 static VOICE_DESCRIPTORS: [c_int; VOICE_PORTS] = port_descriptors();
 static EQ_DESCRIPTORS: [c_int; EQ_PORTS] = port_descriptors();
+static SURROUND_51_NAMES: PortNames<SURROUND_51_PORTS> = surround_names();
+static SURROUND_71_NAMES: PortNames<SURROUND_71_PORTS> = surround_names();
+static SURROUND_51_DESCRIPTORS: [c_int; SURROUND_51_PORTS] = surround_descriptors();
+static SURROUND_71_DESCRIPTORS: [c_int; SURROUND_71_PORTS] = surround_descriptors();
 static PORT_HINTS: [PortHint; VOICE_PORTS] = [PortHint {
     flags: 0,
     lower: 0.,
@@ -130,6 +162,20 @@ static EQ: Descriptor = descriptor(
     &EQUALIZER_NAMES,
     &EQ_DESCRIPTORS,
 );
+static SURROUND_51: Descriptor = descriptor(
+    SURROUND_51_ID,
+    c"logilux_surround_51".as_ptr(),
+    c"Logilux 5.1 binaural render".as_ptr(),
+    &SURROUND_51_NAMES,
+    &SURROUND_51_DESCRIPTORS,
+);
+static SURROUND_71: Descriptor = descriptor(
+    SURROUND_71_ID,
+    c"logilux_surround_71".as_ptr(),
+    c"Logilux 7.1 binaural render".as_ptr(),
+    &SURROUND_71_NAMES,
+    &SURROUND_71_DESCRIPTORS,
+);
 
 /// Enumerate the immutable plugin descriptors for the LADSPA host.
 #[unsafe(no_mangle)]
@@ -137,6 +183,8 @@ pub extern "C" fn ladspa_descriptor(index: c_ulong) -> *const Descriptor {
     match index {
         0 => &VOICE,
         1 => &EQ,
+        2 => &SURROUND_51,
+        3 => &SURROUND_71,
         _ => ptr::null(),
     }
 }
@@ -144,6 +192,7 @@ pub extern "C" fn ladspa_descriptor(index: c_ulong) -> *const Descriptor {
 enum Processor {
     Voice(Box<VoiceStream>),
     Eq(Box<SmoothEqualizer>),
+    Surround(Box<SurroundStream>, usize),
 }
 
 struct Instance {
@@ -158,6 +207,10 @@ unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -
         VOICE_ID
     } else if ptr::eq(descriptor, &EQ) && (44100..=192000).contains(&rate) {
         EQ_ID
+    } else if ptr::eq(descriptor, &SURROUND_51) && rate == 48000 {
+        SURROUND_51_ID
+    } else if ptr::eq(descriptor, &SURROUND_71) && rate == 48000 {
+        SURROUND_71_ID
     } else {
         return ptr::null_mut();
     };
@@ -186,13 +239,21 @@ unsafe extern "C" fn activate(handle: Handle) {
             .and_then(|values| voice_config(&values))
             .and_then(|config| VoiceStream::new(&config).ok())
             .map(|voice| Processor::Voice(Box::new(voice)))
-    } else {
+    } else if instance.id == EQ_ID {
         let controls = unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) };
         let rate = instance.rate as f64;
         controls
             .and_then(|values| SmoothEqualizer::new(rate, 1, values).ok())
             .or_else(|| SmoothEqualizer::new(rate, 1, [0.; 10]).ok())
             .map(|equalizer| Processor::Eq(Box::new(equalizer)))
+    } else {
+        let (layout, channels) = if instance.id == SURROUND_51_ID {
+            (PlaybackLayout::Surround51, SURROUND_51_CHANNELS)
+        } else {
+            (PlaybackLayout::Surround71, SURROUND_71_CHANNELS)
+        };
+        SurroundStream::for_layout(layout)
+            .map(|stream| Processor::Surround(Box::new(stream), channels))
     };
 }
 
@@ -209,9 +270,41 @@ unsafe fn read_controls<const N: usize>(ports: &[*mut f32]) -> Option<[f32; N]> 
 unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     let instance = unsafe { &mut *handle.cast::<Instance>() };
     let count = samples as usize;
+    if count == 0 || count > isize::MAX as usize / size_of::<f32>() {
+        return;
+    }
+    if matches!(instance.id, SURROUND_51_ID | SURROUND_71_ID) {
+        let Some(Processor::Surround(renderer, channels)) = &mut instance.processor else {
+            return;
+        };
+        let (input, rest) = instance.ports.split_at(*channels);
+        let output = &rest[..2];
+        for frame in 0..count {
+            // Read all ports for this frame before writing any potentially aliased output.
+            let mut frame_samples = [0.; 8];
+            for (&port, channel) in input.iter().zip(frame_samples.iter_mut()) {
+                if !port.is_null() {
+                    let sample = unsafe { *port.add(frame) };
+                    if sample.is_finite() {
+                        *channel = sample;
+                    }
+                }
+            }
+            for (sample, &port) in renderer
+                .render_frame(&frame_samples)
+                .into_iter()
+                .zip(output)
+            {
+                if !port.is_null() {
+                    unsafe { *port.add(frame) = sample };
+                }
+            }
+        }
+        return;
+    }
     let input = instance.ports[0];
     let output = instance.ports[1];
-    if output.is_null() || count == 0 || count > isize::MAX as usize / size_of::<f32>() {
+    if output.is_null() {
         return;
     }
     // Audio ports may alias. Copy before borrowing the output as a Rust slice.
@@ -239,7 +332,7 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
             }
             eq.process_in_place(samples)
         }
-        None => return,
+        None | Some(Processor::Surround(..)) => return,
     };
     if result.is_err() {
         samples.fill(0.);
@@ -336,6 +429,81 @@ mod tests {
     fn unsupported_voice_rate_does_not_instantiate() {
         let invalid = unsafe { (VOICE.instantiate)(&VOICE, 44100) };
         assert!(invalid.is_null());
-        assert!(ladspa_descriptor(2).is_null());
+        assert!(ladspa_descriptor(4).is_null());
+    }
+
+    #[test]
+    fn surround_modules_match_the_existing_renderer_with_aliased_stereo_outputs() {
+        const FRAMES: usize = 637;
+        for (layout, descriptor, channels) in [
+            (
+                PlaybackLayout::Surround51,
+                &SURROUND_51,
+                SURROUND_51_CHANNELS,
+            ),
+            (
+                PlaybackLayout::Surround71,
+                &SURROUND_71,
+                SURROUND_71_CHANNELS,
+            ),
+        ] {
+            assert_eq!(descriptor.port_count as usize, channels + 2);
+            let mut planar: Vec<_> = (0..channels)
+                .map(|channel| {
+                    (0..FRAMES)
+                        .map(|frame| ((frame * (channel + 3)) as f32 * 0.031).sin() * 0.1)
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            let input: Vec<_> = (0..FRAMES)
+                .flat_map(|frame| {
+                    planar
+                        .iter()
+                        .map(move |channel| channel[frame].to_le_bytes())
+                })
+                .flatten()
+                .collect();
+            let mut reference = SurroundStream::for_layout(layout).unwrap();
+            let expected: Vec<_> = input
+                .chunks(251 * channels * 4)
+                .flat_map(|block| reference.process_pcm(block).unwrap())
+                .collect();
+            // The test host reuses Front Left/Right for output and connects each
+            // plane for the duration of a complete run callback.
+            unsafe {
+                assert!((descriptor.instantiate)(descriptor, 44100).is_null());
+                let handle = (descriptor.instantiate)(descriptor, 48000);
+                assert!(!handle.is_null());
+                descriptor.activate.unwrap()(handle);
+                for (offset, frames) in [(0, 251), (251, 257), (508, 129)] {
+                    for (port, plane) in planar.iter_mut().enumerate() {
+                        (descriptor.connect_port)(
+                            handle,
+                            port as c_ulong,
+                            plane.as_mut_ptr().add(offset),
+                        );
+                    }
+                    for (ear, plane) in planar[..2].iter_mut().enumerate() {
+                        (descriptor.connect_port)(
+                            handle,
+                            (channels + ear) as c_ulong,
+                            plane.as_mut_ptr().add(offset),
+                        );
+                    }
+                    (descriptor.run)(handle, frames as c_ulong);
+                }
+                (descriptor.cleanup)(handle);
+            }
+            let actual: Vec<_> = (0..FRAMES)
+                .flat_map(|frame| {
+                    [
+                        planar[0][frame].to_le_bytes(),
+                        planar[1][frame].to_le_bytes(),
+                    ]
+                })
+                .flatten()
+                .collect();
+            assert_eq!(actual, expected);
+        }
     }
 }

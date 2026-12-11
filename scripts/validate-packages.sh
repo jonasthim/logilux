@@ -4,12 +4,30 @@ set -euo pipefail
 engine=${CONTAINER_ENGINE:-docker}
 source_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 assets=$(realpath "${1:?release directory required}")
+
+run_check() {
+  local image=$1 delay
+  if ! "$engine" image inspect "$image" </dev/null >/dev/null 2>&1; then
+    for delay in 2 5; do
+      if "$engine" pull "$image" </dev/null; then
+        break
+      fi
+      printf 'Could not pull %s. Retrying in %s seconds.\n' "$image" "$delay" >&2
+      sleep "$delay"
+    done
+    if ! "$engine" image inspect "$image" </dev/null >/dev/null 2>&1; then
+      "$engine" pull "$image" </dev/null
+    fi
+  fi
+  "$engine" run --pull=never --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" "$image" bash -exs
+}
+
 for image in ubuntu:22.04 ubuntu:24.04; do
-  "$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" "$image" bash -exs <<'LOGILUX_UBUNTU_QA'
+  run_check "$image" <<'LOGILUX_UBUNTU_QA'
     export DEBIAN_FRONTEND=noninteractive
     # Ubuntu container images exclude docs globally; retain our license notices.
     echo "path-include=/usr/share/doc/logilux/*" > /etc/dpkg/dpkg.cfg.d/zz-logilux-docs
-    apt-get update -qq
+    bash /source/scripts/refresh-package-index.sh
     apt-get install -y --no-install-recommends /packages/*.deb
     logilux --help
     logilux-audio --version
@@ -58,7 +76,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     python3 /source/tests/device_access_portable.py /packages/Logilux.AppDir/usr/bin/logilux
 LOGILUX_UBUNTU_QA
 done
-"$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" fedora:latest bash -exs <<'LOGILUX_FEDORA_QA'
+run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   # The minimal Fedora image excludes %doc by default; exercise our full payload.
   dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
@@ -82,7 +100,7 @@ done
   test ! -f /usr/lib/modules-load.d/logilux.conf
   test ! -e /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
 LOGILUX_FEDORA_QA
-"$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" archlinux:base bash -exs <<'LOGILUX_ARCH_QA'
+run_check archlinux:base <<'LOGILUX_ARCH_QA'
   pacman -Syu --noconfirm --needed base-devel
   useradd -m builder
   mkdir /work
@@ -151,9 +169,9 @@ LOGILUX_FEDORA_QA
 LOGILUX_ARCH_QA
 # Successful administrator path uses an inert authenticator only in this fresh
 # container; no setuid fixture is installed on the runner or in release packages.
-"$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" ubuntu:24.04 bash -exs <<'LOGILUX_ADMIN_QA'
+run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
+  bash /source/scripts/refresh-package-index.sh
   apt-get install -y --no-install-recommends python3 util-linux libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxcb1 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1 libudev1
   useradd -m qa
   python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec
