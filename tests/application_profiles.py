@@ -186,6 +186,29 @@ def exercise(binary, out, state):
         wait_for(focus_worker_running, True, "daemon starts foreground monitoring before any request")
         observe(game_one)
 
+        def save_mouse_settings(ident, dpi, enabled=False):
+            profile = next(profile for profile in snapshot()["profiles"] if profile["id"] == ident)
+            profile["apply_on_activation"] = enabled
+            profile["devices"]["fixture-profile-mouse"] = {
+                "dpi": [400, 800, 1600], "active_dpi": dpi, "report_rate": 1000,
+                "lighting": {"effect": "Static", "color": [0, 190, 224], "brightness": 100, "period_ms": 3000},
+                "headset": {"sidetone": 40, "sleep_minutes": 15, "volume": 80,
+                            "microphone_gain": 80, "microphone_muted": False},
+                "eq": [0.0] * 10,
+            }
+            request(state, "SaveProfile", {"profile": profile, "expected_revision": profile["revision"]})
+
+        save_mouse_settings(fallback, 1)
+        save_mouse_settings(game_one, 2, True)
+
+        def scheduled_write_visible():
+            return any("Profile device settings: DPI:" in item for item in snapshot()["diagnostics"])
+
+        wait_for(scheduled_write_visible, True, "foreground scheduled the opted-in device change")
+        focus(unrelated_window)
+        observe(None)
+        wait_for(scheduled_write_visible, False, "leaving the game dropped the unavailable write")
+
         NativeSession.stop_process(second)
         NativeSession.stop_process(first)
         focus(unrelated_window)
@@ -199,6 +222,7 @@ def exercise(binary, out, state):
         return {"executable_path": True, "same_basename": True, "forged_client_pid_ignored": True,
                 "unrelated_app_fallback": True, "persistent_override": True, "ambiguous_link_fallback": True,
                 "steam_titles_share_executable": True, "background_monitor_started_on_restart": True,
+                "foreground_device_settings_scheduled": True,
                 "exited_app_fallback": True, "display_loss_fallback": True}
     finally:
         if connection is not None:

@@ -14,13 +14,14 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
+- Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
-The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -167,8 +168,35 @@ fallback for unlinked apps. **Persistent profile** takes priority over
 application links. Keep each link unique. Ambiguous links and unavailable
 detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
-Hardware settings use **Apply to device**. Audio jobs and the editor continue
-to use the profiles they were opened with. Other Wayland desktops use **Make
+Use **Apply to device** to send saved hardware settings. For HID++ devices the
+service checks the current connection before writing, and the result lists which
+settings passed readback. To switch settings automatically on a supported HID++
+mouse or keyboard, save settings for that device in both profiles, set the
+fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
+on the linked profile and save. This applies differences in DPI, polling rate and
+lighting after focus settles, and restores the fallback values when leaving the
+linked app. Imported and duplicated profiles start with automatic application
+off. Enable **Use saved playback EQ when active** to switch a running EQ to
+that linked profile's saved curve. The linked profile needs settings for the
+same output device and playback format. Leaving the app restores the curve
+you last applied to the running route. Use **Start EQ** to open a route.
+Enable **Use saved microphone processing when active** to switch a running
+microphone to the linked profile's saved processing for the same device.
+The selected input and the **Logilux Microphone** source stay connected.
+Leaving the app restores the last manually started or restarted processing.
+For a linked app that needs a camera preset, save its image settings, enable
+**Apply saved camera settings when active** and save the profile. Logilux
+captures the connected camera's current values, applies the preset after
+focus settles and restores those values when you leave the app. Opening
+**Image** to edit the camera releases the profile's settings first. The editor keeps control while focused or while live edits are unsaved. Camera profiles leave
+capture running and require a readable baseline on the current connection. A USB camera that connects or
+reconnects while its linked app is already active picks up the saved settings
+after the service sees the new connection.
+If a restore is interrupted, Logilux rereads the camera before retrying.
+Image editing waits while the service still owns values it must restore.
+The editor becomes available after a verified restore, a confirmed replacement
+or an outside change.
+Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.
 
@@ -199,6 +227,9 @@ Report preview with synthetic fixture data.
 Create a profile and open a device. **Save profile** persists settings;
 **Apply to device** separately writes saved hardware settings. Camera controls
 preview immediately, and **Discard** restores their prior values.
+Camera Apply checks the USB connection throughout the write and reports only
+saved controls confirmed in the final readback. If Apply reports an uncertain
+outcome, use **Refresh controls** to see what the camera accepted.
 Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 If a receiver refuses a request, Logilux checks whether the headset is
 connected. A confirmed disconnect shows a power or connection message.
@@ -376,13 +407,14 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Current builds use database and profile schema 6 and IPC 14. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–5. Older builds refuse a schema 6 database or profile export to preserve saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Current builds use database and profile schema 7 and IPC 14. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–6. Earlier builds reject schema 7, which protects the automatic device settings preference and saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
 logilux devices
 logilux doctor
 logilux probe
+logilux firmware DEVICE_ID
 logilux camera
 logilux profiles create Desktop
 logilux profiles list

@@ -43,16 +43,24 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
+if os.environ.get('QA_MODE')=='camera_profile':
+ linked=copy.deepcopy(profile)
+ linked.update(id=str(uuid.uuid4()), name='Example Call', application='/usr/bin/example-call', follow_camera=True)
+ linked['devices'][camera['id']]['camera']={'9963776':175}
+ snapshot.update(profiles=[profile,linked],foreground_profile=linked['id'],application_detection='ready')
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
 if os.environ.get('QA_MODE')=='application_focus':
+ mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ profile['devices'][mouse['id']]=copy.deepcopy(settings)
  linked=copy.deepcopy(profile)
  linked.update(id=str(uuid.uuid4()),name='Example Game',application='/usr/bin/example-game')
- snapshot.update(profiles=[profile,linked],foreground_profile=linked['id'],application_detection='ready')
+ linked['devices']={mouse['id']:copy.deepcopy(settings),headset['id']:copy.deepcopy(settings)}
+ snapshot.update(profiles=[profile,linked],devices=[headset,camera,mouse],foreground_profile=linked['id'],application_detection='ready')
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 preview=PreviewFixture(stop,errors)
-camera_live_mode="normal";camera_generation=1;camera_writes=0
+camera_live_mode="normal";camera_generation=1;camera_writes=0;camera_editing=[]
 def camera_connection():return f'fixture-connection-{camera_generation}'
 if os.environ.get("QA_MODE")=="camera_live":preview.control_value=lambda: next(c["current"] for c in controls if c["id"]==9963776)
 if os.environ.get("QA_MODE")=="preview_unread":fail_ops.update(["AutomaticReadDevice","CameraControls"])
@@ -64,7 +72,7 @@ if os.environ.get('QA_MODE')=='automatic':
  snapshot['devices']=[headset,camera,mouse,wheel]
 
 def serve():
- global service_build,camera_writes
+ global service_build,camera_writes,camera_editing
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -96,8 +104,18 @@ def serve():
      elif target.get('hidpp'):result={'HidppStates':[{'device':target,'state':{}}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
+    elif op=='FirmwareVersions':
+     target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
+     result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
+      {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None},
+      {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
+    elif op=='CameraEditing':
+     edit=req['request']['data'];assert uuid.UUID(edit['session'])
+     camera_editing=edit['devices'];assert set(camera_editing)<={camera['id']}
+     result={'CameraEditing':{'session':edit['session'],'ready':camera_editing}}
     elif op=='SetCameraControl':
      command=req['request']['data'];assert command['device_id']==camera['id'];uuid.UUID(command['intent'])
+     if os.environ.get('QA_MODE')=='camera_profile':assert camera_editing==[camera['id']]
      control=next(c for c in controls if c['id']==command['id']);previous=control['current'];value=command['value'];before=copy.deepcopy(controls)
      if command['connection']!=camera_connection():outcome={'status':'rejected','message':'Fixture: camera connection changed'}
      elif camera_live_mode=='reject':outcome={'status':'rejected','message':'Fixture: camera rejected the value'}
@@ -276,7 +294,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -388,6 +406,13 @@ try:
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
    assert actual==command['value'],actual
+   continue
+  if action=='assert_profile_activation':
+   profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])
+   assert profile.get('apply_on_activation',False)==command['enabled'],profile
+   if 'playback' in command:assert profile.get('follow_playback_eq',False)==command['playback'],profile
+   if 'microphone' in command:assert profile.get('follow_microphone',False)==command['microphone'],profile
+   if 'camera' in command:assert profile.get('follow_camera',False)==command['camera'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']

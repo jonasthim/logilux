@@ -148,6 +148,18 @@ impl App {
             .into();
         }
         let active = &self.editor.snapshot.playback;
+        if active.phase == "Running"
+            && let Some(followed) = &active.followed_profile
+        {
+            let name = self
+                .editor
+                .snapshot
+                .profiles
+                .iter()
+                .find(|profile| profile.id == followed.profile_id)
+                .map_or("Linked profile", |profile| profile.name.as_str());
+            return format!("Following {name} · revision {}", followed.revision);
+        }
         let saved = self.editor.draft.as_ref().and_then(|draft| {
             self.editor
                 .snapshot
@@ -383,6 +395,11 @@ impl App {
             .unwrap_or(([0.; 10], PlaybackLayout::Stereo));
         let active = &self.editor.snapshot.playback;
         if active.phase == "Running" {
+            if active.followed_profile.is_some() {
+                return Err(
+                    "Playback EQ follows the linked profile while its app is active.".into(),
+                );
+            }
             if active.owner.as_ref().is_none_or(|current| {
                 current.profile_id != owner.profile_id || current.device_id != owner.device_id
             }) {
@@ -631,6 +648,22 @@ mod tests {
             gains,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn summary_identifies_the_linked_curve_while_the_original_route_stays_running() {
+        let (mut a, _requests, _events, _state) = app();
+        let mut linked = Profile::new("Linked game").unwrap();
+        linked.revision = 3;
+        let mut active = status(&a, 2, [0.; 10]);
+        active.followed_profile = Some(PlaybackOwner {
+            profile_id: linked.id,
+            device_id: active.owner.as_ref().unwrap().device_id.clone(),
+            revision: linked.revision,
+        });
+        a.editor.snapshot.profiles.push(linked);
+        a.editor.snapshot.playback = active;
+        assert_eq!(a.playback_summary(), "Following Linked game · revision 3");
     }
     fn reply(a: &mut App, events: &Sender<worker::Event>, request: Request, response: Response) {
         events

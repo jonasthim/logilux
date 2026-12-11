@@ -5,8 +5,8 @@ Unlike native_ui's layout screenshots, no resize assertion uses XConfigure.
 """
 import ctypes,json,os,re,shutil,socket,subprocess,tempfile,threading,time
 from pathlib import Path
-from Xlib import display as xd, error as xe, X
-from native_session import NativeSession
+from Xlib import display as xd, X
+from native_session import NativeSession, managed_x11_window
 ROOT=Path(__file__).resolve().parents[1]
 BACKEND=os.environ.get('LOGILUX_UI_BACKEND','x11')
 OUT=ROOT/os.environ.get('LOGILUX_RESIZE_OUT','target/native-resize-'+BACKEND);OUT.mkdir(parents=True,exist_ok=True)
@@ -40,48 +40,21 @@ try:
  xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
  native_display=x11.XOpenDisplay(session.display.encode());assert native_display
 
- client_list=connection.intern_atom('_NET_CLIENT_LIST')
- client_pid=connection.intern_atom('_NET_WM_PID')
- client_name=connection.intern_atom('_NET_WM_NAME')
- wm_state=connection.intern_atom('WM_STATE')
- observed=[]
- def mapped_client():
-  managed=root.get_full_property(client_list,X.AnyPropertyType)
-  managed_ids=set(map(int,managed.value)) if managed is not None else set()
-  clients=[connection.create_resource_object('window',xid) for xid in managed_ids]
-  # Openbox reparenting can be observed through the live window tree before
-  # its cached EWMH client list describes the same set of windows.
-  frames=root.query_tree().children
-  for frame in frames:
-   try:clients.extend(frame.query_tree().children)
-   except xe.BadWindow:continue
-  observed.clear()
-  for candidate in clients:
-   try:
-    mapped=candidate.get_attributes().map_state==X.IsViewable
-    title=candidate.get_wm_name()
-    modern=candidate.get_full_property(client_name,X.AnyPropertyType)
-    modern_title=modern.value if modern is not None else None
-    pid=candidate.get_full_property(client_pid,X.AnyPropertyType)
-    owner=int(pid.value[0]) if pid is not None and len(pid.value)==1 else None
-    state=candidate.get_full_property(wm_state,wm_state)
-    normal=state is not None and len(state.value)>=1 and state.value[0]==1
-    observed.append((candidate.id,title,modern_title,owner,mapped,normal))
-    if not mapped or not (candidate.id in managed_ids or normal):
-     continue
-    if owner==app.pid or (owner is None and (title=='Logilux' or modern_title==b'Logilux')):
-     return candidate
-   except xe.BadWindow:
-    continue
-  return None
+ observed={}
  until=time.monotonic()+10
  while True:
   session.ensure_alive(app)
   if BACKEND=='wayland':
    visible=[w for w in root.query_tree().children if w.get_attributes().map_state==X.IsViewable]
    window=max(visible,key=lambda w:w.get_geometry().width*w.get_geometry().height,default=None)
-  else:window=mapped_client()
+  else:window,observed=managed_x11_window(connection,root,app.pid,'Logilux')
   if window:break
+  if time.monotonic()>=until and BACKEND=='x11':
+   tree=shutil.which('xwininfo')
+   if tree:
+    with (OUT/'window-tree.log').open('w') as stream:
+     subprocess.run([tree,'-display',session.display,'-root','-tree'],stdout=stream,
+                    stderr=subprocess.STDOUT,timeout=3,check=False)
   assert time.monotonic()<until,('No visible managed client/compositor window',BACKEND,observed)
   time.sleep(.025)
  # This places the initial test client only. All later dimension changes use

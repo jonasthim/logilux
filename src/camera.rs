@@ -7,10 +7,11 @@ pub mod helper;
 pub mod native;
 pub mod preview;
 pub mod preview_client;
+pub(crate) mod profile;
 pub(crate) mod transport;
 
 use crate::{
-    devices::{ApplyReport, Device},
+    devices::Device,
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
@@ -384,19 +385,8 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
     let interface = sysfs.join("class/video4linux").join(name).join("device");
     let usb = crate::devices::video::usb_parent(&interface)
         .ok_or_else(|| Error::Unavailable("Camera USB connection is missing".into()))?;
-    let before = fs::metadata(&usb)?;
-    let bus = fs::read_to_string(usb.join("busnum"))?
-        .trim()
-        .parse::<u32>()
-        .map_err(|_| Error::Unavailable("Camera USB bus is invalid".into()))?;
-    let number = fs::read_to_string(usb.join("devnum"))?
-        .trim()
-        .parse::<u32>()
-        .map_err(|_| Error::Unavailable("Camera USB enumeration is invalid".into()))?;
-    let after = fs::metadata(&usb)?;
-    let stamp = |m: &fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
-    if stamp(&before) != stamp(&after)
-        || crate::devices::video::usb_parent(&interface).as_ref() != Some(&usb)
+    let generation = crate::devices::video::UsbInstance::read(&usb)?;
+    if crate::devices::video::usb_parent(&interface).as_ref() != Some(&usb)
         || !opened_node_is_current(file, path)?
     {
         return Err(Error::Unavailable(
@@ -405,14 +395,10 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
     }
     let node = file.metadata()?;
     Ok(format!(
-        "{}:{}:{}:{bus}:{number}:{}:{}:{}:{}",
+        "{}:{}:{}:{generation}",
         node.dev(),
         node.ino(),
-        node.rdev(),
-        after.dev(),
-        after.ino(),
-        after.ctime(),
-        after.ctime_nsec()
+        node.rdev()
     ))
 }
 /// Run only in an owned deadline-bounded child; never on the service thread.
@@ -427,62 +413,6 @@ pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
     }
     Ok((connection, controls))
 }
-pub fn set_control(path: &Path, id: u32, value: i32) -> Result<()> {
-    let live = controls(path)?;
-    let control = live
-        .iter()
-        .find(|c| c.id == id)
-        .ok_or_else(|| Error::Unavailable("Camera no longer exposes this control".into()))?;
-    control.validate_value(value)?;
-    let file = open(path, true)?;
-    let mut setting = Control { id, value };
-    ioctl(&file, SET_CONTROL, &mut setting)?;
-    if current(&file, id)? != value {
-        return Err(Error::Protocol(format!(
-            "{} readback did not match the requested value",
-            control.name
-        )));
-    }
-    Ok(())
-}
-pub fn apply(device: &Device, desired: &BTreeMap<u32, i32>) -> Result<ApplyReport> {
-    let path = find_node(device)?;
-    let mut report = ApplyReport {
-        device_id: device.id.clone(),
-        ..Default::default()
-    };
-    let mut requests: Vec<_> = desired.iter().collect();
-    requests.sort_by_key(|(id, _)| (![0x0098090c, 0x009a0901, 0x009a090c].contains(id), **id));
-    if requests.is_empty() {
-        report
-            .unavailable
-            .push("No camera controls have been changed in this profile.".into());
-    }
-    for (id, value) in requests {
-        let live = controls(&path)?;
-        let Some(control) = live.iter().find(|c| c.id == *id) else {
-            report
-                .errors
-                .push(format!("Control {id:08x} is no longer available"));
-            continue;
-        };
-        if control.current == Some(*value) {
-            report.applied.push(format!(
-                "{} already matches the saved setting",
-                control.name
-            ));
-            continue;
-        }
-        match set_control(&path, *id, *value) {
-            Ok(()) => report
-                .applied
-                .push(format!("{} (readback verified)", control.name)),
-            Err(e) => report.errors.push(e.to_string()),
-        }
-    }
-    Ok(report)
-}
-
 #[cfg(test)]
 mod node_identity_tests {
     use super::*;
@@ -500,8 +430,10 @@ mod node_identity_tests {
         let file = File::open(&path).unwrap();
         let id = crate::devices::discover(t.path()).remove(0).id;
         let first = connection_in(&file, &path, t.path()).unwrap();
+        let first_usb = crate::devices::video::instances(t.path())[&id];
         fs::write(usb.join("devnum"), "11").unwrap();
         let second = connection_in(&file, &path, t.path()).unwrap();
+        assert_ne!(first_usb, crate::devices::video::instances(t.path())[&id]);
         assert_eq!(crate::devices::discover(t.path()).remove(0).id, id);
         assert_ne!(
             first, second,

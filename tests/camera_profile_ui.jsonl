@@ -1,0 +1,14 @@
+{"action":"hold","ops":["CameraEditing"]}
+{"action":"route","query":"streamcam image"}
+{"action":"assert_text","contains":["Waiting for linked camera settings to release"]}
+{"action":"assert_ops","sequence":["CameraEditing"],"counts":{"SetCameraControl":0}}
+{"action":"release"}
+{"action":"wait","seconds":0.8}
+{"action":"assert_text","contains":["Brightness"],"absent":["Waiting for linked camera settings to release"]}
+{"action":"drag_from_text","text":"Brightness","offset":[120,0],"drag_by":[100,0]}
+{"action":"assert_camera_hardware","id":9963776,"minimum":150}
+{"action":"wait","seconds":0.3}
+{"action":"click_text","text":"Discard","region":[300,700,980,100]}
+{"action":"assert_camera_hardware","id":9963776,"value":128}
+{"action":"assert_ops","sequence":["CameraEditing","CameraControls","SetCameraControl","SetCameraControl"],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"quit"}

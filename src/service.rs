@@ -2,6 +2,7 @@ use crate::{
     application_focus,
     client::read_message,
     error::{Error, Result},
+    profile_device_settings,
     protocol::*,
     store::Store,
 };
@@ -20,19 +21,29 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 type MacroJob = (
     Arc<AtomicBool>,
     std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
 );
 pub static TERMINATE: AtomicBool = AtomicBool::new(false);
+const PROFILE_DEVICE_INTERVAL: Duration = Duration::from_millis(250);
+const PROFILE_DEVICE_BUDGET: Duration = Duration::from_millis(300);
+struct VoiceBinding {
+    profile: crate::voice::VoiceProfile,
+    device_id: String,
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
     state_dir: PathBuf,
     _lock: File,
     application_focus: Option<application_focus::Monitor>,
+    application_profiles: Vec<crate::model::Profile>,
+    profile_devices: profile_device_settings::Controller,
+    profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
     device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
@@ -41,15 +52,19 @@ pub struct Service {
     macro_error: Option<String>,
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
     voice_job: Option<crate::voice::VoiceJob>,
-    voice_profile_id: Option<uuid::Uuid>,
+    voice_binding: Option<VoiceBinding>,
+    voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
     playback_job: Option<crate::playback::PlaybackJob>,
     last_playback_status: crate::playback::PlaybackStatus,
+    playback_follow_notice: Option<&'static str>,
     audio_helper: PathBuf,
     sysfs: PathBuf,
     previews: crate::camera::preview::PreviewSessions,
     camera_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     camera_controls: crate::camera::control_helper::ControlHelpers,
+    profile_cameras: crate::camera::profile::Controller,
+    observe_native_cameras: bool,
     control_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     shutdown_requested: bool,
 }
@@ -63,6 +78,7 @@ impl Service {
     ) -> Result<Self> {
         let mut service = Self::bind_with_audio_helper(state, audio_helper)?;
         service.control_inventory = Box::new(inventory);
+        service.observe_native_cameras = false;
         service.camera_controls =
             crate::camera::control_helper::ControlHelpers::with_factory(factory)?;
         Ok(service)
@@ -176,6 +192,11 @@ impl Service {
             state_dir: state.into(),
             _lock: lock,
             application_focus: None,
+            application_profiles: Vec::new(),
+            profile_devices: Default::default(),
+            profile_cameras: Default::default(),
+            observe_native_cameras: true,
+            profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
             device_registry: Default::default(),
             macro_job: None,
@@ -184,12 +205,14 @@ impl Service {
             macro_error: None,
             macro_output: Arc::new(Mutex::new(None)),
             voice_job: None,
-            voice_profile_id: None,
+            voice_binding: None,
+            voice_follow_notice: None,
             last_voice_status: crate::voice::VoiceStatus {
                 error: cleanup_error,
                 ..Default::default()
             },
             playback_job: None,
+            playback_follow_notice: None,
             last_playback_status: crate::playback::PlaybackStatus {
                 phase: if playback_cleanup_error.is_some() {
                     "Failed"
@@ -206,10 +229,23 @@ impl Service {
         if let Err(error) = self.refresh_application_focus() {
             eprintln!("Application profiles: {error}");
         }
+        let mut next_profile_update = Instant::now();
+        let mut next_connection_scan = next_profile_update;
         while !stop.load(Ordering::Relaxed)
             && !TERMINATE.load(Ordering::Relaxed)
             && !self.shutdown_requested
         {
+            let now = Instant::now();
+            if now >= next_connection_scan {
+                next_connection_scan = now + Duration::from_secs(1);
+                self.refresh_profile_connections(now);
+            }
+            if now >= next_profile_update {
+                next_profile_update = now + PROFILE_DEVICE_INTERVAL;
+                if let Err(error) = self.update_application_profiles(now) {
+                    eprintln!("Application device settings: {error}");
+                }
+            }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Err(error) = self.handle_connection(stream) {
@@ -222,6 +258,8 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.restore_profile_cameras();
+        self.restore_profile_devices();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
         }
@@ -276,7 +314,8 @@ impl Service {
         }
     }
     fn stop_voice(&mut self) {
-        self.voice_profile_id = None;
+        self.voice_binding = None;
+        self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
             self.last_voice_status = job.stop();
         } else if self.last_voice_status.error.is_some() {
@@ -299,6 +338,7 @@ impl Service {
             .unwrap_or_else(|| self.last_voice_status.clone())
     }
     fn stop_playback(&mut self) {
+        self.playback_follow_notice = None;
         if let Some(mut job) = self.playback_job.take() {
             self.last_playback_status = job.stop();
         } else if self.last_playback_status.error.is_some() {
@@ -359,6 +399,14 @@ impl Service {
         use crate::application_link::ApplicationLink;
 
         let profiles = self.store.profiles()?;
+        let cache_profiles = self.profile_devices.has_work()
+            || self.profile_cameras.has_work()
+            || profiles.iter().any(|profile| {
+                profile.apply_on_activation
+                    || profile.follow_playback_eq
+                    || profile.follow_microphone
+                    || profile.follow_camera
+            });
         let mut links = profiles
             .iter()
             .filter_map(|profile| {
@@ -372,16 +420,286 @@ impl Service {
             if let Some(monitor) = self.application_focus.take() {
                 monitor.finish();
             }
+        } else {
+            let read_steam_ids = links.any(|link| matches!(link, ApplicationLink::Steam(_)));
+            if let Some(monitor) = &self.application_focus {
+                monitor.set_read_steam_ids(read_steam_ids);
+            } else {
+                self.application_focus =
+                    application_focus::Monitor::start(&self.state_dir, read_steam_ids);
+            }
+        }
+        self.application_profiles = if cache_profiles { profiles } else { Vec::new() };
+        Ok(())
+    }
+
+    fn update_application_profiles(&mut self, now: Instant) -> Result<()> {
+        let profiles = &self.application_profiles;
+        if profiles.is_empty() && !self.profile_devices.has_work() {
+            self.reconcile_profile_playback(None, now);
+            self.reconcile_profile_microphone(None, now);
+            self.reconcile_profile_cameras(None, now);
             return Ok(());
         }
-        let read_steam_ids = links.any(|link| matches!(link, ApplicationLink::Steam(_)));
-        if let Some(monitor) = &self.application_focus {
-            monitor.set_read_steam_ids(read_steam_ids);
+        let foreground = if self.store.persistent_profile()?.is_none() {
+            self.application_focus.as_ref().and_then(|monitor| {
+                let (detection, id) = monitor.resolve(profiles);
+                (detection == ApplicationDetection::Ready)
+                    .then_some(id)
+                    .flatten()
+            })
         } else {
-            self.application_focus =
-                application_focus::Monitor::start(&self.state_dir, read_steam_ids);
+            None
+        };
+        self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
+        self.reconcile_profile_playback(foreground, now);
+        self.reconcile_profile_microphone(foreground, now);
+        self.reconcile_profile_cameras(foreground, now);
+        if !self.profile_devices.has_work()
+            && !self.profile_cameras.has_work()
+            && !self.application_profiles.iter().any(|profile| {
+                profile.apply_on_activation
+                    || profile.follow_playback_eq
+                    || profile.follow_microphone
+                    || profile.follow_camera
+            })
+        {
+            self.application_profiles.clear();
         }
         Ok(())
+    }
+
+    fn reconcile_profile_cameras(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
+        let profile =
+            foreground.and_then(|id| self.application_profiles.iter().find(|p| p.id == id));
+        self.profile_cameras.update(profile, now);
+        self.profile_cameras.tick(&mut self.camera_controls, now);
+    }
+
+    fn restore_profile_cameras(&mut self) {
+        let start = Instant::now();
+        self.profile_cameras.stop(start);
+        while self.profile_cameras.has_work() && start.elapsed() < Duration::from_secs(4) {
+            self.profile_cameras
+                .tick(&mut self.camera_controls, Instant::now());
+            if self.profile_cameras.has_work() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
+    fn camera_profile_idle(&self, device: &str) -> Result<()> {
+        if self.profile_cameras.busy(device) {
+            Err(Error::Unavailable("The linked camera profile is releasing its settings. Wait for the controls to refresh.".into()))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn reconcile_profile_playback(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
+        self.playback_follow_notice = None;
+        let Some(job) = &mut self.playback_job else {
+            return;
+        };
+        let status = job.status();
+        let mut desired = None;
+        if status.phase == "Running"
+            && let Some(base) = &status.owner
+            && let Some(profile) = self.application_profiles.iter().find(|profile| {
+                Some(profile.id) == foreground
+                    && profile.follow_playback_eq
+                    && (profile.id != base.profile_id || profile.revision != base.revision)
+            })
+        {
+            match profile.devices.get(&base.device_id) {
+                Some(settings) if settings.playback_layout == status.layout => {
+                    desired = Some(crate::playback::FollowProfile {
+                        owner: crate::playback::PlaybackOwner {
+                            profile_id: profile.id,
+                            device_id: base.device_id.clone(),
+                            revision: profile.revision,
+                        },
+                        gains: settings.eq,
+                    });
+                }
+                Some(_) => {
+                    self.playback_follow_notice = Some(
+                        "The linked profile uses a different playback format. Keep the current format or stop and restart playback with the linked profile.",
+                    )
+                }
+                None => {
+                    self.playback_follow_notice =
+                        Some("The linked profile has no saved playback settings for this output.")
+                }
+            }
+        }
+        job.follow_profile(desired, now);
+    }
+
+    fn reconcile_profile_microphone(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
+        self.voice_follow_notice = None;
+        let (Some(job), Some(base)) = (&mut self.voice_job, &self.voice_binding) else {
+            return;
+        };
+        let mut desired = None;
+        if let Some(profile) = self.application_profiles.iter().find(|profile| {
+            Some(profile.id) == foreground
+                && profile.follow_microphone
+                && (profile.id != base.profile.id || profile.revision != base.profile.revision)
+        }) {
+            if let Some(settings) = profile.devices.get(&base.device_id) {
+                desired = Some(crate::voice::FollowVoice {
+                    profile: crate::voice::VoiceProfile {
+                        id: profile.id,
+                        revision: profile.revision,
+                    },
+                    config: settings.voice.clone(),
+                });
+            } else {
+                self.voice_follow_notice =
+                    Some("The linked profile has no saved processing for this microphone.");
+            }
+        }
+        job.follow_profile(desired, now);
+    }
+
+    fn reconcile_profile_devices(
+        &mut self,
+        now: Instant,
+        foreground: Option<uuid::Uuid>,
+        apply: impl FnOnce(
+            &mut Self,
+            &profile_device_settings::Action,
+            Instant,
+        ) -> profile_device_settings::Outcome,
+    ) -> Result<()> {
+        let fallback_id = self.store.selected_profile()?;
+        let profiles = &self.application_profiles;
+        let fallback = profiles
+            .iter()
+            .find(|profile| Some(profile.id) == fallback_id);
+        let foreground = profiles
+            .iter()
+            .find(|profile| Some(profile.id) == foreground);
+        self.profile_devices.update(foreground, fallback, now);
+        if let Some(action) = self.profile_devices.next(now) {
+            let result = apply(self, &action, now + PROFILE_DEVICE_BUDGET);
+            self.profile_devices.record(action, result, Instant::now());
+        }
+        Ok(())
+    }
+
+    fn apply_profile_control(
+        &mut self,
+        action: &profile_device_settings::Action,
+        deadline: Instant,
+    ) -> profile_device_settings::Outcome {
+        use profile_device_settings::{Outcome, Value};
+        let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        let client = self
+            .device_registry
+            .resolve_profile_endpoint(&devices, &action.key.device_id)
+            .and_then(|device| {
+                self.profile_connections
+                    .entry(action.key.device_id.clone())
+                    .or_insert_with(|| connections.observed_hid(&device).cloned());
+                if device.hidpp.is_none() || matches!(device.kind.as_str(), "CAMERA" | "HEADSET") {
+                    return Err(Error::Unavailable(
+                        "HID++ mouse or keyboard controls are unavailable".into(),
+                    ));
+                }
+                let mut client = crate::devices::registry::open_current_verified(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    deadline,
+                )?;
+                let kind = client.device_kind()?.unwrap_or(device.kind);
+                if !matches!(kind.as_str(), "MOUSE" | "KEYBOARD")
+                    || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
+                {
+                    return Err(Error::Unavailable(
+                        "Control is unavailable for this HID++ device".into(),
+                    ));
+                }
+                if client.onboard_mode()? == Some(1) {
+                    return Err(Error::Unavailable("Device uses onboard mode".into()));
+                }
+                Ok(client)
+            });
+        let mut client = match client {
+            Ok(client) => client,
+            Err(error) => {
+                return Outcome::Unavailable(format!("{}: {error}", action.value.label()));
+            }
+        };
+        let result = match &action.value {
+            Value::Dpi(dpi) => client.set_dpi(*dpi).map(|_| ()),
+            Value::ReportRate(rate) => client.set_report_rate(*rate).map(|_| ()),
+            Value::Lighting(lighting) => client.set_lighting(lighting).map(|_| ()),
+        };
+        match result {
+            Ok(()) => Outcome::Applied,
+            Err(error) => Outcome::WriteFailed(format!("{}: {error}", action.value.label())),
+        }
+    }
+
+    fn refresh_profile_connections(&mut self, now: Instant) {
+        if self.observe_native_cameras
+            && (self.profile_cameras.has_work()
+                || self
+                    .application_profiles
+                    .iter()
+                    .any(|profile| profile.follow_camera))
+        {
+            self.profile_cameras
+                .observe(crate::devices::video::instances(&self.sysfs));
+        }
+        let tracked = self.profile_devices.tracked_devices();
+        if tracked.is_empty() {
+            self.profile_connections.clear();
+            return;
+        }
+        let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        let observed: std::collections::BTreeMap<_, _> = tracked
+            .into_iter()
+            .map(|id| {
+                let connection = self
+                    .device_registry
+                    .resolve_profile_endpoint(&devices, id)
+                    .ok()
+                    .and_then(|device| connections.observed_hid(&device).cloned());
+                (id.to_owned(), connection)
+            })
+            .collect();
+        for (id, observed) in &observed {
+            if self
+                .profile_connections
+                .get(id)
+                .is_some_and(|previous| previous != observed)
+            {
+                self.profile_devices.connection_changed(id, now);
+            }
+        }
+        self.profile_connections = observed;
+    }
+
+    fn restore_profile_devices(&mut self) {
+        if !self.profile_devices.has_work() {
+            return;
+        }
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(2);
+        self.profile_devices.release(now);
+        while Instant::now() < deadline {
+            let now = Instant::now();
+            let Some(action) = self.profile_devices.next(now) else {
+                break;
+            };
+            let result =
+                self.apply_profile_control(&action, deadline.min(now + PROFILE_DEVICE_BUDGET));
+            self.profile_devices.record(action, result, Instant::now());
+        }
     }
 
     fn snapshot(&mut self) -> Result<Snapshot> {
@@ -389,6 +707,16 @@ impl Service {
         let voice = self.voice_status();
         let playback = self.playback_status();
         let mut diagnostics = Vec::new();
+        diagnostics.extend(
+            self.profile_devices
+                .diagnostics()
+                .map(|message| format!("Profile device settings: {message}")),
+        );
+        diagnostics.extend(
+            self.profile_cameras
+                .diagnostics()
+                .map(|message| format!("Profile camera settings: {message}")),
+        );
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
         }
@@ -411,8 +739,24 @@ impl Service {
         if let Some(error) = &voice.error {
             diagnostics.push(format!("Microphone processing: {error}"));
         }
+        if let Some(message) = self.voice_follow_notice {
+            diagnostics.push(message.into());
+        }
+        if let Some(error) = self.voice_job.as_ref().and_then(|job| job.follow_error()) {
+            diagnostics.push(format!("Linked microphone processing: {error}"));
+        }
         if let Some(error) = &playback.error {
             diagnostics.push(format!("Playback EQ: {error}"));
+        }
+        if let Some(message) = self.playback_follow_notice {
+            diagnostics.push(message.into());
+        }
+        if let Some(error) = self
+            .playback_job
+            .as_ref()
+            .and_then(|job| job.follow_error())
+        {
+            diagnostics.push(format!("Linked playback EQ: {error}"));
         }
         for device in &mut devices {
             if let Some(state) = self.headset_states.get(&device.id) {
@@ -486,7 +830,18 @@ impl Service {
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         match request {
+            Request::CameraEditing { session, devices } => {
+                if session.is_nil()
+                    || devices.len() > 256
+                    || devices.iter().any(|id| id.is_empty() || id.len() > 4096)
+                {
+                    return Err(Error::Protocol("Invalid camera editing session".into()));
+                }
+                let ready = self.profile_cameras.edit(session, devices, Instant::now());
+                return Ok(Response::CameraEditing { session, ready });
+            }
             Request::SetCameraControl(command) => {
+                self.camera_profile_idle(&command.device_id)?;
                 let devices = (self.control_inventory)();
                 let mut matching = devices.iter().filter(|d| d.id == command.device_id);
                 let device = matching
@@ -510,6 +865,7 @@ impl Service {
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
                 self.previews.stop_all(Duration::from_secs(1))?;
                 self.shutdown_requested = true;
@@ -539,15 +895,20 @@ impl Service {
                 self.refresh_application_focus()?;
             }
             Request::DuplicateProfile { id, name } => {
-                return Ok(Response::ProfileCreated(
-                    self.store.duplicate_profile(id, &name)?,
-                ));
+                let copy = self.store.duplicate_profile(id, &name)?;
+                self.refresh_application_focus()?;
+                return Ok(Response::ProfileCreated(copy));
             }
             Request::DeleteProfile { id } => {
                 if self.store.selected_profile()? == Some(id) {
                     self.stop_macro()?;
                 }
-                if self.store.selected_profile()? == Some(id) || self.voice_profile_id == Some(id) {
+                if self.store.selected_profile()? == Some(id)
+                    || self
+                        .voice_binding
+                        .as_ref()
+                        .is_some_and(|binding| binding.profile.id == id)
+                {
                     self.stop_voice();
                 }
                 if self
@@ -608,19 +969,25 @@ impl Service {
                 let settings = profile.devices.get(&device_id).ok_or_else(|| {
                     Error::Protocol("No saved configuration for this device".into())
                 })?;
-                let devices = crate::devices::discover(&self.sysfs);
+                let cameras = (self.control_inventory)();
+                if cameras
+                    .iter()
+                    .any(|device| device.id == device_id && device.kind == "CAMERA")
+                {
+                    crate::camera::control_helper::selected_camera(&cameras, &device_id)?;
+                    self.camera_profile_idle(&device_id)?;
+                    return Ok(Response::Applied(crate::protocol::AppliedDevice {
+                        profile_id,
+                        revision: profile.revision,
+                        report: self.camera_controls.apply(&device_id, &settings.camera)?,
+                    }));
+                }
+                let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 let mut report = crate::devices::ApplyReport {
                     device_id: device_id.clone(),
                     ..Default::default()
                 };
-                if device.kind == "CAMERA" {
-                    return Ok(Response::Applied(crate::protocol::AppliedDevice {
-                        profile_id,
-                        revision: profile.revision,
-                        report: crate::camera::apply(&device, &settings.camera)?,
-                    }));
-                }
                 if device.usb_id == "046d:0af7" {
                     let mut headset = crate::devices::centurion::Centurion::open(
                         device
@@ -650,9 +1017,21 @@ impl Service {
                         self.headset_states.insert(device_id, state);
                     }
                 } else if device.hidpp.is_some() {
-                    let mut client = crate::devices::registry::open_verified(&device)?;
+                    // Leave room in the eight-second IPC window for request handling.
+                    let deadline = Instant::now() + Duration::from_secs(6);
+                    let mut client = crate::devices::registry::open_current_verified(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        deadline,
+                    )?;
                     report = client.apply_settings(&device_id, settings, device.kind == "MOUSE")?;
-                    if let Ok(entries) = crate::devices::registry::probe(&device) {
+                    drop(client);
+                    if connections.owns_hid(&self.sysfs, &device)
+                        && let Ok(entries) =
+                            crate::devices::registry::probe_until(&device, deadline)
+                        && connections.owns_hid(&self.sysfs, &device)
+                    {
                         self.device_registry.replace(&device, entries);
                     }
                 } else {
@@ -718,6 +1097,30 @@ impl Service {
                 let state = headset.state()?;
                 self.headset_states.insert(device_id.clone(), state.clone());
                 return Ok(Response::HeadsetState { device_id, state });
+            }
+            Request::FirmwareVersions { device_id, .. } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                if !crate::devices::firmware::supported(&device) {
+                    return Err(Error::Unavailable(
+                        "Firmware versions are unavailable for this connection".into(),
+                    ));
+                }
+                let changed = || {
+                    Error::Unavailable("Device connection changed during the firmware read".into())
+                };
+                if !connections.owns_hid(&self.sysfs, &device) {
+                    return Err(changed());
+                }
+                let versions = crate::devices::firmware::read(&self.sysfs, &connections, &device)?;
+                if !connections.owns_hid(&self.sysfs, &device) {
+                    return Err(changed());
+                }
+                return Ok(Response::FirmwareVersions {
+                    device_id,
+                    versions,
+                });
             }
             Request::SetHostControl { device_id, enabled } => {
                 let physical = crate::devices::discover(&self.sysfs);
@@ -829,7 +1232,13 @@ impl Service {
                 )?;
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
-                self.voice_profile_id = Some(profile_id);
+                self.voice_binding = Some(VoiceBinding {
+                    profile: crate::voice::VoiceProfile {
+                        id: profile_id,
+                        revision: profile.revision,
+                    },
+                    device_id,
+                });
             }
             Request::RestartMicrophone {
                 source,
@@ -852,7 +1261,13 @@ impl Service {
                     .voice;
                 job.restart(&source, config)?;
                 self.last_voice_status = job.status();
-                self.voice_profile_id = Some(profile_id);
+                self.voice_binding = Some(VoiceBinding {
+                    profile: crate::voice::VoiceProfile {
+                        id: profile_id,
+                        revision: profile.revision,
+                    },
+                    device_id,
+                });
             }
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
@@ -1063,6 +1478,651 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn foreground_camera_restores_before_editing_and_guards_restoration() {
+        use crate::camera::control_helper::{ControlSourceFactory, spawn_command};
+        use crate::devices::Device;
+        let root = tempfile::tempdir().unwrap();
+        let image = root.path().join("camera.json");
+        let set = |connection: &str, value: i32| {
+            let mut next = tempfile::NamedTempFile::new_in(root.path()).unwrap();
+            serde_json::to_writer(
+                &mut next,
+                &serde_json::json!({"connection":connection, "value":value}),
+            )
+            .unwrap();
+            next.persist(&image).unwrap();
+        };
+        let current = || {
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&image).unwrap())
+            .unwrap()["value"].as_i64().unwrap() as i32
+        };
+        set("camera-1", 10);
+        let source = image.clone();
+        let factory: Arc<dyn ControlSourceFactory> = Arc::new(move || {
+            let mut command = Command::new("python3");
+            command.arg("-c").arg(r#"
+import json, os, pathlib, sys, tempfile
+p = pathlib.Path(sys.argv[1])
+camera = json.loads(p.read_text())
+request = json.load(sys.stdin)
+def control():
+    return dict(id=123, name='Brightness', kind=1, minimum=0, maximum=100,
+                step=1, default=10, current=camera['value'], flags=0, menu={})
+if 'saved_controls' not in request:
+    outcome = dict(status='verified', connection=camera['connection'], controls=[control()])
+else:
+    guard = request['guard']
+    if guard['connection'] != camera['connection'] or guard['expected'] != [[123, camera['value']]]:
+        outcome = dict(status='rejected', message='Fixture camera changed')
+    else:
+        assert len(request['saved_controls']) == 1 and request['saved_controls'][0][0] == 123
+        value = request['saved_controls'][0][1]
+        if value == 10 and p.with_name('restore-fault').exists():
+            outcome = dict(status='uncertain', message='Fixture restore interrupted')
+        else:
+            written = [123] if value != camera['value'] else []
+            camera['value'] = value
+            with tempfile.NamedTemporaryFile(mode='w', dir=p.parent, delete=False) as next_camera:
+                json.dump(camera, next_camera)
+            os.replace(next_camera.name, p)
+            report = dict(device_id=request['device_id'], applied=['Brightness'], unavailable=[], errors=[])
+            outcome = dict(status='verified', report=report, controls=[control()], written=written)
+print(json.dumps(dict(command=request, outcome=outcome)))
+"#).arg(&source);
+            spawn_command(command)
+        });
+        let mut service = Service::bind_with_camera_control_backend(
+            &root.path().join("service"),
+            "/unused-audio-helper",
+            || {
+                vec![Device {
+                    id: "fixture-camera".into(),
+                    model_id: "fixture".into(),
+                    name: "Fixture camera".into(),
+                    kind: "CAMERA".into(),
+                    usb_id: "046d:0893".into(),
+                    hid_path: None,
+                    capabilities: vec![],
+                    status: "Connected".into(),
+                    battery: None,
+                    hidpp: None,
+                }]
+            },
+            factory,
+        )
+        .unwrap();
+
+        let mut profile = crate::model::Profile::new("Camera profile").unwrap();
+        profile.follow_camera = true;
+        profile.application = Some("/fixture/call".into());
+        profile
+            .devices
+            .entry("fixture-camera".into())
+            .or_default()
+            .camera
+            .insert(123, 80);
+        let id = profile.id;
+        service.application_profiles = vec![profile];
+        let time = Instant::now();
+        let settle = |service: &mut Service, foreground, now, value, busy| {
+            service.reconcile_profile_cameras(foreground, now);
+            let started = Instant::now();
+            loop {
+                service.reconcile_profile_cameras(
+                    foreground,
+                    now + Duration::from_millis(500) + started.elapsed(),
+                );
+                if current() == value
+                    && service.camera_controls.active_count() == 0
+                    && service.profile_cameras.busy("fixture-camera") == busy
+                {
+                    break;
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(3),
+                    "camera stayed at {}, diagnostics: {:?}",
+                    current(),
+                    service.profile_cameras.diagnostics().collect::<Vec<_>>()
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // A saved camera stays dormant while absent, then follows the same
+        // foreground profile as soon as its USB instance appears.
+        let usb = root.path().join("camera-usb");
+        fs::create_dir(&usb).unwrap();
+        fs::write(usb.join("busnum"), "5").unwrap();
+        let observe = |service: &mut Service, devnum: &str| {
+            fs::write(usb.join("devnum"), devnum).unwrap();
+            let instance = crate::devices::video::UsbInstance::read(&usb).unwrap();
+            service
+                .profile_cameras
+                .observe([("fixture-camera".into(), instance)].into());
+        };
+        service.profile_cameras.observe(Default::default());
+        service.reconcile_profile_cameras(Some(id), time - Duration::from_secs(2));
+        service.reconcile_profile_cameras(Some(id), time - Duration::from_secs(1));
+        assert_eq!(service.camera_controls.active_count(), 0);
+        assert!(service.profile_cameras.diagnostics().next().is_none());
+        assert_eq!(current(), 10);
+        observe(&mut service, "10");
+        settle(&mut service, Some(id), time, 80, true);
+        let session = uuid::Uuid::new_v4();
+        let lease = |service: &mut Service, devices| {
+            let Response::CameraEditing { ready, .. } = service
+                .dispatch(Request::CameraEditing { session, devices })
+                .unwrap()
+            else {
+                panic!("expected editing receipt")
+            };
+            ready
+        };
+        assert!(lease(&mut service, vec!["fixture-camera".into()]).is_empty());
+        let fault = root.path().join("restore-fault");
+        fs::write(&fault, []).unwrap();
+        let started = Instant::now();
+        while !service
+            .profile_cameras
+            .diagnostics()
+            .any(|message| message == "Fixture restore interrupted")
+        {
+            assert!(started.elapsed() < Duration::from_secs(3));
+            service.reconcile_profile_cameras(
+                Some(id),
+                time + Duration::from_secs(1) + started.elapsed(),
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(current(), 80);
+        assert!(lease(&mut service, vec!["fixture-camera".into()]).is_empty());
+        fs::remove_file(fault).unwrap();
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(2),
+            10,
+            false,
+        );
+        assert_eq!(
+            lease(&mut service, vec!["fixture-camera".into()]),
+            ["fixture-camera"]
+        );
+        set("camera-1", 55);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(3),
+            55,
+            false,
+        );
+        assert!(lease(&mut service, vec![]).is_empty());
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(4),
+            80,
+            true,
+        );
+        settle(&mut service, None, time + Duration::from_secs(5), 55, false);
+
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(6),
+            80,
+            true,
+        );
+        set("replacement", 80);
+        settle(&mut service, None, time + Duration::from_secs(7), 80, false);
+        assert!(!service.profile_cameras.busy("fixture-camera"));
+        assert!(
+            service.profile_cameras.diagnostics().any(|message| message
+                == "Camera connection changed before the profile could be restored")
+        );
+
+        // No empty inventory is observed between these USB generations.
+        // The new connection gets the same foreground preset, while its
+        // own current value is the one restored on exit.
+        observe(&mut service, "11");
+        set("camera-3", 15);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(8),
+            80,
+            true,
+        );
+        observe(&mut service, "12");
+        set("camera-4", 63);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(9),
+            80,
+            true,
+        );
+        assert!(service.profile_cameras.diagnostics().next().is_none());
+        settle(
+            &mut service,
+            None,
+            time + Duration::from_secs(10),
+            63,
+            false,
+        );
+    }
+
+    struct OwnedAudio(Vec<Child>);
+    impl Drop for OwnedAudio {
+        fn drop(&mut self) {
+            for child in &mut self.0 {
+                if child.try_wait().ok().flatten().is_none() {
+                    let _ = child.kill();
+                }
+                let _ = child.wait();
+            }
+        }
+    }
+
+    fn private_sound_server() -> tempfile::TempDir {
+        assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
+        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+        assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
+        let dump = Command::new("pw-dump").output().unwrap();
+        assert!(dump.status.success());
+        let nodes: Vec<serde_json::Value> = serde_json::from_slice(&dump.stdout).unwrap();
+        assert!(
+            !nodes
+                .iter()
+                .any(|node| node["type"] == "PipeWire:Interface:Device")
+        );
+        tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(runtime)
+            .unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
+    fn linked_microphone_changes_processing_without_replacing_capture_or_source() {
+        use crate::model::{DeviceSettings, Profile};
+        let root = private_sound_server();
+        let helper =
+            fs::canonicalize(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap()).unwrap();
+        let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
+        let device = "fixture-microphone";
+        let mut baseline = Profile::new("Manual microphone").unwrap();
+        let mut settings = DeviceSettings::default();
+        settings.voice.bypass = true;
+        baseline.devices.insert(device.into(), settings.clone());
+        let baseline = service.store.save_profile(&baseline, 0).unwrap();
+        let mut game = Profile::new("Linked microphone").unwrap();
+        game.application = Some("steam:730".into());
+        game.follow_microphone = true;
+        settings.voice.bypass = false;
+        settings.voice.eq[5] = 6.;
+        settings.voice.ratio = 1.;
+        settings.voice.gate_db = -70.;
+        game.devices.insert(device.into(), settings);
+        let game = service.store.save_profile(&game, 0).unwrap();
+        service.refresh_application_focus().unwrap();
+        service.reconcile_profile_microphone(Some(game.id), Instant::now());
+        assert!(service.voice_status().output.is_empty());
+
+        let input = "logilux_profile_mic_test";
+        let source = format!("{input}.monitor");
+        let module = crate::audio::pactl(&[
+            "load-module",
+            "module-null-sink",
+            "sink_name=logilux_profile_mic_test",
+            "rate=48000",
+            "channels=1",
+            "channel_map=mono",
+        ])
+        .unwrap();
+        let module = std::str::from_utf8(&module).unwrap().trim();
+        service
+            .dispatch(Request::StartMicrophone {
+                source: source.clone(),
+                profile_id: baseline.id,
+                device_id: device.into(),
+            })
+            .unwrap();
+        let output = service.voice_status().output;
+        let known_source = || {
+            let rows: Vec<serde_json::Value> = serde_json::from_slice(
+                &crate::audio::pactl(&["--format=json", "list", "sources"]).unwrap(),
+            )
+            .unwrap();
+            let row = rows.iter().find(|row| row["name"] == output).unwrap();
+            (
+                row["index"].clone(),
+                row["properties"]["object.serial"].clone(),
+            )
+        };
+        let exported = known_source();
+        let helper_pids = || {
+            let mut matching = std::collections::BTreeSet::new();
+            for entry in fs::read_dir("/proc/self/task").unwrap().flatten() {
+                let children =
+                    fs::read_to_string(entry.path().join("children")).unwrap_or_default();
+                for pid in children.split_whitespace() {
+                    if fs::read_link(format!("/proc/{pid}/exe")).ok().as_ref() == Some(&helper) {
+                        matching.insert(pid.to_owned());
+                    }
+                }
+            }
+            matching
+        };
+        let pids = helper_pids();
+        assert_eq!(pids.len(), 2);
+
+        let tone = root.path().join("voice-tone.f32");
+        let signal: Vec<u8> = (0..48000 * 10)
+            .flat_map(|frame| {
+                (0.04 * (std::f32::consts::TAU * 1000. * frame as f32 / 48000.).sin()).to_le_bytes()
+            })
+            .collect();
+        fs::write(&tone, signal).unwrap();
+        let captured = root.path().join("voice-capture.f32");
+        let consumer = Command::new("parec")
+            .args([
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=1",
+                "--latency-msec=10",
+                "--property=node.dont-reconnect=true",
+                "--device",
+            ])
+            .arg(&output)
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(File::create(&captured).unwrap()))
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut children = OwnedAudio(vec![consumer]);
+        let producer = Command::new("pacat")
+            .args([
+                "--playback",
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=1",
+                "--channel-map=mono",
+                "--latency-msec=10",
+                "--device",
+            ])
+            .arg(input)
+            .arg(&tone)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        children.0.push(producer);
+
+        let capture_len = || fs::metadata(&captured).unwrap().len() as usize;
+        let mut measure = |foreground, expected: f32, after: usize| {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            let mut last_rms = 0.;
+            loop {
+                service.reconcile_profile_microphone(foreground, Instant::now());
+                let status = service.voice_status();
+                assert!(status.error.is_none(), "{status:?}");
+                let bytes = fs::read(&captured).unwrap();
+                let total_frames = bytes.len() / 4;
+                let followed = status.followed_profile.as_ref().map(|profile| profile.id);
+                if total_frames >= after / 4 + 12000 && followed == foreground {
+                    let tail = &bytes[(total_frames - 6000) * 4..total_frames * 4];
+                    last_rms = (tail
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|frame| f32::from_le_bytes(*frame).powi(2))
+                        .sum::<f32>()
+                        / 6000.)
+                        .sqrt();
+                    if (last_rms - expected * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.006 {
+                        assert_eq!(status.input, source);
+                        assert_eq!(status.output, output);
+                        assert_eq!(known_source(), exported);
+                        assert_eq!(helper_pids(), pids);
+                        return status.frames;
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "linked microphone did not converge: {status:?}, rms {last_rms}"
+                );
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        };
+        let before = measure(None, 0.04, 0);
+        let linked = measure(Some(game.id), 0.08, capture_len());
+        let restored = measure(None, 0.04, capture_len());
+        assert!(restored > linked && linked > before);
+        service.stop_voice();
+        assert_eq!(service.voice_status().phase, "Stopped");
+        crate::audio::pactl(&["unload-module", module]).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
+    fn linked_playback_switches_live_audio_without_recreating_route_and_restores() {
+        use crate::model::{DeviceSettings, PlaybackLayout, Profile};
+        let root = private_sound_server();
+        let helper = PathBuf::from(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap());
+        let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
+        let device_id = "fixture-headset";
+        let mut desktop = Profile::new("Playback baseline").unwrap();
+        desktop
+            .devices
+            .insert(device_id.into(), DeviceSettings::default());
+        let desktop = service.store.save_profile(&desktop, 0).unwrap();
+        let mut game = Profile::new("Playback linked app").unwrap();
+        game.application = Some("steam:730".into());
+        game.follow_playback_eq = true;
+        game.devices = desktop.devices.clone();
+        game.devices.get_mut(device_id).unwrap().eq[5] = 6.;
+        let game = service.store.save_profile(&game, 0).unwrap();
+        let mut surround = Profile::new("Different format").unwrap();
+        surround.application = Some("steam:440".into());
+        surround.follow_playback_eq = true;
+        surround.devices = desktop.devices.clone();
+        surround.devices.get_mut(device_id).unwrap().playback_layout = PlaybackLayout::Surround51;
+        let surround = service.store.save_profile(&surround, 0).unwrap();
+        service.refresh_application_focus().unwrap();
+        let (baseline, owner) = service
+            .playback_settings(desktop.id, device_id, desktop.revision)
+            .unwrap();
+        service.playback_job = Some(
+            crate::playback::PlaybackJob::start_with_helper(
+                root.path(),
+                "logilux_qa_baseline",
+                baseline.gains,
+                owner.clone(),
+                &helper,
+            )
+            .unwrap(),
+        );
+        let first = service.playback_status();
+        let endpoint = || {
+            let rows: Vec<serde_json::Value> = serde_json::from_slice(
+                &crate::audio::pactl(&["--format=json", "list", "sinks"]).unwrap(),
+            )
+            .unwrap();
+            let row = rows.iter().find(|row| row["name"] == first.output).unwrap();
+            (
+                row["index"].clone(),
+                row["properties"]["object.serial"].clone(),
+            )
+        };
+        let sink_identity = endpoint();
+
+        let tone = root.path().join("tone.f32");
+        let samples: Vec<u8> = (0..48000 * 10)
+            .flat_map(|frame| {
+                let value = 0.08 * (std::f32::consts::TAU * 1000. * frame as f32 / 48000.).sin();
+                [value, value].into_iter().flat_map(f32::to_le_bytes)
+            })
+            .collect();
+        fs::write(&tone, samples).unwrap();
+        let captured = root.path().join("capture.f32");
+        let consumer = Command::new("parec")
+            .args([
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--device=logilux_qa_baseline.monitor",
+                "--latency-msec=10",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(File::create(&captured).unwrap()))
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut children = OwnedAudio(vec![consumer]);
+        let producer = Command::new("pacat")
+            .args([
+                "--playback",
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--channel-map=front-left,front-right",
+                "--latency-msec=10",
+                "--device",
+            ])
+            .arg(&first.output)
+            .arg(&tone)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        children.0.push(producer);
+
+        let capture_len = || fs::metadata(&captured).unwrap().len() as usize;
+        let mut wait_gain = |foreground, expected: f32, after: usize| {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            loop {
+                service.reconcile_profile_playback(foreground, Instant::now());
+                let status = service.playback_status();
+                assert!(status.error.is_none(), "{status:?}");
+                let bytes = fs::read(&captured).unwrap();
+                let total_frames = bytes.len() / 8;
+                let expected_profile = foreground.filter(|id| *id == game.id);
+                let followed = status
+                    .followed_profile
+                    .as_ref()
+                    .map(|profile| profile.profile_id);
+                if total_frames >= after / 8 + 12000 && followed == expected_profile {
+                    let start = (total_frames - 6000) * 8;
+                    let tail = &bytes[start..total_frames * 8];
+                    let rms = (tail
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .map(|frame| f32::from_le_bytes(frame[..4].try_into().unwrap()).powi(2))
+                        .sum::<f32>()
+                        / 6000.)
+                        .sqrt();
+                    let reference = expected * std::f32::consts::FRAC_1_SQRT_2;
+                    if (rms - reference).abs() < 0.008 {
+                        assert_eq!(status.owner.as_ref(), Some(&owner));
+                        assert_eq!(status.output, first.output);
+                        assert_eq!(status.target, first.target);
+                        assert_eq!(endpoint(), sink_identity);
+                        return status.frames;
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "linked EQ did not converge: {status:?}"
+                );
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        };
+        let before = wait_gain(None, 0.08, 0);
+        let following = wait_gain(Some(game.id), 0.16, capture_len());
+        assert!(following > before);
+        let fallback = wait_gain(Some(surround.id), 0.08, capture_len());
+        assert!(fallback > following);
+        assert!(service.playback_follow_notice.is_some());
+        service.stop_playback();
+        assert_eq!(service.playback_status().phase, "Stopped");
+    }
+
+    #[test]
+    fn foreground_profile_applies_only_the_difference_and_restores_saved_fallback() {
+        use crate::model::{DeviceSettings, Profile};
+        use profile_device_settings::{Control, Outcome, Value};
+
+        let state = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(state.path()).unwrap();
+        let mut desktop = Profile::new("Desktop").unwrap();
+        desktop
+            .devices
+            .insert("fixture-mouse".into(), DeviceSettings::default());
+        service.store.save_profile(&desktop, 0).unwrap();
+        service.store.select_profile(desktop.id).unwrap();
+        let mut game = Profile::new("Game").unwrap();
+        game.apply_on_activation = true;
+        game.application = Some("steam:730".into());
+        game.devices = desktop.devices.clone();
+        game.devices.get_mut("fixture-mouse").unwrap().active_dpi = 2;
+        game.devices
+            .insert("missing-fallback".into(), DeviceSettings::default());
+        service.store.save_profile(&game, 0).unwrap();
+        service.refresh_application_focus().unwrap();
+
+        let now = Instant::now();
+        let mut writes = Vec::new();
+        let mut write = |_: &mut Service, action: &profile_device_settings::Action, _| {
+            assert!(action.key.device_id == "fixture-mouse" && action.key.control == Control::Dpi);
+            let Value::Dpi(value) = action.value else {
+                panic!("expected DPI")
+            };
+            writes.push(value);
+            Outcome::Applied
+        };
+        service
+            .reconcile_profile_devices(now, Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_millis(100), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_millis(500), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(1), Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(2), Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(3), Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(4), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(5), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(6), None, &mut write)
+            .unwrap();
+        assert_eq!(writes, [1600, 800]);
+        assert!(!service.profile_devices.has_work());
+    }
+
     #[test]
     fn preview_rpc_is_fresh_and_active_work_survives_idle_shutdown() {
         use crate::camera::{

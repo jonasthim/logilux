@@ -170,20 +170,22 @@ pub struct Hidpp<T: Transport> {
     pub(super) reports: ReportSupport,
     healthy: bool,
     bluetooth: bool,
+    operation_deadline: Option<Instant>,
     pub protocol_version: (u8, u8),
 }
 impl<T: Transport> Hidpp<T> {
     pub fn connect(transport: T, device: u8, reports: ReportSupport) -> Result<Self> {
-        Self::connect_bus(transport, device, reports, false)
+        Self::connect_bus(transport, device, reports, false, None)
     }
     pub fn connect_bluetooth(transport: T, reports: ReportSupport) -> Result<Self> {
-        Self::connect_bus(transport, 255, reports, true)
+        Self::connect_bus(transport, 255, reports, true, None)
     }
-    fn connect_bus(
+    pub(super) fn connect_bus(
         transport: T,
         device: u8,
         reports: ReportSupport,
         bluetooth: bool,
+        operation_deadline: Option<Instant>,
     ) -> Result<Self> {
         if device != 0xff && !(1..=6).contains(&device) {
             return Err(malformed("Invalid HID++ endpoint"));
@@ -194,6 +196,7 @@ impl<T: Transport> Hidpp<T> {
             reports,
             healthy: true,
             bluetooth,
+            operation_deadline,
             protocol_version: (0, 0),
         };
         let challenge = uuid::Uuid::new_v4().as_bytes()[0];
@@ -224,14 +227,23 @@ impl<T: Transport> Hidpp<T> {
             .reports
             .encode(self.device, feature, function, SOFTWARE_ID, params)?;
         let result = (|| {
-            self.transport.send(&frame)?;
             let deadline = Instant::now() + Duration::from_millis(350);
+            let deadline = self
+                .operation_deadline
+                .map_or(deadline, |operation| operation.min(deadline));
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            self.transport.send(&frame)?;
             for _ in 0..256 {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
                     return Err(Error::Timeout);
                 }
                 let report = self.transport.receive(remaining)?;
+                if Instant::now() >= deadline {
+                    return Err(Error::Timeout);
+                }
                 if let Some(reply) = decode_reply(
                     &report,
                     if self.bluetooth && self.device == 255 && report.get(1) == Some(&0) {
@@ -262,5 +274,68 @@ impl<T: Transport> Hidpp<T> {
             index: reply[0],
             version: reply[2],
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct PingFixture {
+        writes: usize,
+        reply: Option<Vec<u8>>,
+        expire_reply: bool,
+    }
+
+    impl Transport for PingFixture {
+        fn send(&mut self, frame: &[u8]) -> Result<()> {
+            self.writes += 1;
+            self.reply = Some(vec![16, 255, frame[2], frame[3], 2, 0, frame[6]]);
+            Ok(())
+        }
+
+        fn receive(&mut self, timeout: Duration) -> Result<Vec<u8>> {
+            if self.expire_reply {
+                std::thread::sleep(timeout);
+            }
+            self.reply.take().ok_or(Error::Timeout)
+        }
+    }
+
+    fn reports() -> ReportSupport {
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        }
+    }
+
+    #[test]
+    fn expired_operation_sends_no_ping() {
+        struct MustNotWrite;
+        impl Transport for MustNotWrite {
+            fn send(&mut self, _: &[u8]) -> Result<()> {
+                panic!("expired operation reached the transport");
+            }
+            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+                panic!("expired operation attempted to receive");
+            }
+        }
+        assert!(matches!(
+            Hidpp::connect_bus(MustNotWrite, 255, reports(), false, Some(Instant::now())),
+            Err(Error::Timeout)
+        ));
+    }
+
+    #[test]
+    fn late_reply_fails_the_session_and_no_further_commands_are_sent() {
+        let mut client = Hidpp::connect(PingFixture::default(), 255, reports()).unwrap();
+        client.transport.expire_reply = true;
+        client.operation_deadline = Some(Instant::now() + Duration::from_millis(100));
+        assert!(matches!(client.request(2, 0, &[]), Err(Error::Timeout)));
+        assert!(!client.is_healthy());
+        assert!(client.request(3, 0, &[]).is_err());
+        assert_eq!(client.transport.writes, 2);
     }
 }

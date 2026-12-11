@@ -1,5 +1,35 @@
 use super::*;
+use crate::devices::firmware::Versions;
 use presentation::{Feature, Support};
+
+type VersionRead = std::result::Result<Vec<Versions>, String>;
+
+#[derive(Default)]
+pub(super) struct FirmwareRead(Option<FirmwareResult>);
+
+struct FirmwareResult {
+    device_id: String,
+    epoch: u64,
+    result: VersionRead,
+}
+
+impl FirmwareRead {
+    pub fn complete(&mut self, device_id: &str, epoch: u64, result: VersionRead) {
+        self.0 = Some(FirmwareResult {
+            device_id: device_id.into(),
+            epoch,
+            result,
+        });
+    }
+
+    fn result(&self, device_id: &str, epoch: u64) -> Option<&VersionRead> {
+        self.0
+            .as_ref()
+            .filter(|read| read.device_id == device_id && read.epoch == epoch)
+            .map(|read| &read.result)
+    }
+}
+
 impl App {
     fn feature_badge(&self, ui: &mut egui::Ui, d: &crate::devices::Device, f: Feature) {
         widgets::badge(
@@ -7,6 +37,59 @@ impl App {
             presentation::feature_support(d, f, &self.readings, &self.editor.snapshot),
         );
     }
+    fn firmware_versions(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        if !crate::devices::firmware::supported(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let result = self.firmware.result(&device.id, epoch);
+        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Installed firmware");
+            let action = ui.add_enabled(ready, egui::Button::new("Refresh versions"));
+            refresh = action.clicked() || (ready && result.is_none());
+        });
+        match result {
+            Some(Ok(components)) => {
+                for versions in components {
+                    ui.label(title(versions.component.label(), 13.));
+                    for entity in &versions.entities {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(entity.label());
+                            if !entity.name.is_empty() {
+                                ui.label(&entity.name);
+                            }
+                            if !entity.version.is_empty() {
+                                ui.label(mono(&entity.version, 12.));
+                            }
+                        });
+                    }
+                    if let Some(issue) = &versions.issue {
+                        ui.colored_label(CAUTION, issue);
+                    } else if versions.entities.is_empty() {
+                        ui.label("No versions reported");
+                    }
+                }
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            None => {
+                ui.label("Waiting for firmware versions…");
+            }
+        }
+        ui.separator();
+        if refresh {
+            self.send(Request::FirmwareVersions {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
+    }
+
     pub(super) fn identity(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
         ui.heading("Device");
         ui.label(RichText::new("Identity and available support for this interface.").color(MUTED));
@@ -42,6 +125,7 @@ impl App {
         ui.add_space(18.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
+            self.firmware_versions(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),

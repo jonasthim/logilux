@@ -258,6 +258,16 @@ These use private fake inventory and IPC. The
 [Headphones acceptance](research/2026-12-09-headphones-ui-acceptance.md) records
 exact saved values, explicit request counts and the separate audio evidence.
 
+## Installed firmware versions
+
+The Device tab reads installed versions on first visit for eligible HID
+connections. **Refresh versions** retries a read. The PRO X 2 lists USB
+receiver and headset responses independently, including loss of headset
+contact. A connection change invalidates the displayed result. Availability
+of firmware installation is shown on its own row.
+
+[Synthetic PRO X 2 firmware view](images/firmware-inventory/receiver.png).
+
 ## Automatic controls (0.8.4)
 
 Connected supported camera, PRO X2 and HID++ devices read automatically, selected
@@ -461,6 +471,11 @@ service answers with an inventory.
 
 ## Application profiles
 
+When opening Image releases a linked camera profile, editing waits for a
+fresh reading after an interrupted restore. The service verifies the
+previous values before granting the editor control, or releases ownership
+if it confirms a disconnect, replacement or outside change.
+
 In Profiles, save an absolute executable path or a Steam App ID to link a
 profile on X11 or KDE Plasma 6 Wayland. **Steam library** searches the local
 installation by title or App ID. Choosing a result updates the open draft.
@@ -472,6 +487,40 @@ and the persistent selector holds its profile through focus changes.
 The service monitors configured links even while the desktop window is
 closed.
 The executable field reports when the desktop session lacks detection.
+
+Linked profiles offer **Apply mouse and keyboard settings when active**. The checkbox
+edits the draft. Save the profile to enable automatic changes to supported
+HID++ mouse and keyboard settings. Both profiles need saved values for the
+device. A brief focus change leaves the hardware alone.
+
+**Use saved playback EQ when active** follows a linked profile on an already
+running playback route for the same device and format. The playback status
+identifies the linked curve. When the link loses focus, the route returns to
+the last manually applied curve. A different input format needs an explicit
+Stop and Start.
+
+**Use saved microphone processing when active** changes the processing of
+an already running microphone on the same saved device. The Microphone
+page shows the linked profile. The transition keeps the current input
+and virtual output while warming and crossfading the new processing.
+
+On HID++ devices, **Apply to device** checks the current connection and
+returns individual readback results. A connection change can require a
+device refresh before sending the saved settings.
+
+**Apply saved camera settings when active** uses the linked profile's saved
+image settings. When you focus the Image page, the service releases the
+automatic settings and refreshes the controls before enabling sliders.
+Pending live edits keep the camera reserved for Save or Discard when the
+desktop moves to another window. This also applies when preview is stopped. When a USB camera reconnects, the foreground
+profile measures a fresh baseline for that connection before applying its
+saved values. A pending manual edit retains priority.
+
+Camera **Apply to device** also uses one bounded device session. Camera mode
+settings are applied before their dependent values. A final read checks the
+whole batch, so a later control change can mark an earlier value as
+unconfirmed. **Refresh controls** reports the current values after an
+unconfirmed result.
 
 ![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)
 

@@ -243,11 +243,16 @@ fn invalid_or_deleted_persistent_profile_never_leaves_a_dangling_override() {
 }
 
 #[test]
-fn surround_export_and_database_use_a_schema_older_writers_refuse() {
+fn activation_opt_in_and_surround_use_a_schema_older_writers_refuse() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("profiles.db");
     let mut store = Store::open(&path).unwrap();
     let mut profile = Profile::new("Surround").unwrap();
+    profile.application = Some("steam:730".into());
+    profile.apply_on_activation = true;
+    profile.follow_playback_eq = true;
+    profile.follow_microphone = true;
+    profile.follow_camera = true;
     profile.devices.insert(
         "headset".into(),
         DeviceSettings {
@@ -258,7 +263,11 @@ fn surround_export_and_database_use_a_schema_older_writers_refuse() {
     let saved = store.save_profile(&profile, 0).unwrap();
     let exported: serde_json::Value =
         serde_json::from_slice(&store.export_profile(saved.id).unwrap()).unwrap();
-    assert_eq!(exported["schema_version"], 6, "0.14.2 accepts schema 5");
+    assert_eq!(exported["schema_version"], 7, "0.16.0 accepts schema 6");
+    assert_eq!(exported["apply_on_activation"], true);
+    assert_eq!(exported["follow_playback_eq"], true);
+    assert_eq!(exported["follow_microphone"], true);
+    assert_eq!(exported["follow_camera"], true);
     assert_eq!(
         exported["devices"]["headset"]["playback_layout"],
         "Surround71"
@@ -267,7 +276,24 @@ fn surround_export_and_database_use_a_schema_older_writers_refuse() {
     let version: u32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 6, "0.14.2 opens a schema 5 database");
+    assert_eq!(version, 7, "0.16.0 opens a schema 6 database");
+    assert!(store.profile(saved.id).unwrap().apply_on_activation);
+    let copy = store.duplicate_profile(saved.id, "Copy").unwrap();
+    assert!(
+        !copy.apply_on_activation
+            && !copy.follow_playback_eq
+            && !copy.follow_microphone
+            && !copy.follow_camera
+    );
+    let mut import = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let imported = import
+        .import_profile(&serde_json::to_vec(&exported).unwrap())
+        .unwrap();
+    assert!(!imported.apply_on_activation);
+    assert!(!imported.follow_playback_eq);
+    assert!(!imported.follow_microphone);
+    assert!(!imported.follow_camera);
+    assert_eq!(imported.devices, saved.devices);
 }
 
 #[test]

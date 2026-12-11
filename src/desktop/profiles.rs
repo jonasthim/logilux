@@ -171,6 +171,10 @@ impl App {
             ).inner;
             if link_changed {
                 p.application = (!application.trim().is_empty()).then_some(application);
+                p.apply_on_activation &= p.application.is_some();
+                p.follow_playback_eq &= p.application.is_some();
+                p.follow_microphone &= p.application.is_some();
+                p.follow_camera &= p.application.is_some();
                 changed = true;
             }
             let status = match self.editor.snapshot.application_detection {
@@ -183,6 +187,20 @@ impl App {
             ui.label(RichText::new(status).small().color(MUTED));
             if p.application.as_deref().is_some_and(|link| crate::application_link::ApplicationLink::parse(link).is_none()) {
                 ui.label(RichText::new("Enter an absolute path or a Steam link such as steam:730.").small().color(CAUTION));
+            }
+            if p.application.is_some() {
+                changed |= ui.checkbox(&mut p.apply_on_activation, "Apply mouse and keyboard settings when active")
+                    .on_hover_text("Switch HID++ DPI, polling rate and lighting for devices saved in this profile and the fallback profile.")
+                    .changed();
+                changed |= ui.checkbox(&mut p.follow_playback_eq, "Use saved playback EQ when active")
+                    .on_hover_text("Switch a running EQ to this profile's saved curve when the output and audio format match.")
+                    .changed();
+                changed |= ui.checkbox(&mut p.follow_microphone, "Use saved microphone processing when active")
+                    .on_hover_text("Switch a running microphone to the processing saved for the same device.")
+                    .changed();
+                changed |= ui.checkbox(&mut p.follow_camera, "Apply saved camera settings when active")
+                    .on_hover_text("Use saved camera settings while this app is in the foreground. Leaving it restores the previous camera values.")
+                    .changed();
             }
         });
         ui.add_space(16.);

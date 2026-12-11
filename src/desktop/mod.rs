@@ -98,6 +98,7 @@ struct App {
     playback_ui: playback::State,
     preview: camera_preview::State,
     camera_live: camera_live::State,
+    camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
     microphone_selection: String,
     presets_voice: bool,
@@ -105,6 +106,7 @@ struct App {
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
+    firmware: device_controls::FirmwareRead,
     topology_pending: bool,
     device_access: device_access::Setup,
     preferences: presentation::Preferences,
@@ -283,8 +285,31 @@ impl App {
                     continue;
                 }
             }
-            if request.is_some() {
+            if matches!(request, Some(Request::CameraEditing { .. })) {
+                self.camera_editing.pending = false;
+            } else if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
+            }
+            if let Some(Request::FirmwareVersions {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let versions = match &result {
+                        Ok(Response::FirmwareVersions {
+                            device_id: returned,
+                            versions,
+                        }) if returned == device_id => Ok(versions.clone()),
+                        Ok(_) => Err("The firmware response did not match this device".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.firmware
+                        .complete(device_id, *connection_epoch, versions);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
             }
             match result {
                 Err(error) => {
@@ -421,7 +446,7 @@ impl App {
                         self.voice_saved_while_live = false;
                     }
                     match response {
-                        Response::ServiceInfo(_) => {}
+                        Response::ServiceInfo(_) | Response::FirmwareVersions { .. } => {}
                         Response::Playback(_) => {
                             self.notice = Some((
                                 "Unexpected playback status reply. Refresh the service status."
@@ -658,6 +683,7 @@ impl App {
                             controls,
                             ..
                         } => {
+                            self.camera_editing_fresh(&device_id);
                             if let Some(context) = self.camera_context(&device_id) {
                                 self.camera_live.fresh_read(&context, &controls);
                             }
@@ -668,6 +694,12 @@ impl App {
                         // Only the dedicated preview controller may subscribe.
                         // An unexpected ordinary-queue descriptor expires unused.
                         Response::CameraPreviewSession(_) => {}
+                        Response::CameraEditing { session, ready } => {
+                            if matches!(request, Some(Request::CameraEditing { session: expected, .. }) if expected == session)
+                            {
+                                self.camera_editing_reply(session, ready);
+                            }
+                        }
                         Response::CameraControl(reply) => {
                             self.camera_control_reply(&reply);
                         }

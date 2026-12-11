@@ -1,0 +1,12 @@
+{"action":"route","query":"pro x 2 device"}
+{"action":"assert_text","contains":["Installed firmware","USB receiver","Fixture RX","1.42","Headset is powered off"],"absent":["No versions reported"]}
+{"action":"capture","path":"firmware-versions.png"}
+{"action":"assert_ops","sequence":["FirmwareVersions"],"counts":{"FirmwareVersions":1,"ApplyDevice":0,"SetHostControl":0}}
+{"action":"fail","ops":["FirmwareVersions"]}
+{"action":"click_text","text":"Refresh versions"}
+{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Fixture RX"]}
+{"action":"fail","ops":[]}
+{"action":"click_text","text":"Refresh versions"}
+{"action":"assert_text","contains":["Fixture RX","1.42"]}
+{"action":"assert_ops","sequence":["FirmwareVersions","FirmwareVersions","FirmwareVersions"],"counts":{"FirmwareVersions":3,"ApplyDevice":0,"SetHostControl":0}}
+{"action":"quit"}

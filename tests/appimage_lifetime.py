@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
         query=subprocess.run([str(pinned[0]),'camera-control-helper'],input=(json.dumps(read)+'\n').encode(),capture_output=True,timeout=4,env=environment)
         assert query.returncode==0,(query.returncode,query.stderr)
         observed=json.loads(query.stdout)
-        assert observed['command']==read and observed['outcome']['status']=='rejected',observed
+        assert observed=={'command':read,'outcome':{'status':'disconnected'}},observed
         assert not executable.is_relative_to(client_cache), 'daemon shares its parent extraction cache'
         daemon_cache=executable.parents[3]
         assert daemon_cache.parent==state and daemon_cache.name.startswith('.appimage-')
@@ -78,4 +78,4 @@ with tempfile.TemporaryDirectory(prefix='logilux-image-lifetime-') as name:
     while daemon_cache.exists() and time.monotonic()<end: time.sleep(.02)
     assert not (state/'service.sock').exists()
     assert not daemon_cache.exists(), 'daemon launcher left its owned extraction directory behind'
-print('AppImage parent exit preserved daemon extraction and audio sibling; pinned preview Stop-before-Hello and control-helper read/write no-device rejection, repeated client and clean stop passed')
+print('AppImage parent exit preserved daemon extraction and audio sibling; pinned preview Stop-before-Hello, control-helper read disconnect and write rejection, repeated client and clean stop passed')

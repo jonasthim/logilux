@@ -1,3 +1,33 @@
+## 0.16.0 public downloads and 0.17 release review
+
+The 0.16.0 release passed verification of all nine public downloads.
+The same downloaded application and helper passed 35 private audio
+cases on each of three PipeWire stacks after initial signal-threshold
+failures in two stacks. The native desktop pass covered 23 flows and
+567 commands, plus private X11 and KWin foreground matching.
+[Published verification](research/2026-12-11-0.16.0-release-acceptance.md).
+
+For 0.17, an interrupted camera restore keeps its baseline and rereads the
+device before retrying. The editor waits for confirmed restoration or
+confirmed loss of ownership. Private tests cover failure followed by
+recovery, partial restoration, a replacement, and an external value
+change. The receiver firmware deadline is tested with a shortened operation
+budget. The X11 resize fixture searches nested frames and still requires a
+visible managed client. A private Xvfb fixture verifies nested selection with
+an empty EWMH list and rejects a different process.
+
+The package lifetime check expects the typed disconnect reply from an AppImage
+camera helper read of a missing device. It still checks that an adjustment
+against that missing device is rejected and that the pinned app survives
+until the daemon shuts down.
+
+## Foreground camera release fixture
+
+The GitHub pull request build caught a reader opening the generated camera
+state during a helper write. The Rust fixture and Python helper now replace
+that file atomically, so a concurrent reader sees one complete observation.
+The fixture passed 30 repeated runs of its reconnect and restoration assertions.
+
 ## Hosted Cargo artifact location correction
 
 The first 0.14.0 package run stops before executing audio tests because the driver
@@ -1818,3 +1848,65 @@ failure now shows the backend and observed client properties.
 The fixed fixture completed seven pointer checks locally on both Openbox and
 Weston. A second Openbox run suppressed the EWMH client-list property and
 completed all seven checks using the reparented window.
+
+HID++ profile application checks the discovered connection before and after
+opening the endpoint. Its commands, readback and subsequent registry refresh
+share a six-second budget. The transport stops accepting replies at the
+deadline. Linked profiles can now opt into automatic HID++ settings. The
+service applies DPI, polling rate and lighting differences and restores
+saved fallback values on exit. Private focus and recording-backend
+fixtures verify scheduling, restoration and reconnect invalidation.
+[Apply evidence](research/2026-12-11-hidpp-profile-apply.md).
+
+Linked profiles can follow the saved playback EQ on an active route.
+The worker changes the curve in place and preserves the virtual sink.
+Generated PCM verified the curve change and baseline restoration.
+[Playback profile evidence](research/2026-12-11-profile-playback-eq.md).
+
+An opted-in linked profile can switch the running microphone's saved
+processing on the same device. The worker keeps the capture and virtual
+source alive and crossfades at aligned PCM boundaries. A private audio
+fixture measured the changed EQ and restoration while checking the
+input, virtual source and both native helper processes.
+[Microphone profile evidence](research/2026-12-11-profile-microphone.md).
+
+The playback recovery fixture derives its duplicate stereo marker from the
+FIFO path, preserving route IDs that start with the surround suffix digits.
+The corrected fixture passed 512 consecutive runs.
+
+The 0.17.0 candidate reads installed HID++ device firmware and displays
+the PRO X 2 USB receiver and headset separately. A physical USB receiver
+reported its bootloader as 0.02 while the headset was powered off. An
+independent read-only transaction returned the same entity. Firmware
+installation and pairing remain open. See [firmware evidence](research/2026-12-11-firmware-inventory.md).
+
+Saved-camera Apply joins live camera adjustments in the bounded control
+helper. The dedicated process keeps one validated device open through
+mode-first writes, immediate verification and final readback. Fixtures
+exercise a replacement connection, a later control changing an earlier
+value and an Apply reply that belongs to a different device.
+[Camera Apply acceptance](research/2026-12-11-camera-apply.md).
+
+Foreground camera profiles now use the same owned helper as Image edits.
+The service applies an opted-in linked preset after focus settles and releases
+it before a live editor can change controls. Private tests cover the original
+baseline, preserving a new manual baseline, rejected restoration onto a
+replacement connection and operating without a video capture session.
+[Camera profile verification](research/2026-12-11-foreground-camera.md).
+
+Published 0.15.1 passed all nine downloads, 35 audio cases per private
+PipeWire stack and 19 native desktop flows. The downloaded Catalogue cases
+include the final result and window size changes.
+[Download verification](research/2026-12-11-0.15.1-release-acceptance.md).
+
+The combined 0.17 candidate carries forward the 0.16 Unix deadline and native
+resize test fixes. The distribution audio matrix includes the linked
+microphone and playback tests in addition to the 35 existing functional cases.
+Each stack identifies and evaluates the same compiled test and package
+executables.
+
+Linked camera profiles now pick up USB cameras that attach after the app
+has gained focus. A same-port reconnect uses a new baseline and preserves
+the manual editor reservation. The synthetic service fixture verifies
+attachment, replacement between inventory observations and restoration on
+exit with the new baseline.

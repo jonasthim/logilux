@@ -98,6 +98,10 @@ pub enum Request {
     ProbeDevice {
         device_id: String,
     },
+    FirmwareVersions {
+        device_id: String,
+        connection_epoch: u64,
+    },
     AutomaticReadDevice {
         device_id: String,
         connection_epoch: u64,
@@ -113,6 +117,10 @@ pub enum Request {
         device_id: String,
     },
     SetCameraControl(crate::camera::control_helper::ControlCommand),
+    CameraEditing {
+        session: Uuid,
+        devices: Vec<String>,
+    },
     StartCameraPreview {
         device_id: String,
         session_id: Uuid,
@@ -192,6 +200,10 @@ pub enum Response {
     ProfileCreated(Profile),
     Applied(AppliedDevice),
     HidppStates(Vec<crate::devices::registry::ProbedDevice>),
+    FirmwareVersions {
+        device_id: String,
+        versions: Vec<crate::devices::firmware::Versions>,
+    },
     CameraControls {
         device_id: String,
         connection: String,
@@ -199,6 +211,10 @@ pub enum Response {
     },
     CameraPreviewSession(crate::camera::preview::SessionDescriptor),
     CameraControl(crate::camera::control_helper::ControlReply),
+    CameraEditing {
+        session: Uuid,
+        ready: Vec<String>,
+    },
     Message(String),
     HeadsetState {
         device_id: String,

@@ -94,6 +94,7 @@ pub enum ReadOutcome {
     Rejected {
         message: String,
     },
+    Disconnected,
     Uncertain {
         message: String,
     },
@@ -104,16 +105,89 @@ pub struct ReadReply {
     pub command: ReadCommand,
     pub outcome: ReadOutcome,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyGuard {
+    pub connection: String,
+    pub expected: Vec<(u32, i32)>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyCommand {
+    pub device_id: String,
+    pub intent: Uuid,
+    pub saved_controls: Vec<(u32, i32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard: Option<ApplyGuard>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ApplyOutcome {
+    Verified {
+        report: crate::devices::ApplyReport,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        controls: Vec<super::CameraControl>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        written: Vec<u32>,
+    },
+    Rejected {
+        message: String,
+    },
+    Uncertain {
+        message: String,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyReply {
+    pub command: ApplyCommand,
+    pub outcome: ApplyOutcome,
+}
+
+impl ApplyReply {
+    fn validate_for(&self, command: &ApplyCommand) -> Result<()> {
+        if self.command != *command {
+            return Err(Error::Protocol(
+                "Camera helper reply belongs to another profile application".into(),
+            ));
+        }
+        if let ApplyOutcome::Verified {
+            report,
+            controls,
+            written,
+        } = &self.outcome
+            && (report.device_id != command.device_id
+                || report.applied.len() > command.saved_controls.len()
+                || !valid_metadata(controls)
+                || written.iter().any(|id| {
+                    !command
+                        .saved_controls
+                        .iter()
+                        .any(|(requested, _)| id == requested)
+                }))
+        {
+            return Err(Error::Protocol(
+                "Invalid camera profile application results".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ControlOperation {
     Adjust(ControlCommand),
+    Apply(ApplyCommand),
     Read(ReadCommand),
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(untagged)]
 pub enum ControlResult {
     Adjust(ControlReply),
+    Apply(ApplyReply),
     Read(ReadReply),
 }
 pub(crate) fn valid_metadata(controls: &[super::CameraControl]) -> bool {
@@ -145,10 +219,36 @@ impl ReadReply {
         Ok(())
     }
 }
+fn valid_values(values: &[(u32, i32)]) -> bool {
+    values.len() <= 512
+        && values
+            .iter()
+            .map(|(id, _)| id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == values.len()
+}
 impl ControlOperation {
     fn validate(&self) -> Result<()> {
         match self {
             Self::Adjust(command) => validate(command),
+            Self::Apply(command) => {
+                if command.device_id.is_empty()
+                    || command.device_id.len() > 4096
+                    || command.intent.is_nil()
+                    || !valid_values(&command.saved_controls)
+                    || command.guard.as_ref().is_some_and(|guard| {
+                        guard.connection.is_empty()
+                            || guard.connection.len() > 1024
+                            || !valid_values(&guard.expected)
+                    })
+                {
+                    return Err(Error::Protocol(
+                        "Invalid saved camera settings request".into(),
+                    ));
+                }
+                Ok(())
+            }
             Self::Read(command) => {
                 if command.device_id.is_empty()
                     || command.device_id.len() > 4096
@@ -174,6 +274,14 @@ impl ControlOperation {
                     rejected(message)
                 },
             )),
+            Self::Apply(command) => ControlResult::Apply(ApplyReply {
+                command: command.clone(),
+                outcome: if unknown {
+                    ApplyOutcome::Uncertain { message }
+                } else {
+                    ApplyOutcome::Rejected { message }
+                },
+            }),
             Self::Read(command) => ControlResult::Read(ReadReply {
                 command: command.clone(),
                 outcome: if unknown {
@@ -190,6 +298,7 @@ impl ControlResult {
         match (self, operation) {
             (Self::Adjust(reply), ControlOperation::Adjust(command)) => reply.validate_for(command),
             (Self::Read(reply), ControlOperation::Read(command)) => reply.validate_for(command),
+            (Self::Apply(reply), ControlOperation::Apply(command)) => reply.validate_for(command),
             _ => Err(Error::Protocol(
                 "Camera reply belongs to another operation".into(),
             )),
@@ -355,41 +464,87 @@ impl ControlHelpers {
                 outcome: ReadOutcome::Rejected { message } | ReadOutcome::Uncertain { message },
                 ..
             }) => Err(Error::Unavailable(message)),
+            ControlResult::Read(ReadReply {
+                outcome: ReadOutcome::Disconnected,
+                ..
+            }) => Err(Error::Unavailable(
+                "Selected camera is no longer connected".into(),
+            )),
             _ => Err(Error::Protocol("Unexpected camera read reply".into())),
         }
     }
-    fn submit(&mut self, operation: ControlOperation) -> Result<ControlResult> {
-        if let Err(error) = operation.validate() {
-            return Ok(operation.failed(error.to_string(), false));
+    pub fn apply(
+        &mut self,
+        device_id: &str,
+        saved_controls: &std::collections::BTreeMap<u32, i32>,
+    ) -> Result<crate::devices::ApplyReport> {
+        let result = self.submit(ControlOperation::Apply(ApplyCommand {
+            device_id: device_id.into(),
+            intent: Uuid::new_v4(),
+            saved_controls: saved_controls
+                .iter()
+                .map(|(&id, &value)| (id, value))
+                .collect(),
+            guard: None,
+        }))?;
+        let ControlResult::Apply(reply) = result else {
+            return Err(Error::Protocol(
+                "Unexpected camera profile application reply".into(),
+            ));
+        };
+        match reply.outcome {
+            ApplyOutcome::Verified { report, .. } => Ok(report),
+            ApplyOutcome::Rejected { message } => Err(Error::Unavailable(message)),
+            ApplyOutcome::Uncertain { message } => Err(Error::Unavailable(format!(
+                "Camera application outcome is uncertain. Refresh controls before retrying. {message}"
+            ))),
         }
+    }
+
+    pub(super) fn begin(
+        &mut self,
+        operation: &ControlOperation,
+    ) -> Result<mpsc::Receiver<ControlResult>> {
+        operation.validate()?;
         if self.stop.load(Ordering::Acquire) {
-            return Ok(operation.failed("Camera control helper is stopping", false));
+            return Err(Error::Unavailable(
+                "Camera control helper is stopping".into(),
+            ));
         }
         if self
             .active
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            return Ok(operation.failed(
-                "Previous camera operation or cleanup is still active",
-                false,
+            return Err(Error::Unavailable(
+                "Previous camera operation or cleanup is still active".into(),
             ));
         }
         let (tx, rx) = mpsc::channel();
-        let deadline = Instant::now() + EXECUTION;
         if self
             .tx
             .try_send(Job {
                 operation: operation.clone(),
-                deadline,
+                deadline: Instant::now() + EXECUTION,
                 reply: tx,
             })
             .is_err()
         {
-            return Ok(operation.failed("Camera control worker is unavailable", true));
+            self.active.store(false, Ordering::Release);
+            return Err(Error::Unavailable(
+                "Camera control worker is unavailable".into(),
+            ));
         }
+        Ok(rx)
+    }
+
+    fn submit(&mut self, operation: ControlOperation) -> Result<ControlResult> {
+        let reply = match self.begin(&operation) {
+            Ok(reply) => reply,
+            Err(error) => return Ok(operation.failed(error.to_string(), false)),
+        };
         Ok(
-            match rx.recv_timeout(EXECUTION + CLEANUP + Duration::from_millis(100)) {
+            match reply.recv_timeout(EXECUTION + CLEANUP + Duration::from_millis(100)) {
                 Ok(response) => response,
                 Err(_) => operation.failed(
                     "Camera operation outcome is unknown; read controls before trying again",
@@ -398,6 +553,7 @@ impl ControlHelpers {
             },
         )
     }
+
     pub fn active_count(&self) -> usize {
         usize::from(self.active.load(Ordering::Acquire))
     }
@@ -489,6 +645,7 @@ fn exchange(
     }
     let response = match operation {
         ControlOperation::Adjust(_) => ControlResult::Adjust(serde_json::from_slice(&bytes)?),
+        ControlOperation::Apply(_) => ControlResult::Apply(serde_json::from_slice(&bytes)?),
         ControlOperation::Read(_) => ControlResult::Read(serde_json::from_slice(&bytes)?),
     };
     response.validate_for(operation)?;
@@ -504,7 +661,10 @@ fn exchange(
     Ok(response)
 }
 
-fn selected_camera(devices: &[crate::devices::Device], id: &str) -> Result<crate::devices::Device> {
+pub(crate) fn selected_camera(
+    devices: &[crate::devices::Device],
+    id: &str,
+) -> Result<crate::devices::Device> {
     let mut matching = devices.iter().filter(|d| d.id == id);
     let device = matching
         .next()
@@ -535,6 +695,22 @@ pub fn run() -> Result<()> {
                     };
                     ControlResult::Adjust(reply(command.clone(), outcome))
                 }
+                ControlOperation::Apply(command) => {
+                    let outcome = match selected_camera(&devices, &command.device_id) {
+                        Ok(device) => super::control::apply_saved(
+                            &device,
+                            &command.saved_controls.iter().copied().collect(),
+                            command.guard.as_ref(),
+                        ),
+                        Err(error) => ApplyOutcome::Rejected {
+                            message: error.to_string(),
+                        },
+                    };
+                    ControlResult::Apply(ApplyReply {
+                        command: command.clone(),
+                        outcome,
+                    })
+                }
                 ControlOperation::Read(command) => {
                     let outcome = match selected_camera(&devices, &command.device_id)
                         .and_then(|device| super::read_device(&device))
@@ -543,6 +719,9 @@ pub fn run() -> Result<()> {
                             connection,
                             controls,
                         },
+                        Err(_) if !devices.iter().any(|d| d.id == command.device_id) => {
+                            ReadOutcome::Disconnected
+                        }
                         Err(error) => ReadOutcome::Rejected {
                             message: error.to_string(),
                         },

@@ -1,12 +1,12 @@
 use super::{
-    Device,
+    Connections, Device,
     hidpp::{Hidpp, ReportSupport},
     hidpp_controls::HidppState,
     transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path, time::Instant};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HidppAddress {
@@ -117,20 +117,54 @@ pub fn probe_with<T: Transport>(
     Ok(found)
 }
 pub fn probe(parent: &Device) -> Result<Vec<ProbedDevice>> {
+    probe_native(parent, None)
+}
+
+pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<ProbedDevice>> {
+    let result = probe_native(parent, Some(deadline));
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    result
+}
+
+fn probe_native(parent: &Device, deadline: Option<Instant>) -> Result<Vec<ProbedDevice>> {
     let path = parent
         .hid_path
         .as_deref()
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
     let bluetooth = parent.hidpp.as_ref().is_some_and(|a| a.bluetooth);
     probe_with(parent, |index, reports| {
-        if bluetooth && index == 255 {
-            Hidpp::connect_bluetooth(Hidraw::open(path)?, reports)
-        } else {
-            Hidpp::connect(Hidraw::open(path)?, index, reports)
-        }
+        open_endpoint(path, index, reports, bluetooth, deadline)
     })
 }
 pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
+    open_verified_native(device, None)
+}
+
+pub(crate) fn open_current_verified(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    deadline: Instant,
+) -> Result<Hidpp<Hidraw>> {
+    let check_connection = || {
+        connections
+            .owns_hid(sysfs, device)
+            .then_some(())
+            .ok_or_else(|| {
+                Error::Unavailable(
+                    "HID interface changed; refresh the device before applying.".into(),
+                )
+            })
+    };
+    check_connection()?;
+    let client = open_verified_native(device, Some(deadline))?;
+    check_connection()?;
+    Ok(client)
+}
+
+fn open_verified_native(device: &Device, deadline: Option<Instant>) -> Result<Hidpp<Hidraw>> {
     let address = device
         .hidpp
         .as_ref()
@@ -139,13 +173,34 @@ pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
         .hid_path
         .as_deref()
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
-    let mut client = if address.bluetooth && address.index == 255 {
-        Hidpp::connect_bluetooth(Hidraw::open(path)?, address.reports)?
-    } else {
-        Hidpp::connect(Hidraw::open(path)?, address.index, address.reports)?
-    };
+    let mut client = open_endpoint(
+        path,
+        address.index,
+        address.reports,
+        address.bluetooth,
+        deadline,
+    )?;
     verify_identity(&mut client, address)?;
     Ok(client)
+}
+
+fn open_endpoint(
+    path: &Path,
+    index: u8,
+    reports: ReportSupport,
+    bluetooth: bool,
+    deadline: Option<Instant>,
+) -> Result<Hidpp<Hidraw>> {
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        return Err(Error::Timeout);
+    }
+    Hidpp::connect_bus(
+        Hidraw::open(path)?,
+        index,
+        reports,
+        bluetooth && index == 255,
+        deadline,
+    )
 }
 pub fn verify_identity<T: Transport>(client: &mut Hidpp<T>, address: &HidppAddress) -> Result<()> {
     if address.parent_id.is_some() && address.identity.is_none() {
@@ -226,10 +281,86 @@ impl DeviceRegistry {
                 Error::Unavailable("Device is disconnected or its receiver identity changed".into())
             })
     }
+
+    pub(crate) fn resolve_profile_endpoint(
+        &mut self,
+        physical: &[Device],
+        id: &str,
+    ) -> Result<Device> {
+        self.resolve(physical, id)
+            .or_else(|error| saved_receiver_endpoint(physical, id).ok_or(error))
+    }
     pub fn states(&self) -> BTreeMap<String, HidppState> {
         self.entries
             .iter()
             .map(|(id, e)| (id.clone(), e.state.clone()))
             .collect()
+    }
+}
+
+fn saved_receiver_endpoint(physical: &[Device], id: &str) -> Option<Device> {
+    let (parent, endpoint) = id.rsplit_once(":hidpp:")?;
+    let (slot, identity) = endpoint.split_once(':')?;
+    let slot = slot
+        .parse::<u8>()
+        .ok()
+        .filter(|index| (1..=6).contains(index))?;
+    if identity.len() != 20 || !identity.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut matching = physical.iter().filter(|device| device.id == parent);
+    let receiver = matching.next().filter(|_| matching.next().is_none())?;
+    let mut device = receiver.clone();
+    let address = device.hidpp.as_mut()?;
+    address.index = slot;
+    address.identity = Some(identity.to_owned());
+    address.parent_id = Some(parent.to_owned());
+    device.id = id.into();
+    device.kind = "UNKNOWN".into();
+    Some(device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cold_receiver_endpoint_keeps_its_saved_unit_identity() {
+        let receiver = Device {
+            id: "receiver".into(),
+            model_id: String::new(),
+            name: "Fixture receiver".into(),
+            kind: "RECEIVER".into(),
+            usb_id: "046d:0000".into(),
+            hid_path: Some("/dev/fixture-only".into()),
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: Some(HidppAddress {
+                index: 255,
+                bluetooth: false,
+                reports: ReportSupport::default(),
+                parent_id: None,
+                identity: None,
+            }),
+        };
+        let id = "receiver:hidpp:2:0102030405060708090a";
+        let child = DeviceRegistry::default()
+            .resolve_profile_endpoint(std::slice::from_ref(&receiver), id)
+            .unwrap();
+        assert_eq!(child.id, id);
+        assert_eq!(child.hid_path, receiver.hid_path);
+        let address = child.hidpp.unwrap();
+        assert_eq!(address.index, 2);
+        assert_eq!(address.identity.as_deref(), Some("0102030405060708090a"));
+        assert_eq!(address.parent_id.as_deref(), Some("receiver"));
+        assert!(
+            saved_receiver_endpoint(
+                std::slice::from_ref(&receiver),
+                "receiver:hidpp:2:unidentified"
+            )
+            .is_none()
+        );
+        assert!(saved_receiver_endpoint(&[receiver.clone(), receiver], id).is_none());
     }
 }

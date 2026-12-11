@@ -1,5 +1,8 @@
 //! Centurion framing reconstructed from public protocol references; see docs/research.
-use super::transport::{Hidraw, Transport};
+use super::{
+    firmware::{Component, Versions, parse_centurion},
+    transport::{Hidraw, Transport},
+};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -8,6 +11,11 @@ use std::{
 };
 const SOFTWARE_ID: u8 = 0x0d;
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(600);
+
+fn request_deadline(operation: Option<Instant>) -> Instant {
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    operation.map_or(deadline, |operation| deadline.min(operation))
+}
 fn protocol(message: &str) -> Error {
     Error::Protocol(message.into())
 }
@@ -130,6 +138,34 @@ fn decode_bridge_reply(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Res
     }
     Ok(BridgeReply::Data(inner[3..].to_vec()))
 }
+fn read_firmware(
+    component: Component,
+    index: Result<u8>,
+    mut read: impl FnMut(u8, u8) -> Result<Vec<u8>>,
+) -> Versions {
+    let feature = match index {
+        Ok(index) => index,
+        Err(error) => {
+            return Versions {
+                component,
+                entities: Vec::new(),
+                issue: Some(error.to_string()),
+            };
+        }
+    };
+    let mut seen = Vec::new();
+    Versions::read(component, 8, |index| {
+        let mut data = read(feature, index)?;
+        let entity = parse_centurion(&data)?;
+        data.truncate(5 + usize::from(data[4]));
+        if seen.contains(&data) {
+            return Ok(None);
+        }
+        seen.push(data);
+        Ok(Some(entity))
+    })
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Feature {
     pub index: u8,
@@ -148,23 +184,24 @@ pub struct Centurion<T: Transport> {
     transport: T,
     bridge: u8,
     healthy: bool,
+    operation_deadline: Option<Instant>,
 }
 impl Centurion<Hidraw> {
     pub fn open(path: &Path) -> Result<Self> {
         Self::connect(Hidraw::open(path)?)
     }
+
+    pub(super) fn open_until(path: &Path, deadline: Instant) -> Result<Self> {
+        Self::connect_until(Hidraw::open(path)?, Some(deadline))
+    }
 }
 impl<T: Transport> Centurion<T> {
-    pub fn connect(mut transport: T) -> Result<Self> {
-        let mut params = vec![0, SOFTWARE_ID];
-        params.extend_from_slice(&[0, 3]);
-        transport.send(&frame(&params, 0)?)?;
-        let response = Self::wait_direct(
-            &mut transport,
-            0,
-            SOFTWARE_ID,
-            Instant::now() + REQUEST_TIMEOUT,
-        )?;
+    pub fn connect(transport: T) -> Result<Self> {
+        Self::connect_until(transport, None)
+    }
+
+    fn connect_until(mut transport: T, operation_deadline: Option<Instant>) -> Result<Self> {
+        let response = Self::direct(&mut transport, 0, 0, &[0, 3], operation_deadline)?;
         if response.len() < 3 || response[0] == 0 {
             return Err(Error::Unavailable(
                 "Centurion bridge feature is unavailable".into(),
@@ -174,8 +211,27 @@ impl<T: Transport> Centurion<T> {
             transport,
             bridge: response[0],
             healthy: true,
+            operation_deadline,
         })
     }
+    fn direct(
+        transport: &mut T,
+        feature: u8,
+        function: u8,
+        data: &[u8],
+        operation_deadline: Option<Instant>,
+    ) -> Result<Vec<u8>> {
+        let deadline = request_deadline(operation_deadline);
+        if deadline <= Instant::now() {
+            return Err(Error::Timeout);
+        }
+        let address = (function << 4) | SOFTWARE_ID;
+        let mut params = vec![feature, address];
+        params.extend_from_slice(data);
+        transport.send(&frame(&params, 0)?)?;
+        Self::wait_direct(transport, feature, address, deadline)
+    }
+
     fn wait_direct(
         transport: &mut T,
         feature: u8,
@@ -188,6 +244,9 @@ impl<T: Transport> Centurion<T> {
                 return Err(Error::Timeout);
             }
             let report = transport.receive(remaining)?;
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
             let Some(p) = payload(&report)? else {
                 continue;
             };
@@ -199,6 +258,36 @@ impl<T: Transport> Centurion<T> {
             }
         }
     }
+    pub(super) fn receiver_versions(&mut self) -> Versions {
+        let index = Self::direct(&mut self.transport, 0, 0, &[1, 0], self.operation_deadline)
+            .and_then(|info| {
+                info.first()
+                    .copied()
+                    .filter(|index| *index != 0)
+                    .ok_or_else(|| {
+                        Error::Unavailable(
+                            "USB receiver firmware information is unavailable".into(),
+                        )
+                    })
+            });
+        read_firmware(Component::Receiver, index, |feature, entity| {
+            Self::direct(
+                &mut self.transport,
+                feature,
+                1,
+                &[entity],
+                self.operation_deadline,
+            )
+        })
+    }
+
+    pub(super) fn headset_versions(&mut self) -> Versions {
+        let index = self.feature(0x0100).map(|feature| feature.index);
+        read_firmware(Component::Headset, index, |feature, entity| {
+            self.request(feature, 1, &[entity])
+        })
+    }
+
     pub fn request(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
         if !self.healthy {
             return Err(protocol(
@@ -212,7 +301,10 @@ impl<T: Transport> Centurion<T> {
         result
     }
     fn request_inner(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
-        let deadline = Instant::now() + REQUEST_TIMEOUT;
+        let deadline = request_deadline(self.operation_deadline);
+        if deadline <= Instant::now() {
+            return Err(Error::Timeout);
+        }
         for report in encode_bridge(self.bridge, feature, function, SOFTWARE_ID, params)? {
             self.transport.send(&report)?;
         }
@@ -483,4 +575,38 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
     });
     eq_parameters(&bands)?;
     Ok(bands)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Receiver {
+        requested_timeout: Duration,
+    }
+
+    impl Transport for Receiver {
+        fn send(&mut self, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+
+        fn receive(&mut self, timeout: Duration) -> Result<Vec<u8>> {
+            self.requested_timeout = timeout;
+            Ok(frame(&[1, SOFTWARE_ID, 2], 0)?.to_vec())
+        }
+    }
+
+    #[test]
+    fn receiver_direct_read_uses_the_remaining_operation_deadline() {
+        let mut transport = Receiver {
+            requested_timeout: Duration::ZERO,
+        };
+        let budget = Duration::from_millis(250);
+        let deadline = Instant::now() + budget;
+        assert_eq!(
+            Centurion::direct(&mut transport, 1, 0, &[], Some(deadline)).unwrap(),
+            [2]
+        );
+        assert!(transport.requested_timeout <= budget);
+    }
 }

@@ -7,10 +7,39 @@ import unittest
 import sys
 import signal
 import time
+from contextlib import closing
 from unittest.mock import patch
-from native_session import NativeSession
+from native_session import NativeSession, managed_x11_window
 
 class FailedSession(unittest.TestCase):
+    def test_managed_client_is_found_through_multiple_frame_levels_without_ewmh(self):
+        from Xlib import X, Xatom, display
+
+        with tempfile.TemporaryDirectory(prefix='logilux-nested-client-') as name:
+            state = Path(name)
+            session = NativeSession(state, state, 'x11')
+            try:
+                session.start()
+                with closing(display.Display(session.display)) as connection:
+                    root = connection.screen().root
+                    wm_state = connection.intern_atom('WM_STATE')
+                    client_pid = connection.intern_atom('_NET_WM_PID')
+                    window = root
+                    for _ in range(3):
+                        window = window.create_window(0, 0, 150, 100, 0, X.CopyFromParent)
+                        window.map()
+                    window.set_wm_name('Logilux')
+                    window.change_property(wm_state, wm_state, 32, [1, 0])
+                    window.change_property(client_pid, Xatom.CARDINAL, 32, [os.getpid()])
+                    connection.sync()
+                    found, _ = managed_x11_window(connection, root, os.getpid(), 'Logilux')
+                    self.assertIsNotNone(found)
+                    self.assertEqual(found.id, window.id)
+                    unrelated, _ = managed_x11_window(connection, root, os.getpid() + 1, 'Logilux')
+                    self.assertIsNone(unrelated)
+            finally:
+                session.close()
+
     def test_app_tmp_is_private_to_each_session_not_an_inherited_shared_cache(self):
         with tempfile.TemporaryDirectory(prefix='logilux-session-tmp-') as name:
             root=Path(name);shared=root/'shared';shared.mkdir()

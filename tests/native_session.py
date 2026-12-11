@@ -9,6 +9,45 @@ import time
 
 DISPLAY_START_TIMEOUT = 15.
 
+
+def managed_x11_window(connection, root, pid, title):
+    """Find a visible client through the EWMH list and the live reparenting tree."""
+    from Xlib import X, error
+
+    client_list = connection.intern_atom('_NET_CLIENT_LIST')
+    client_pid = connection.intern_atom('_NET_WM_PID')
+    client_name = connection.intern_atom('_NET_WM_NAME')
+    wm_state = connection.intern_atom('WM_STATE')
+    listed = root.get_full_property(client_list, X.AnyPropertyType)
+    managed = set(map(int, listed.value)) if listed is not None else set()
+    candidates = [connection.create_resource_object('window', xid) for xid in managed]
+    candidates.extend(root.query_tree().children)
+    visited = set()
+    observed = {}
+    for candidate in candidates:
+        if candidate.id in visited:
+            continue
+        visited.add(candidate.id)
+        try:
+            candidates.extend(candidate.query_tree().children)
+            mapped = candidate.get_attributes().map_state == X.IsViewable
+            legacy_name = candidate.get_wm_name()
+            name = candidate.get_full_property(client_name, X.AnyPropertyType)
+            modern_name = name.value if name is not None else None
+            owner_property = candidate.get_full_property(client_pid, X.AnyPropertyType)
+            owner = int(owner_property.value[0]) if owner_property is not None and len(owner_property.value) == 1 else None
+            state = candidate.get_full_property(wm_state, wm_state)
+            normal = state is not None and len(state.value) >= 1 and state.value[0] == 1
+            if candidate.id in managed or normal or legacy_name or modern_name or owner:
+                observed[candidate.id] = (legacy_name, modern_name, owner, mapped, normal)
+            owned = owner == pid or (owner is None and (legacy_name == title or modern_name == title.encode()))
+            if mapped and (candidate.id in managed or normal) and owned:
+                return candidate, observed
+        except error.BadWindow:
+            continue
+    return None, observed
+
+
 class NativeSession:
     def __init__(self, output, state, backend, *, desktop=False):
         if backend not in ('x11', 'wayland'):

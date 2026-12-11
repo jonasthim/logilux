@@ -6,9 +6,9 @@ use super::{
     route::{OwnedRoute, RouteObserver},
     server::{self, Pactl},
     target::OutputTarget,
-    updates,
 };
 use crate::{
+    audio_update as updates,
     error::{Error, Result},
     model::PlaybackLayout,
 };
@@ -34,6 +34,8 @@ pub struct PlaybackOwner {
 pub struct PlaybackStatus {
     pub phase: String,
     pub owner: Option<PlaybackOwner>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followed_profile: Option<PlaybackOwner>,
     pub output: String,
     pub target: Option<OutputTarget>,
     pub gains: [f32; 10],
@@ -81,11 +83,25 @@ impl Shared {
             })
     }
 }
+enum Change {
+    Manual(u64),
+    Follow(Option<PlaybackOwner>),
+}
+
 pub struct PlaybackJob {
     shared: Arc<Shared>,
-    updates: SyncSender<updates::Update>,
+    updates: SyncSender<updates::Update<([f32; 10], Change)>>,
     worker: Option<JoinHandle<()>>,
+    baseline_gains: [f32; 10],
+    follow: updates::FollowState<FollowProfile>,
 }
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct FollowProfile {
+    pub owner: PlaybackOwner,
+    pub gains: [f32; 10],
+}
+
 pub fn recover_orphans(root: &Path) -> Result<()> {
     server::recover(
         &RouteDirectory::open(root)?,
@@ -124,12 +140,16 @@ fn monitor(
         })?;
     Ok((receive, worker))
 }
-fn apply_update(route: &mut OwnedRoute, shared: &Shared, command: updates::Update) {
+fn apply_update(
+    route: &mut OwnedRoute,
+    shared: &Shared,
+    command: updates::Update<([f32; 10], Change)>,
+) {
     if !command.active() {
         return;
     }
     let ready = route.check(Instant::now() + Duration::from_millis(500), &shared.cancel);
-    command.commit(|gains, revision| {
+    command.commit(|(gains, change)| {
         if !ready? {
             return Err(Error::Unavailable("Playback output disconnected".into()));
         }
@@ -143,23 +163,38 @@ fn apply_update(route: &mut OwnedRoute, shared: &Shared, command: updates::Updat
         let current = status
             .owner
             .as_ref()
-            .map(|owner| owner.revision)
-            .unwrap_or(0);
-        if status.phase != "Running" || revision <= current {
-            return Err(Error::Unavailable(
-                "Playback saved revision is stale".into(),
-            ));
+            .filter(|_| status.phase == "Running")
+            .ok_or_else(|| Error::Unavailable("Playback is no longer running".into()))?;
+        match &change {
+            Change::Manual(revision)
+                if *revision <= current.revision || status.followed_profile.is_some() =>
+            {
+                return Err(Error::Unavailable(
+                    "Playback saved revision is stale or a linked profile is active".into(),
+                ));
+            }
+            Change::Follow(Some(profile))
+                if profile.device_id != current.device_id || profile.revision == 0 =>
+            {
+                return Err(Error::Unavailable(
+                    "Linked EQ belongs to another device or has no saved revision".into(),
+                ));
+            }
+            _ => {}
         }
         route.update(gains)?;
         status.gains = gains;
-        status.owner.as_mut().unwrap().revision = revision;
+        match change {
+            Change::Manual(revision) => status.owner.as_mut().unwrap().revision = revision,
+            Change::Follow(profile) => status.followed_profile = profile,
+        }
         Ok(())
     });
 }
 fn run_loop(
     route: &mut OwnedRoute,
     shared: &Shared,
-    commands: Receiver<updates::Update>,
+    commands: Receiver<updates::Update<([f32; 10], Change)>>,
     errors: Receiver<String>,
 ) -> Result<()> {
     while !shared.cancel.load(Ordering::Acquire) {
@@ -199,7 +234,7 @@ struct Start {
 fn worker(
     start: Start,
     shared: &Arc<Shared>,
-    commands: Receiver<updates::Update>,
+    commands: Receiver<updates::Update<([f32; 10], Change)>>,
     ready: SyncSender<Result<()>>,
 ) {
     let Start {
@@ -371,6 +406,7 @@ impl PlaybackJob {
         });
         let (updates, commands) = mpsc::sync_channel(1);
         let (ready, receive) = mpsc::sync_channel(0);
+        let baseline_gains = config.gains;
         let state = root.to_owned();
         let helper = helper.to_owned();
         let selected = selected.to_owned();
@@ -397,6 +433,8 @@ impl PlaybackJob {
             shared,
             updates,
             worker: Some(worker),
+            baseline_gains,
+            follow: Default::default(),
         };
         await_start(job, receive, deadline)
     }
@@ -448,6 +486,11 @@ impl PlaybackJob {
     pub fn update(&mut self, gains: [f32; 10], revision: u64) -> Result<()> {
         StereoEqStream::new(gains)?;
         let status = self.status();
+        if self.follow.enabled() || status.followed_profile.is_some() {
+            return Err(Error::Unavailable(
+                "Playback is following a linked profile".into(),
+            ));
+        }
         if status.phase != "Running"
             || status
                 .owner
@@ -458,11 +501,33 @@ impl PlaybackJob {
                 "Playback requires a newer saved revision of its running owner".into(),
             ));
         }
-        let (command, waiter) = updates::pair(gains, revision);
+        let (command, waiter) = updates::pair((gains, Change::Manual(revision)));
         self.updates.try_send(command).map_err(|_| {
             Error::Unavailable("Playback update is already pending or its worker ended".into())
         })?;
-        waiter.wait(Duration::from_secs(1))
+        waiter.wait(Duration::from_secs(1))?;
+        self.baseline_gains = gains;
+        Ok(())
+    }
+
+    pub(crate) fn follow_profile(&mut self, desired: Option<FollowProfile>, now: Instant) {
+        let status = self.status();
+        let needs_update = status.phase == "Running"
+            && status.followed_profile.as_ref() != desired.as_ref().map(|profile| &profile.owner);
+        self.follow
+            .reconcile(desired, now, needs_update, |profile| {
+                let gains = profile.map_or(self.baseline_gains, |profile| profile.gains);
+                let change = Change::Follow(profile.map(|profile| profile.owner.clone()));
+                let (command, pending) = updates::pair((gains, change));
+                self.updates.try_send(command).map_err(|_| {
+                    Error::Unavailable("Playback worker cannot accept a linked EQ update".into())
+                })?;
+                Ok(pending)
+            });
+    }
+
+    pub(crate) fn follow_error(&self) -> Option<&str> {
+        self.follow.error()
     }
     pub fn stop(&mut self) -> PlaybackStatus {
         self.shared.request_stop();
@@ -495,6 +560,50 @@ mod tests {
         }
     }
     #[test]
+    fn a_new_target_cancels_the_queued_curve_and_has_its_own_settle_time() {
+        let current = owner();
+        let shared = Arc::new(Shared {
+            cancel: AtomicBool::new(false),
+            stop_time: Mutex::new(None),
+            status: Mutex::new(PlaybackStatus {
+                phase: "Running".into(),
+                owner: Some(current.clone()),
+                ..Default::default()
+            }),
+        });
+        let (updates, commands) = mpsc::sync_channel(1);
+        let mut job = PlaybackJob {
+            shared,
+            updates,
+            worker: None,
+            baseline_gains: [0.; 10],
+            follow: Default::default(),
+        };
+        let desired = |gain| FollowProfile {
+            owner: PlaybackOwner {
+                profile_id: uuid::Uuid::new_v4(),
+                ..current.clone()
+            },
+            gains: [gain; 10],
+        };
+        let first = desired(3.);
+        let second = desired(6.);
+        let now = Instant::now();
+        job.follow_profile(Some(first.clone()), now);
+        assert!(commands.try_recv().is_err());
+        job.follow_profile(Some(first), now + Duration::from_millis(350));
+        let stale = commands.try_recv().unwrap();
+        assert!(stale.active());
+        job.follow_profile(Some(second.clone()), now + Duration::from_millis(400));
+        assert!(!stale.active());
+        assert!(commands.try_recv().is_err());
+        job.follow_profile(Some(second), now + Duration::from_millis(750));
+        let next = commands.try_recv().unwrap();
+        assert!(next.active());
+        assert_eq!(next.payload.0, [6.; 10]);
+    }
+
+    #[test]
     fn timed_out_start_releases_its_rendezvous_before_joining_worker() {
         let stalled = Arc::new(AtomicBool::new(false));
         let observed = stalled.clone();
@@ -522,6 +631,8 @@ mod tests {
             shared,
             updates,
             worker: Some(worker),
+            baseline_gains: [0.; 10],
+            follow: Default::default(),
         };
         assert!(await_start(job, receive, Instant::now() + Duration::from_millis(1)).is_err());
         assert!(

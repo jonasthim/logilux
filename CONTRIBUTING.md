@@ -134,6 +134,8 @@ The reversible-control tests also need no camera:
 
 ```sh
 cargo test --locked --no-default-features --test camera_control --test camera_control_helper --test camera_control_service
+cargo test --locked --lib camera::control::tests
+cargo test --locked --test camera_control_service --test camera_control_helper
 cargo test --locked --all-features --lib desktop::camera_live
 python3 tests/camera_live_acceptance.py --backend x11
 python3 tests/camera_live_acceptance.py --backend wayland
@@ -267,6 +269,15 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 
 This checks private synthetic profiles and writes screenshots under `target/`.
 
+The HID++ profile-application checks cover connection reuse, the complete
+transaction deadline and readback using synthetic devices and scripted
+transport replies:
+
+```sh
+cargo test --locked --no-default-features --lib devices::
+cargo test --locked --no-default-features --test hidpp --test hidpp_controls --test device_registry
+```
+
 The Catalogue fixtures cover the scrolling area and search on both backends,
 and the tall and minimum-height windows on X11. Run them with the same native
 desktop dependencies as the profile checks, plus Openbox for the X11
@@ -297,7 +308,32 @@ The focus fixtures include generated Steam environment variables, with two X11
 windows sharing an executable and a separate Steam-linked native Wayland
 window in KWin. Both restart the private daemon with saved links and check
 that monitoring starts before sending an IPC request to the restarted
-process. To check the desktop picker with installed-app fixtures, run:
+process. The X11 fixture also opts in a synthetic disconnected mouse and
+checks that the real daemon schedules a device change only while its linked
+window is focused. To test the state machine with a recording backend:
+
+```sh
+cargo test --locked --no-default-features --lib profile_device_settings
+cargo test --locked --no-default-features --lib foreground_profile_applies_only
+```
+
+The linked playback check uses the private PipeWire server and a generated
+tone to verify the running curve and unchanged virtual sink:
+
+```sh
+cargo build --locked --no-default-features --bin logilux-audio
+LOGILUX_QA_PLAYBACK_HELPER="$PWD/target/debug/logilux-audio" \
+  python3 tests/private_audio.py --out target/profile-playback-audio -- \
+  cargo --config profile.test.package.logilux.opt-level=3 test --locked --no-default-features \
+  --lib -- --exact service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores --ignored
+```
+
+For the microphone route, substitute
+`service::tests::linked_microphone_changes_processing_without_replacing_capture_or_source`
+as the exact test name. This measures a generated voice-band tone and
+verifies that both native helpers and the virtual source stay connected.
+
+To check the desktop picker with installed-app fixtures, run:
 
 ```sh
 QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui" \
@@ -425,9 +461,9 @@ LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-
 
 ## Actual window resize verification
 
-On X11 the fixture waits for the visible Logilux client in Openbox’s managed
-window list before sending pointer input. Its seven interaction checks run on
-both X11 and Wayland.
+On X11 the fixture waits for the visible, managed Logilux client. It checks
+the managed window list and follows nested frames in the live window tree.
+Its seven pointer interaction checks run on both X11 and Wayland.
 
 Install Openbox with the native QA dependencies. The following starts only owned
 Xvfb/Openbox or Weston desktop sessions; it never sends input to your desktop:
@@ -512,7 +548,8 @@ geometry and saved-revision/connection tests; it does not replace them.
 
 ### Current audio runtime against the same compiled clients
 
-Release CI builds the six opt-in audio targets once in Ubuntu 22.04 and records
+Release CI builds the six integration targets and the linked-profile library
+tests once in Ubuntu 22.04 and records
 Cargo's `--message-format=json` artifacts. The build sets
 `profile.test.package.logilux.opt-level=3` because several tests run a real-time
 service inside the test process. Inside `tests/private_audio.py`,
@@ -523,7 +560,7 @@ as an independent functional case.
 
 The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
 and the Arch image run the identical clients read-only with hardware monitors
-disabled. All three stacks must pass 35 functional cases with their original
+disabled. All three stacks must pass 37 functional cases with their original
 defaults and zero hardware devices. Compare `compiled-inputs.json` before
 claiming the same-input result.
 The [release workflow](.github/workflows/release.yml) records the exact mounts
@@ -556,3 +593,33 @@ reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
 a stale marker without a live module. The retained test export belongs to the
 outer private server until it shuts down. The other tested server versions
 must unload the exact owned modules and preserve unrelated exports.
+
+### Installed firmware
+
+```sh
+cargo test --locked --lib devices::firmware
+cargo build --locked --bin logilux
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+```
+
+The desktop scenario uses a synthetic receiver, an offline headset and a
+failed refresh followed by recovery. Use `logilux devices` and
+`logilux firmware DEVICE_ID` for a physical read. Record the component,
+protocol and result when adding hardware acceptance.
+
+### Foreground camera controls
+
+```sh
+cargo test --locked --lib camera::profile
+cargo test --locked --lib foreground_camera_restores_before_editing_and_guards_restoration
+cargo build --locked --bin logilux
+QA_MODE=camera_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/camera-profile-x11" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
+QA_MODE=camera_profile LOGILUX_UI_BACKEND=wayland LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/camera-profile-wayland" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
+```
+
+The service fixture uses Python 3 and a private generated camera backend.
+It verifies late USB attachment, same-port re-enumeration and a restore
+interruption that holds the editor until the camera recovers.
+The desktop fixture delays the editor's reservation, then checks live
+editing and Discard after the camera is released.

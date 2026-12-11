@@ -126,6 +126,14 @@ jobs:
           python3 tests/automatic_read_ui.py
           QA_MODE=automatic LOGILUX_UI_OUT="$PWD/target/automatic-read-ui-x11" python3 tests/native_ui.py < target/automatic-read-ui/commands.jsonl
           QA_MODE=automatic LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/automatic-read-ui-wayland" python3 tests/native_ui.py < target/automatic-read-ui/commands.jsonl
+      - name: Exercise firmware version reads and refresh recovery
+        run: |
+          LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+      - name: Exercise foreground camera editing and restoration
+        run: |
+          QA_MODE=camera_profile LOGILUX_UI_OUT="$PWD/target/camera-profile-x11" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
+          QA_MODE=camera_profile LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/camera-profile-wayland" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
       - name: Exercise device read failure, empty results and reconnect recovery
         run: |
           python3 tests/device_read_ui.py
@@ -154,7 +162,8 @@ jobs:
       - name: Exercise application profile selection on a private X11 desktop
         run: |
           python3 tests/application_profiles.py --out target/application-profiles
-          QA_MODE=application_focus LOGILUX_UI_OUT="$PWD/target/application-profile-ui" python3 tests/native_ui.py < tests/application_profile_ui.jsonl
+          QA_MODE=application_focus LOGILUX_UI_OUT="$PWD/target/application-profile-ui-x11" python3 tests/native_ui.py < tests/application_profile_ui.jsonl
+          QA_MODE=application_focus LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/application-profile-ui-wayland" python3 tests/native_ui.py < tests/application_profile_ui.jsonl
       - name: Exercise local Steam library profile links on both desktops
         run: |
           QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui-x11" python3 tests/native_ui.py < tests/steam_library_ui.jsonl
@@ -169,6 +178,9 @@ jobs:
         with:
           name: native-profile-switch-diagnostics
           path: |
+            target/application-profile-ui-*/*.png
+            target/application-profile-ui-*/*.log
+            target/application-profile-ui-*/*result.json
             target/steam-library-ui-*/*.png
             target/steam-library-ui-*/*.log
             target/steam-library-ui-*/*result.json
@@ -217,6 +229,18 @@ jobs:
             target/wayland-recovery-ui/*.png
             target/wayland-recovery-ui/*.log
             target/wayland-recovery-ui/*result.json
+            target/firmware-x11/*.png
+            target/firmware-x11/*.log
+            target/firmware-x11/*result.json
+            target/firmware-wayland/*.png
+            target/firmware-wayland/*.log
+            target/firmware-wayland/*result.json
+            target/camera-profile-x11/*.png
+            target/camera-profile-x11/*.log
+            target/camera-profile-x11/*result.json
+            target/camera-profile-wayland/*.png
+            target/camera-profile-wayland/*.log
+            target/camera-profile-wayland/*result.json
             target/device-read-ui/*.png
             target/device-read-ui/*.log
             target/device-read-ui/*result.json
