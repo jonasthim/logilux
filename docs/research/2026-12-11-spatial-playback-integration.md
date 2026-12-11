@@ -171,3 +171,30 @@ in the first half-second had measured the remaining surround output in the
 buffer. The clean-stop comparison waits for 1.5 seconds of captured audio
 after the request. Production Stop still needs to preserve client-specific
 device access. Physical game and headset verification remain open.
+
+## Smart filter with the original output left visible
+
+A private PipeWire 1.6.12 and WirePlumber 0.5.21 session kept the stereo
+sink visible throughout. Its smart filter uses the `Audio/Sink/Filter`
+media class and targets the exact stereo sink serial. The fixture leaves
+client permissions intact. A native PipeWire player selected the original
+name for explicit 5.1 playback and followed the configured default for
+explicit 7.1 PCM. In both tests the same stream reattached after a
+WirePlumber restart. The level at each ear for each input channel matched
+the reference within 0.0005 before and after the restart. Stop returned
+the stream to the original sink. Its stereo waveform matched a fresh
+direct stream within 0.0005 RMS after phase alignment. The server kept
+the sink IDs, serials, stereo advertisement and selected defaults.
+The fixture captured only generated tones.
+
+The PulseAudio test client established active links to this filter but
+produced silent PCM. The compatibility server reported the linked stream
+without an associated PulseAudio sink. That result leaves automatic
+channel discovery and PulseAudio compatibility open for this design.
+The shipped surround export continues to serve both client types.
+[WirePlumber smart filters](https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html)
+· [PipeWire Pulse playback reply](https://github.com/PipeWire/pipewire/blob/1.6.12/src/modules/module-protocol-pulse/pulse-server.c)
+
+```sh
+python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --transparent-policy
+```

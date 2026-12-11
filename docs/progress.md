@@ -1,3 +1,13 @@
+## Native surround using the existing output
+
+The private PipeWire smart filter routes explicit 5.1 and 7.1 streams
+through the existing stereo output. The same native player survives
+WirePlumber restart and returns to direct stereo after Stop. The sink
+identity, device list and defaults stay stable. The fixture does not
+change client permissions. The equivalent PulseAudio stream linked but
+returned silence, so the existing export remains the production route.
+[Integration evidence](research/2026-12-11-spatial-playback-integration.md#smart-filter-with-the-original-output-left-visible)
+
 ## Surround discovery under the headset name
 
 A private smart filter let the PulseAudio client discover both surround

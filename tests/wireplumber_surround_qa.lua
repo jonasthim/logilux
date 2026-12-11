@@ -1,19 +1,23 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Loaded only by the private test runner for its synthetic ALSA file sink.
 local name = "logilux_qa_alsa_surround"
-local config = Conf.get_section_as_json("logilux.qa.surround"):to_string()
+local config = Conf.get_section_as_json("logilux.qa.surround")
+local transparent = config:parse()["capture.props"]["media.class"] == "Audio/Sink/Filter"
 local clients = ObjectManager { Interest { type = "client" } }
-local nodes = ObjectManager { Interest {
-  type = "node",
-  Constraint { "node.name", "=", name, type = "pw-global" },
-} }
+local nodes = ObjectManager {
+  Interest { type = "node", Constraint { "node.name", "=", name, type = "pw-global" } },
+  Interest {
+    type = "node",
+    Constraint { "node.name", "=", "logilux_qa_surround_filter", type = "pw-global" },
+  },
+}
 local hardware_id
 local frontend_ready = false
 local retiring = false
 local module
 
 local function hide_backend(client)
-  if frontend_ready and not retiring and not client.properties["wireplumber.daemon"] then
+  if not transparent and frontend_ready and not retiring and not client.properties["wireplumber.daemon"] then
     client:update_permissions { [hardware_id] = Perm.NONE }
   end
 end
@@ -30,7 +34,7 @@ nodes:connect("object-added", function (_, node)
     if module then return end
     hardware_id = node["bound-id"]
     local serial = assert(props["object.serial"]:match("^[1-9][0-9]*$"))
-    local args = config:gsub("LOGILUX_QA_BACKEND_SERIAL", serial)
+    local args = config:to_string():gsub("LOGILUX_QA_BACKEND_SERIAL", serial)
     module = LocalModule("libpipewire-module-filter-chain", args, {})
   elseif module and props["node.link-group"] == "logilux-qa-surround" then
     frontend_ready = true
@@ -50,12 +54,13 @@ metadata:connect("object-added", function (_, proxy)
       return
     end
     retiring = true
-    -- Restore access only for the unrestricted player in this private server.
-    -- All subsequent clients get their ordinary private-session permissions.
-    for client in clients:iterate { type = "client" } do
-      local props = client.properties
-      if props["application.name"] == "pacat" and props["pipewire.access.effective"] == "unrestricted" then
-        client:update_permissions { [hardware_id] = Perm.ALL }
+    if not transparent then
+      -- Restore access for the unrestricted player in this private server.
+      for client in clients:iterate { type = "client" } do
+        local props = client.properties
+        if props["application.name"] == "pacat" and props["pipewire.access.effective"] == "unrestricted" then
+          client:update_permissions { [hardware_id] = Perm.ALL }
+        end
       end
     end
     Core.sync(function ()
