@@ -1,3 +1,10 @@
+## Foreground camera release fixture
+
+The GitHub pull request build caught a reader opening the generated camera
+state during a helper write. The Rust fixture and Python helper now replace
+that file atomically, so a concurrent reader sees one complete observation.
+The fixture passed 30 repeated runs of its reconnect and restoration assertions.
+
 ## Hosted Cargo artifact location correction
 
 The first 0.14.0 package run stops before executing audio tests because the driver

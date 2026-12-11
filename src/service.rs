@@ -1487,11 +1487,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let image = root.path().join("camera.json");
         let set = |connection: &str, value: i32| {
-            fs::write(
-                &image,
-                serde_json::json!({"connection":connection, "value":value}).to_string(),
+            let mut next = tempfile::NamedTempFile::new_in(root.path()).unwrap();
+            serde_json::to_writer(
+                &mut next,
+                &serde_json::json!({"connection":connection, "value":value}),
             )
             .unwrap();
+            next.persist(&image).unwrap();
         };
         let current = || {
             serde_json::from_slice::<serde_json::Value>(&fs::read(&image).unwrap())
@@ -1502,7 +1504,7 @@ mod tests {
         let factory: Arc<dyn ControlSourceFactory> = Arc::new(move || {
             let mut command = Command::new("python3");
             command.arg("-c").arg(r#"
-import json, pathlib, sys
+import json, os, pathlib, sys, tempfile
 p = pathlib.Path(sys.argv[1])
 camera = json.loads(p.read_text())
 request = json.load(sys.stdin)
@@ -1520,7 +1522,9 @@ else:
         value = request['saved_controls'][0][1]
         written = [123] if value != camera['value'] else []
         camera['value'] = value
-        p.write_text(json.dumps(camera))
+        with tempfile.NamedTemporaryFile(mode='w', dir=p.parent, delete=False) as next_camera:
+            json.dump(camera, next_camera)
+        os.replace(next_camera.name, p)
         report = dict(device_id=request['device_id'], applied=['Brightness'], unavailable=[], errors=[])
         outcome = dict(status='verified', report=report, controls=[control()], written=written)
 print(json.dumps(dict(command=request, outcome=outcome)))
