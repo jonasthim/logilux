@@ -1,5 +1,6 @@
 mod observation;
 pub use observation::Connections;
+pub(crate) use observation::Hid as HidConnection;
 pub mod centurion;
 pub mod hidpp;
 pub mod hidpp_controls;

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 6;
+pub const PROFILE_SCHEMA: u32 = 7;
 
 pub type Result<T> = std::result::Result<T, ModelError>;
 #[derive(Debug, thiserror::Error)]
@@ -15,6 +15,8 @@ pub struct Profile {
     pub id: Uuid,
     pub name: String,
     pub application: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apply_on_activation: bool,
     pub persistent: bool,
     pub revision: u64,
     pub devices: BTreeMap<String, DeviceSettings>,
@@ -28,6 +30,7 @@ impl Profile {
             id: Uuid::new_v4(),
             name: name.trim().into(),
             application: None,
+            apply_on_activation: false,
             persistent: false,
             revision: 0,
             devices: BTreeMap::new(),

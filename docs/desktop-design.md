@@ -473,6 +473,11 @@ The service monitors configured links even while the desktop window is
 closed.
 The executable field reports when the desktop session lacks detection.
 
+Linked profiles offer **Apply mouse and keyboard settings when active**. The checkbox
+edits the draft. Save the profile to enable automatic changes to supported
+HID++ mouse and keyboard settings. Both profiles need saved values for the
+device. A brief focus change leaves the hardware alone.
+
 On HID++ devices, **Apply to device** checks the current connection and
 returns individual readback results. A connection change can require a
 device refresh before sending the saved settings.

@@ -281,10 +281,86 @@ impl DeviceRegistry {
                 Error::Unavailable("Device is disconnected or its receiver identity changed".into())
             })
     }
+
+    pub(crate) fn resolve_profile_endpoint(
+        &mut self,
+        physical: &[Device],
+        id: &str,
+    ) -> Result<Device> {
+        self.resolve(physical, id)
+            .or_else(|error| saved_receiver_endpoint(physical, id).ok_or(error))
+    }
     pub fn states(&self) -> BTreeMap<String, HidppState> {
         self.entries
             .iter()
             .map(|(id, e)| (id.clone(), e.state.clone()))
             .collect()
+    }
+}
+
+fn saved_receiver_endpoint(physical: &[Device], id: &str) -> Option<Device> {
+    let (parent, endpoint) = id.rsplit_once(":hidpp:")?;
+    let (slot, identity) = endpoint.split_once(':')?;
+    let slot = slot
+        .parse::<u8>()
+        .ok()
+        .filter(|index| (1..=6).contains(index))?;
+    if identity.len() != 20 || !identity.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut matching = physical.iter().filter(|device| device.id == parent);
+    let receiver = matching.next().filter(|_| matching.next().is_none())?;
+    let mut device = receiver.clone();
+    let address = device.hidpp.as_mut()?;
+    address.index = slot;
+    address.identity = Some(identity.to_owned());
+    address.parent_id = Some(parent.to_owned());
+    device.id = id.into();
+    device.kind = "UNKNOWN".into();
+    Some(device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cold_receiver_endpoint_keeps_its_saved_unit_identity() {
+        let receiver = Device {
+            id: "receiver".into(),
+            model_id: String::new(),
+            name: "Fixture receiver".into(),
+            kind: "RECEIVER".into(),
+            usb_id: "046d:0000".into(),
+            hid_path: Some("/dev/fixture-only".into()),
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: Some(HidppAddress {
+                index: 255,
+                bluetooth: false,
+                reports: ReportSupport::default(),
+                parent_id: None,
+                identity: None,
+            }),
+        };
+        let id = "receiver:hidpp:2:0102030405060708090a";
+        let child = DeviceRegistry::default()
+            .resolve_profile_endpoint(std::slice::from_ref(&receiver), id)
+            .unwrap();
+        assert_eq!(child.id, id);
+        assert_eq!(child.hid_path, receiver.hid_path);
+        let address = child.hidpp.unwrap();
+        assert_eq!(address.index, 2);
+        assert_eq!(address.identity.as_deref(), Some("0102030405060708090a"));
+        assert_eq!(address.parent_id.as_deref(), Some("receiver"));
+        assert!(
+            saved_receiver_endpoint(
+                std::slice::from_ref(&receiver),
+                "receiver:hidpp:2:unidentified"
+            )
+            .is_none()
+        );
+        assert!(saved_receiver_endpoint(&[receiver.clone(), receiver], id).is_none());
     }
 }

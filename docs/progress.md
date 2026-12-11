@@ -1796,4 +1796,8 @@ request. [Steam link verification](research/2026-12-11-steam-profile-links.md).
 HID++ profile application checks the discovered connection before and after
 opening the endpoint. Its commands, readback and subsequent registry refresh
 share a six-second budget. The transport stops accepting replies at the
-deadline. [Apply evidence](research/2026-12-11-hidpp-profile-apply.md).
+deadline. Linked profiles can now opt into automatic HID++ settings. The
+service applies DPI, polling rate and lighting differences and restores
+saved fallback values on exit. Private focus and recording-backend
+fixtures verify scheduling, restoration and reconnect invalidation.
+[Apply evidence](research/2026-12-11-hidpp-profile-apply.md).

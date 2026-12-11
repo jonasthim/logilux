@@ -154,7 +154,8 @@ jobs:
       - name: Exercise application profile selection on a private X11 desktop
         run: |
           python3 tests/application_profiles.py --out target/application-profiles
-          QA_MODE=application_focus LOGILUX_UI_OUT="$PWD/target/application-profile-ui" python3 tests/native_ui.py < tests/application_profile_ui.jsonl
+          QA_MODE=application_focus LOGILUX_UI_OUT="$PWD/target/application-profile-ui-x11" python3 tests/native_ui.py < tests/application_profile_ui.jsonl
+          QA_MODE=application_focus LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/application-profile-ui-wayland" python3 tests/native_ui.py < tests/application_profile_ui.jsonl
       - name: Exercise local Steam library profile links on both desktops
         run: |
           QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui-x11" python3 tests/native_ui.py < tests/steam_library_ui.jsonl
@@ -169,6 +170,9 @@ jobs:
         with:
           name: native-profile-switch-diagnostics
           path: |
+            target/application-profile-ui-*/*.png
+            target/application-profile-ui-*/*.log
+            target/application-profile-ui-*/*result.json
             target/steam-library-ui-*/*.png
             target/steam-library-ui-*/*.log
             target/steam-library-ui-*/*result.json

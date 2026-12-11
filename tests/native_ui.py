@@ -45,9 +45,12 @@ snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=Non
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
 if os.environ.get('QA_MODE')=='application_focus':
+ mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ profile['devices'][mouse['id']]=copy.deepcopy(settings)
  linked=copy.deepcopy(profile)
  linked.update(id=str(uuid.uuid4()),name='Example Game',application='/usr/bin/example-game')
- snapshot.update(profiles=[profile,linked],foreground_profile=linked['id'],application_detection='ready')
+ linked['devices']={mouse['id']:copy.deepcopy(settings)}
+ snapshot.update(profiles=[profile,linked],devices=[headset,camera,mouse],foreground_profile=linked['id'],application_detection='ready')
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
@@ -276,7 +279,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -388,6 +391,10 @@ try:
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
    assert actual==command['value'],actual
+   continue
+  if action=='assert_profile_activation':
+   profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])
+   assert profile.get('apply_on_activation',False)==command['enabled'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']

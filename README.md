@@ -169,7 +169,13 @@ detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
-settings passed readback. Audio jobs and the editor continue
+settings passed readback. To switch settings automatically on a supported HID++
+mouse or keyboard, save settings for that device in both profiles, set the
+fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
+on the linked profile and save. This applies differences in DPI, polling rate and
+lighting after focus settles, and restores the fallback values when leaving the
+linked app. Imported and duplicated profiles start with automatic application
+off. Audio jobs and the editor continue
 to use the profiles they were opened with. Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.
@@ -378,7 +384,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Current builds use database and profile schema 6 and IPC 14. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–5. Older builds refuse a schema 6 database or profile export to preserve saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Current builds use database and profile schema 7 and IPC 14. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–6. Earlier builds reject schema 7, which protects the automatic device settings preference and saved surround formats. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

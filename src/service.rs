@@ -2,6 +2,7 @@ use crate::{
     application_focus,
     client::read_message,
     error::{Error, Result},
+    profile_device_settings,
     protocol::*,
     store::Store,
 };
@@ -27,12 +28,17 @@ type MacroJob = (
     std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
 );
 pub static TERMINATE: AtomicBool = AtomicBool::new(false);
+const PROFILE_DEVICE_INTERVAL: Duration = Duration::from_millis(250);
+const PROFILE_DEVICE_BUDGET: Duration = Duration::from_millis(300);
 pub struct Service {
     listener: UnixListener,
     store: Store,
     state_dir: PathBuf,
     _lock: File,
     application_focus: Option<application_focus::Monitor>,
+    device_application_profiles: Vec<crate::model::Profile>,
+    profile_devices: profile_device_settings::Controller,
+    profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
     device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
@@ -176,6 +182,9 @@ impl Service {
             state_dir: state.into(),
             _lock: lock,
             application_focus: None,
+            device_application_profiles: Vec::new(),
+            profile_devices: Default::default(),
+            profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
             device_registry: Default::default(),
             macro_job: None,
@@ -206,10 +215,23 @@ impl Service {
         if let Err(error) = self.refresh_application_focus() {
             eprintln!("Application profiles: {error}");
         }
+        let mut next_profile_update = Instant::now();
+        let mut next_connection_scan = next_profile_update;
         while !stop.load(Ordering::Relaxed)
             && !TERMINATE.load(Ordering::Relaxed)
             && !self.shutdown_requested
         {
+            let now = Instant::now();
+            if now >= next_connection_scan {
+                next_connection_scan = now + Duration::from_secs(1);
+                self.refresh_profile_connections(now);
+            }
+            if now >= next_profile_update {
+                next_profile_update = now + PROFILE_DEVICE_INTERVAL;
+                if let Err(error) = self.update_profile_devices(now) {
+                    eprintln!("Application device settings: {error}");
+                }
+            }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Err(error) = self.handle_connection(stream) {
@@ -222,6 +244,7 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.restore_profile_devices();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
         }
@@ -359,6 +382,8 @@ impl Service {
         use crate::application_link::ApplicationLink;
 
         let profiles = self.store.profiles()?;
+        let cache_profiles = self.profile_devices.has_work()
+            || profiles.iter().any(|profile| profile.apply_on_activation);
         let mut links = profiles
             .iter()
             .filter_map(|profile| {
@@ -372,16 +397,173 @@ impl Service {
             if let Some(monitor) = self.application_focus.take() {
                 monitor.finish();
             }
+        } else {
+            let read_steam_ids = links.any(|link| matches!(link, ApplicationLink::Steam(_)));
+            if let Some(monitor) = &self.application_focus {
+                monitor.set_read_steam_ids(read_steam_ids);
+            } else {
+                self.application_focus =
+                    application_focus::Monitor::start(&self.state_dir, read_steam_ids);
+            }
+        }
+        self.device_application_profiles = if cache_profiles { profiles } else { Vec::new() };
+        Ok(())
+    }
+
+    fn update_profile_devices(&mut self, now: Instant) -> Result<()> {
+        let profiles = &self.device_application_profiles;
+        if profiles.is_empty() && !self.profile_devices.has_work() {
             return Ok(());
         }
-        let read_steam_ids = links.any(|link| matches!(link, ApplicationLink::Steam(_)));
-        if let Some(monitor) = &self.application_focus {
-            monitor.set_read_steam_ids(read_steam_ids);
+        let foreground = if self.store.persistent_profile()?.is_none() {
+            self.application_focus.as_ref().and_then(|monitor| {
+                let (detection, id) = monitor.resolve(profiles);
+                (detection == ApplicationDetection::Ready)
+                    .then_some(id)
+                    .flatten()
+            })
         } else {
-            self.application_focus =
-                application_focus::Monitor::start(&self.state_dir, read_steam_ids);
+            None
+        };
+        self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
+        if !self.profile_devices.has_work()
+            && !self
+                .device_application_profiles
+                .iter()
+                .any(|profile| profile.apply_on_activation)
+        {
+            self.device_application_profiles.clear();
         }
         Ok(())
+    }
+
+    fn reconcile_profile_devices(
+        &mut self,
+        now: Instant,
+        foreground: Option<uuid::Uuid>,
+        apply: impl FnOnce(
+            &mut Self,
+            &profile_device_settings::Action,
+            Instant,
+        ) -> profile_device_settings::Outcome,
+    ) -> Result<()> {
+        let fallback_id = self.store.selected_profile()?;
+        let profiles = &self.device_application_profiles;
+        let fallback = profiles
+            .iter()
+            .find(|profile| Some(profile.id) == fallback_id);
+        let foreground = profiles
+            .iter()
+            .find(|profile| Some(profile.id) == foreground);
+        self.profile_devices.update(foreground, fallback, now);
+        if let Some(action) = self.profile_devices.next(now) {
+            let result = apply(self, &action, now + PROFILE_DEVICE_BUDGET);
+            self.profile_devices.record(action, result, Instant::now());
+        }
+        Ok(())
+    }
+
+    fn apply_profile_control(
+        &mut self,
+        action: &profile_device_settings::Action,
+        deadline: Instant,
+    ) -> profile_device_settings::Outcome {
+        use profile_device_settings::{Outcome, Value};
+        let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        let client = self
+            .device_registry
+            .resolve_profile_endpoint(&devices, &action.key.device_id)
+            .and_then(|device| {
+                self.profile_connections
+                    .entry(action.key.device_id.clone())
+                    .or_insert_with(|| connections.observed_hid(&device).cloned());
+                if device.hidpp.is_none() || matches!(device.kind.as_str(), "CAMERA" | "HEADSET") {
+                    return Err(Error::Unavailable(
+                        "HID++ mouse or keyboard controls are unavailable".into(),
+                    ));
+                }
+                let mut client = crate::devices::registry::open_current_verified(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    deadline,
+                )?;
+                let kind = client.device_kind()?.unwrap_or(device.kind);
+                if !matches!(kind.as_str(), "MOUSE" | "KEYBOARD")
+                    || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
+                {
+                    return Err(Error::Unavailable(
+                        "Control is unavailable for this HID++ device".into(),
+                    ));
+                }
+                if client.onboard_mode()? == Some(1) {
+                    return Err(Error::Unavailable("Device uses onboard mode".into()));
+                }
+                Ok(client)
+            });
+        let mut client = match client {
+            Ok(client) => client,
+            Err(error) => {
+                return Outcome::Unavailable(format!("{}: {error}", action.value.label()));
+            }
+        };
+        let result = match &action.value {
+            Value::Dpi(dpi) => client.set_dpi(*dpi).map(|_| ()),
+            Value::ReportRate(rate) => client.set_report_rate(*rate).map(|_| ()),
+            Value::Lighting(lighting) => client.set_lighting(lighting).map(|_| ()),
+        };
+        match result {
+            Ok(()) => Outcome::Applied,
+            Err(error) => Outcome::WriteFailed(format!("{}: {error}", action.value.label())),
+        }
+    }
+
+    fn refresh_profile_connections(&mut self, now: Instant) {
+        let tracked = self.profile_devices.tracked_devices();
+        if tracked.is_empty() {
+            self.profile_connections.clear();
+            return;
+        }
+        let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        let observed: std::collections::BTreeMap<_, _> = tracked
+            .into_iter()
+            .map(|id| {
+                let connection = self
+                    .device_registry
+                    .resolve_profile_endpoint(&devices, id)
+                    .ok()
+                    .and_then(|device| connections.observed_hid(&device).cloned());
+                (id.to_owned(), connection)
+            })
+            .collect();
+        for (id, observed) in &observed {
+            if self
+                .profile_connections
+                .get(id)
+                .is_some_and(|previous| previous != observed)
+            {
+                self.profile_devices.connection_changed(id, now);
+            }
+        }
+        self.profile_connections = observed;
+    }
+
+    fn restore_profile_devices(&mut self) {
+        if !self.profile_devices.has_work() {
+            return;
+        }
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(2);
+        self.profile_devices.release(now);
+        while Instant::now() < deadline {
+            let now = Instant::now();
+            let Some(action) = self.profile_devices.next(now) else {
+                break;
+            };
+            let result =
+                self.apply_profile_control(&action, deadline.min(now + PROFILE_DEVICE_BUDGET));
+            self.profile_devices.record(action, result, Instant::now());
+        }
     }
 
     fn snapshot(&mut self) -> Result<Snapshot> {
@@ -389,6 +571,11 @@ impl Service {
         let voice = self.voice_status();
         let playback = self.playback_status();
         let mut diagnostics = Vec::new();
+        diagnostics.extend(
+            self.profile_devices
+                .diagnostics()
+                .map(|message| format!("Profile device settings: {message}")),
+        );
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
         }
@@ -539,9 +726,9 @@ impl Service {
                 self.refresh_application_focus()?;
             }
             Request::DuplicateProfile { id, name } => {
-                return Ok(Response::ProfileCreated(
-                    self.store.duplicate_profile(id, &name)?,
-                ));
+                let copy = self.store.duplicate_profile(id, &name)?;
+                self.refresh_application_focus()?;
+                return Ok(Response::ProfileCreated(copy));
             }
             Request::DeleteProfile { id } => {
                 if self.store.selected_profile()? == Some(id) {
@@ -1075,6 +1262,74 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn foreground_profile_applies_only_the_difference_and_restores_saved_fallback() {
+        use crate::model::{DeviceSettings, Profile};
+        use profile_device_settings::{Control, Outcome, Value};
+
+        let state = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(state.path()).unwrap();
+        let mut desktop = Profile::new("Desktop").unwrap();
+        desktop
+            .devices
+            .insert("fixture-mouse".into(), DeviceSettings::default());
+        service.store.save_profile(&desktop, 0).unwrap();
+        service.store.select_profile(desktop.id).unwrap();
+        let mut game = Profile::new("Game").unwrap();
+        game.apply_on_activation = true;
+        game.application = Some("steam:730".into());
+        game.devices = desktop.devices.clone();
+        game.devices.get_mut("fixture-mouse").unwrap().active_dpi = 2;
+        game.devices
+            .insert("missing-fallback".into(), DeviceSettings::default());
+        service.store.save_profile(&game, 0).unwrap();
+        service.refresh_application_focus().unwrap();
+
+        let now = Instant::now();
+        let mut writes = Vec::new();
+        let mut write = |_: &mut Service, action: &profile_device_settings::Action, _| {
+            assert!(action.key.device_id == "fixture-mouse" && action.key.control == Control::Dpi);
+            let Value::Dpi(value) = action.value else {
+                panic!("expected DPI")
+            };
+            writes.push(value);
+            Outcome::Applied
+        };
+        service
+            .reconcile_profile_devices(now, Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_millis(100), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_millis(500), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(1), Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(2), Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(3), Some(game.id), &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(4), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(5), None, &mut write)
+            .unwrap();
+        service
+            .reconcile_profile_devices(now + Duration::from_secs(6), None, &mut write)
+            .unwrap();
+        assert_eq!(writes, [1600, 800]);
+        assert!(!service.profile_devices.has_work());
+    }
+
     #[test]
     fn preview_rpc_is_fresh_and_active_work_survives_idle_shutdown() {
         use crate::camera::{

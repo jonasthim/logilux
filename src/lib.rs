@@ -16,6 +16,7 @@ pub mod input;
 pub mod macros;
 pub mod model;
 pub mod playback;
+mod profile_device_settings;
 pub mod protocol;
 pub mod recovery;
 pub mod service;

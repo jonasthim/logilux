@@ -305,7 +305,16 @@ The focus fixtures include generated Steam environment variables, with two X11
 windows sharing an executable and a separate Steam-linked native Wayland
 window in KWin. Both restart the private daemon with saved links and check
 that monitoring starts before sending an IPC request to the restarted
-process. To check the desktop picker with installed-app fixtures, run:
+process. The X11 fixture also opts in a synthetic disconnected mouse and
+checks that the real daemon schedules a device change only while its linked
+window is focused. To test the state machine with a recording backend:
+
+```sh
+cargo test --locked --no-default-features --lib profile_device_settings
+cargo test --locked --no-default-features --lib foreground_profile_applies_only
+```
+
+To check the desktop picker with installed-app fixtures, run:
 
 ```sh
 QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui" \

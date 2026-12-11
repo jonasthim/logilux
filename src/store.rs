@@ -128,6 +128,7 @@ impl Store {
         copy.name = identity.name;
         copy.revision = 0;
         copy.persistent = false;
+        copy.apply_on_activation = false;
         self.save_profile(&copy, 0)
     }
     pub fn delete_profile(&mut self, id: Uuid) -> Result<()> {
@@ -222,6 +223,7 @@ impl Store {
         let mut profile: Profile = serde_json::from_slice(bytes)?;
         profile.validate()?;
         profile.revision = 0;
+        profile.apply_on_activation = false;
         self.save_profile(&profile, 0)
     }
     pub fn save_macro(&mut self, definition: &MacroDefinition) -> Result<()> {

@@ -90,20 +90,22 @@ impl Connections {
 
     fn current_hid(&self, sysfs: &Path, device: &Device) -> Option<&Hid> {
         let endpoint = device.hid_path.as_ref()?;
-        let (id, observed) = self.0.get(endpoint)?;
-        let physical_id = device
-            .hidpp
-            .as_ref()
-            .and_then(|h| h.parent_id.as_ref())
-            .unwrap_or(&device.id);
-        if id != physical_id {
-            return None;
-        }
+        let observed = self.observed_hid(device)?;
         let path = sysfs
             .join("class/hidraw")
             .join(endpoint.file_name()?)
             .join("device");
         (Hid::read(sysfs, &path).as_ref() == Some(observed)).then_some(observed)
+    }
+
+    pub(crate) fn observed_hid(&self, device: &Device) -> Option<&Hid> {
+        let (id, observed) = self.0.get(device.hid_path.as_ref()?)?;
+        let physical_id = device
+            .hidpp
+            .as_ref()
+            .and_then(|h| h.parent_id.as_ref())
+            .unwrap_or(&device.id);
+        (id == physical_id).then_some(observed)
     }
 }
 
