@@ -38,6 +38,26 @@ struct CatalogModel {
     usb_ids: Vec<String>,
     capabilities: Vec<String>,
 }
+
+impl Catalog {
+    fn by_usb_id<'a>(&'a self, usb_id: &str) -> impl Iterator<Item = &'a CatalogModel> {
+        self.models
+            .iter()
+            .filter(move |m| m.usb_ids.iter().any(|id| id == usb_id))
+    }
+}
+
+fn shared_usb_model(pid: u16, product: &str) -> Option<&'static str> {
+    // Product strings observed in the direct-drive wheel USB captures.
+    let product = product.trim();
+    let product = product.strip_prefix("Logitech ").unwrap_or(product);
+    match (pid, product) {
+        (0xc268 | 0xc272, "PRO Racing Wheel") => Some("pro_racing_wheel"),
+        (0xc272 | 0xc276, "RS50 Base for PlayStation/PC") => Some("rs50_base_drive"),
+        _ => None,
+    }
+}
+
 pub fn discover(sysfs: &Path) -> Vec<Device> {
     discover_with_connections(sysfs).0
 }
@@ -90,8 +110,26 @@ fn discover_observed(
             continue;
         };
         let usb_id = format!("{vid:04x}:{pid:04x}");
-        let model = catalog.models.iter().find(|m| m.usb_ids.contains(&usb_id));
-        if vid != 0x046d && model.is_none() {
+        let (model, shared) = {
+            let mut candidates = catalog.by_usb_id(&usb_id).peekable();
+            let first = candidates.next();
+            let shared = candidates.peek().is_some();
+            let model = if shared {
+                observed
+                    .usb_product(vid, pid)
+                    .and_then(|product| shared_usb_model(pid, &product))
+                    .and_then(|model_id| {
+                        first
+                            .into_iter()
+                            .chain(candidates)
+                            .find(|m| m.model_id == model_id)
+                    })
+            } else {
+                first
+            };
+            (model, shared)
+        };
+        if vid != 0x046d && model.is_none() && !shared {
             continue;
         }
         let serial = values.get("HID_UNIQ").copied().unwrap_or("");
@@ -136,7 +174,9 @@ fn discover_observed(
             usb_id,
             hid_path: Some(path),
             capabilities: model.map(|m| m.capabilities.clone()).unwrap_or_default(),
-            status: if !readable {
+            status: if shared && model.is_none() {
+                "Shared USB ID; exact model unconfirmed".into()
+            } else if !readable {
                 "Device node unavailable in this environment".into()
             } else if centurion {
                 "Receiver detected. Read headset settings to check the connection.".into()
@@ -181,10 +221,8 @@ fn discover_observed(
     }
     let mut candidates = Vec::new();
     for (camera, has_video) in cameras.values() {
-        let model = catalog
-            .models
-            .iter()
-            .find(|m| m.usb_ids.contains(&camera.usb_id));
+        let mut matches = catalog.by_usb_id(&camera.usb_id);
+        let model = matches.next().filter(|_| matches.next().is_none());
         if !camera.usb_id.starts_with("046d:") && !model.is_some_and(|m| m.kind == "CAMERA") {
             continue;
         }

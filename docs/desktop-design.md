@@ -40,7 +40,7 @@ stay intact. [Empty result](images/v0.8.4/camera-empty-940.png),
 [read failure](images/v0.8.4/camera-read-failed-940.png) and
 [reconnected device](images/v0.8.4/camera-reconnected-automatic-940.png) use synthetic
 fixtures. Support labels distinguish verified reads, implemented paths, saved
-preferences, recognised models and unbuilt features. The catalogue's 150 definitions
+preferences, recognised and unconfirmed models, and unbuilt features. The catalogue's 150 definitions
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
@@ -48,6 +48,11 @@ Catalogue keeps search and the result count visible while the model list fills
 the available height. Scroll the model list to reach the final entry. Search
 and device-type changes start at the first matching result. The detail pane
 scrolls independently, including at the minimum window size.
+
+The **Device** page shows **Model unconfirmed** when the USB connection
+is visible and the exact catalogue model is unresolved. The device overview's
+**Open catalogue** button searches all device types for its USB ID.
+[Shared USB ID example](images/shared-usb-model-identity/shared-usb-device.png)
 
 ![Catalogue results in a tall window](images/catalogue-viewport/catalogue-tall.png)
 

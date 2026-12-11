@@ -1955,7 +1955,7 @@
     },
     {
       "model_id": "pro_racing_wheel",
-      "name": "PRO",
+      "name": "PRO Racing Wheel",
       "kind": "STEERING_WHEEL",
       "usb_ids": [
         "046d:aaff",

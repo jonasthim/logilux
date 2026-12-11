@@ -289,6 +289,16 @@ LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-wayland"
 LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
 ```
 
+Shared USB model identification uses generated HID and USB parent nodes.
+The desktop case checks the identity label and searches the shared ID from
+the device overview. Run the desktop case again with
+`LOGILUX_UI_BACKEND=wayland` for the Wayland check.
+
+```bash
+cargo test --locked --no-default-features --test discovery
+QA_MODE=shared_usb_identity python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
+```
+
 Run the onboard profile reader and desktop export against generated HID++
 sectors and a private service. The UI case checks the clipboard JSON and
 retires the result after a read failure or reconnect.

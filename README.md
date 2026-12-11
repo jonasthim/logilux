@@ -11,6 +11,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 ## Available now
 
 - Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation. Catalogue results use the available window height and scroll independently of model details.
+- When a USB ID belongs to several catalogue models, the **Device** page shows **Model unconfirmed** until Logilux can identify the model. The PRO Racing Wheel and RS50 base can be distinguished using their documented USB product names. **Open catalogue** on the device overview searches for the shared USB ID.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.

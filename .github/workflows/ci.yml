@@ -174,6 +174,8 @@ jobs:
           LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
           LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-x11" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-wayland" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
+          QA_MODE=shared_usb_identity LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-x11" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
+          QA_MODE=shared_usb_identity LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-wayland" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
       - name: Exercise generated webcam preview and owned cleanup on both desktops
         run: |
           python3 tests/webcam_preview_acceptance.py --backend x11

@@ -1,0 +1,12 @@
+{"action":"route","query":"catalogue"}
+{"action":"click_text","text":"CAMERA","region":[95,312,135,27]}
+{"action":"assert_text","contains":["13 models","BRIO 500"]}
+{"action":"route","query":"test controller device"}
+{"action":"assert_text","contains":["Test Controller","Device identity","Model unconfirmed"],"absent":["Catalogue capabilities","Steering range","RS50 DRIVE"]}
+{"action":"route","query":"test controller overview"}
+{"action":"assert_text","contains":["Model unconfirmed","Open catalogue","Report this device"]}
+{"action":"capture","path":"shared-usb-device.png"}
+{"action":"click_text","text":"Open catalogue"}
+{"action":"assert_text","contains":["13 models","PRO Racing Wheel"]}
+{"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}

@@ -209,7 +209,9 @@ impl App {
             ui.vertical(|ui| {
                 ui.label(title(&d.name, 18.));
                 ui.label(mono(format!("USB {}", d.usb_id), 12.));
-                ui.add(egui::Label::new(mono(&d.model_id, 11.5)).wrap());
+                if !d.model_id.is_empty() {
+                    ui.add(egui::Label::new(mono(&d.model_id, 11.5)).wrap());
+                }
                 if let Some(path) = &d.hid_path {
                     ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());
                 }
@@ -243,18 +245,22 @@ impl App {
                     ui.label(name);
                     self.feature_badge(ui, d, f);
                 });
-                ui.separator();
+                if f != Feature::Pairing || !d.capabilities.is_empty() {
+                    ui.separator();
+                }
             }
-            ui.label(label("CATALOGUE CAPABILITIES"));
-            ui.label(
-                RichText::new(
-                    "Definitions describe the model; they do not prove working controls.",
-                )
-                .small()
-                .color(MUTED),
-            );
-            for cap in &d.capabilities {
-                ui.label(cap);
+            if !d.capabilities.is_empty() {
+                ui.label(label("CATALOGUE CAPABILITIES"));
+                ui.label(
+                    RichText::new(
+                        "Definitions describe the model; they do not prove working controls.",
+                    )
+                    .small()
+                    .color(MUTED),
+                );
+                for cap in &d.capabilities {
+                    ui.label(cap);
+                }
             }
         });
     }

@@ -59,23 +59,34 @@ impl App {
         });
         ui.add_space(10.);
         let adapter = presentation::device_support(d, &self.readings, &self.editor.snapshot);
-        let recognised = adapter == Support::Recognised
+        let catalogue_only = matches!(adapter, Support::Recognised | Support::Detected)
             && !matches!(
                 d.kind.as_str(),
                 "HEADSET" | "MICROPHONE" | "SPEAKER" | "MOUSE" | "KEYBOARD" | "CAMERA"
             );
-        if recognised {
-            card().show(ui,|ui|{
-widgets::badge(ui,Support::Recognised);
-ui.label("This model is recognised. Its hardware controls are still in development.");
-ui.horizontal(|ui|{
-if ui.button("Open catalogue").clicked(){
-self.catalogue_query=d.usb_id.clone();
-self.catalogue_selected=Some(d.model_id.clone());
-self.page=Page::Catalogue;
-}
-if ui.button("Report this device").clicked(){
-ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/jonasthim/logilux/issues/new?template=device-support.yml"));}});});
+        if catalogue_only {
+            card().show(ui, |ui| {
+                widgets::badge(ui, adapter);
+                ui.label(if adapter == Support::Detected {
+                    "Logilux found this device. Open Catalogue to search by its USB ID."
+                } else {
+                    "This model is recognised. Its hardware controls are still in development."
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("Open catalogue").clicked() {
+                        self.catalogue_query = d.usb_id.clone();
+                        self.catalogue_kind = None;
+                        self.catalogue_selected =
+                            (!d.model_id.is_empty()).then(|| d.model_id.clone());
+                        self.page = Page::Catalogue;
+                    }
+                    if ui.button("Report this device").clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(
+                            "https://github.com/jonasthim/logilux/issues/new?template=device-support.yml",
+                        ));
+                    }
+                });
+            });
             ui.add_space(16.);
         }
         let width = ui.available_width();
@@ -83,7 +94,7 @@ ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/jonasthim/logilux/i
         let (stage, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
         artwork::grid(ui.painter(), stage);
         let chip_width = if width > 780. { 170. } else { 140. };
-        let image_rect = if recognised {
+        let image_rect = if catalogue_only {
             stage
         } else {
             stage.shrink2(egui::vec2(chip_width + 16., 12.))
@@ -97,7 +108,7 @@ ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/jonasthim/logilux/i
         let headset = self.readings.headsets.get(&d.id);
         let hidpp = self.readings.hidpp.get(&d.id);
         let mut items: Vec<(&str, String, Section, Feature)> = Vec::new();
-        if !recognised {
+        if !catalogue_only {
             match d.kind.as_str() {
                 "HEADSET" | "SPEAKER" | "MICROPHONE" => {
                     items.push((

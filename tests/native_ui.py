@@ -51,6 +51,11 @@ if os.environ.get('QA_MODE')=='wheel_readback':
   g29['id']:{'range_degrees':540,'combined_pedals':True},
   g920['id']:{'range_degrees':900,'combined_pedals':None},
  })
+if os.environ.get('QA_MODE')=='shared_usb_identity':
+ confirmed=device('046d:c24f','STEERING_WHEEL','G29')
+ uncertain=dict(device('046d:c272','UNKNOWN','Test Controller'),
+  model_id='',capabilities=[],status='Shared USB ID; exact model unconfirmed')
+ snapshot.update(devices=[uncertain,confirmed])
 if os.environ.get('QA_MODE')=='gnome_setup':
  snapshot.update(application_detection='unavailable')
 if os.environ.get('QA_MODE')=='camera_profile':
