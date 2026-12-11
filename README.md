@@ -315,7 +315,10 @@ playing and select **Logilux Headphones**. Logilux sends the binaural mix to
 the headset's stereo output.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
-the saved revision. The running profile/revision stays visible, and **Stop EQ**
+the saved revision. While using the regular headset output for surround, keep
+compatible audio playing through it when you choose **Update EQ**. If the stream
+ends or changes outputs, the last confirmed curve stays active for the next
+matching stream. The running profile/revision stays visible, and **Stop EQ**
 remains in the header across navigation and pending startup. Stop before choosing
 a different running owner or output. System defaults are not changed. Outputs
 are associated through ALSA card metadata and the physical USB path, not their

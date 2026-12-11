@@ -236,11 +236,16 @@ fn apply_update(
             let mut failed = None;
             command.execute_bounded(Duration::from_millis(600), |(gains, change), deadline| {
                 validate_update(&shared.status(), shared, &change)?;
-                route
+                if !route
                     .update(gains, deadline, &shared.cancel)
                     .inspect_err(|error| {
                         failed = Some(error.to_string());
-                    })?;
+                    })?
+                {
+                    return Err(Error::Unavailable(
+                        "Play a matching surround stream on your headset before updating EQ".into(),
+                    ));
+                }
                 let mut status = lock_status()?;
                 validate_update(&status, shared, &change)?;
                 publish_update(&mut status, gains, change);

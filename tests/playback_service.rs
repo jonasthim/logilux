@@ -1045,6 +1045,51 @@ fn verify_surround_formats(direct: bool) {
             measure(after, Some(initial_level));
             assert_eq!(Some(wait_for_stream()), original_stream);
             assert_eq!(outputs(), before);
+
+            let stream_index = original_stream.as_ref().unwrap().0.to_string();
+            let move_stream = |destination| {
+                let result = Command::new("pactl")
+                    .args(["move-sink-input", &stream_index, destination])
+                    .output()
+                    .unwrap();
+                assert!(result.status.success(), "{result:?}");
+            };
+            let wait_for_receipt = |state: &str| {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                let prefix = format!("value:'{state}:");
+                loop {
+                    let result = Command::new("pw-metadata")
+                        .args(["-n", "logilux-in-place-surround-v1"])
+                        .output()
+                        .unwrap();
+                    assert!(result.status.success(), "{result:?}");
+                    let metadata = String::from_utf8_lossy(&result.stdout);
+                    if metadata.contains(&prefix) {
+                        break;
+                    }
+                    assert!(Instant::now() < deadline, "Expected {state}: {metadata}");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            move_stream("logilux_qa_baseline");
+            wait_for_receipt("ready");
+            profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+            profile = save(&client, profile);
+            assert!(
+                update(&client, &profile, DEVICE_ID)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("matching surround stream")
+            );
+            let waiting = snapshot(&client).playback;
+            assert_eq!(waiting.phase, "Running");
+            assert_eq!(waiting.gains, applied.gains);
+            assert_eq!(waiting.owner.unwrap().revision + 1, profile.revision);
+            move_stream(server.output());
+            wait_for_receipt("attached");
+            assert_eq!(Some(wait_for_stream()), original_stream);
+            let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+            measure(after, Some(initial_level));
         }
 
         profile.devices.get_mut(DEVICE_ID).unwrap().playback_layout = PlaybackLayout::Stereo;

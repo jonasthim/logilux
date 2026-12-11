@@ -863,7 +863,7 @@ impl Session {
                     .state
                     .receipt
                     .as_ref()
-                    .is_some_and(|receipt| receipt.curve == revision)
+                    .is_some_and(|receipt| receipt.attached && receipt.curve == revision)
             {
                 return Ok(());
             }

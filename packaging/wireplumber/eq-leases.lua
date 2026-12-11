@@ -497,7 +497,9 @@ do
       end
     end
     if lease then
-      report_attachment(attached and "attached" or "ready", verified and lease.curve.revision or receipt.revision)
+      local gains_verified = attached and verified
+      report_attachment(gains_verified and "attached" or "ready",
+          gains_verified and lease.curve.revision or receipt.revision)
     elseif receipt and not next(applied) then
       report_attachment(nil)
       receipt = nil

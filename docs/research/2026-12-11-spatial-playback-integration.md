@@ -95,13 +95,18 @@ the normal multichannel export.
 
 Updates travel through the active audio helper. The policy reads back the
 curve on both ears before returning an acknowledgement for a matching
-stream. The service then confirms the saved profile revision. A change
+stream. Without an attachment, Update leaves the previously confirmed
+revision active and asks the user to play a matching stream. The service
+confirms the saved profile revision only when the policy reports both an
+attachment and exact gain revision. A change
 of playback format still uses Stop and Start.
 
 The private service fixture starts an explicit multichannel stream
 before Start EQ. It observes directional audio and verifies a live
 +6 dB band change on the same stream and sink through the actual
-service socket. Stop preserves the stream and sink inventory. The
+service socket. Moving the stream to a second sink rejects a saved +9 dB
+update and preserves the verified +6 dB curve when the original stream
+returns. Stop preserves the stream and sink inventory. The
 companion fixture starts with no compatible stream and verifies both
 export layouts at a 2,048-frame quantum. Synthetic X11 and Wayland
 fixtures verify the desktop's selected-output guidance. These checks
