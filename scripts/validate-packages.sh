@@ -96,6 +96,8 @@ LOGILUX_FEDORA_QA
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
   cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+  cmp /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf /source/packaging/wireplumber/51-logilux-eq.conf
+  cmp /usr/share/wireplumber/scripts/logilux/eq-leases.lua /source/packaging/wireplumber/eq-leases.lua
   pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa \
     pipewire pipewire-pulse wireplumber libpulse dbus
   python3 /source/tests/device_access_policy.py
@@ -109,11 +111,17 @@ LOGILUX_FEDORA_QA
     --write-policy "$audio_qa/rules.json" --eq-leases
   audio_status=0
   runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/results" \
-    --wireplumber-filter-rules "$audio_qa/rules.json" --wireplumber-eq-leases -- python3 /source/tests/in_place_audio.py \
+    --wireplumber-filter-rules "$audio_qa/rules.json" --installed-wireplumber-eq-leases -- python3 /source/tests/in_place_audio.py \
     "$audio_qa/graphs.jsonl" --policy-client "$qa_examples/pipewire_policy_client" \
     --eq-helper /usr/bin/logilux-audio --eq-leases || audio_status=$?
   find "$audio_qa/results" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$audio_status" -eq 0
+  recovery_status=0
+  runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/recovery" \
+    --installed-wireplumber-eq-leases --expect-wireplumber-restart -- \
+    python3 /source/tests/wireplumber_eq_recovery.py /usr/bin/logilux-audio || recovery_status=$?
+  find "$audio_qa/recovery" -maxdepth 1 -name tests.log -exec cat {} \;
+  test "$recovery_status" -eq 0
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   pacman -R --noconfirm logilux-bin
   test ! -f /usr/bin/logilux
@@ -121,6 +129,8 @@ LOGILUX_FEDORA_QA
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
   test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+  test ! -e /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf
+  test ! -e /usr/share/wireplumber/scripts/logilux/eq-leases.lua
 LOGILUX_ARCH_QA
 # Successful administrator path uses an inert authenticator only in this fresh
 # container; no setuid fixture is installed on the runner or in release packages.

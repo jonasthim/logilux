@@ -32,6 +32,7 @@ struct Watch {
     policy: Option<u32>,
     lease: bool,
     bound: bool,
+    audio_convert: bool,
     playing: bool,
     values: [Option<f32>; 10],
     done: Option<i32>,
@@ -73,6 +74,7 @@ fn connect(spec: Spec, lease: bool) -> Result<Session> {
             policy: None,
             lease,
             bound: false,
+            audio_convert: false,
             playing: false,
             values: [None; 10],
             done: None,
@@ -85,7 +87,10 @@ fn connect(spec: Spec, lease: bool) -> Result<Session> {
 pub(super) fn probe(spec: Spec) -> Result<()> {
     let mut session = connect(spec, false)?;
     session.sync()?;
-    let available = if session.state.policy.is_some() {
+    if session.policy_available() {
+        session.bind_target()?;
+    }
+    let available = if session.policy_available() && session.state.audio_convert {
         "yes"
     } else {
         "no"
@@ -603,14 +608,19 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
     if info.change_mask & u64::from(pw::PW_NODE_CHANGE_MASK_PROPS) == 0 {
         return;
     }
-    let verified = unsafe { ffi::dictionary(info.props) }.is_ok_and(|props| {
+    let props = unsafe { ffi::dictionary(info.props) };
+    let verified = props.as_ref().is_ok_and(|props| {
         state.target.is_some_and(|(id, _)| id == info.id)
-            && serial(&props) == Some(state.spec.serial)
+            && serial(props) == Some(state.spec.serial)
             && props.get("node.name").and_then(|v| v.as_str()) == Some(&state.spec.sink)
             && props.get("media.class").and_then(|v| v.as_str()) == Some("Audio/Sink")
     });
     if verified {
         state.bound = true;
+        state.audio_convert = props.is_ok_and(|props| {
+            props.get("library.name").and_then(|v| v.as_str())
+                == Some("audioconvert/libspa-audioconvert")
+        });
     } else {
         state.error = Some(unavailable("Selected PipeWire sink identity changed"));
     }

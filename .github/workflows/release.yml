@@ -13,6 +13,7 @@ name: Release packages
       - 'tests/release_packaging.py'
       - 'tests/private_audio.py'
       - 'tests/in_place_audio.py'
+      - 'tests/wireplumber_eq_recovery.py'
       - 'examples/pipewire_policy_client.rs'
       - 'tests/test_private_audio.py'
       - 'tests/compiled_audio.py'

@@ -276,12 +276,14 @@ On **Headphones → Playback EQ**, drag a fixed-frequency handle, use Up/Down on
 focused handle, enter a numeric gain or choose **Flat**, **Bass lift** or **Voice
 clarity**. In 0.14.0, the headset's compatible output is automatic.
 Choose only when that device has multiple compatible outputs. Save the profile,
-then press **Start EQ**. With the Logilux WirePlumber policy active, stereo EQ
-runs on the selected output and apps keep their current device selection.
-Otherwise the Headphones page displays **Logilux Headphones** when the
-virtual playback route starts. Select it as the output in the application
-you want to process. The in-place policy is currently enabled in private
-development tests.
+then press **Start EQ**. The development DEB, RPM and AUR packages install
+the Logilux WirePlumber component. With PipeWire 1.6 and compatible
+WirePlumber policy, stereo EQ runs on the selected output and apps keep
+their device selection. The component loads when a new audio session starts,
+such as after signing out and back in. AppImage and portable launches can
+use a compatible component already installed on the host. When the Headphones
+page displays **Logilux Headphones**, select that output in the app you want
+to process.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game

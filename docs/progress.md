@@ -1,3 +1,13 @@
+## Native package support for in-place stereo EQ
+
+The DEB, RPM and AUR staging paths install the Logilux component alongside
+the distribution's WirePlumber policy. It applies the graph to the
+verified PipeWire adapter and tracks active EQ leases for cleanup across
+policy restarts. A private restart preserved the existing device, session
+defaults and an independent effect. Package installation starts no audio
+service and the component loads with the next audio session.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## In-place stereo EQ through the service
 
 The existing Playback EQ controls prefer the physical stereo sink when the

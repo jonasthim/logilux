@@ -89,6 +89,23 @@ route with an independent running microphone and profile-owner cleanup.
 The native X11 and Wayland fixtures both exercised Start and Stop and
 checked the selected-output status on the Headphones page.
 
+The native packages now stage a separate Logilux WirePlumber component.
+It uses the usual configuration and script search paths and does not
+replace a distribution script. On PipeWire 1.6 it uses a negative graph
+order derived from the lease identifier. WirePlumber's existing filter
+allocator uses nonnegative orders. The component records the PipeWire
+cookie and exact sink identity before attaching. A policy restart in the
+same PipeWire session clears those recorded graphs before accepting
+new leases. That test used a retained playback stream and verified that an
+independent graph on the same sink, the defaults and the device list survived.
+[WirePlumber configuration locations](https://pipewire.pages.freedesktop.org/wireplumber/daemon/locations.html)
+
+The service also stopped and restarted EQ after the sink suspended. The
+package fixture checked both DEB and RPM payloads and staged the generated
+AUR recipe. In the Arch test container, the component loaded from its
+normal installation paths and the restart check passed with the default
+LADSPA search path.
+
 The candidate packaging puts the Rust module in the default LADSPA search
 path with Debian, RPM and AUR. AppImage and the portable archive carry it in
 their payloads. An already-running PipeWire server needs a module installation

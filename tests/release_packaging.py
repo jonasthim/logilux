@@ -97,6 +97,9 @@ class Packaging(unittest.TestCase):
             self.assertTrue((aur_stage / 'usr/lib/modules-load.d/logilux.conf').is_file())
             for packaged in [stage,aur_stage]:
                 self.assertEqual((packaged / 'usr/lib/ladspa' / dsp.name).read_bytes(), dsp.read_bytes())
+                for name, directory in release.WIREPLUMBER_POLICY:
+                    self.assertEqual((packaged / directory / name).read_bytes(),
+                                     (ROOT / 'packaging/wireplumber' / name).read_bytes())
                 docs=packaged/'usr/share/doc/logilux'
                 for name in ['upstream/LICENSE','upstream/src/runtime/runtime.c',
                              'runtime.patch','Containerfile','build-runtime.sh','upstream.json']:
@@ -136,6 +139,9 @@ class Packaging(unittest.TestCase):
             subprocess.run(['dpkg-deb', '--extract', str(next(out.glob('*.deb'))), str(deb_root)], check=True)
             self.assertEqual((deb_root / 'usr/lib/ladspa' / release.DSP_MODULE).read_bytes(),
                              (tmp / release.DSP_MODULE).read_bytes())
+            for name, directory in release.WIREPLUMBER_POLICY:
+                self.assertEqual((deb_root / directory / name).read_bytes(),
+                                 (ROOT / 'packaging/wireplumber' / name).read_bytes())
 
     def test_layout_and_archive_include_licenses_and_matching_source(self):
         with tempfile.TemporaryDirectory(prefix='logilux package ') as tmp:
@@ -164,6 +170,9 @@ class Packaging(unittest.TestCase):
                 self.assertIn(prefix + 'bin/logilux', names)
                 self.assertEqual(tar.extractfile(prefix + 'bin/logilux-audio').read(), helper.read_bytes())
                 self.assertEqual(tar.extractfile(prefix + 'lib/ladspa/' + dsp.name).read(), dsp.read_bytes())
+                for name, _ in release.WIREPLUMBER_POLICY:
+                    source = 'packaging/wireplumber/' + name
+                    self.assertEqual(tar.extractfile(prefix + source).read(), (ROOT / source).read_bytes())
                 self.assertIn(prefix + 'Cargo.lock', names)
                 self.assertIn(prefix + 'src/main.rs', names)
                 self.assertFalse(any('/.analysis/' in name for name in names))

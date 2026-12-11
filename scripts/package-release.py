@@ -14,6 +14,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 URL = 'https://github.com/jonasthim/logilux'
 DSP_MODULE = 'liblogilux_pipewire_dsp.so'
+WIREPLUMBER_POLICY = (
+    ('51-logilux-eq.conf', 'usr/share/wireplumber/wireplumber.conf.d'),
+    ('eq-leases.lua', 'usr/share/wireplumber/scripts/logilux'),
+)
 
 
 def run(*args, **kwargs):
@@ -51,6 +55,8 @@ def stage_native(root, binary, stage):
     copy(binary, stage / 'usr/bin/logilux', 0o755)
     copy(helper, stage / 'usr/bin/logilux-audio', 0o755)
     copy(dsp, stage / 'usr/lib/ladspa' / DSP_MODULE)
+    for name, directory in WIREPLUMBER_POLICY:
+        copy(root / 'packaging/wireplumber' / name, stage / directory / name)
     copy(root / 'packaging/60-logilux.rules', stage / 'usr/lib/udev/rules.d/60-logilux.rules')
     copy(root / 'packaging/logilux.conf', stage / 'usr/lib/modules-load.d/logilux.conf')
     docs = stage / 'usr/share/doc/logilux'
@@ -105,10 +111,15 @@ def aur_recipe(out, version, archive):
     aur.mkdir(exist_ok=True)
     dependencies = 'glibc gcc-libs libx11 libxcursor libxi libxrandr libxcb libxkbcommon libxkbcommon-x11 wayland libglvnd systemd-libs systemd kmod libpipewire'.split()
     optional = ['libpulse: audio inventory and volume', 'pipewire: live microphone and playback EQ processing',
+                'wireplumber: run stereo EQ directly on compatible outputs',
                 'pipewire-pulse: virtual microphone and headphone routing', 'polkit: administrator authentication for device setup repair']
     copy(ROOT / 'packaging/logilux.install', aur / 'logilux.install')
     source = f'{URL}/releases/download/v{version}/{archive.name}'
     checksum = sha256(archive)
+    policy_install = ''.join(
+        f'    install -Dm644 packaging/wireplumber/{name} "$pkgdir/{directory}/{name}"\n'
+        for name, directory in WIREPLUMBER_POLICY
+    )
     pkg = f'''# Maintainer: Logilux contributors <https://github.com/jonasthim/logilux>
 pkgname=logilux-bin
 pkgver={version}
@@ -131,7 +142,7 @@ package() {{
     install -Dm755 bin/logilux "$pkgdir/usr/bin/logilux"
     install -Dm755 bin/logilux-audio "$pkgdir/usr/bin/logilux-audio"
     install -Dm644 lib/ladspa/{DSP_MODULE} "$pkgdir/usr/lib/ladspa/{DSP_MODULE}"
-    install -Dm644 packaging/60-logilux.rules "$pkgdir/usr/lib/udev/rules.d/60-logilux.rules"
+{policy_install}    install -Dm644 packaging/60-logilux.rules "$pkgdir/usr/lib/udev/rules.d/60-logilux.rules"
     install -Dm644 packaging/logilux.conf "$pkgdir/usr/lib/modules-load.d/logilux.conf"
     install -Dm644 packaging/logilux.desktop "$pkgdir/usr/share/applications/logilux.desktop"
     install -Dm644 packaging/logilux.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/logilux.svg"
@@ -189,6 +200,7 @@ Description: Native Rust Logitech device configuration for Linux
     with tarfile.open(source, 'w:gz') as tar:
         tar.add(stage / 'usr', arcname='usr')
     spec = temp / 'rpm/SPECS/logilux.spec'
+    policy_files = ''.join(f'/{directory}/{name}\n' for name, directory in WIREPLUMBER_POLICY)
     spec.write_text(f'''Name: logilux
 Version: {version}
 Release: 1
@@ -218,7 +230,7 @@ if command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || :;
 /usr/bin/logilux
 /usr/bin/logilux-audio
 /usr/lib64/ladspa/{DSP_MODULE}
-/usr/share/applications/logilux.desktop
+{policy_files}/usr/share/applications/logilux.desktop
 /usr/share/icons/hicolor/scalable/apps/logilux.svg
 %license /usr/share/doc/logilux/LICENSE
 %doc /usr/share/doc/logilux/THIRD_PARTY_NOTICES.md

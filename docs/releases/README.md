@@ -154,6 +154,13 @@ This includes live microphone buffering at forced1024/2048/4096-frame quanta.
 Failure receipts/server logs are retained with packaging diagnostics; a normal
 Cargo test run skips these explicitly opt-in cases and cannot replace this step.
 
+The native packages stage the Logilux configuration fragment and Lua component
+under `/usr/share/wireplumber`. Arch package acceptance uses the installed
+component and default LADSPA search path. It checks generated capture and
+playback, then restarts only the private WirePlumber process with stereo EQ
+active to verify graph cleanup and retention of an independent effect.
+The component is loaded by the session manager on its next startup.
+
 The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop
 and graphics libraries; they are not glibc-independent bundles.

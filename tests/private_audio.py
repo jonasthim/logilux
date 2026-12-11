@@ -15,16 +15,19 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def enable_eq_policy(data):
-    # Extend the distributor's filter-graph component only in this test
-    # session. Other graphs still go through its original allocator.
-    original = Path('/usr/share/wireplumber/scripts/node/filter-graph.lua').read_text()
-    if 'filter_graph_dr = DynamicRules ()' not in original:
-        raise RuntimeError('WirePlumber filter-graph policy is incompatible with the lease fixture')
-    destination = data / 'wireplumber/scripts/node/filter-graph.lua'
-    destination.parent.mkdir(parents=True)
-    extension = (ROOT / 'packaging/wireplumber/logilux-eq-leases.lua').read_text()
-    destination.write_text(original + '\n' + extension)
+def enable_eq_policy(config, data, installed):
+    """Install the additional component in the private session's search paths."""
+    source = ROOT / 'packaging/wireplumber'
+    script = data / 'wireplumber/scripts/logilux/eq-leases.lua'
+    fragment = config / 'wireplumber.conf.d/51-logilux-eq.conf'
+    files = [(source / fragment.name, fragment), (source / script.name, script)]
+    if installed:
+        # WIREPLUMBER_CONFIG_DIR points at an isolated configuration. Leave
+        # the Lua script in the package's ordinary WirePlumber data directory.
+        files = [(Path('/usr/share/wireplumber/wireplumber.conf.d') / fragment.name, fragment)]
+    for origin, destination in files:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(origin, destination)
 
 
 def wireplumber_configuration(destination, share=Path('/usr/share/wireplumber'), *, allow_legacy=False):
@@ -123,7 +126,10 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("target/private-audio"))
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--wireplumber-filter-rules", type=Path)
-    parser.add_argument("--wireplumber-eq-leases", action="store_true")
+    eq_policy = parser.add_mutually_exclusive_group()
+    eq_policy.add_argument("--wireplumber-eq-leases", action="store_true")
+    eq_policy.add_argument("--installed-wireplumber-eq-leases", action="store_true")
+    parser.add_argument("--expect-wireplumber-restart", action="store_true")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -141,10 +147,11 @@ def main():
         mounted_hardware = any(any(Path('/dev').glob(pattern)) for pattern in ('snd', 'video*', 'media*', 'v4l-subdev*'))
         allow_legacy = os.environ.get('LOGILUX_QA_ISOLATED_CONTAINER') == '1' and container and not mounted_hardware
         config_mode, config_proofs = wireplumber_configuration(root / 'wp', allow_legacy=allow_legacy)
-        if args.wireplumber_eq_leases:
+        use_eq_policy = args.wireplumber_eq_leases or args.installed_wireplumber_eq_leases
+        if use_eq_policy:
             if config_mode != 'profiles':
-                parser.error("--wireplumber-eq-leases requires a WirePlumber 0.5 layout")
-            enable_eq_policy(root / "data")
+                parser.error("EQ lease tests require a WirePlumber 0.5 layout")
+            enable_eq_policy(root / "wp", root / "data", args.installed_wireplumber_eq_leases)
         if args.wireplumber_filter_rules is not None:
             if config_mode != 'profiles':
                 parser.error("--wireplumber-filter-rules requires a WirePlumber 0.5 layout")
@@ -152,7 +159,7 @@ def main():
             if not isinstance(rules, list):
                 parser.error("--wireplumber-filter-rules requires a JSON array")
             fragments = root / 'wp/wireplumber.conf.d'
-            fragments.mkdir(mode=0o700)
+            fragments.mkdir(mode=0o700, exist_ok=True)
             (fragments / '90-logilux-qa.conf').write_text(
                 'node.filter-graph.rules = ' + json.dumps(rules) + '\n')
         env = dict(os.environ, XDG_RUNTIME_DIR=str(root / "runtime"),
@@ -163,7 +170,7 @@ def main():
                    XDG_CACHE_HOME=str(root / "cache"), WIREPLUMBER_CONFIG_DIR=str(root / "wp"),
                    LOGILUX_PRIVATE_AUDIO="1")
         env.pop("LOGILUX_PRIVATE_EQ_LEASES", None)
-        if args.wireplumber_eq_leases:
+        if use_eq_policy:
             env["LOGILUX_PRIVATE_EQ_LEASES"] = "1"
         # Do not let inherited host client/session configuration select a server.
         for key in ("PIPEWIRE_CONFIG_DIR", "PIPEWIRE_CONFIG_NAME", "PIPEWIRE_NODE",
@@ -203,7 +210,11 @@ def main():
             wait_socket(root / "runtime/pipewire-0")
             # Config/lua exposes print, not runtime-script Log. Line buffering
             # makes its guard proof observable before launching the test child.
-            spawn(["stdbuf", "-oL", "wireplumber"] if config_proofs else ["wireplumber"], name="wireplumber")
+            policy_command = ["stdbuf", "-oL", "wireplumber"] if config_proofs else ["wireplumber"]
+            spawn(policy_command, name="wireplumber")
+            restart_request = root / "restart-wireplumber"
+            if args.expect_wireplumber_restart:
+                env["LOGILUX_PRIVATE_WP_RESTART"] = str(restart_request)
             pulse = spawn(["pipewire-pulse"])
             env["LOGILUX_PRIVATE_PULSE_PID"] = str(pulse.pid)
             wait_socket(root / "runtime/pulse/native")
@@ -237,16 +248,32 @@ def main():
             test = subprocess.Popen(command, env=env, stdout=log, stderr=log,
                                     start_new_session=True)
             children.append(test)
-            try:
-                result = test.wait(timeout=args.timeout)
-            except subprocess.TimeoutExpired:
-                result = None
+            restarted = False
+            end = time.monotonic() + args.timeout
+            while True:
+                try:
+                    remaining = max(end - time.monotonic(), 0)
+                    result = test.wait(timeout=min(remaining, .05) if args.expect_wireplumber_restart else remaining)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= end:
+                        result = None
+                        break
+                    if args.expect_wireplumber_restart and restart_request.is_file() and not restarted:
+                        policy = servers["wireplumber"]
+                        policy.kill()
+                        if policy.wait(timeout=3) != -signal.SIGKILL:
+                            raise RuntimeError("Owned WirePlumber did not stop for the restart test")
+                        servers["wireplumber"] = spawn(policy_command, name="wireplumber-restarted")
+                        restarted = True
             outcome = session_outcome(call, before, servers)
             receipt = dict(exit_code=result, timed_out=result is None, versions=versions,
                            hardware_devices=0, wireplumber_config=config_mode,
-                           configuration_proofs=config_proofs, command=command, **outcome)
+                           configuration_proofs=config_proofs, command=command,
+                           wireplumber_restarted=restarted, **outcome)
             (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
             if (result != 0 or outcome["defaults_unchanged"] is not True
+                    or args.expect_wireplumber_restart != restarted
                     or any(code is not None for code in outcome["server_exit_codes"].values())):
                 raise RuntimeError(f"Private audio test failed; inspect {args.out / 'tests.log'}")
             print("Private audio test passed; defaults unchanged and hardware monitors disabled.")

@@ -276,9 +276,10 @@ graphs in a private WirePlumber 0.5.19 session. This also measures live EQ
 updates at the selected sink and checks that a second sink stays unchanged.
 The native audio helper verifies the sink and graph before writing and checks
 the control readback. The fixture also tests rejected requests against a
-different graph and a replaced sink. The lease fixture extends the installed
-WirePlumber script inside the private data directory. It checks Start, Stop,
-restart, duplicate Start, forced termination and removal of the selected sink.
+different graph and a replaced sink. The lease fixture installs the same
+separate WirePlumber component as the native packages, using private data
+and configuration directories. It checks Start, Stop, duplicate Start,
+forced helper termination and removal of the selected sink.
 
 ```sh
 cargo build --release --locked --no-default-features --example pipewire_policy_client
@@ -301,6 +302,15 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   --out target/in-place-service --wireplumber-eq-leases -- \
   cargo test --locked --no-default-features --test playback_service \
   service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output -- --ignored
+```
+
+Verify recovery with active EQ while replacing WirePlumber in the same private
+PipeWire session:
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-recovery --wireplumber-eq-leases --expect-wireplumber-restart -- \
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
 ```
 
 For the native profile-switch interaction check, install the QA tools and run:

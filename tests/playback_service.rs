@@ -350,6 +350,27 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
         names.sort();
         names
     };
+    let wait_for_suspend = || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let output = std::process::Command::new("pw-dump").output().unwrap();
+            assert!(output.status.success());
+            let nodes: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+            let sink = nodes
+                .iter()
+                .find(|node| node["info"]["props"]["node.name"].as_str() == Some(server.output()))
+                .expect("selected PipeWire sink");
+            if sink["info"]["state"] == "suspended" {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "expected the selected sink to suspend after setup, got {}",
+                sink["info"]["state"]
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
     let before = outputs();
     let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
     assert_eq!(active.phase, "Running");
@@ -361,26 +382,7 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
     profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
     profile = save(&client, profile);
     assert!(update(&client, &original, DEVICE_ID).is_err());
-    // Verify that the edit below actually exercises a suspended adapter.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let output = std::process::Command::new("pw-dump").output().unwrap();
-        assert!(output.status.success());
-        let nodes: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        let sink = nodes
-            .iter()
-            .find(|node| node["info"]["props"]["node.name"].as_str() == Some(server.output()))
-            .expect("selected PipeWire sink");
-        if sink["info"]["state"] == "suspended" {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "expected the selected sink to suspend after setup, got {}",
-            sink["info"]["state"]
-        );
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    wait_for_suspend();
     let updated = playback(update(&client, &profile, DEVICE_ID).unwrap());
     assert_eq!(updated.phase, "Running");
     assert!(updated.in_place);
@@ -388,6 +390,7 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
     assert_eq!(updated.gains[5], 6.);
     assert_eq!(updated.owner.unwrap().revision, profile.revision);
     assert_eq!(outputs(), before);
+    wait_for_suspend();
     let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
     assert_eq!(outputs(), before);
