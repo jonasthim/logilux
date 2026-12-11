@@ -7,7 +7,9 @@ pub mod hidpp;
 pub mod hidpp_controls;
 pub mod onboard;
 pub mod registry;
+pub(crate) mod sound;
 pub mod transport;
+mod usb;
 pub(crate) mod video;
 pub mod wheel;
 use serde::{Deserialize, Serialize};
@@ -26,6 +28,12 @@ pub struct Device {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidpp: Option<registry::HidppAddress>,
 }
+
+impl Device {
+    pub(crate) fn has_pro_x2_hid(&self) -> bool {
+        self.usb_id == "046d:0af7" && self.hid_path.is_some()
+    }
+}
 #[derive(Deserialize)]
 struct Catalog {
     models: Vec<CatalogModel>,
@@ -38,6 +46,28 @@ struct CatalogModel {
     usb_ids: Vec<String>,
     capabilities: Vec<String>,
 }
+
+impl Catalog {
+    fn by_usb_id<'a>(&'a self, usb_id: &str) -> impl Iterator<Item = &'a CatalogModel> {
+        self.models
+            .iter()
+            .filter(move |m| m.usb_ids.iter().any(|id| id == usb_id))
+    }
+}
+
+fn shared_usb_model(pid: u16, product: &str) -> Option<&'static str> {
+    // Product strings observed in the direct-drive wheel USB captures.
+    let product = product.trim();
+    let product = product.strip_prefix("Logitech ").unwrap_or(product);
+    match (pid, product) {
+        (0xc268 | 0xc272, "PRO Racing Wheel") => Some("pro_racing_wheel"),
+        (0xc272 | 0xc276, "RS50 Base for PlayStation/PC") | (0xc276, "RS50 Base for PC") => {
+            Some("rs50_base_drive")
+        }
+        _ => None,
+    }
+}
+
 pub fn discover(sysfs: &Path) -> Vec<Device> {
     discover_with_connections(sysfs).0
 }
@@ -90,8 +120,26 @@ fn discover_observed(
             continue;
         };
         let usb_id = format!("{vid:04x}:{pid:04x}");
-        let model = catalog.models.iter().find(|m| m.usb_ids.contains(&usb_id));
-        if vid != 0x046d && model.is_none() {
+        let (model, shared) = {
+            let mut candidates = catalog.by_usb_id(&usb_id).peekable();
+            let first = candidates.next();
+            let shared = candidates.peek().is_some();
+            let model = if shared {
+                observed
+                    .usb_product(vid, pid)
+                    .and_then(|product| shared_usb_model(pid, &product))
+                    .and_then(|model_id| {
+                        first
+                            .into_iter()
+                            .chain(candidates)
+                            .find(|m| m.model_id == model_id)
+                    })
+            } else {
+                first
+            };
+            (model, shared)
+        };
+        if vid != 0x046d && model.is_none() && !shared {
             continue;
         }
         let serial = values.get("HID_UNIQ").copied().unwrap_or("");
@@ -136,7 +184,9 @@ fn discover_observed(
             usb_id,
             hid_path: Some(path),
             capabilities: model.map(|m| m.capabilities.clone()).unwrap_or_default(),
-            status: if !readable {
+            status: if shared && model.is_none() {
+                "Shared USB ID; exact model unconfirmed".into()
+            } else if !readable {
                 "Device node unavailable in this environment".into()
             } else if centurion {
                 "Receiver detected. Read headset settings to check the connection.".into()
@@ -166,7 +216,7 @@ fn discover_observed(
             devices.insert(id, candidate);
         }
     }
-    let mut cameras: BTreeMap<PathBuf, (video::UsbVideo, bool)> = video::enumerate(sysfs)
+    let mut cameras: BTreeMap<PathBuf, (usb::UsbIdentity, bool)> = video::enumerate(sysfs)
         .into_iter()
         .map(|camera| (camera.path.clone(), (camera, true)))
         .collect();
@@ -174,17 +224,15 @@ fn discover_observed(
     // cannot be overwritten by a video-only camera's USB serial.
     for (path, entries) in &hid_usb {
         if entries.iter().any(|(device, _)| device.kind == "CAMERA")
-            && let Some(camera) = video::UsbVideo::read(path.clone())
+            && let Some(camera) = usb::UsbIdentity::read(path.clone())
         {
             cameras.entry(path.clone()).or_insert((camera, false));
         }
     }
     let mut candidates = Vec::new();
     for (camera, has_video) in cameras.values() {
-        let model = catalog
-            .models
-            .iter()
-            .find(|m| m.usb_ids.contains(&camera.usb_id));
+        let mut matches = catalog.by_usb_id(&camera.usb_id);
+        let model = matches.next().filter(|_| matches.next().is_none());
         if !camera.usb_id.starts_with("046d:") && !model.is_some_and(|m| m.kind == "CAMERA") {
             continue;
         }
@@ -234,6 +282,47 @@ fn discover_observed(
             locations.insert(device.id.clone(), camera.path.clone());
         }
         devices.insert(device.id.clone(), device);
+    }
+    for (number, card) in sound::cards(sysfs) {
+        let Some(usb) = usb::UsbIdentity::read(card.usb_path().to_path_buf()) else {
+            continue;
+        };
+        if hid_usb.get(&usb.path).is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|(device, _)| device.usb_id == usb.usb_id)
+        }) {
+            continue;
+        }
+        let mut matches = catalog.by_usb_id(&usb.usb_id);
+        let Some(model) = matches.next().filter(|_| matches.next().is_none()) else {
+            continue;
+        };
+        let capture = card.supports(sound::Direction::Capture);
+        let playback = card.supports(sound::Direction::Playback);
+        let supported = match model.kind.as_str() {
+            "MICROPHONE" => capture,
+            "SPEAKER" => playback,
+            "HEADSET" => capture || playback,
+            _ => false,
+        };
+        if !supported {
+            continue;
+        }
+        let id = usb.path_id(sysfs);
+        connections.record_sound_card(&id, number, card);
+        devices.entry(id.clone()).or_insert_with(|| Device {
+            id,
+            model_id: model.model_id.clone(),
+            name: model.name.clone(),
+            kind: model.kind.clone(),
+            usb_id: usb.usb_id.clone(),
+            hid_path: None,
+            capabilities: model.capabilities.clone(),
+            status: "USB audio device detected through ALSA".into(),
+            battery: None,
+            hidpp: None,
+        });
     }
     (devices.into_values().collect(), locations, connections)
 }

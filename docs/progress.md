@@ -1,3 +1,31 @@
+## Wheel driver coverage
+
+The existing readback panel now supports steering range on the PlayStation
+G923 and the identified G PRO and RS50 bases when their Linux drivers expose
+the documented attributes. It reads classic and direct-drive driver paths
+with independent bounds. The catalogue also recognises G923 alternate-mode
+USB IDs. IPC 17 carries a typed pedal mode and the profile schema stays at 7.
+[Wheel verification](research/2026-12-11-wheel-driver-coverage.md)
+
+## USB audio discovery
+
+Gear can discover catalogue microphones, headsets and speakers from a USB
+ALSA card. The fallback uses the card's PCM direction and keeps its identity
+with the USB port. Composite devices retain the HID entry. The existing
+microphone and playback routers return to the same USB ancestry to validate
+the selected endpoint. [USB audio verification](research/2026-12-11-usb-audio-discovery.md)
+
+## Shared USB model identity
+
+Seven USB IDs are listed under more than one model in the pinned catalogue.
+Discovery now leaves that model unresolved unless it has supporting evidence.
+USB captures document exact product names for the PRO Racing Wheel and RS50
+base, including RS50 compatibility mode on a shared ID. Gear labels unresolved
+models and links to the catalogue search for their USB ID.
+Release review added the Xbox RS50 product name in PC mode. Generated
+discovery and steering-range tests verify that identity and driver readback.
+[Shared USB verification](research/2026-12-11-shared-usb-model-identity.md)
+
 ## Microphone input association
 
 The microphone picker follows a unique compatible input on the selected USB

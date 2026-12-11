@@ -40,7 +40,7 @@ stay intact. [Empty result](images/v0.8.4/camera-empty-940.png),
 [read failure](images/v0.8.4/camera-read-failed-940.png) and
 [reconnected device](images/v0.8.4/camera-reconnected-automatic-940.png) use synthetic
 fixtures. Support labels distinguish verified reads, implemented paths, saved
-preferences, recognised models and unbuilt features. The catalogue's 150 definitions
+preferences, recognised and unconfirmed models, and unbuilt features. The catalogue's 150 definitions
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
@@ -49,15 +49,28 @@ the available height. Scroll the model list to reach the final entry. Search
 and device-type changes start at the first matching result. The detail pane
 scrolls independently, including at the minimum window size.
 
+The **Device** page shows **Model unconfirmed** when the USB connection
+is visible and the exact catalogue model is unresolved. The device overview's
+**Open catalogue** button searches all device types for its USB ID.
+[Shared USB ID example](images/shared-usb-model-identity/shared-usb-device.png)
+
+A catalogue USB audio device can appear in Gear through its ALSA card.
+Choose **Microphone** or **Headphones** for the relevant software controls.
+The input chooser selects an associated PipeWire source when one compatible
+source matches. Processing still starts when you choose **Start microphone**.
+[Synthetic Yeti microphone](images/usb-audio-discovery/yeti-microphone.png)
+
 ![Catalogue results in a tall window](images/catalogue-viewport/catalogue-tall.png)
 
 [Catalogue at 940×640 with the details scrolled](images/catalogue-viewport/catalogue-compact.png).
 
-On a connected G29, G920 or Xbox G923, **Device** shows the steering
-range reported by the Linux driver. The G29 also shows whether the accelerator
-and brake report a combined axis when that value is available. The read-only
+On a connected G29, G920, G923, G PRO or RS50, **Device** shows the steering
+range when the bound Linux driver exposes it. For G29 and PlayStation G923,
+the pedal label shows separate axes, accelerator and brake combined, or
+accelerator and clutch combined when the driver reports a mode. The read-only
 panel marks missing observations as unavailable and offers **Refresh wheel**.
-The screenshot uses a synthetic G29. [Wheel settings](images/wheel-readback/wheel-readback.png)
+[Synthetic PlayStation G923](images/wheel-driver-coverage/g923-playstation.png)
+· [Synthetic RS50](images/wheel-driver-coverage/rs50.png)
 
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number

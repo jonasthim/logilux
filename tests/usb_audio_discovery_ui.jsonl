@@ -1,0 +1,9 @@
+{"action":"route","query":"yeti microphone"}
+{"action":"assert_text","contains":["Yeti USB input","Start microphone"],"absent":["Camera microphone","Receiver microphone"]}
+{"action":"assert_ops","sequence":[],"counts":{"StartMicrophone":0,"ProbeDevice":0}}
+{"action":"capture","path":"yeti-microphone.png"}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1,"ApplyDevice":0},"voice_start_source":{"device_source":"qa_yeti","serial":52},"voice_input":"qa_yeti"}
+{"action":"click_text","text":"Stop"}
+{"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone"],"counts":{"StopMicrophone":1,"ProbeDevice":0}}
+{"action":"quit"}

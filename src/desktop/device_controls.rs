@@ -115,11 +115,12 @@ impl App {
             ui.label("Waiting for device inventory…");
         } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id) {
             ui.label(format!("Steering range: {}°", settings.range_degrees));
-            if let Some(combined) = settings.combined_pedals {
-                ui.label(if combined {
-                    "Accelerator and brake combined"
-                } else {
-                    "Accelerator and brake separate"
+            if let Some(mode) = settings.pedal_mode {
+                use crate::devices::wheel::PedalMode;
+                ui.label(match mode {
+                    PedalMode::Separate => "Pedal axes separate",
+                    PedalMode::AcceleratorBrake => "Accelerator and brake combined",
+                    PedalMode::AcceleratorClutch => "Accelerator and clutch combined",
                 });
             }
         } else {
@@ -209,7 +210,9 @@ impl App {
             ui.vertical(|ui| {
                 ui.label(title(&d.name, 18.));
                 ui.label(mono(format!("USB {}", d.usb_id), 12.));
-                ui.add(egui::Label::new(mono(&d.model_id, 11.5)).wrap());
+                if !d.model_id.is_empty() {
+                    ui.add(egui::Label::new(mono(&d.model_id, 11.5)).wrap());
+                }
                 if let Some(path) = &d.hid_path {
                     ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());
                 }
@@ -219,7 +222,7 @@ impl App {
                 );
             });
         });
-        if d.usb_id == "046d:0af7" || d.kind == "CAMERA" || d.hidpp.is_some() {
+        if d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
             let saved = self
                 .editor
                 .draft
@@ -243,18 +246,22 @@ impl App {
                     ui.label(name);
                     self.feature_badge(ui, d, f);
                 });
-                ui.separator();
+                if f != Feature::Pairing || !d.capabilities.is_empty() {
+                    ui.separator();
+                }
             }
-            ui.label(label("CATALOGUE CAPABILITIES"));
-            ui.label(
-                RichText::new(
-                    "Definitions describe the model; they do not prove working controls.",
-                )
-                .small()
-                .color(MUTED),
-            );
-            for cap in &d.capabilities {
-                ui.label(cap);
+            if !d.capabilities.is_empty() {
+                ui.label(label("CATALOGUE CAPABILITIES"));
+                ui.label(
+                    RichText::new(
+                        "Definitions describe the model; they do not prove working controls.",
+                    )
+                    .small()
+                    .color(MUTED),
+                );
+                for cap in &d.capabilities {
+                    ui.label(cap);
+                }
             }
         });
     }

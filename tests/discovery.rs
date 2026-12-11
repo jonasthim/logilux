@@ -9,6 +9,90 @@ fn node(root: &std::path::Path, name: &str, id: &str, label: &str, phys: &str) {
     )
     .unwrap();
 }
+
+#[test]
+fn shared_usb_ids_do_not_assign_the_first_catalogue_model() {
+    let root = tempfile::tempdir().unwrap();
+    node(
+        root.path(),
+        "hidraw4",
+        "0000046D:0000AAB3",
+        "Logitech USB device",
+        "usb-port1/input0",
+    );
+    let devices = discover(root.path());
+    let [device] = devices.as_slice() else {
+        panic!("expected one device");
+    };
+    assert_eq!(device.name, "Logitech USB device");
+    assert!(device.model_id.is_empty());
+    assert_eq!(device.kind, "UNKNOWN");
+    assert!(device.capabilities.is_empty());
+    assert!(device.status.contains("Shared USB ID"));
+}
+
+#[test]
+fn racing_models_with_shared_ids_need_a_matching_usb_parent_and_product() {
+    for (pid, parent_pid, product, expected) in [
+        (
+            "c272",
+            "c272",
+            "Logitech PRO Racing Wheel",
+            "pro_racing_wheel",
+        ),
+        ("c268", "c268", "PRO Racing Wheel", "pro_racing_wheel"),
+        (
+            "c276",
+            "c276",
+            "RS50 Base for PlayStation/PC",
+            "rs50_base_drive",
+        ),
+        (
+            "c272",
+            "c272",
+            "Logitech RS50 Base for PlayStation/PC",
+            "rs50_base_drive",
+        ),
+        ("c276", "c276", "RS50 Base for PC", "rs50_base_drive"),
+        ("c272", "c272", "RS50 Base for PC", ""),
+        ("c276", "c276", "RS50 Base for PC accessory", ""),
+        ("c272", "c272", "PRO Racing Wheel accessory", ""),
+        ("c272", "c272", "", ""),
+        ("c272", "c276", "Logitech RS50 Base for PlayStation/PC", ""),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let class = root.path().join("class/hidraw");
+        let usb = root.path().join("devices/usb5/5-2");
+        let hid = usb.join("5-2:1.0/HID");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(usb.join("idVendor"), "046d\n").unwrap();
+        fs::write(usb.join("idProduct"), format!("{parent_pid}\n")).unwrap();
+        fs::write(usb.join("product"), format!("{product}\n")).unwrap();
+        fs::write(
+            hid.join("uevent"),
+            format!("HID_ID=0003:0000046D:0000{pid}\nHID_NAME=PRO Racing Wheel\n"),
+        )
+        .unwrap();
+        fs::create_dir_all(class.join("hidraw4")).unwrap();
+        std::os::unix::fs::symlink(&hid, class.join("hidraw4/device")).unwrap();
+
+        let devices = discover(root.path());
+        let [device] = devices.as_slice() else {
+            panic!("expected one device");
+        };
+        assert_eq!(device.model_id, expected, "{pid} {parent_pid} {product:?}");
+        assert_eq!(
+            device.kind,
+            if expected.is_empty() {
+                "UNKNOWN"
+            } else {
+                "STEERING_WHEEL"
+            }
+        );
+        assert_eq!(device.capabilities.is_empty(), expected.is_empty());
+        assert!(device.id.ends_with("/5-2"));
+    }
+}
 #[test]
 fn composite_device_is_deduplicated_with_stable_identity() {
     let t = tempfile::tempdir().unwrap();

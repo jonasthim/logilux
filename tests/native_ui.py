@@ -48,9 +48,30 @@ if os.environ.get('QA_MODE')=='wheel_readback':
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
-  g29['id']:{'range_degrees':540,'combined_pedals':True},
-  g920['id']:{'range_degrees':900,'combined_pedals':None},
+  g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
+  g920['id']:{'range_degrees':900,'pedal_mode':None},
  })
+if os.environ.get('QA_MODE')=='wheel_driver_coverage':
+ g923=device('046d:c266','STEERING_WHEEL','G923 PlayStation')
+ rs50=dict(device('046d:c272','STEERING_WHEEL','RS50 DRIVE'),id='qa-rs50',
+  model_id='rs50_base_drive',capabilities=[])
+ snapshot.update(devices=[g923,rs50],wheels={
+  g923['id']:{'range_degrees':540,'pedal_mode':'accelerator_clutch'},
+  rs50['id']:{'range_degrees':2700,'pedal_mode':None},
+ })
+if os.environ.get('QA_MODE')=='shared_usb_identity':
+ confirmed=device('046d:c24f','STEERING_WHEEL','G29')
+ uncertain=dict(device('046d:c272','UNKNOWN','Test Controller'),
+  model_id='',capabilities=[],status='Shared USB ID; exact model unconfirmed')
+ snapshot.update(devices=[uncertain,confirmed])
+if os.environ.get('QA_MODE')=='usb_audio_discovery':
+ yeti=dict(device('b58e:9e84','MICROPHONE','Yeti'),hid_path=None,status='USB audio device detected through ALSA')
+ profile['devices'][yeti['id']]=copy.deepcopy(settings)
+ snapshot.update(devices=[yeti,camera],audio_sources=[
+  {'name':'qa_camera','description':'Camera microphone','monitor':False,'processed':False,'target':'qa_camera'},
+  {'name':'qa_yeti','description':'Yeti USB input','monitor':False,'processed':False,'target':'qa_yeti',
+   'association':{'device_id':yeti['id'],'serial':52}},
+ ])
 if os.environ.get('QA_MODE')=='gnome_setup':
  snapshot.update(application_detection='unavailable')
 if os.environ.get('QA_MODE')=='camera_profile':

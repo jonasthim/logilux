@@ -32,7 +32,7 @@ pub enum Change {
 }
 
 pub fn supported(device: &Device) -> bool {
-    device.usb_id == "046d:0af7" && device.kind == "HEADSET"
+    device.has_pro_x2_hid() && device.kind == "HEADSET"
 }
 
 #[derive(Debug, PartialEq, Eq)]

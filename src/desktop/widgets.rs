@@ -134,7 +134,10 @@ pub(super) fn badge(ui: &mut egui::Ui, support: super::presentation::Support) ->
         .corner_radius(6)
         .inner_margin(egui::Margin::symmetric(7, 3))
         .stroke(
-            if matches!(support, Support::Recognised | Support::NotBuilt) {
+            if matches!(
+                support,
+                Support::Recognised | Support::Detected | Support::NotBuilt
+            ) {
                 Stroke::new(1., LINE_STRONG)
             } else {
                 Stroke::NONE

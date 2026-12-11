@@ -115,6 +115,8 @@ jobs:
         run: |
           LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
+          QA_MODE=usb_audio_discovery LOGILUX_UI_OUT="$PWD/target/usb-audio-x11" python3 tests/native_ui.py < tests/usb_audio_discovery_ui.jsonl
+          QA_MODE=usb_audio_discovery LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/usb-audio-wayland" python3 tests/native_ui.py < tests/usb_audio_discovery_ui.jsonl
       - name: Exercise native Wayland rendering and real clipboard copy/paste
         run: |
           python3 tests/test_native_session.py
@@ -150,6 +152,8 @@ jobs:
         run: |
           QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
           QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+          QA_MODE=wheel_driver_coverage LOGILUX_UI_OUT="$PWD/target/wheel-driver-x11" python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
+          QA_MODE=wheel_driver_coverage LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-driver-wayland" python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
       - name: Exercise GNOME profile setup on a private display
         run: |
           QA_MODE=gnome_setup LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/gnome-setup" python3 tests/native_ui.py < tests/gnome_setup_ui.jsonl
@@ -174,6 +178,8 @@ jobs:
           LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
           LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-x11" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-wayland" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
+          QA_MODE=shared_usb_identity LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-x11" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
+          QA_MODE=shared_usb_identity LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-wayland" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
       - name: Exercise generated webcam preview and owned cleanup on both desktops
         run: |
           python3 tests/webcam_preview_acceptance.py --backend x11

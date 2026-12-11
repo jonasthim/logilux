@@ -2,7 +2,7 @@
   "source_version": "2026.8.1032159",
   "source_build": 894860,
   "core_sha256": "6965e7fcd44fcbfff5c9919fd67e26ae5830857d85b4fee49a0b9b6ab33893c6",
-  "note": "Normalized functional identifiers and capability names from the public vendor package; presence is not Linux implementation or hardware verification. Twelve protected definition files remain unresolved.",
+  "note": "Normalized identifiers and capability names from the public vendor package, with Linux-documented G923 alternate-mode USB IDs. Catalogue entries describe model identity. Twelve protected definition files remain unresolved.",
   "models": [
     {
       "model_id": "4kpro",
@@ -1627,20 +1627,22 @@
     },
     {
       "model_id": "g923",
-      "name": "G923",
+      "name": "G923 Xbox",
       "kind": "STEERING_WHEEL",
       "usb_ids": [
         "046d:aaf1",
+        "046d:c26d",
         "046d:c26e"
       ],
       "capabilities": []
     },
     {
       "model_id": "g923_ps4",
-      "name": "G923",
+      "name": "G923 PlayStation",
       "kind": "STEERING_WHEEL",
       "usb_ids": [
-        "046d:c266"
+        "046d:c266",
+        "046d:c267"
       ],
       "capabilities": [
         "axes",
@@ -1955,7 +1957,7 @@
     },
     {
       "model_id": "pro_racing_wheel",
-      "name": "PRO",
+      "name": "PRO Racing Wheel",
       "kind": "STEERING_WHEEL",
       "usb_ids": [
         "046d:aaff",

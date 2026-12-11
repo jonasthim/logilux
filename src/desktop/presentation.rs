@@ -13,6 +13,7 @@ pub(super) enum Support {
     Implemented,
     SavedOnly,
     Recognised,
+    Detected,
     NotBuilt,
 }
 impl Support {
@@ -22,6 +23,7 @@ impl Support {
             Self::Implemented => "Implemented",
             Self::SavedOnly => "Saved preferences only",
             Self::Recognised => "Recognised",
+            Self::Detected => "Model unconfirmed",
             Self::NotBuilt => "Not built",
         }
     }
@@ -51,6 +53,9 @@ pub(super) fn feature_support(
     readings: &Readings,
     snapshot: &Snapshot,
 ) -> Support {
+    if feature == Feature::Identity && d.model_id.is_empty() {
+        return Support::Detected;
+    }
     if readings.verified(&d.id, feature) {
         return Support::VerifiedRead;
     }
@@ -62,7 +67,7 @@ pub(super) fn feature_support(
         Feature::Image if d.kind == "CAMERA" => Support::Implemented,
         Feature::Preview if d.kind == "CAMERA" => Support::Implemented,
         Feature::Battery | Feature::Sidetone | Feature::Sleep | Feature::OnboardEq
-            if d.usb_id == "046d:0af7" =>
+            if d.has_pro_x2_hid() =>
         {
             Support::Implemented
         }
@@ -85,7 +90,7 @@ pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support 
     if r.proof.get(&d.id).is_some_and(|f| !f.is_empty()) {
         return Support::VerifiedRead;
     }
-    if d.usb_id == "046d:0af7"
+    if d.has_pro_x2_hid()
         || d.usb_id == "046d:0893"
         || s.hidpp_states.get(&d.id).is_some_and(|h| {
             h.dpi.is_some()
@@ -94,6 +99,8 @@ pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support 
         })
     {
         Support::Implemented
+    } else if d.model_id.is_empty() {
+        Support::Detected
     } else {
         Support::Recognised
     }
