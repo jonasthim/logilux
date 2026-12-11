@@ -1,11 +1,12 @@
 ## Surround effect ownership and recovery
 
-The private direct surround policy keeps the effect for one helper
-connection. It recovers the saved curve for that owner after a
-WirePlumber restart and returns the live stream to its dry stereo mix
-when the owner exits or is killed. Competing requests and an unknown
-sink serial leave the original routing in place. Desktop service
-integration remains open.
+The installed WirePlumber component and native helper now manage the
+direct surround lease. Private PipeWire 1.6.12 and WirePlumber 0.5.21
+tests verified 5.1 and 7.1 with the same playback stream, output and
+defaults through a WirePlumber restart. Stop and forced helper exit
+restored the dry stereo mix. Competing requests and an unknown sink
+serial left the original routing in place. Audio was generated.
+Desktop service integration and game format discovery remain open.
 [Integration evidence](research/2026-12-11-spatial-playback-integration.md#processing-inside-the-application-stream)
 
 ## PulseAudio surround through the existing output

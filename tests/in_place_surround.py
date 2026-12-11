@@ -2,17 +2,20 @@
 """Verify multichannel DSP on an existing stereo sink in a private audio session."""
 import argparse
 import cmath
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
+
+from in_place_audio import effect_lease
 
 ROOT = Path(__file__).resolve().parents[1]
 RATE = 48000
@@ -338,7 +341,7 @@ def verify_transparent(layout, channels, output, restart):
     print(f"{layout} used the same visible output and returned to the direct stereo mix after Stop.")
 
 
-def verify_stream_policy(layout, channels, output, graph_path, owner_path, restart):
+def verify_stream_policy(layout, channels, output, helper, restart):
     other_name = "logilux_qa_unrelated"
     other_pcm = output.with_name("unrelated.raw")
     create_sink()
@@ -347,31 +350,23 @@ def verify_stream_policy(layout, channels, output, graph_path, owner_path, resta
     sinks = sink_inventory()
     assert all(sinks[name][2] == "front-left,front-right" for name in (SINK, other_name)), sinks
     tones = range(600, 600 + 300 * channels, 300)
-    graph = json.loads(graph_path.read_text())
-    eq_ports = [node["name"] + ":eq_1000" for node in graph["nodes"] if node["label"] == "logilux_equalizer"]
-    assert len(eq_ports) == 2 and eq_ports[0] != eq_ports[1], eq_ports
+    instance = uuid.uuid4().hex
+    spec = {"sink": SINK, "serial": int(sinks[SINK][1]), "graph": instance,
+            "layout": "Surround51" if channels == 6 else "Surround71",
+            "gains": [0.0] * 5 + [STREAM_EQ_BOOST] + [0.0] * 4}
+    label = "logilux_surround_51" if channels == 6 else "logilux_surround_71"
+    eq_ports = [f"{label}_{instance}_{side}_eq:eq_1000" for side in ("left", "right")]
 
-    def owner(stack, serial=None):
-        serial = sinks[SINK][1] if serial is None else serial
-        request = f"surround:{serial}:{uuid.uuid4().hex}"
-        client = stack.enter_context(subprocess.Popen([owner_path, request]))
-        stack.callback(stop_owner, client)
-        wait_for(lambda: any(obj.get("info", {}).get("props", {}).get("logilux.qa.filter-lease") == request
-                             for obj in pipewire_objects()), "The private surround owner did not register")
-        return client
-
-    def stop_owner(client, *, crash=False):
-        if client.poll() is None:
-            if crash:
-                client.kill()
-            else:
-                client.terminate()
-        client.wait(timeout=3)
+    def rejected(request, reason):
+        response = subprocess.run([helper, "start-surround", json.dumps(request)], input="",
+                                  capture_output=True, text=True, timeout=5)
+        assert response.returncode != 0 and not response.stdout and reason in response.stderr, response
 
     def policy_serial():
-        return next((obj["info"]["props"]["object.serial"] for obj in pipewire_objects()
-                     if obj["type"] == "PipeWire:Interface:Client"
-                     and obj["info"]["props"].get("wireplumber.daemon")), None)
+        for record in re.split(r"^[ \t]*id ", command("pw-cli", "ls", "Metadata"), flags=re.MULTILINE):
+            if 'metadata.name = "logilux-in-place-surround-v1"' in record:
+                return re.search(r'object.serial = "(\d+)"', record)[1]
+        return None
 
     def after(path):
         start = path.stat().st_size if path.exists() else 0
@@ -387,12 +382,13 @@ def verify_stream_policy(layout, channels, output, graph_path, owner_path, resta
         wait_for(received, f"The stereo capture at {path.name} did not receive enough fresh audio")
         return path.read_bytes()
 
-    with ExitStack() as owners, play_tones(output, PULSE_POSITIONS[:2], 5, remix=True):
-        owner(owners)
-        baseline = spectrum(after(output), (600, 900))
-        assert all(abs(result - expected) < 0.0005
-                   for result, expected in zip(sum(baseline, []), (0.1, 0.0, 0.0, 0.1))), baseline
-    with ExitStack() as owners, play_tones(output, PULSE_POSITIONS[:channels], 36, remix=True) as player:
+    with effect_lease(helper, "start-surround", spec):
+        with play_tones(output, PULSE_POSITIONS[:2], 5, remix=True):
+            baseline = spectrum(after(output), (600, 900))
+            assert all(abs(result - expected) < 0.0005
+                       for result, expected in zip(sum(baseline, []), (0.1, 0.0, 0.0, 0.1))), baseline
+
+    with play_tones(output, PULSE_POSITIONS[:channels], 36, remix=True) as player:
         stream = wait_for(lambda: next((entry for entry in pulse_entries("sink-inputs")
                                        if entry["properties"].get("application.name") == "pacat"
                                        and entry["sample_specification"].split()[1] == f"{channels}ch"),
@@ -407,12 +403,6 @@ def verify_stream_policy(layout, channels, output, graph_path, owner_path, resta
 
         verify_target(SINK)
         dry = after(output)
-        first = owner(owners)
-        measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
-        verify_target(SINK)
-        assert not other_pcm.exists() or other_pcm.stat().st_size == 0
-        duplicate = owner(owners)
-
         node_id = stream["properties"]["object.id"]
 
         def flatten_eq():
@@ -422,38 +412,40 @@ def verify_stream_policy(layout, channels, output, graph_path, owner_path, resta
             for port in eq_ports:
                 assert port in readback, port
 
-        flatten_eq()
-        measure(after(output), tones, channels)
-        verify_target(SINK)
+        with effect_lease(helper, "start-surround", spec) as active:
+            measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            verify_target(SINK)
+            assert not other_pcm.exists() or other_pcm.stat().st_size == 0
+            rejected(spec, "did not accept the direct surround request")
 
-        command("pactl", "move-sink-input", str(index), other_name)
-        verify_target(other_name)
-        verify_downmix(after(other_pcm), dry, tones)
+            flatten_eq()
+            measure(after(output), tones, channels)
+            verify_target(SINK)
 
-        command("pactl", "move-sink-input", str(index), SINK)
-        verify_target(SINK)
-        measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            command("pactl", "move-sink-input", str(index), other_name)
+            verify_target(other_name)
+            verify_downmix(after(other_pcm), dry, tones)
 
-        flatten_eq()
-        measure(after(output), tones, channels)
-        old_policy = wait_for(policy_serial, "WirePlumber did not register")
-        restart.touch()
-        wait_for(lambda: (serial := policy_serial()) and serial != old_policy, "WirePlumber did not re-register")
-        verify_target(SINK)
-        measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            command("pactl", "move-sink-input", str(index), SINK)
+            verify_target(SINK)
+            measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
 
-        stop_owner(first)
+            flatten_eq()
+            measure(after(output), tones, channels)
+            old_policy = wait_for(policy_serial, "WirePlumber did not register")
+            restart.touch()
+            wait_for(lambda: (serial := policy_serial()) and serial != old_policy, "WirePlumber did not re-register")
+            verify_target(SINK)
+            measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
+            assert active.poll() is None, active.returncode
+
         verify_downmix(after(output), dry, tones)
         verify_target(SINK)
-        assert duplicate.poll() is None, duplicate.returncode
-        stop_owner(duplicate)
 
-        wrong_sink = owner(owners, serial=1)
+        rejected({**spec, "serial": 1}, "Selected PipeWire sink disappeared")
         verify_downmix(after(output), dry, tones)
-        stop_owner(wrong_sink)
-        second = owner(owners)
-        measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
-        stop_owner(second, crash=True)
+        with effect_lease(helper, "start-surround", spec, crash=True):
+            measure(after(output), tones, channels, eq_boost=STREAM_EQ_BOOST)
         verify_downmix(after(output), dry, tones)
         verify_target(SINK)
         assert player.poll() is None, player.returncode
@@ -491,10 +483,10 @@ def main():
     modes.add_argument("--restart-policy", action="store_true", help="test the same-name surround prototype")
     modes.add_argument("--transparent-policy", action="store_true", help="test a filter on the visible stereo output")
     modes.add_argument("--stream-policy", action="store_true", help="test output-specific filtering on playback streams")
-    parser.add_argument("--policy-client", type=Path, help="private PipeWire policy-client example for --stream-policy")
+    parser.add_argument("--surround-helper", type=Path, help="Logilux audio helper for --stream-policy")
     args = parser.parse_args()
-    if args.stream_policy and not args.policy_client:
-        parser.error("--stream-policy requires --policy-client")
+    if args.stream_policy and not args.surround_helper:
+        parser.error("--stream-policy requires --surround-helper")
     graph = args.graph.resolve(strict=True)
     module_dir = args.module_dir.resolve(strict=True)
     for layout in ("5.1", "7.1"):
@@ -510,7 +502,6 @@ def main():
             env = dict(os.environ, ALSA_CONFIG_PATH=str(config), LADSPA_PATH=str(module_dir))
             qa_options = []
             mode = "default"
-            graph_source = graph
             report = args.out.resolve() / layout
             if args.restart_policy or args.transparent_policy:
                 chain = temp / "surround-chain.json"
@@ -520,16 +511,13 @@ def main():
                 if args.transparent_policy:
                     mode = "transparent"
             elif args.stream_policy:
-                chain = temp / "surround-graph.json"
-                chain.write_text(command(graph, layout, str(STREAM_EQ_BOOST)))
-                qa_options = ["--wireplumber-surround-stream-qa", str(chain), "--expect-wireplumber-restart"]
-                env["LOGILUX_SURROUND_OWNER_TEST_HELPER"] = str(args.policy_client.resolve(strict=True))
+                qa_options = ["--wireplumber-eq-leases", "--expect-wireplumber-restart"]
+                env["LOGILUX_SURROUND_OWNER_TEST_HELPER"] = str(args.surround_helper.resolve(strict=True))
                 report /= "policy-stream"
                 mode = "stream"
-                graph_source = chain
             subprocess.run([sys.executable, ROOT / "tests/private_audio.py",
                             "--out", report, "--timeout", "45", *qa_options, "--",
-                            sys.executable, Path(__file__).resolve(), str(graph_source), layout, str(output),
+                            sys.executable, Path(__file__).resolve(), str(graph), layout, str(output),
                             mode],
                            env=env, check=True)
 
@@ -539,7 +527,7 @@ if __name__ == "__main__":
         graph, layout, output, mode = sys.argv[1:]
         channels = {"5.1": 6, "7.1": 8}[layout]
         if mode == "stream":
-            verify_stream_policy(layout, channels, Path(output), Path(graph),
+            verify_stream_policy(layout, channels, Path(output),
                                  Path(os.environ["LOGILUX_SURROUND_OWNER_TEST_HELPER"]),
                                  Path(os.environ["LOGILUX_PRIVATE_WP_RESTART"]))
         elif mode == "transparent":

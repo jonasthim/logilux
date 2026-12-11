@@ -229,17 +229,23 @@ PulseAudio still advertises the sink as stereo. Applications must send
 the multichannel format explicitly. Automatic game format discovery and
 desktop service integration remain open for this route.
 
-The private policy now holds the effect for an owning helper connection.
-A second request cannot replace the active owner or claim the effect when
-that owner exits. Requests for an unknown sink serial leave the PCM dry.
-The fixture records the stream serial and graph instance with the
-PipeWire session cookie before attaching. On a WirePlumber restart it
-clears the recorded graph and applies the saved curve again for the same
-connected owner. The same PulseAudio stream keeps the original output.
-Normal owner exit and forced termination both restore the direct stereo
-mix. The prototype keeps this policy in the isolated test runner.
+The installed WirePlumber component provides the same lease to the native
+`logilux-audio` helper. It matches the sink name and serial, accepts a
+single owner and acknowledges that helper's unique request on the policy
+metadata. The policy records the stream serial and graph instance with
+the PipeWire session cookie before attaching. On restart it checks whether
+the connected owner's graph survived. If the stream was reconfigured,
+the policy restores the saved graph when the stream has a compatible
+format on the selected output. The helper confirms policy cleanup on
+normal Stop. Killing the helper closes the controlling connection and
+also releases the effect.
+
+The private runner exercises the packaged policy and helper with generated
+PCM and two synthetic outputs. The desktop continues to offer the
+multichannel export for surround. Its channel map remains discoverable by
+applications that select a format from the device's advertised capabilities.
 
 ```sh
-cargo build --locked --release --no-default-features --example pipewire_policy_client
-python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --policy-client target/release/examples/pipewire_policy_client --stream-policy
+cargo build --locked --no-default-features --bin logilux-audio
+python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --surround-helper target/debug/logilux-audio --stream-policy
 ```

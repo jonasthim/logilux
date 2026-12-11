@@ -46,7 +46,7 @@ pub fn run() -> Result<()> {
     }
     let usage = || {
         Error::Protocol(
-            "Usage: logilux-audio playback|capture|source|{probe,set,start}-{eq,mic} SPEC_JSON (internal helper)"
+            "Usage: logilux-audio playback|capture|source|{probe,set,start}-{eq,mic}|start-surround SPEC_JSON (internal helper)"
                 .into(),
         )
     };
@@ -62,6 +62,7 @@ pub fn run() -> Result<()> {
                 | "probe-mic"
                 | "set-mic"
                 | "start-mic"
+                | "start-surround"
         )
         || args[1].len() > 8192
     {
@@ -90,6 +91,9 @@ pub fn run() -> Result<()> {
     }
     if args[0] == "start-mic" {
         return effect_controls::start_microphone(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "start-surround" {
+        return effect_controls::start_surround(serde_json::from_str(&args[1])?);
     }
     let spec: Spec = serde_json::from_str(&args[1])?;
     if spec.target.name.is_empty()
