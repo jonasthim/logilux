@@ -78,6 +78,14 @@ pub fn parse_bridge(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result
     let Some(p) = payload(report)? else {
         return Ok(None);
     };
+    if let [0xff, rejected_bridge, send, code, ..] = p
+        && *rejected_bridge == bridge
+        && *send == (0x10 | (fn_sw & 0x0f))
+    {
+        return Err(Error::Protocol(format!(
+            "Receiver rejected the Centurion bridge request (error {code:02x})"
+        )));
+    }
     if p.len() < 2 || p[0] != bridge || p[1] != 0x10 {
         return Ok(None);
     }

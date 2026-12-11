@@ -30,6 +30,21 @@ fn bridge_ack_is_not_a_completed_setting() {
     assert_eq!(parse_bridge(&r, 3, 2, 1).unwrap(), None);
 }
 #[test]
+fn receiver_rejection_requires_the_current_bridge_and_send_function() {
+    // Outer rejection from the retained PRO X 2 reference, which uses software ID 1.
+    let rejection = [0x51, 5, 0, 0xff, 3, 0x11, 0x0b];
+    assert_eq!(parse_bridge(&rejection, 4, 9, 0x21).unwrap(), None);
+    assert_eq!(parse_bridge(&rejection, 3, 9, 0x2d).unwrap(), None);
+    let mut different_function = rejection;
+    different_function[5] = 0x21;
+    assert_eq!(parse_bridge(&different_function, 3, 9, 0x21).unwrap(), None);
+    assert!(matches!(
+        parse_bridge(&rejection, 3, 9, 0x21),
+        Err(logilux::error::Error::Protocol(message))
+            if message == "Receiver rejected the Centurion bridge request (error 0b)"
+    ));
+}
+#[test]
 fn bridge_reply_requires_exact_function_and_software_id() {
     let mut r = [0; 64];
     r[..13].copy_from_slice(&[0x51, 11, 0, 3, 0x10, 0, 6, 0, 2, 0x11, 47, 50, 0]);

@@ -1644,3 +1644,11 @@ against the exact package inputs. A local optimized Ubuntu 26.04 run missed one
 stereo level after EQ reset. The recorded follow-up runs recovered the expected
 level with the same binaries and thresholds.
 [Audio acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+## 2026-12-11 PRO X 2 receiver diagnostics
+
+A captured receiver error from the pinned HeadsetControl test now reaches the
+operation report with its error code. Before the fix the matching reply was
+ignored. The new fixture also checks unrelated responses stay ignored. The
+five-band EQ setter still requires exact parameter readback.
+[Transaction evidence](research/2026-12-11-pro-x2-eq-transactions.md).

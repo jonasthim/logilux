@@ -22,6 +22,11 @@ Onboard EQ preserves observed frequency/Q and uses the public reference math (Qr
 
 Flat253-byte binary SHA256 ec148110f0f53baf59ab3944f4a394d36956ee0750492c6528e6402af171f575; shooter0ad43ccfb573427c059af4201ac14b65a4283301e41611c1ebcfcb4ce9607028. No golden setter frames were transmitted. No headset settings were changed during QA.
 
+A receiver-level error includes the bridge index and SendFragment function
+with the transaction software ID. Matching errors terminate the session with
+the receiver error code. Replies for unrelated bridges, functions or software
+IDs are ignored. [PRO X 2 transaction evidence](2026-12-11-pro-x2-eq-transactions.md).
+
 ## Camera / input
 
 StreamCam046d:0893 advertises17 controls on capture node video0; metadata-only video1 is excluded. Read-only inspection verified actual driver ranges (including pan/tilt±36000 step3600 and exposure menu holes). Kernel flags govern writable state; metadata flag1000 is not read-only. No capture or setting writes performed during QA.
