@@ -38,3 +38,10 @@ writes.
 The existing stereo playback graph flow also passed 82 commands on
 each desktop, including updates from saved revisions and stopping
 while a start was pending.
+
+
+The combined 0.15.0 candidate passed 721 full and 541 headless Rust
+tests, formatting and strict Clippy. The same six functional test
+executables and app/helper pair passed all 35 private audio cases on
+Ubuntu 22.04, Ubuntu 26.04, and Arch. The installed sound defaults stayed
+in place and the private servers reported zero hardware devices.
