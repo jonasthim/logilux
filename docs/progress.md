@@ -1,3 +1,13 @@
+## BRIO field of view
+
+BRIO cameras that expose the documented Logitech extension can show 65°,
+78°, and 90° in the existing Image framing controls. The camera helper
+validates the extension descriptor and the current value before exposing it.
+The control shares the ordinary live-adjustment and profile readback paths.
+Physical read/write verification is pending.
+
+[BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
+
 ## 0.23.0 direct surround release
 
 The playback worker keeps the regular headset output when it verifies a
@@ -2210,3 +2220,13 @@ LADSPA effects inside a private PipeWire graph. A generated microphone
 signal measured the enabled Blue VO!CE limiter boost, and a generated
 playback stream measured the saved EQ band. Removing each graph restored
 the signal while retaining the original endpoints. [Processor evidence](research/2026-12-11-in-place-audio-processor.md).
+
+
+## Cancel superseded pull request checks
+
+The 0.23.0 review updates produced two full Rust runs for each commit, one
+for the branch push and one for the pull request. Package previews also queued
+behind superseded commits. Rust CI now runs for pull requests, pushes to
+`main` and manual dispatch. For both workflows, each new pull request run
+cancels the older run for that same PR. Tag builds and dispatched package
+runs retain their publication behavior.

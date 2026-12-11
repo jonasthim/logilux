@@ -246,6 +246,16 @@ integration. The current camera controller is described below.
 
 ## Camera preview (0.10.0 development)
 
+For a BRIO that reports the field-of-view extension, **Image → Framing and
+power** shows a menu with 65°, 78°, and 90°. The app uses the current camera
+angle on first read. Choosing an angle uses live adjustment and readback.
+Discard restores the previous angle. Use defaults skips the setting if the
+camera provides no default.
+
+![Field-of-view menu on a synthetic BRIO camera](images/brio-field-of-view/angle-menu.png)
+
+[BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
+
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
 128px letterboxed stage above an independent control scroll pane. Start/Stop,
