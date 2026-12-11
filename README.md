@@ -376,6 +376,11 @@ be entered and saved again for the newly identified camera. Discovery can list a
 **Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
 
+Supported BRIO webcams that report the expected Logitech extension show
+**Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
+The setting follows the same live edit and Discard workflow as other camera
+controls. Physical verification of this control is pending.
+
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
 of profiles and control reads, including when a camera returns no controls.

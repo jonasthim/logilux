@@ -1,6 +1,10 @@
 //! A single hardware adjustment distinguishes rejection from an uncertain write.
 use super::control_helper::{ApplyGuard, ApplyOutcome};
-use super::{CameraControl, Control, SET_CONTROL, controls_on_file, ioctl};
+use super::{
+    CameraControl, Control, SET_CONTROL,
+    brio::{FIELD_OF_VIEW, FieldOfView},
+    controls_on_file, ioctl,
+};
 use crate::devices::{ApplyReport, Device};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -182,14 +186,8 @@ pub fn adjust_device(
     value: i32,
     expected: i32,
 ) -> Adjustment {
-    match super::open_capture_node(device, true) {
-        Ok((path, file)) => adjust_bound(
-            &mut NativeControlIo { file, path },
-            connection,
-            id,
-            value,
-            expected,
-        ),
+    match NativeControlIo::open(device, true) {
+        Ok(mut io) => adjust_bound(&mut io, connection, id, value, expected),
         Err(error) => Adjustment::Rejected {
             message: error.to_string(),
         },
@@ -201,7 +199,7 @@ pub(super) fn apply_saved(
     desired: &BTreeMap<u32, i32>,
     guard: Option<&ApplyGuard>,
 ) -> ApplyOutcome {
-    let (path, file) = match super::open_capture_node(device, true) {
+    let mut io = match NativeControlIo::open(device, true) {
         Ok(source) => source,
         Err(error) => {
             return ApplyOutcome::Rejected {
@@ -209,7 +207,6 @@ pub(super) fn apply_saved(
             };
         }
     };
-    let mut io = NativeControlIo { file, path };
     if let Some(guard) = guard
         && let Err(error) = check_guard(&mut io, guard)
     {
@@ -267,7 +264,7 @@ pub(super) fn camera_dependency(id: u32) -> Option<u32> {
 }
 
 pub(super) const VOLATILE: u32 = 0x0080;
-const MODE_CONTROLS: [u32; 3] = [0x0098090c, 0x009a0901, 0x009a090c];
+const MODE_CONTROLS: [u32; 4] = [0x0098090c, 0x009a0901, 0x009a090c, FIELD_OF_VIEW];
 
 #[derive(Debug)]
 struct BatchResult {
@@ -399,23 +396,66 @@ fn apply_controls(
 
 // Every operation uses the same validated file object. No control operation
 // resolves or reopens its former path after the camera identity was checked.
-struct NativeControlIo {
+pub(super) struct NativeControlIo {
     file: File,
     path: std::path::PathBuf,
+    field_of_view: Option<FieldOfView>,
+}
+
+impl NativeControlIo {
+    pub(super) fn open(device: &Device, write: bool) -> Result<Self> {
+        let (path, file) = super::open_capture_node(device, write)?;
+        let mut io = Self {
+            file,
+            path,
+            field_of_view: None,
+        };
+        if FieldOfView::supported(device) {
+            let connection = io.connection()?;
+            io.field_of_view = FieldOfView::find(&io.file, &io.path);
+            if io.connection()? != connection {
+                return Err(Error::Unavailable(
+                    "Camera connection changed while discovering controls".into(),
+                ));
+            }
+        }
+        Ok(io)
+    }
+
+    fn brio_field_of_view(&self) -> Result<FieldOfView> {
+        self.field_of_view
+            .ok_or_else(|| Error::Unavailable("Camera no longer exposes BRIO field of view".into()))
+    }
 }
 impl ControlIo for NativeControlIo {
     fn connection(&mut self) -> Result<String> {
         super::connection_in(&self.file, &self.path, std::path::Path::new("/sys"))
     }
     fn controls(&mut self) -> Result<Vec<CameraControl>> {
-        controls_on_file(&self.file)
+        let mut controls = controls_on_file(&self.file)?;
+        if controls.len() < 512
+            && let Some(control) = self
+                .field_of_view
+                .and_then(|fov| fov.control(&self.file).ok())
+        {
+            controls.push(control);
+        }
+        Ok(controls)
     }
     fn set(&mut self, id: u32, value: i32) -> Result<()> {
-        ioctl(&self.file, SET_CONTROL, &mut Control { id, value })?;
+        if id == FIELD_OF_VIEW {
+            self.brio_field_of_view()?.set(&self.file, value)?;
+        } else {
+            ioctl(&self.file, SET_CONTROL, &mut Control { id, value })?;
+        }
         Ok(())
     }
     fn current(&mut self, id: u32) -> Result<i32> {
-        super::current(&self.file, id)
+        if id == FIELD_OF_VIEW {
+            Ok(self.brio_field_of_view()?.current(&self.file)?)
+        } else {
+            super::current(&self.file, id)
+        }
     }
 }
 
