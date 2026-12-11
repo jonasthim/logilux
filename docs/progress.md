@@ -1,3 +1,16 @@
+## Surround format discovery and default-output recovery
+
+The private same-name prototype keeps its 5.1 or 7.1 endpoint in a
+separate PipeWire client. A playing stereo stream follows the selected
+headset on Start. A new player discovers the expanded channel map
+through its default output. On WirePlumber restart, the prototype
+preserves the endpoint and restores the live binaural mix. When the
+filter client is killed, the original stereo endpoint takes the same
+live stream again. The fixture controls permissions for its own
+unrestricted player. Product integration, real client permission
+policies, and headset and game acceptance remain open.
+[Integration evidence](research/2026-12-11-spatial-playback-integration.md#keeping-the-same-surround-endpoint-across-policy-restart)
+
 ## Surround effect ownership and recovery
 
 The installed WirePlumber component and native helper now manage the

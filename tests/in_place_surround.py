@@ -2,7 +2,7 @@
 """Verify multichannel DSP on an existing stereo sink in a private audio session."""
 import argparse
 import cmath
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import math
 import os
@@ -53,6 +53,13 @@ def wait_for(check, reason):
             return result
         time.sleep(0.025)
     raise RuntimeError(reason)
+
+
+def object_serial(kind, property_line):
+    for record in re.split(r"^[ \t]*id ", command("pw-cli", "ls", kind), flags=re.MULTILINE):
+        if property_line in record:
+            return re.search(r'object.serial = "(\d+)"', record)[1]
+    return None
 
 
 def configure_input(node, positions):
@@ -120,7 +127,7 @@ def measure(data, frequencies, channels, *, eq_boost=0.0):
 
 
 @contextmanager
-def play_tones(output, channel_map, seconds, *, remix=False, native=False, default_output=False):
+def play_tones(output, channel_map, seconds, *, remix=False, native=False, default_output=False, fresh=False):
     channels = len(channel_map)
     positions = [PULSE_POSITIONS.index(position) for position in channel_map]
     frequencies = [600 + 300 * index for index in positions]
@@ -139,13 +146,23 @@ def play_tones(output, channel_map, seconds, *, remix=False, native=False, defau
         play.append("-")
     else:
         play = ["pacat", "--raw", f"--rate={RATE}", "--format=float32le", f"--channels={channels}",
-                "--channel-map=" + ",".join(channel_map), "--device=" + SINK]
+                "--channel-map=" + ",".join(channel_map)]
+        if not default_output:
+            play.append("--device=" + SINK)
     if not remix and not native:
         play.extend(("--no-remap", "--no-remix"))
+    start = output.stat().st_size if fresh and output.exists() else 0
+
+    def received():
+        nonlocal start
+        size = output.stat().st_size if output.exists() else 0
+        if size < start:
+            start = 0
+        return size >= start + RATE * 4
+
     with tone.open("rb") as source, subprocess.Popen(play, stdin=source) as player:
         try:
-            wait_for(lambda: output.exists() and output.stat().st_size >= RATE * 4,
-                     "The ALSA file sink did not receive enough audio")
+            wait_for(received, "The ALSA file sink did not receive enough fresh audio")
             assert player.poll() is None, player.returncode
             yield player
         finally:
@@ -188,47 +205,145 @@ def verify(graph, layout, channels, output, node):
     print(f"{layout} verified with the same sink IDs, serials and advertised maps.")
 
 
-def verify_restart(layout, channels, output, restart):
-    expected_map = set(PULSE_POSITIONS[:channels])
-    frequencies = range(600, 600 + 300 * channels, 300)
+@contextmanager
+def external_frontend(graph, layout, serial, output):
+    config = json.dumps(chain_config(graph, layout)).replace("LOGILUX_QA_BACKEND_SERIAL", serial)
+    log_path = output.with_name("frontend.log")
+    with log_path.open("w") as log, subprocess.Popen(
+            ["pw-cli"], stdin=subprocess.PIPE, stdout=log, stderr=log, text=True) as owner:
+        try:
+            owner.stdin.write(f"load-module libpipewire-module-filter-chain {config}\n")
+            owner.stdin.flush()
+            yield owner
+        except Exception:
+            print(log_path.read_text()[-3000:], file=sys.stderr)
+            raise
+        finally:
+            if owner.poll() is None:
+                owner.kill()
+            owner.wait(timeout=4)
 
-    def frontend(previous_index=None):
-        sinks = pulse_entries("sinks")
-        if sorted(sink["name"] for sink in sinks) != [SINK, "logilux_qa_baseline"]:
-            return None
-        sink = next(sink for sink in sinks if sink["name"] == SINK)
-        if sink["index"] != previous_index and set(sink["channel_map"].split(",")) == expected_map:
-            return sink
 
+def surround_endpoint(channels, previous_index=None):
+    sinks = pulse_entries("sinks")
+    if sorted(sink["name"] for sink in sinks) != [SINK, "logilux_qa_baseline"]:
+        return None
+    sink = next(sink for sink in sinks if sink["name"] == SINK)
+    if sink["index"] != previous_index and set(sink["channel_map"].split(",")) == set(PULSE_POSITIONS[:channels]):
+        return sink
+    return None
+
+
+def stream_on(stream_index, sink_index):
+    return any(entry["index"] == stream_index and entry["sink"] == sink_index
+               for entry in pulse_entries("sink-inputs"))
+
+
+def verify_restart(layout, channels, output, restart, external_graph=None):
     backend = create_sink()
-    original = wait_for(frontend, "Original output name did not advertise surround")
+    if external_graph is None:
+        return verify_frontend(layout, channels, output, restart, backend)
+
+    stereo = wait_for(lambda: sink_inventory().get(SINK), "The original stereo sink did not register")
+    assert stereo[2] == "front-left,front-right", stereo
+    original_default = command("pactl", "get-default-sink")
+    try:
+        command("pactl", "set-default-sink", SINK)
+        with ExitStack() as owners:
+            with play_tones(output, PULSE_POSITIONS[:2], 12, remix=True, default_output=True):
+                [playing] = [entry for entry in pulse_entries("sink-inputs") if entry["sink"] == stereo[0]]
+                owner = owners.enter_context(external_frontend(external_graph, layout, stereo[1], output))
+                active = wait_for(lambda: surround_endpoint(channels), "The original output did not advertise surround")
+                start = output.stat().st_size
+                wait_for(lambda: stream_on(playing["index"], active["index"]),
+                         "The existing stereo stream did not follow the default headset on Start")
+                wait_for(lambda: output.stat().st_size >= start + RATE * 2,
+                         "The existing stereo stream did not deliver audio after Start")
+                print(f"{layout} Start kept the same stereo stream on the default headset.")
+            verify_frontend(layout, channels, output, restart, backend, owner=owner, stereo=stereo)
+    finally:
+        command("pactl", "set-default-sink", original_default)
+
+
+def verify_frontend(layout, channels, output, restart, backend, *, owner=None, stereo=None):
+    frequencies = range(600, 600 + 300 * channels, 300)
+    original = wait_for(lambda: surround_endpoint(channels), "Original output name did not advertise surround")
     channel_map = original["channel_map"].split(",")
-    with play_tones(output, channel_map, 15, remix=True) as player:
+    if owner is not None:
+        wait_for(lambda: command("pactl", "get-default-sink") == SINK,
+                 "Start did not preserve the default headset")
+    with play_tones(output, channel_map, 15, remix=True,
+                    default_output=owner is not None, fresh=owner is not None) as player:
         measure(output.read_bytes(), frequencies, channels)
         streams = pulse_entries("sink-inputs")
         [selected] = [entry for entry in streams if entry["properties"].get("application.name") == "pacat"]
         assert selected["sink"] == original["index"], selected
 
-        before_restart = output.stat().st_size
+        if owner is not None:
+            policy = wait_for(lambda: object_serial("Client", 'application.name = "WirePlumber"'),
+                              "WirePlumber did not register")
         restart.touch()
-        resumed = wait_for(lambda: frontend(original["index"]),
-                           "Policy did not replace the surround frontend")
-        wait_for(lambda: any(entry["index"] == selected["index"] and entry["sink"] == resumed["index"]
-                             for entry in pulse_entries("sink-inputs")),
+        if owner is None:
+            resumed = wait_for(lambda: surround_endpoint(channels, original["index"]),
+                               "Policy did not replace the surround frontend")
+        else:
+            wait_for(lambda: (current := object_serial("Client", 'application.name = "WirePlumber"'))
+                     and current != policy, "The replacement policy did not register")
+            resumed = wait_for(lambda: surround_endpoint(channels), "The surround endpoint disappeared on policy restart")
+            assert (resumed["index"], resumed["properties"]["object.serial"]) == (
+                original["index"], original["properties"]["object.serial"]), resumed
+            assert owner.poll() is None, owner.returncode
+            wait_for(lambda: command("pactl", "get-default-sink") == SINK,
+                     "WirePlumber did not restore the default headset")
+        wait_for(lambda: stream_on(selected["index"], resumed["index"]),
                  "Already-playing stream did not rejoin the new frontend")
-        wait_for(lambda: output.stat().st_size >= before_restart + RATE * 2,
-                 "The restored route did not deliver half a second of stereo audio")
+        after_relink = output.stat().st_size
+
+        def resumed_audio():
+            nonlocal after_relink
+            data = output.read_bytes()
+            if len(data) < after_relink:
+                after_relink = 0
+            if len(data) >= after_relink + RATE * 2 and any(
+                    abs(left) > 160 or abs(right) > 160 for left, right in tail_frames(data, 4800)):
+                return data
+            return None
+
+        try:
+            pcm = wait_for(resumed_audio, "The restored route did not deliver half a second of stereo audio")
+        except RuntimeError:
+            print(f"Capture length after relink: {after_relink}, current {output.stat().st_size}",
+                  file=sys.stderr)
+            for entry in pulse_entries("sink-inputs"):
+                print({key: entry[key] for key in ("index", "sink", "sample_specification",
+                       "mute", "volume", "corked")}, file=sys.stderr)
+            for obj in pipewire_objects():
+                info = obj.get("info", {})
+                props = info.get("props", {})
+                if obj["type"] == "PipeWire:Interface:Node":
+                    print(obj["id"], info.get("state"), props.get("node.name"), file=sys.stderr)
+                elif obj["type"] == "PipeWire:Interface:Link":
+                    print(obj["id"], info.get("state"), props.get("link.output.node"),
+                          props.get("link.input.node"), file=sys.stderr)
+            raise
         assert player.poll() is None, player.returncode
-        measure(output.read_bytes(), frequencies, channels)
+        measure(pcm, frequencies, channels)
         print(f"{layout} recovered on the original output name with the same playing stream.")
 
         before_stop = output.stat().st_size
-        command("pw-metadata", "-n", "default", "0", "logilux.qa.retire", "true", "Spa:String")
+        if owner is None:
+            command("pw-metadata", "-n", "default", "0", "logilux.qa.retire", "true", "Spa:String")
+        else:
+            owner.kill()
+            assert owner.wait(timeout=3) == -9
         wait_for(lambda: sink_inventory().get(SINK, (None, None, None))[2] == "front-left,front-right",
                  "Stop did not restore the stereo listing")
-        stereo_index = sink_inventory()[SINK][0]
-        wait_for(lambda: any(entry["index"] == selected["index"] and entry["sink"] == stereo_index
-                             for entry in pulse_entries("sink-inputs")),
+        restored = sink_inventory()[SINK]
+        if stereo is not None:
+            assert restored == stereo, (restored, stereo)
+            wait_for(lambda: command("pactl", "get-default-sink") == SINK,
+                     "Owner exit did not restore the default stereo headset")
+        wait_for(lambda: stream_on(selected["index"], restored[0]),
                  "The same app stream did not return to the stereo sink")
         wait_for(lambda: output.stat().st_size >= before_stop + RATE * 6,
                  "The stereo route did not deliver enough audio after Stop")
@@ -245,7 +360,8 @@ def verify_restart(layout, channels, output, restart):
     with play_tones(output, channel_map, 4, remix=True):
         reference_pcm = output.read_bytes()
     verify_downmix(stopped_pcm, reference_pcm, frequencies)
-    print(f"{layout} Stop restored the same stream and matched the direct stereo mix.")
+    event = "Owner exit" if owner is not None else "Stop"
+    print(f"{layout} {event} restored the same stream and matched the direct stereo mix.")
 
 
 def verify_downmix(stopped_pcm, reference_pcm, frequencies):
@@ -363,10 +479,7 @@ def verify_stream_policy(layout, channels, output, helper, restart):
         assert response.returncode != 0 and not response.stdout and reason in response.stderr, response
 
     def policy_serial():
-        for record in re.split(r"^[ \t]*id ", command("pw-cli", "ls", "Metadata"), flags=re.MULTILINE):
-            if 'metadata.name = "logilux-in-place-surround-v1"' in record:
-                return re.search(r'object.serial = "(\d+)"', record)[1]
-        return None
+        return object_serial("Metadata", 'metadata.name = "logilux-in-place-surround-v1"')
 
     def after(path):
         start = path.stat().st_size if path.exists() else 0
@@ -481,6 +594,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "target/in-place-surround")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--restart-policy", action="store_true", help="test the same-name surround prototype")
+    modes.add_argument("--external-owner", action="store_true", help="keep the surround frontend outside WirePlumber")
     modes.add_argument("--transparent-policy", action="store_true", help="test a filter on the visible stereo output")
     modes.add_argument("--stream-policy", action="store_true", help="test output-specific filtering on playback streams")
     parser.add_argument("--surround-helper", type=Path, help="Logilux audio helper for --stream-policy")
@@ -503,13 +617,19 @@ def main():
             qa_options = []
             mode = "default"
             report = args.out.resolve() / layout
-            if args.restart_policy or args.transparent_policy:
+            if args.restart_policy or args.transparent_policy or args.external_owner:
                 chain = temp / "surround-chain.json"
-                chain.write_text(json.dumps(chain_config(graph, layout, args.transparent_policy)))
-                qa_options = ["--wireplumber-surround-qa", str(chain), "--expect-wireplumber-restart"]
-                report /= "policy-transparent" if args.transparent_policy else "policy-restart"
-                if args.transparent_policy:
+                settings = chain_config(graph, layout, args.transparent_policy)
+                if args.external_owner:
+                    settings["logilux.qa.external-owner"] = True
+                    mode = "external"
+                elif args.transparent_policy:
                     mode = "transparent"
+                else:
+                    mode = "restart"
+                chain.write_text(json.dumps(settings))
+                qa_options = ["--wireplumber-surround-qa", str(chain), "--expect-wireplumber-restart"]
+                report /= f"policy-{mode}"
             elif args.stream_policy:
                 qa_options = ["--wireplumber-eq-leases", "--expect-wireplumber-restart"]
                 env["LOGILUX_SURROUND_OWNER_TEST_HELPER"] = str(args.surround_helper.resolve(strict=True))
@@ -534,7 +654,7 @@ if __name__ == "__main__":
             verify_transparent(layout, channels, Path(output),
                                Path(os.environ["LOGILUX_PRIVATE_WP_RESTART"]))
         elif restart := os.environ.get("LOGILUX_PRIVATE_WP_RESTART"):
-            verify_restart(layout, channels, Path(output), Path(restart))
+            verify_restart(layout, channels, Path(output), Path(restart), graph if mode == "external" else None)
         else:
             verify(graph, layout, channels, Path(output), create_sink())
     else:

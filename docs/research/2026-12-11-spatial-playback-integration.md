@@ -172,6 +172,39 @@ buffer. The clean-stop comparison waits for 1.5 seconds of captured audio
 after the request. Production Stop still needs to preserve client-specific
 device access. Physical game and headset verification remain open.
 
+### Keeping the same surround endpoint across policy restart
+
+The private runner also loads the filter chain in a separate PipeWire
+client. WirePlumber handles routing and leaves the filter client access to
+the exact stereo follower. When surround starts, a live stereo stream
+follows the same default headset name to the new endpoint and continues
+delivering PCM. A new PulseAudio client discovers the 5.1 or 7.1 channel map
+from its default output.
+
+The test kills and restarts WirePlumber while multichannel audio is playing.
+It checks the same surround endpoint index and serial and the same playback
+stream index. After the default resolves and audio resumes, the per-channel
+levels must match the independent binaural reference. Killing the separate
+filter client restores the original stereo endpoint and confirms that the
+live stream's waveform matches a fresh direct downmix. These are isolated
+tests on PipeWire 1.6.12 and WirePlumber 0.5.21.
+
+In the restart trace, stock policy briefly moved the default-following
+stream to the unrelated stereo output before restoring the configured
+default. Some runs stayed silent after the stream returned to the
+surround endpoint. The fixture uses the saved headset choice during that
+startup gap if the exact surround endpoint is still present. Explicit
+targets and the restored default take precedence when available.
+
+The fixture restores access for its known unrestricted playback client.
+Product integration still needs reversible device visibility for real
+client policies, including restricted apps, followed by physical listening
+and game checks.
+
+```sh
+python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --external-owner
+```
+
 ## Smart filter with the original output left visible
 
 A private PipeWire 1.6.12 and WirePlumber 0.5.21 session kept the stereo
