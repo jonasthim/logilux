@@ -7,6 +7,11 @@ default-run = "logilux"
 description = "Native Rust Logitech device configuration for Linux"
 license = "GPL-3.0-or-later"
 
+[workspace]
+members = ["plugins/pipewire-dsp"]
+default-members = ["."]
+resolver = "3"
+
 [features]
 default = ["desktop"]
 desktop = ["dep:eframe", "dep:egui_extras", "dep:steamlocate", "dep:udev"]

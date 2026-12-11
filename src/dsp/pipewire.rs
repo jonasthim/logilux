@@ -1,0 +1,246 @@
+//! Control names shared by the Logilux graph builder and its LADSPA module.
+use super::{Equalizer, VoiceConfig, VoiceStream, bluevoice, character::CharacterVoice};
+use crate::error::{Error, Result};
+use serde_json::{Value, json};
+use std::{ffi::c_char, path::Path};
+
+pub const MICROPHONE_LABEL: &str = "logilux_microphone";
+pub const EQUALIZER_LABEL: &str = "logilux_equalizer";
+pub const CONTROL_VERSION: f32 = 1.;
+pub const EQ_NAMES: [&str; 10] = [
+    "eq_31", "eq_62", "eq_125", "eq_250", "eq_500", "eq_1000", "eq_2000", "eq_4000", "eq_8000",
+    "eq_16000",
+];
+pub const EQ_C_NAMES: [*const c_char; 10] = [
+    c"eq_31".as_ptr(),
+    c"eq_62".as_ptr(),
+    c"eq_125".as_ptr(),
+    c"eq_250".as_ptr(),
+    c"eq_500".as_ptr(),
+    c"eq_1000".as_ptr(),
+    c"eq_2000".as_ptr(),
+    c"eq_4000".as_ptr(),
+    c"eq_8000".as_ptr(),
+    c"eq_16000".as_ptr(),
+];
+
+macro_rules! encode {
+    (float, $value:expr) => {
+        $value
+    };
+    (flag, $value:expr) => {
+        u8::from($value).into()
+    };
+    (character, $value:expr) => {
+        match $value {
+            CharacterVoice::Off => 0.,
+            CharacterVoice::Giant => 1.,
+            CharacterVoice::Chipmunk => 2.,
+            CharacterVoice::Robot => 3.,
+            CharacterVoice::Radio => 4.,
+        }
+    };
+}
+
+macro_rules! decode {
+    (float, $value:expr) => {
+        $value
+    };
+    (flag, $value:expr) => {
+        match $value {
+            0. => false,
+            1. => true,
+            _ => return None,
+        }
+    };
+    (character, $value:expr) => {
+        match $value {
+            0. => CharacterVoice::Off,
+            1. => CharacterVoice::Giant,
+            2. => CharacterVoice::Chipmunk,
+            3. => CharacterVoice::Robot,
+            4. => CharacterVoice::Radio,
+            _ => return None,
+        }
+    };
+}
+
+macro_rules! voice_controls {
+    ($voice:ident, $blue:ident, $enabled:ident; $( $name:literal : $kind:ident = $field:expr ),+ $(,)?) => {
+        pub const VOICE_CONTROL_NAMES: &[&str] = &["control_version", $($name),+];
+        pub const VOICE_CONTROL_C_NAMES: &[*const c_char] = &[
+            c"control_version".as_ptr(), $(concat!($name, "\0").as_ptr().cast()),+
+        ];
+        pub const VOICE_CONTROL_COUNT: usize = VOICE_CONTROL_NAMES.len();
+
+        pub fn voice_controls($voice: &VoiceConfig) -> [f32; VOICE_CONTROL_COUNT] {
+            let $enabled = $voice.blue_voice.is_some();
+            let $blue = $voice.blue_voice.as_ref()
+                .unwrap_or_else(|| &bluevoice::presets()[0].settings);
+            [CONTROL_VERSION, $(encode!($kind, $field)),+]
+        }
+
+        pub fn voice_config(values: &[f32]) -> Option<VoiceConfig> {
+            if values.len() != VOICE_CONTROL_COUNT || values[0] != CONTROL_VERSION
+                || values.iter().any(|value| !value.is_finite())
+            {
+                return None;
+            }
+            let mut $voice = VoiceConfig::default();
+            let mut $blue = bluevoice::presets()[0].settings.clone();
+            let $enabled;
+            let mut values = values[1..].iter().copied();
+            $($field = decode!($kind, values.next()?);)+
+            $voice.blue_voice = $enabled.then_some($blue);
+            Some($voice)
+        }
+    };
+}
+
+voice_controls! { voice, blue, use_blue_voice;
+    "character": character = voice.character,
+    "bypass": flag = voice.bypass,
+    "high_pass": flag = voice.high_pass.enabled,
+    "high_pass_hz": float = voice.high_pass.cutoff_hz,
+    "eq_31": float = voice.eq[0],
+    "eq_62": float = voice.eq[1],
+    "eq_125": float = voice.eq[2],
+    "eq_250": float = voice.eq[3],
+    "eq_500": float = voice.eq[4],
+    "eq_1000": float = voice.eq[5],
+    "eq_2000": float = voice.eq[6],
+    "eq_4000": float = voice.eq[7],
+    "eq_8000": float = voice.eq[8],
+    "eq_16000": float = voice.eq[9],
+    "gate_db": float = voice.gate_db,
+    "threshold_db": float = voice.threshold_db,
+    "ratio": float = voice.ratio,
+    "blue_voice": flag = use_blue_voice,
+    "bv_high_pass": flag = blue.high_pass_filter.enabled,
+    "bv_high_pass_hz": float = blue.high_pass_filter.frequency,
+    "bv_eq": flag = blue.multi_band_eq.enabled,
+    "bv_eq_low_hz": float = blue.multi_band_eq.low_band_filter.frequency,
+    "bv_eq_low_db": float = blue.multi_band_eq.low_band_filter.gain,
+    "bv_eq_low_q": float = blue.multi_band_eq.low_band_filter.q,
+    "bv_eq_mid_hz": float = blue.multi_band_eq.mid_band_filter.frequency,
+    "bv_eq_mid_db": float = blue.multi_band_eq.mid_band_filter.gain,
+    "bv_eq_mid_q": float = blue.multi_band_eq.mid_band_filter.q,
+    "bv_eq_high_hz": float = blue.multi_band_eq.high_band_filter.frequency,
+    "bv_eq_high_db": float = blue.multi_band_eq.high_band_filter.gain,
+    "bv_eq_high_q": float = blue.multi_band_eq.high_band_filter.q,
+    "bv_noise_reduction": flag = blue.noise_reduction.enabled,
+    "bv_noise_sensitivity": float = blue.noise_reduction.sensitivity,
+    "bv_noise_bias": float = blue.noise_reduction.bias,
+    "bv_noise_attenuation": float = blue.noise_reduction.max_attenuation,
+    "bv_noise_release": float = blue.noise_reduction.release,
+    "bv_gate": flag = blue.gating_compressor.noise_gate_enabled,
+    "bv_gate_threshold": float = blue.gating_compressor.noise_gate_threshold,
+    "bv_gate_attenuation": float = blue.gating_compressor.noise_gate_max_attenuation,
+    "bv_gate_attack": float = blue.gating_compressor.noise_gate_attack,
+    "bv_gate_release": float = blue.gating_compressor.noise_gate_release,
+    "bv_gate_hold": float = blue.gating_compressor.noise_gate_hold_time,
+    "bv_compressor": flag = blue.gating_compressor.compressor_enabled,
+    "bv_compressor_threshold": float = blue.gating_compressor.compressor_threshold,
+    "bv_compressor_ratio": float = blue.gating_compressor.compressor_ratio,
+    "bv_compressor_pre_gain": float = blue.gating_compressor.compressor_pre_gain,
+    "bv_compressor_post_gain": float = blue.gating_compressor.compressor_post_gain,
+    "bv_compressor_attack": float = blue.gating_compressor.compressor_attack,
+    "bv_compressor_release": float = blue.gating_compressor.compressor_release,
+    "bv_de_popper": flag = blue.de_popper.enabled,
+    "bv_de_popper_hz": float = blue.de_popper.frequency,
+    "bv_de_popper_width": float = blue.de_popper.width,
+    "bv_de_popper_attenuation": float = blue.de_popper.max_attenuation,
+    "bv_de_popper_attack": float = blue.de_popper.attack,
+    "bv_de_popper_release": float = blue.de_popper.release,
+    "bv_de_popper_threshold": float = blue.de_popper.threshold,
+    "bv_de_esser": flag = blue.de_esser.enabled,
+    "bv_de_esser_hz": float = blue.de_esser.frequency,
+    "bv_de_esser_width": float = blue.de_esser.width,
+    "bv_de_esser_attenuation": float = blue.de_esser.max_attenuation,
+    "bv_de_esser_attack": float = blue.de_esser.attack,
+    "bv_de_esser_release": float = blue.de_esser.release,
+    "bv_de_esser_threshold": float = blue.de_esser.threshold,
+    "bv_limiter": flag = blue.hard_limiter.enabled,
+    "bv_limiter_attack": float = blue.hard_limiter.attack,
+    "bv_limiter_release": float = blue.hard_limiter.release,
+    "bv_limiter_boost": float = blue.hard_limiter.boost,
+}
+
+pub fn microphone_graph(plugin: &Path, config: &VoiceConfig) -> Result<Value> {
+    VoiceStream::new(config)?;
+    graph(
+        plugin,
+        MICROPHONE_LABEL,
+        VOICE_CONTROL_NAMES
+            .iter()
+            .copied()
+            .zip(voice_controls(config)),
+    )
+}
+
+pub fn equalizer_graph(plugin: &Path, gains: [f32; 10]) -> Result<Value> {
+    Equalizer::new(48000., 1, gains)?;
+    graph(plugin, EQUALIZER_LABEL, EQ_NAMES.into_iter().zip(gains))
+}
+
+fn graph(
+    plugin: &Path,
+    label: &str,
+    controls: impl Iterator<Item = (&'static str, f32)>,
+) -> Result<Value> {
+    let path = plugin
+        .to_str()
+        .filter(|_| plugin.is_absolute())
+        .ok_or_else(|| {
+            Error::Protocol("The PipeWire effect needs an absolute UTF-8 module path".into())
+        })?;
+    let control: serde_json::Map<String, Value> = controls
+        .map(|(key, value)| (key.into(), value.into()))
+        .collect();
+    Ok(
+        json!({ "nodes": [{ "type": "ladspa", "name": label, "plugin": path,
+                          "label": label, "control": control }] }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_every_factory_preset_and_character_without_losing_settings() {
+        for blue_voice in std::iter::once(None).chain(
+            bluevoice::presets()
+                .iter()
+                .map(|preset| Some(preset.settings.clone())),
+        ) {
+            for character in [
+                CharacterVoice::Off,
+                CharacterVoice::Giant,
+                CharacterVoice::Chipmunk,
+                CharacterVoice::Robot,
+                CharacterVoice::Radio,
+            ] {
+                let expected = VoiceConfig {
+                    character,
+                    blue_voice: blue_voice.clone(),
+                    ..VoiceConfig::default()
+                };
+                assert_eq!(voice_config(&voice_controls(&expected)), Some(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_bad_control_layout_and_nonfinite_values() {
+        let mut controls = voice_controls(&VoiceConfig::default());
+        assert!(voice_config(&controls[..controls.len() - 1]).is_none());
+        controls[1] = f32::NAN;
+        assert!(voice_config(&controls).is_none());
+        controls[1] = 275.;
+        assert!(voice_config(&controls).is_none());
+        controls[1] = 0.;
+        controls[0] += 1.;
+        assert!(voice_config(&controls).is_none());
+    }
+}

@@ -27,11 +27,12 @@ and exposed zero host hardware devices.
 
 ## Product integration still to verify
 
-The measured filter was a PipeWire gain stage. Logilux still needs to connect
-its Rust DSP, including microphone cleanup and headphone EQ, to the in-place
-processing path. For playback, the proof covers an application stream paired
-with its intended sink. The monitor held its baseline signal when the gain
-graph was applied to the synthetic sink itself.
+The first tests used a PipeWire gain stage. A follow-up loaded the Logilux
+Rust voice and EQ processors into the same private graph.
+[In-place processor evidence](2026-12-11-in-place-audio-processor.md).
+The playback proof covers an application stream paired with its intended
+sink. The monitor held its baseline signal when the gain graph was applied
+to the synthetic sink itself.
 
 A production implementation must match the selected device, preserve
 existing links and defaults, avoid processing the application's own streams,

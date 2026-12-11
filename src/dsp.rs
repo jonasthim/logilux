@@ -4,6 +4,7 @@ pub mod character;
 mod highpass;
 pub mod native_gating;
 pub mod native_limiter;
+pub mod pipewire;
 use crate::error::{Error, Result};
 pub use highpass::{HighPass, HighPassConfig};
 pub const FREQUENCIES: [f64; 10] = [
@@ -75,23 +76,27 @@ impl VoiceStream {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        if input.iter().any(|v| !v.is_finite()) {
+        self.process_samples(&mut input)?;
+        Ok(input.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
+
+    /// Process mono 48 kHz float samples in place, using the same DSP as the
+    /// byte-stream transport.
+    pub fn process_samples(&mut self, samples: &mut [f32]) -> Result<()> {
+        if samples.iter().any(|v| !v.is_finite()) {
             return Err(Error::Protocol("PCM contains non-finite samples".into()));
         }
         if self.bypass {
-            return Ok(data.to_vec());
+            return Ok(());
         }
         if let Some(processor) = &mut self.blue_voice {
-            processor.process(&mut input)?;
-            self.character.process(&mut input)?;
-            return Ok(input.into_iter().flat_map(f32::to_le_bytes).collect());
+            processor.process(samples)?;
+            return self.character.process(samples);
         }
-        self.high_pass.process(&mut input)?;
-        let mut output = vec![0.; input.len()];
-        self.equalizer.process(&input, &mut output)?;
-        self.dynamics.process(&mut output)?;
-        self.character.process(&mut output)?;
-        Ok(output.into_iter().flat_map(f32::to_le_bytes).collect())
+        self.high_pass.process(samples)?;
+        self.equalizer.process_in_place(samples)?;
+        self.dynamics.process(samples)?;
+        self.character.process(samples)
     }
 }
 #[derive(Clone, Copy)]
@@ -163,18 +168,34 @@ impl Equalizer {
             return Ok(());
         }
         for (i, (sample, out)) in input.iter().zip(output.iter_mut()).enumerate() {
-            let mut x = f64::from(*sample);
-            for (filter, state) in self
-                .filters
-                .iter()
-                .zip(self.state[i % self.channels].iter_mut())
-            {
-                x = filter.sample(x, state);
-            }
-            // Bound processed PCM to its normalized range, including extreme finite input.
-            *out = x.clamp(-1., 1.) as f32;
+            *out = self.sample(i, *sample);
         }
         Ok(())
+    }
+    pub fn process_in_place(&mut self, samples: &mut [f32]) -> Result<()> {
+        if !samples.len().is_multiple_of(self.channels) || samples.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Protocol(
+                "Audio block is malformed or contains non-finite samples".into(),
+            ));
+        }
+        if !self.bypass {
+            for (i, sample) in samples.iter_mut().enumerate() {
+                *sample = self.sample(i, *sample);
+            }
+        }
+        Ok(())
+    }
+
+    fn sample(&mut self, i: usize, input: f32) -> f32 {
+        let mut x = f64::from(input);
+        for (filter, state) in self
+            .filters
+            .iter()
+            .zip(self.state[i % self.channels].iter_mut())
+        {
+            x = filter.sample(x, state);
+        }
+        x.clamp(-1., 1.) as f32
     }
     pub fn set_bypass(&mut self, bypass: bool) {
         self.bypass = bypass;

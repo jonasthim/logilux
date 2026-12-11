@@ -2034,3 +2034,9 @@ application playback stream, preserving the original endpoints and device
 list. Target-specific smart filters also rerouted new and existing clients
 and returned them to their original links on stop. Logilux DSP integration
 remains open. [In-place audio evidence](research/2026-12-11-in-place-audio.md).
+
+The shared Logilux voice processor and playback equalizer now run as
+LADSPA effects inside a private PipeWire graph. A generated microphone
+signal measured the enabled Blue VO!CE limiter boost, and a generated
+playback stream measured the saved EQ band. Removing each graph restored
+the signal while retaining the original endpoints. [Processor evidence](research/2026-12-11-in-place-audio-processor.md).

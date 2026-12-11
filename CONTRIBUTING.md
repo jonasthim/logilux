@@ -258,6 +258,18 @@ Its service is synthetic IPC; actual worker/service audio is tested separately
 with tests/private_audio.py. The mode scenario switches Playback/Onboard without
 mutations. Neither changes host audio or writes physical devices.
 
+The developer in-place audio check requires a PipeWire build with internal
+filter-graph support. The private server starts with hardware monitors off.
+
+```sh
+cargo test --locked -p logilux-pipewire-dsp
+cargo build --locked -p logilux-pipewire-dsp
+cargo run --locked -p logilux-pipewire-dsp --example verification_graphs -- \
+  "$PWD/target/debug/liblogilux_pipewire_dsp.so" > target/in-place-graphs.jsonl
+LADSPA_PATH="$PWD/target/debug" python3 tests/private_audio.py --out target/in-place-audio -- \
+  python3 "$PWD/tests/in_place_audio.py" "$PWD/target/in-place-graphs.jsonl"
+```
+
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh
