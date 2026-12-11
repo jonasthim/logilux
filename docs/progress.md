@@ -2229,3 +2229,17 @@ behind superseded commits. Rust CI now runs for pull requests, pushes to
 `main` and manual dispatch. For both workflows, each new pull request run
 cancels the older run for that same PR. Tag builds and dispatched package
 runs retain their publication behavior.
+
+## Wait for the microphone input inventory to reach the desktop
+
+The microphone fixture had used the service's three-second polling interval
+as a fixed delay. GitHub CI reached the assertion with the previous input
+still on screen. The fixture now waits for the selected input to become
+unavailable when it disappears and for its label to return when reconnected.
+It checks the same exact restart and stop requests as before.
+
+Two hosted resize runs on different commits observed an owned X11 window
+that never became viewable. Local X11 and Wayland resize runs passed. The
+X11 fixture now records the window manager's startup events and its final
+window inventory, including on failure. The seven pointer-driven checks
+and their existing time limits are unchanged.
