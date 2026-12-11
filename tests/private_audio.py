@@ -126,6 +126,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("target/private-audio"))
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--wireplumber-filter-rules", type=Path)
+    parser.add_argument("--wireplumber-surround-qa", type=Path)
     eq_policy = parser.add_mutually_exclusive_group()
     eq_policy.add_argument("--wireplumber-eq-leases", action="store_true")
     eq_policy.add_argument("--installed-wireplumber-eq-leases", action="store_true")
@@ -162,6 +163,21 @@ def main():
             fragments.mkdir(mode=0o700, exist_ok=True)
             (fragments / '90-logilux-qa.conf').write_text(
                 'node.filter-graph.rules = ' + json.dumps(rules) + '\n')
+        if args.wireplumber_surround_qa is not None:
+            if config_mode != 'profiles' or not args.expect_wireplumber_restart:
+                parser.error("--wireplumber-surround-qa requires WirePlumber 0.5 and --expect-wireplumber-restart")
+            chain = json.loads(args.wireplumber_surround_qa.read_text())
+            fragments = root / 'wp/wireplumber.conf.d'
+            scripts = root / 'data/wireplumber/scripts/logilux'
+            fragments.mkdir(mode=0o700, exist_ok=True)
+            scripts.mkdir(parents=True, mode=0o700)
+            shutil.copyfile(ROOT / 'tests/wireplumber_surround_qa.lua', scripts / 'surround-qa.lua')
+            (fragments / '95-logilux-surround-qa.conf').write_text(
+                'wireplumber.profiles = { main = { qa.surround = required '
+                'pw.node-factory.adapter = required } }\n'
+                'wireplumber.components = [ { name = logilux/surround-qa.lua '
+                'type = script/lua provides = qa.surround } ]\n'
+                'logilux.qa.surround = ' + json.dumps(chain) + '\n')
         env = dict(os.environ, XDG_RUNTIME_DIR=str(root / "runtime"),
                    PIPEWIRE_RUNTIME_DIR=str(root / "runtime"), PIPEWIRE_REMOTE="pipewire-0",
                    PULSE_SERVER="unix:" + str(root / "runtime/pulse/native"),
@@ -170,6 +186,7 @@ def main():
                    XDG_CACHE_HOME=str(root / "cache"), WIREPLUMBER_CONFIG_DIR=str(root / "wp"),
                    LOGILUX_PRIVATE_AUDIO="1")
         env.pop("LOGILUX_PRIVATE_EQ_LEASES", None)
+        env.pop("LOGILUX_PRIVATE_WP_RESTART", None)
         if use_eq_policy:
             env["LOGILUX_PRIVATE_EQ_LEASES"] = "1"
         # Do not let inherited host client/session configuration select a server.

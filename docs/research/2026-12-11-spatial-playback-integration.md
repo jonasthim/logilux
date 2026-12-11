@@ -139,11 +139,32 @@ multichannel frontend. Both layouts then passed the level check through the
 original name. The frontend and stereo follower still had different object
 serials. [WirePlumber smart filters](https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html)
 
+With the same policy left installed, enumerating existing PipeWire nodes
+when the policy loads reconstructs the filter around the surviving stereo
+sink. The restart fixture kills the private WirePlumber process while a
+PulseAudio client is streaming. It requires the same sink-input index to
+link to the new frontend under the original name, then measures at least
+another half-second of written stereo PCM. Both layouts passed the
+per-channel level checks before and after the restart. This verifies
+recovery after interruption. [WirePlumber object manager](https://pipewire.pages.freedesktop.org/wireplumber/scripting/lua_api/lua_object_manager_api.html)
+
+```sh
+python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --restart-policy
+```
+
 Killing the policy owner and restarting WirePlumber without the filter
 brought the original stereo device back for new clients. In both layouts
 the selected playback stream stayed connected to the PulseAudio server but
 had no sink after five seconds. The replacement session manager picked the
 stereo device and failed to activate its links. Allowing links to the hidden
 node without exposing it produced the same result. This prototype remains
-outside the shipped route. It needs reliable handoff for already-playing
-streams and physical game and headset verification.
+outside the shipped route.
+
+A separate clean-stop probe restored the original visibility for the
+unrestricted test clients before unloading the filter. The same 5.1 and 7.1
+streams both resumed through the original stereo device. Their output level
+was lower than that of fresh streams routed directly to stereo without the
+filter. This setup restored the known permissions of an isolated fixture.
+Production Stop still needs to preserve client-specific device access and
+verify the resulting playback mix. Physical game and headset verification
+remain open.

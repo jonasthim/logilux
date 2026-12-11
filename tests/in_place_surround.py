@@ -2,6 +2,7 @@
 """Verify multichannel DSP on an existing stereo sink in a private audio session."""
 import argparse
 import cmath
+from contextlib import contextmanager
 import json
 import math
 import os
@@ -30,10 +31,13 @@ def pipewire_objects():
     return objects
 
 
+def pulse_entries(kind):
+    return json.loads(command("pactl", "--format=json", "list", kind))
+
+
 def sink_inventory():
-    sinks = json.loads(command("pactl", "--format=json", "list", "sinks"))
     return {sink["name"]: (sink["index"], sink["properties"]["object.serial"], sink["channel_map"])
-            for sink in sinks}
+            for sink in pulse_entries("sinks")}
 
 
 def wait_for(check, reason):
@@ -87,28 +91,48 @@ def measure(data, frequencies, channels):
     print(f"Measured audio from {len(stereo)} stereo frames.")
 
 
-def verify(graph, layout, output):
-    if os.environ.get("LOGILUX_PRIVATE_AUDIO") != "1":
-        raise RuntimeError("Run this audio fixture through tests/private_audio.py")
-    channels = 6 if layout == "5.1" else 8
-    frequencies = tuple(range(600, 600 + 300 * channels, 300))
+@contextmanager
+def play_tones(output, channel_map, seconds):
+    channels = len(channel_map)
+    positions = [PULSE_POSITIONS.index(position) for position in channel_map]
+    frequencies = [600 + 300 * index for index in positions]
     pcm = struct.Struct("<" + "f" * channels)
     # All tones repeat exactly after 160 frames at 48 kHz.
     period = b"".join(pcm.pack(*(0.1 * math.sin(math.tau * frame * hz / RATE)
                                 for hz in frequencies)) for frame in range(160))
     tone = output.with_name("tones.raw")
-    tone.write_bytes(period * (RATE * 4 // 160))
+    tone.write_bytes(period * (RATE * seconds // 160))
+    play = ["pacat", "--raw", f"--rate={RATE}", "--format=float32le", f"--channels={channels}",
+            "--channel-map=" + ",".join(channel_map), "--no-remap", "--no-remix", "--device=" + SINK]
+    with tone.open("rb") as source, subprocess.Popen(play, stdin=source) as player:
+        try:
+            wait_for(lambda: output.exists() and output.stat().st_size >= RATE * 4,
+                     "The ALSA file sink did not receive enough audio")
+            assert player.poll() is None, player.returncode
+            yield player
+        finally:
+            if player.poll() is None:
+                player.terminate()
+                player.wait(timeout=4)
 
+
+def create_sink():
     alsa = {"factory.name": "api.alsa.pcm.sink", "node.name": SINK, "media.class": "Audio/Sink",
             "object.linger": True, "priority.session": -50, "audio.channels": 2, "audio.rate": RATE,
             "audio.format": "S16LE", "audio.position": ["FL", "FR"], "api.alsa.path": "logiluxqa",
             "api.alsa.disable-mmap": True}
     pipewire_objects()
     command("pw-cli", "create-node", "adapter", json.dumps(alsa))
-    node = wait_for(lambda: next((obj["id"] for obj in pipewire_objects()
-                                 if obj["type"] == "PipeWire:Interface:Node"
-                                 and obj["info"]["props"].get("node.name") == SINK), None),
-                    "ALSA file sink did not register")
+
+    def file_sink():
+        return next((obj["id"] for obj in pipewire_objects()
+                     if obj["type"] == "PipeWire:Interface:Node"
+                     and obj["info"]["props"].get("api.alsa.path") == "logiluxqa"), None)
+
+    return wait_for(file_sink, "ALSA file sink did not register")
+
+
+def verify(graph, layout, channels, output, node):
     wait_for(lambda: sink_inventory().get(SINK), "PulseAudio did not see the sink")
     original = sink_inventory()
     assert original[SINK][2] == "front-left,front-right", original
@@ -116,20 +140,9 @@ def verify(graph, layout, output):
     try:
         configure_input(node, POSITIONS[:channels])
         set_filter(node, command(graph, layout))
-        play = ["pacat", "--raw", f"--rate={RATE}", "--format=float32le", f"--channels={channels}",
-                "--channel-map=" + ",".join(PULSE_POSITIONS[:channels]), "--no-remap", "--no-remix",
-                "--device=" + SINK]
-        with tone.open("rb") as source, subprocess.Popen(play, stdin=source) as player:
-            try:
-                wait_for(lambda: output.exists() and output.stat().st_size >= RATE * 4,
-                         "The ALSA file sink did not receive enough audio")
-                assert player.poll() is None, player.returncode
-                assert sink_inventory() == original, sink_inventory()
-                measure(output.read_bytes(), frequencies, channels)
-            finally:
-                if player.poll() is None:
-                    player.terminate()
-                    player.wait(timeout=4)
+        with play_tones(output, PULSE_POSITIONS[:channels], 4):
+            assert sink_inventory() == original, sink_inventory()
+            measure(output.read_bytes(), range(600, 600 + 300 * channels, 300), channels)
     finally:
         set_filter(node, None)
         configure_input(node, POSITIONS[:2])
@@ -137,11 +150,67 @@ def verify(graph, layout, output):
     print(f"{layout} verified with the same sink IDs, serials and advertised maps.")
 
 
+def verify_restart(layout, channels, output, restart):
+    expected_map = set(PULSE_POSITIONS[:channels])
+    frequencies = range(600, 600 + 300 * channels, 300)
+
+    def frontend(previous_index=None):
+        sinks = pulse_entries("sinks")
+        if sorted(sink["name"] for sink in sinks) != [SINK, "logilux_qa_baseline"]:
+            return None
+        sink = next(sink for sink in sinks if sink["name"] == SINK)
+        if sink["index"] != previous_index and set(sink["channel_map"].split(",")) == expected_map:
+            return sink
+
+    create_sink()
+    original = wait_for(frontend, "Original output name did not advertise surround")
+    channel_map = original["channel_map"].split(",")
+    with play_tones(output, channel_map, 15) as player:
+        measure(output.read_bytes(), frequencies, channels)
+        streams = pulse_entries("sink-inputs")
+        [selected] = [entry for entry in streams if entry["properties"].get("application.name") == "pacat"]
+        assert selected["sink"] == original["index"], selected
+
+        before_restart = output.stat().st_size
+        restart.touch()
+        resumed = wait_for(lambda: frontend(original["index"]),
+                           "Policy did not replace the surround frontend")
+        wait_for(lambda: any(entry["index"] == selected["index"] and entry["sink"] == resumed["index"]
+                             for entry in pulse_entries("sink-inputs")),
+                 "Already-playing stream did not rejoin the new frontend")
+        wait_for(lambda: output.stat().st_size >= before_restart + RATE * 2,
+                 "The restored route did not deliver half a second of stereo audio")
+        assert player.poll() is None, player.returncode
+        measure(output.read_bytes(), frequencies, channels)
+    print(f"{layout} recovered on the original output name with the same playing stream.")
+
+
+def chain_config(graph, layout):
+    effect = json.loads(command(graph, layout))
+    inputs = effect["inputs.audio.position"]
+    serial = "LOGILUX_QA_BACKEND_SERIAL"
+    return {
+        "node.description": "Logilux QA headphones", "node.link-group": "logilux-qa-surround",
+        "filter.graph": effect,
+        "capture.props": {
+            "node.name": SINK, "media.class": "Audio/Sink", "priority.session": -50,
+            "audio.position": inputs, "audio.rate": RATE, "audio.channels": len(inputs),
+            "node.autoconnect": False, "filter.smart": True,
+            "filter.smart.target": {"object.serial": serial}, "filter.smart.targetable": True,
+        },
+        "playback.props": {
+            "node.name": "logilux_qa_surround_render", "node.passive": True, "node.dont-fallback": True,
+            "target.object": serial, "audio.position": ["FL", "FR"], "audio.rate": RATE, "audio.channels": 2,
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--graph", type=Path, required=True)
     parser.add_argument("--module-dir", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=ROOT / "target/in-place-surround")
+    parser.add_argument("--restart-policy", action="store_true", help="test the same-name surround prototype")
     args = parser.parse_args()
     graph = args.graph.resolve(strict=True)
     module_dir = args.module_dir.resolve(strict=True)
@@ -154,8 +223,15 @@ def main():
                               'pcm.logiluxqa { type file slave.pcm "null" format "raw" '
                               f'file {json.dumps(str(output))} }}\n')
             env = dict(os.environ, ALSA_CONFIG_PATH=str(config), LADSPA_PATH=str(module_dir))
+            qa_options = []
+            report = args.out.resolve() / layout
+            if args.restart_policy:
+                chain = temp / "surround-chain.json"
+                chain.write_text(json.dumps(chain_config(graph, layout)))
+                qa_options = ["--wireplumber-surround-qa", str(chain), "--expect-wireplumber-restart"]
+                report /= "policy-restart"
             subprocess.run([sys.executable, ROOT / "tests/private_audio.py",
-                            "--out", args.out.resolve() / layout, "--timeout", "25", "--",
+                            "--out", report, "--timeout", "25", *qa_options, "--",
                             sys.executable, Path(__file__).resolve(), str(graph), layout, str(output)],
                            env=env, check=True)
 
@@ -163,6 +239,10 @@ def main():
 if __name__ == "__main__":
     if os.environ.get("LOGILUX_PRIVATE_AUDIO") == "1":
         graph, layout, output = sys.argv[1:]
-        verify(graph, layout, Path(output))
+        channels = {"5.1": 6, "7.1": 8}[layout]
+        if restart := os.environ.get("LOGILUX_PRIVATE_WP_RESTART"):
+            verify_restart(layout, channels, Path(output), Path(restart))
+        else:
+            verify(graph, layout, channels, Path(output), create_sink())
     else:
         main()
