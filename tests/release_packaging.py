@@ -20,6 +20,62 @@ SPEC.loader.exec_module(release)
 
 
 class Packaging(unittest.TestCase):
+    def test_container_validation_retries_only_missing_image_downloads(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            engine = root / 'engine'
+            engine.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+case = os.environ['LOGILUX_QA_PULL_CASE']
+log = Path(os.environ['LOGILUX_QA_PULL_LOG'])
+args = sys.argv[1:]
+if args[:2] == ['image', 'inspect']:
+    assert sys.stdin.read() == ''
+    if args[-1] == 'ubuntu:22.04' and case != 'failed-test':
+        attempts = log.read_text().splitlines().count('pull ubuntu:22.04')
+        sys.exit(0 if case == 'recover' and attempts == 3 else 1)
+elif args[0] == 'pull':
+    assert sys.stdin.read() == ''
+    with log.open('a') as report:
+        print('pull ' + args[1], file=report)
+    if case != 'recover' or len(log.read_text().splitlines()) < 3:
+        sys.exit(38)
+elif args[0] == 'run':
+    assert '--pull=never' in args and args[-2:] == ['bash', '-exs']
+    assert '/source/tests/' in sys.stdin.read()
+    with log.open('a') as report:
+        print('run ' + args[-3], file=report)
+    if case == 'failed-test':
+        sys.exit(42)
+else:
+    sys.exit(99)
+""")
+            engine.chmod(0o755)
+            delay = root / 'sleep'
+            delay.write_text('#!/bin/sh\nexit 0\n')
+            delay.chmod(0o755)
+            log = root / 'engine.log'
+            commands = ['run ubuntu:22.04', 'run ubuntu:24.04', 'run fedora:latest',
+                        'run archlinux:base', 'run ubuntu:24.04']
+            pulls = ['pull ubuntu:22.04'] * 3
+            for case, status, expected in (
+                ('recover', 0, pulls + commands),
+                ('failed-pull', 38, pulls),
+                ('failed-test', 42, commands[:1]),
+            ):
+                with self.subTest(case=case):
+                    log.write_text('')
+                    env = dict(os.environ, CONTAINER_ENGINE=str(engine),
+                               PATH=f"{root}:{os.environ['PATH']}",
+                               LOGILUX_QA_PULL_CASE=case, LOGILUX_QA_PULL_LOG=str(log))
+                    result = subprocess.run([ROOT / 'scripts/validate-packages.sh', root], env=env,
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(log.read_text().splitlines(), expected)
+
     def test_missing_dsp_module_is_rejected(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

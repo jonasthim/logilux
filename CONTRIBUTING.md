@@ -642,7 +642,9 @@ session daemon unprivileged. `python3 tests/device_access_install.py` and
 `python3 tests/release_packaging.py` use inert binaries/temporary destinations;
 Rust policy tests use temporary filesystems. Do not trigger host udev or load
 modules for synthetic QA. Full package activation/removal checks belong in the
-disposable containers used by `scripts/validate-packages.sh`.
+disposable containers used by `scripts/validate-packages.sh`. Missing
+images have up to three pull attempts, and container test failures keep
+their original exit status.
 
 For the camera preview-control backend, run these generated/no-device checks:
 

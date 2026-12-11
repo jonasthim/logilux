@@ -63,6 +63,9 @@ compiler, CMake, NASM and the Rust build prerequisites are needed. Official buil
 set `TURBOJPEG_SOURCE=vendor` and `TURBOJPEG_STATIC=1`; the pinned codec is built
 into the executable, without a new shared JPEG runtime dependency. Package installation checks
 require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
+Validation uses cached distribution images when available and retries a
+missing image pull up to three attempts. Each install and removal check
+then runs once in its disposable container.
 
 ```sh
 python3 tests/release_packaging.py

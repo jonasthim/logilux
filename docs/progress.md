@@ -1,3 +1,11 @@
+## Retry distribution image downloads during package validation
+
+The first 0.22.0 release run built the packages and verified the AppImage
+before Docker Hub authentication timed out while fetching Ubuntu 22.04.
+The clean distribution validator now retries a missing image download
+up to three attempts before it starts that container. Each installation
+and removal check still runs once.
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a
