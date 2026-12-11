@@ -229,12 +229,7 @@ impl<T: Transport> Centurion<T> {
         let mut params = vec![feature, address];
         params.extend_from_slice(data);
         transport.send(&frame(&params, 0)?)?;
-        Self::wait_direct(
-            transport,
-            feature,
-            address,
-            Instant::now() + REQUEST_TIMEOUT,
-        )
+        Self::wait_direct(transport, feature, address, deadline)
     }
 
     fn wait_direct(
@@ -249,6 +244,9 @@ impl<T: Transport> Centurion<T> {
                 return Err(Error::Timeout);
             }
             let report = transport.receive(remaining)?;
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
             let Some(p) = payload(&report)? else {
                 continue;
             };
@@ -577,4 +575,38 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
     });
     eq_parameters(&bands)?;
     Ok(bands)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Receiver {
+        requested_timeout: Duration,
+    }
+
+    impl Transport for Receiver {
+        fn send(&mut self, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+
+        fn receive(&mut self, timeout: Duration) -> Result<Vec<u8>> {
+            self.requested_timeout = timeout;
+            Ok(frame(&[1, SOFTWARE_ID, 2], 0)?.to_vec())
+        }
+    }
+
+    #[test]
+    fn receiver_direct_read_uses_the_remaining_operation_deadline() {
+        let mut transport = Receiver {
+            requested_timeout: Duration::ZERO,
+        };
+        let budget = Duration::from_millis(250);
+        let deadline = Instant::now() + budget;
+        assert_eq!(
+            Centurion::direct(&mut transport, 1, 0, &[], Some(deadline)).unwrap(),
+            [2]
+        );
+        assert!(transport.requested_timeout <= budget);
+    }
 }

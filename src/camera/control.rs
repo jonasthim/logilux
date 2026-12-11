@@ -307,6 +307,7 @@ fn apply_controls(
     }
     let mut verify = Vec::new();
     let mut written = Vec::new();
+    let mut confirmed_modes = Vec::new();
     for (&id, &value) in requests {
         let live = io.controls()?;
         if io.connection()? != connection {
@@ -320,7 +321,7 @@ fn apply_controls(
         };
         if let Some(guard) = guard
             && let Some((_, expected)) = guard.expected.iter().find(|(target, _)| *target == id)
-            && !camera_dependency(id).is_some_and(|mode| written.contains(&mode))
+            && !camera_dependency(id).is_some_and(|mode| confirmed_modes.contains(&mode))
             && control.current != Some(*expected)
         {
             report.errors.push(format!(
@@ -337,12 +338,22 @@ fn apply_controls(
                     .push(format!("{} is changing automatically", control.name));
                 continue;
             }
-            let result = control
+            if let Err(error) = control
                 .validate_value(value)
                 .and_then(|_| io.set(id, value))
-                .and_then(|_| io.current(id));
-            match result {
-                Ok(current) if current == value => written.push(id),
+            {
+                report.errors.push(format!("{}: {error}", control.name));
+                continue;
+            }
+            // A successful driver write may still need a later restoration if
+            // immediate readback fails. The final controls are the ownership proof.
+            written.push(id);
+            match io.current(id) {
+                Ok(current) if current == value => {
+                    if MODE_CONTROLS.contains(&id) {
+                        confirmed_modes.push(id);
+                    }
+                }
                 Ok(_) => {
                     report.errors.push(format!(
                         "{} readback did not match the saved setting",
@@ -422,6 +433,7 @@ mod tests {
         connection_checks: usize,
         replace_at: usize,
         drift: bool,
+        immediate_failure: Option<u32>,
     }
 
     impl BatchCamera {
@@ -432,6 +444,7 @@ mod tests {
                 connection_checks: 0,
                 replace_at: 0,
                 drift: false,
+                immediate_failure: None,
             }
         }
     }
@@ -480,6 +493,9 @@ mod tests {
         }
 
         fn current(&mut self, id: u32) -> Result<i32> {
+            if self.immediate_failure == Some(id) {
+                return Err(Error::Timeout);
+            }
             Ok(self.values[&id])
         }
     }
@@ -520,5 +536,34 @@ mod tests {
         assert_eq!(report.applied.len(), 2);
         assert_eq!(report.errors.len(), 1);
         assert!(report.errors[0].contains("00980900"));
+    }
+
+    #[test]
+    fn successful_write_is_retained_when_the_immediate_read_times_out() {
+        let mut driver = BatchCamera::new();
+        driver.immediate_failure = Some(BRIGHTNESS);
+        let guard = ApplyGuard {
+            connection: "connection-1".into(),
+            expected: vec![(BRIGHTNESS, 10)],
+        };
+        let batch = apply_controls(
+            &mut driver,
+            "synthetic-camera",
+            &[(BRIGHTNESS, 75)].into(),
+            Some(&guard),
+        )
+        .unwrap();
+        assert_eq!(batch.written, [BRIGHTNESS]);
+        assert_eq!(
+            batch
+                .controls
+                .iter()
+                .find(|c| c.id == BRIGHTNESS)
+                .unwrap()
+                .current,
+            Some(75)
+        );
+        assert!(batch.report.applied.is_empty());
+        assert_eq!(batch.report.errors.len(), 1);
     }
 }

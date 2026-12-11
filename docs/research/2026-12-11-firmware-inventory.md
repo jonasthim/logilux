@@ -1,5 +1,9 @@
 # Installed firmware versions
 
+Direct receiver reads share the firmware operation's total deadline.
+The receive timeout is bounded by the remaining operation time and a
+reply arriving outside that time is rejected.
+
 The Device page and `logilux firmware DEVICE_ID` use the selected live HID
 connection. HID++2 reports Device Information through discovered feature
 0x0003. The entity count and individual entity replies supply application,

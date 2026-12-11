@@ -11,6 +11,10 @@ checks all candidate successes against the current camera values. This
 detects a later write that changed an earlier control. Connection proof
 is rechecked before a write and after final readback. If the helper
 loses its response, the app requests a refresh before retrying.
+Foreground application records a successful driver write even when immediate
+readback fails. If the final read reports the requested value, the controller
+can retain the previous value for restoration. The report still shows the
+immediate readback failure.
 
 Synthetic driver tests verify mode ordering, loss of a connection between
 writes and a later setting invalidating an earlier readback. Private
