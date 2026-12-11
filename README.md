@@ -157,7 +157,8 @@ preserving the original saved profile. This is also a way to keep your work afte
 a revision conflict. The editor opens the copy after a confirmed save; newer
 in-flight edits stay open instead. Saving waits for pending operations.
 
-On X11 or KDE Plasma 6 Wayland, link a program in Profiles and save. Enter the
+On X11, KDE Plasma 6 Wayland or supported GNOME Wayland versions, link a program
+in Profiles and save. Enter the
 absolute path of its executable or use **Steam library** to search installed
 Steam apps by name or App ID. You can also enter a link such as `steam:730`.
 When the program is in the foreground, Logilux selects its profile. A Steam
@@ -197,9 +198,14 @@ If a restore is interrupted, Logilux rereads the camera before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement
 or an outside change.
-Other Wayland desktops use **Make
-active** for manual selection. `logilux profiles status` reports the active,
+
+On GNOME Shell 46 or 50, open a profile and choose **Install GNOME integration**.
+Sign out and back in, then enable **Logilux App Profiles** in GNOME Extensions.
+This setup is per user and applies to all Logilux package formats. The link can
+follow both Wayland and Xwayland windows. Use **Make active** when foreground
+detection is unavailable. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.
+[GNOME integration and verification](docs/research/2026-12-11-gnome-foreground.md)
 
 ![Unsaved profile switching](docs/images/v0.7.0/profile-switch.png)
 

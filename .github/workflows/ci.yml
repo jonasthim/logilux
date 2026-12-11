@@ -138,6 +138,9 @@ jobs:
         run: |
           QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
           QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+      - name: Exercise GNOME profile setup on a private display
+        run: |
+          QA_MODE=gnome_setup LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/gnome-setup" python3 tests/native_ui.py < tests/gnome_setup_ui.jsonl
       - name: Exercise device read failure, empty results and reconnect recovery
         run: |
           python3 tests/device_read_ui.py

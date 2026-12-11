@@ -1,0 +1,12 @@
+{"action":"route","query":"profiles"}
+{"action":"assert_text","contains":["Install GNOME integration","GNOME app links require"]}
+{"action":"capture","path":"gnome-setup.png"}
+{"action":"click_text","text":"Install GNOME integration"}
+{"action":"assert_text","contains":["Sign out and back in"]}
+{"action":"assert_gnome_extension"}
+{"action":"click_text","text":"Install GNOME integration"}
+{"action":"assert_gnome_extension"}
+{"action":"fixture","values":{"application_detection":"ready"}}
+{"action":"assert_text","contains":["The foreground app uses its linked profile"],"absent":["Install GNOME integration"]}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0}}
+{"action":"quit"}

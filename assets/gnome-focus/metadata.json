@@ -1,0 +1,7 @@
+{
+  "uuid": "logilux-app-profiles@jonasthim.github.io",
+  "name": "Logilux App Profiles",
+  "description": "Reports the focused window process to the local Logilux profile service.",
+  "shell-version": ["46", "50"],
+  "url": "https://github.com/jonasthim/logilux"
+}
