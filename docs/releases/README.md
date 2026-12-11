@@ -63,6 +63,9 @@ compiler, CMake, NASM and the Rust build prerequisites are needed. Official buil
 set `TURBOJPEG_SOURCE=vendor` and `TURBOJPEG_STATIC=1`; the pinned codec is built
 into the executable, without a new shared JPEG runtime dependency. Package installation checks
 require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
+Validation uses cached distribution images when available and retries a
+missing image pull up to three attempts. Each install and removal check
+then runs once in its disposable container.
 
 ```sh
 python3 tests/release_packaging.py
@@ -93,6 +96,11 @@ executables. The app resolves the installed sibling directly, and playback
 requires its package-version/protocol acknowledgement before reporting Running.
 User installation also copies/removes both and rejects a missing helper before
 replacing an existing app.
+
+The clean-distribution validator allows up to three pulls for each missing
+image and up to three attempts to refresh the Ubuntu package indexes.
+A valid, complete index refresh is required before installation. Package
+installation, application checks and removal run once per container.
 
 Releases package the Rust LADSPA module for in-place audio.
 Build it beside the two executables. Debian and AUR install it in
