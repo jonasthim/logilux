@@ -1,3 +1,14 @@
+## First desktop frame during a hidden startup
+
+Several hosted X11 runs reached the synthetic service but found the Logilux
+window still unmapped. The pinned eframe backend shows the window after its
+first paint and otherwise skips painting when the viewport reports it is
+hidden. Logilux now queues one hidden paint during startup. A regression test
+checks that an occluded logic-only pass emits the request once. Private
+Openbox/X11 and Weston Wayland each passed startup and all seven native
+resize and window-management checks. The exact hosted failure remains
+intermittent.
+
 ## 0.23.0 direct surround candidate
 
 The playback worker keeps the regular headset output when it verifies a
