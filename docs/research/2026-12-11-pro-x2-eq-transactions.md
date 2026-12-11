@@ -51,8 +51,10 @@ The following are virtual addresses in that pinned executable.
 | The normal and Save routes use different selectors | Route registration at `0x1423e0317` binds `/audio/%s/centurion/onboard_equalizer` to the wrapper at `0x1423e0ef0`, which passes flag 0. Registration at `0x1423e04c5` binds the route ending in `/save` to the wrapper at `0x1423e1ac0`, which passes flag 1. In their shared handler, the read at `0x1423e116d` uses the inverted flag in bit 7 and the write at `0x1423e1954` uses the flag in bit 7. The normal route reads with `0x80` and writes with `0x00`. |
 | A setting response and a save event use separate paths | The setting method registers a callback identified by its EQ setting-response diagnostic. The event handler at `0x141e85860` dispatches an EQ-saved event when the function is zero and the event bytes are nonempty. |
 
-The whole-binary REA/Ghidra import reached its 330-second analysis timeout.
-The addresses above come from PE unwind and RTTI data and targeted disassembly.
+REA/Ghidra opened and fingerprinted the retained agent. Both whole-binary
+analysis attempts reached their startup deadlines, including a targeted-seed
+retry. The addresses above come from PE unwind and RTTI data and targeted
+disassembly.
 
 ## Connected headset getter comparison
 
@@ -70,6 +72,20 @@ uses the normal route's `0x80` selector for both the initial read and the
 post-write check. It still sends setters with `0x00` and requires every band
 to match. The new replay rejects the former request byte and accepts the
 captured reply with prefix `0x00`. The updated application also read all
-five bands through its private service on the physical headset. The original
-mismatch still needs a controlled physical setting change and restoration to
-verify the setter.
+five bands through its private service on the physical headset.
+
+## Physical live EQ and restoration
+
+With the user's approval, a process using candidate commit
+`49af1fa5599be0811d5f7155623bb52fcb6b9827` and the production
+`Centurion::set_equalizer` method temporarily lowered the 80 Hz band from
+7 dB to 6 dB. The exact five-band readback kept the other gains and all
+frequency/Q descriptors. A fresh client restored the original curve.
+Readback confirmed all original bands, including the 80 Hz gain at 7 dB.
+
+The diagnostic used two live EQ requests, one change and one restore.
+The readback transcript SHA-256 is
+`13b8739bb77b0c27147f85a044730063c5207e6aa46acc7de6866efb8b3017a7`.
+This establishes a live parameter round trip on the connected receiver.
+The earlier Flat preset case, acoustic response, headset flash and other
+devices remain open.

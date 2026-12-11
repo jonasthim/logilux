@@ -1658,8 +1658,9 @@ returned identical band values with different reply prefixes.
 The vendor route registration ties the ordinary EQ request to a getter with
 selector 0x80 and a setter with selector 0x00. Logilux uses that read selector
 for the initial snapshot and write verification. The physical headset
-returned all five bands through the updated app. The original mismatch
-still needs a controlled write-and-restore comparison.
+returned all five bands through the updated app. A user-approved 1 dB change at 80 Hz read back exactly on
+the headset. A fresh client restored and read back the original five bands.
+The earlier Flat preset case remains open.
 
 Logilux 0.14.0 was published on 11 December. All nine public downloads match
 the checksums and tagged source. The downloaded app and audio helper passed
