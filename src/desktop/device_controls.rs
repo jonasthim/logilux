@@ -113,7 +113,7 @@ impl App {
         });
         if !ready {
             ui.label("Waiting for device inventory…");
-        } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id) {
+        } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id).copied() {
             ui.label(format!("Steering range: {}°", settings.range_degrees));
             if let Some(mode) = settings.pedal_mode {
                 use crate::devices::wheel::PedalMode;
@@ -122,6 +122,16 @@ impl App {
                     PedalMode::AcceleratorBrake => "Accelerator and brake combined",
                     PedalMode::AcceleratorClutch => "Accelerator and clutch combined",
                 });
+            }
+            if let Some(control) = settings.range_control {
+                self.wheel_range_editor(ui, &device.id, settings.range_degrees, control);
+            } else {
+                self.wheel_range_draft = None;
+                ui.label(
+                    RichText::new("Read-only range access in this session.")
+                        .small()
+                        .color(MUTED),
+                );
             }
         } else {
             ui.colored_label(CAUTION, "Steering range unavailable from the Linux driver.");
@@ -132,6 +142,57 @@ impl App {
                 .color(MUTED),
         );
         ui.separator();
+    }
+
+    fn wheel_range_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        current: u16,
+        control: crate::devices::wheel::RangeControl,
+    ) {
+        use crate::devices::wheel::RangeChange;
+        if self.wheel_range_draft.as_ref().is_none_or(|(id, change)| {
+            id != device_id
+                || change.connection != control.connection
+                || change.expected_degrees != current
+        }) {
+            self.wheel_range_draft = Some((
+                device_id.into(),
+                RangeChange {
+                    connection: control.connection,
+                    expected_degrees: current,
+                    degrees: current,
+                },
+            ));
+        }
+        let (_, change) = self
+            .wheel_range_draft
+            .as_mut()
+            .expect("range draft was populated");
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("New range");
+                ui.add_enabled(
+                    self.pending == 0,
+                    egui::DragValue::new(&mut change.degrees)
+                        .range(control.min_degrees..=control.max_degrees)
+                        .suffix("°"),
+                );
+                ui.add_enabled(
+                    self.pending == 0 && change.degrees != current,
+                    egui::Button::new("Apply range"),
+                )
+                .clicked()
+            })
+            .inner;
+        if submit {
+            let change = *change;
+            self.send(Request::SetWheelRange {
+                device_id: device_id.into(),
+                change,
+            });
+        }
     }
 
     fn onboard_profiles(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {

@@ -49,6 +49,7 @@ impl App {
             onboard: Default::default(),
             headset_mic: Default::default(),
             headset_mic_gain: None,
+            wheel_range_draft: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),

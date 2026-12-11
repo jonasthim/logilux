@@ -1,12 +1,36 @@
-//! Read the operating range exported by the bound Linux wheel driver.
+//! Observe and adjust the operating range exported by the bound Linux wheel driver.
 use super::{Connections, Device, observation::Hid};
+use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Settings {
     pub range_degrees: u16,
     pub pedal_mode: Option<PedalMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range_control: Option<RangeControl>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RangeControl {
+    pub connection: [u64; 6],
+    pub min_degrees: u16,
+    pub max_degrees: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RangeChange {
+    pub connection: [u64; 6],
+    pub expected_degrees: u16,
+    pub degrees: u16,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -22,6 +46,7 @@ struct Driver {
     range_attribute: &'static str,
     bounds: std::ops::RangeInclusive<u16>,
     pedal_modes: bool,
+    requires_desktop: bool,
 }
 
 impl Driver {
@@ -30,18 +55,21 @@ impl Driver {
         range_attribute: "range",
         bounds: 40..=900,
         pedal_modes: true,
+        requires_desktop: false,
     };
     const HIDPP: Self = Self {
         binding: "logitech-hidpp-device",
         range_attribute: "range",
         bounds: 180..=900,
         pedal_modes: false,
+        requires_desktop: false,
     };
     const DIRECT_DRIVE: Self = Self {
         binding: "logitech-dd",
         range_attribute: "wheel_range",
         bounds: 90..=2700,
         pedal_modes: false,
+        requires_desktop: true,
     };
     const TRUEFORCE_PLAYSTATION: Self = Self {
         binding: "logitech-dd",
@@ -53,6 +81,7 @@ impl Driver {
     };
     const TRUEFORCE_XBOX_DD_ENGINE: Self = Self {
         bounds: 180..=900,
+        requires_desktop: false,
         ..Self::DIRECT_DRIVE
     };
 
@@ -78,25 +107,16 @@ impl Driver {
         }
     }
 
-    fn read(&self, path: &Path) -> Option<Settings> {
-        let range_degrees = decimal_attribute(&path.join(self.range_attribute))?;
-        if !self.bounds.contains(&range_degrees) {
+    fn pedal_mode(&self, path: &Path) -> Option<PedalMode> {
+        if !self.pedal_modes {
             return None;
         }
-        let pedal_mode = if self.pedal_modes {
-            match decimal_attribute(&path.join("combine_pedals")) {
-                Some(0) => Some(PedalMode::Separate),
-                Some(1) => Some(PedalMode::AcceleratorBrake),
-                Some(2) => Some(PedalMode::AcceleratorClutch),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        Some(Settings {
-            range_degrees,
-            pedal_mode,
-        })
+        match decimal(&attribute(&path.join("combine_pedals"), false).ok()?)? {
+            0 => Some(PedalMode::Separate),
+            1 => Some(PedalMode::AcceleratorBrake),
+            2 => Some(PedalMode::AcceleratorClutch),
+            _ => None,
+        }
     }
 }
 
@@ -113,69 +133,246 @@ pub(crate) fn readbacks(
     devices
         .iter()
         .filter_map(|device| {
-            let drivers = Driver::for_device(device);
-            let mut readings =
-                connections
-                    .physical_interfaces(&device.id)
-                    .flat_map(|(node, observed)| {
-                        drivers
-                            .iter()
-                            .filter_map(move |driver| read_interface(sysfs, node, observed, driver))
-                    });
-            let settings = readings.next()?;
-            readings
-                .all(|other| other == settings)
-                .then(|| (device.id.clone(), settings))
+            let mut readings = observations(sysfs, device, connections);
+            let (_, mut settings) = readings.next()?;
+            for (_, other) in readings {
+                if other.range_degrees != settings.range_degrees
+                    || other.pedal_mode != settings.pedal_mode
+                {
+                    return None;
+                }
+                settings.range_control = None;
+            }
+            Some((device.id.clone(), settings))
         })
         .collect()
 }
 
-fn read_interface(sysfs: &Path, node: &Path, observed: &Hid, driver: &Driver) -> Option<Settings> {
-    observed.usb_path()?;
-    if !observed
-        .text
-        .lines()
-        .any(|line| line.starts_with("HID_ID=0003:") || line.starts_with("HID_ID=00000003:"))
-    {
-        return None;
-    }
-    let endpoint = sysfs
-        .join("class/hidraw")
-        .join(node.file_name()?)
-        .join("device");
-    let binding = sysfs
-        .canonicalize()
-        .ok()?
-        .join("bus/hid/drivers")
-        .join(driver.binding);
-    let driver_link = observed.path().join("driver");
-    let current = || {
-        fs::canonicalize(&driver_link).as_deref().ok() == Some(binding.as_path())
-            && Hid::read(sysfs, &endpoint).as_ref() == Some(observed)
-    };
-    if !current() {
-        return None;
-    }
-    let settings = driver.read(observed.path())?;
-    current().then_some(settings)
+fn observations<'a>(
+    sysfs: &'a Path,
+    device: &'a Device,
+    connections: &'a Connections,
+) -> impl Iterator<Item = (BoundWheel<'a>, Settings)> {
+    let drivers = Driver::for_device(device);
+    connections
+        .physical_interfaces(&device.id)
+        .flat_map(move |(node, observed)| {
+            drivers.iter().filter_map(move |driver| {
+                let wheel = BoundWheel::new(sysfs, node, observed, driver)?;
+                let settings = wheel.read()?;
+                Some((wheel, settings))
+            })
+        })
 }
 
-fn decimal_attribute(path: &Path) -> Option<u16> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
+struct BoundWheel<'a> {
+    sysfs: &'a Path,
+    observed: &'a Hid,
+    driver: &'a Driver,
+    endpoint: PathBuf,
+    binding: PathBuf,
+}
+
+impl<'a> BoundWheel<'a> {
+    fn new(sysfs: &'a Path, node: &Path, observed: &'a Hid, driver: &'a Driver) -> Option<Self> {
+        observed.usb_path()?;
+        if !observed
+            .text
+            .lines()
+            .any(|line| line.starts_with("HID_ID=0003:") || line.starts_with("HID_ID=00000003:"))
+        {
+            return None;
+        }
+        Some(Self {
+            sysfs,
+            observed,
+            driver,
+            endpoint: sysfs
+                .join("class/hidraw")
+                .join(node.file_name()?)
+                .join("device"),
+            binding: sysfs
+                .canonicalize()
+                .ok()?
+                .join("bus/hid/drivers")
+                .join(driver.binding),
+        })
     }
+
+    fn current(&self) -> bool {
+        fs::canonicalize(self.observed.path().join("driver"))
+            .as_deref()
+            .ok()
+            == Some(self.binding.as_path())
+            && Hid::read(self.sysfs, &self.endpoint).as_ref() == Some(self.observed)
+    }
+
+    fn range_path(&self) -> PathBuf {
+        self.observed.path().join(self.driver.range_attribute)
+    }
+
+    fn connection(&self, file: &File) -> Option<[u64; 6]> {
+        let [hid_dev, hid_ino, usb_dev, usb_ino] = self.observed.usb_identity()?;
+        let meta = file.metadata().ok()?;
+        Some([hid_dev, hid_ino, usb_dev, usb_ino, meta.dev(), meta.ino()])
+    }
+
+    fn desktop_allowed(&self) -> bool {
+        !self.driver.requires_desktop
+            || attribute(&self.observed.path().join("wheel_mode"), false)
+                .ok()
+                .and_then(|file| text_value(&file))
+                .is_some_and(|mode| mode == "desktop")
+    }
+
+    fn read(&self) -> Option<Settings> {
+        if !self.current() {
+            return None;
+        }
+        let path = self.range_path();
+        let range = attribute(&path, false).ok()?;
+        let range_degrees =
+            decimal(&range).filter(|degrees| self.driver.bounds.contains(degrees))?;
+        let pedal_mode = self.driver.pedal_mode(self.observed.path());
+        let range_control = if self.desktop_allowed() {
+            let connection = self.connection(&range);
+            attribute(&path, true)
+                .ok()
+                .and_then(|writer| self.connection(&writer))
+                .filter(|writer| Some(*writer) == connection)
+                .map(|connection| RangeControl {
+                    connection,
+                    min_degrees: *self.driver.bounds.start(),
+                    max_degrees: *self.driver.bounds.end(),
+                })
+        } else {
+            None
+        };
+        self.current().then_some(Settings {
+            range_degrees,
+            pedal_mode,
+            range_control,
+        })
+    }
+}
+
+fn attribute(path: &Path, write: bool) -> io::Result<File> {
+    let file = fs::OpenOptions::new()
+        .read(!write)
+        .write(write)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("Unexpected wheel attribute type"));
+    }
+    Ok(file)
+}
+
+fn text_value(file: &File) -> Option<String> {
     let mut value = String::new();
     file.take(17).read_to_string(&mut value).ok()?;
-    let number = value.trim();
-    if value.len() > 16 || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
+    (value.len() <= 16).then(|| value.trim().to_owned())
+}
+
+fn decimal(file: &File) -> Option<u16> {
+    let value = text_value(file)?;
+    value
+        .bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| value.parse().ok())
+        .flatten()
+}
+
+fn stale_range() -> Error {
+    Error::Unavailable("Wheel identity or range changed. Refresh wheel before applying.".into())
+}
+
+fn apply_range(
+    sysfs: &Path,
+    device_id: &str,
+    change: RangeChange,
+    deadline: Instant,
+) -> Result<Settings> {
+    let (devices, connections) = super::discover_with_connections(sysfs);
+    let device = devices
+        .iter()
+        .find(|device| device.id == device_id)
+        .ok_or_else(stale_range)?;
+    let mut candidates = observations(sysfs, device, &connections);
+    let (wheel, before) = candidates.next().ok_or_else(stale_range)?;
+    if candidates.next().is_some() {
+        return Err(Error::Unavailable(
+            "More than one wheel interface reports range.".into(),
+        ));
     }
-    number.parse().ok()
+    if before.range_control.map(|control| control.connection) != Some(change.connection)
+        || before.range_degrees != change.expected_degrees
+    {
+        return Err(stale_range());
+    }
+    if !wheel.driver.bounds.contains(&change.degrees) {
+        return Err(Error::Protocol(format!(
+            "Choose a range from {} to {} degrees.",
+            wheel.driver.bounds.start(),
+            wheel.driver.bounds.end()
+        )));
+    }
+    if change.degrees == before.range_degrees {
+        return Ok(before);
+    }
+
+    let path = wheel.range_path();
+    let mut file = attribute(&path, true)?;
+    if wheel.connection(&file) != Some(change.connection)
+        || wheel.read() != Some(before)
+        || Instant::now() >= deadline
+    {
+        return Err(stale_range());
+    }
+    let value = format!("{}\n", change.degrees);
+    let actual = file.write(value.as_bytes()).map_err(|error| {
+        Error::Unavailable(format!(
+            "Wheel range change failed. Refresh wheel before retrying. {error}"
+        ))
+    })?;
+    if actual != value.len() {
+        return Err(Error::Unavailable(
+            "Wheel range change is uncertain. Refresh wheel before retrying.".into(),
+        ));
+    }
+    let after = wheel.read().ok_or_else(stale_range)?;
+    if after.range_control.map(|control| control.connection) != Some(change.connection)
+        || after.range_degrees != change.degrees
+    {
+        return Err(Error::Unavailable(
+            "The driver returned a different wheel range. Refresh wheel before retrying.".into(),
+        ));
+    }
+    Ok(after)
+}
+
+#[derive(Default)]
+pub(crate) struct RangeWorker(crate::device_operation::Worker);
+
+impl RangeWorker {
+    pub fn request(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        change: RangeChange,
+    ) -> Result<Settings> {
+        self.0.exchange(
+            "wheel-range",
+            "Waiting for the previous wheel adjustment. Refresh wheel when it finishes.",
+            "The wheel adjustment is still pending. Refresh wheel before retrying.",
+            Duration::from_secs(2),
+            move |deadline| apply_range(&sysfs, &device_id, change, deadline),
+        )
+    }
+
+    pub fn active(&self) -> bool {
+        self.0.active()
+    }
 }
 
 #[cfg(test)]
@@ -408,6 +605,16 @@ mod tests {
         let handle = thread::spawn(move || service.run_until(running));
         let client = Client::new(&state);
         let first = client.request(Request::Snapshot);
+        let Response::Snapshot(start) = first.as_ref().unwrap() else {
+            panic!("expected a wheel snapshot");
+        };
+        let device_id = start.devices[0].id.clone();
+        let change = RangeChange {
+            connection: start.wheels[&device_id].range_control.unwrap().connection,
+            expected_degrees: 540,
+            degrees: 720,
+        };
+        let applied = client.request(Request::SetWheelRange { device_id, change });
         fs::write(&range, "360\n").unwrap();
         let changed = client.request(Request::Snapshot);
         fs::remove_file(sysfs.join("class/hidraw/hidraw1/device")).unwrap();
@@ -425,8 +632,96 @@ mod tests {
         };
         let id = &first.devices[0].id;
         assert_eq!(first.wheels[id].range_degrees, 540);
+        let Response::WheelRange {
+            device_id,
+            settings,
+        } = applied.unwrap()
+        else {
+            panic!("expected a verified wheel range");
+        };
+        assert_eq!(&device_id, id);
+        assert_eq!(settings.range_degrees, 720);
         assert_eq!(changed.wheels[id].range_degrees, 360);
         assert!(disconnected.devices.is_empty());
         assert!(disconnected.wheels.is_empty());
+    }
+
+    #[test]
+    fn applies_one_observed_range_and_rejects_replaced_or_changed_settings() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let path = interface(sysfs, "hidraw1", "1-1", "C24F", "logitech").join("range");
+        fs::write(&path, "540\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices[0].id;
+        let before = settings[id];
+        let control = before.range_control.unwrap();
+        let change = RangeChange {
+            connection: control.connection,
+            expected_degrees: 540,
+            degrees: 720,
+        };
+        let apply =
+            |change| apply_range(sysfs, id, change, Instant::now() + Duration::from_secs(1));
+
+        assert!(
+            apply(RangeChange {
+                degrees: 999,
+                ..change
+            })
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "540\n");
+        assert_eq!(apply(change).unwrap().range_degrees, 720);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "720\n");
+        assert!(apply(change).is_err());
+        fs::rename(&path, path.with_file_name("previous-range")).unwrap();
+        fs::write(&path, "540\n").unwrap();
+        assert!(apply(change).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "540\n");
+    }
+
+    #[test]
+    fn range_control_requires_an_unambiguous_driver_in_the_existing_desktop_mode() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let path = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            path.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        fs::write(path.join("wheel_range"), "540\n").unwrap();
+        let mode = path.join("wheel_mode");
+        fs::write(&mode, "onboard\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices[0].id;
+        assert!(settings[id].range_control.is_none());
+        fs::write(&mode, "desktop\n").unwrap();
+        let (_, settings) = discover(sysfs);
+        let change = RangeChange {
+            connection: settings[id].range_control.unwrap().connection,
+            expected_degrees: 540,
+            degrees: 720,
+        };
+        fs::write(&mode, "onboard\n").unwrap();
+        let apply = || apply_range(sysfs, id, change, Instant::now() + Duration::from_secs(1));
+        assert!(apply().is_err());
+        assert_eq!(fs::read_to_string(&mode).unwrap(), "onboard\n");
+        assert_eq!(
+            fs::read_to_string(path.join("wheel_range")).unwrap(),
+            "540\n"
+        );
+
+        fs::write(&mode, "desktop\n").unwrap();
+        let second = interface(sysfs, "hidraw2", "1-1", "C276", "logitech-dd");
+        fs::write(second.join("wheel_range"), "540\n").unwrap();
+        fs::write(second.join("wheel_mode"), "desktop\n").unwrap();
+        assert!(discover(sysfs).1[id].range_control.is_none());
+        assert!(apply().is_err());
+        assert_eq!(
+            fs::read_to_string(path.join("wheel_range")).unwrap(),
+            "540\n"
+        );
     }
 }

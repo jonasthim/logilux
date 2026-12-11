@@ -53,6 +53,7 @@ impl Inspection {
                     (info.preview_active, "camera preview"),
                     (info.camera_control_active, "camera adjustment"),
                     (info.headset_mic_active, "headset microphone adjustment"),
+                    (info.wheel_range_active, "wheel range adjustment"),
                 ]
                 .into_iter()
                 .filter_map(|(reserved, name)| reserved.then_some(name))
@@ -626,6 +627,7 @@ mod tests {
                         preview_active: false,
                         camera_control_active: false,
                         headset_mic_active: false,
+                        wheel_range_active: false,
                     })),
                 };
                 stream

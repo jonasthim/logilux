@@ -67,10 +67,15 @@ source matches. Processing still starts when you choose **Start microphone**.
 On a connected G29, G920, G923, G PRO or RS50, **Device** shows the steering
 range when the bound Linux driver exposes it. For G29 and PlayStation G923,
 the pedal label shows separate axes, accelerator and brake combined, or
-accelerator and clutch combined when the driver reports a mode. The read-only
-panel marks missing observations as unavailable and offers **Refresh wheel**.
+accelerator and clutch combined when the driver reports a mode. The panel
+marks missing observations as unavailable and offers **Refresh wheel**.
 [Synthetic PlayStation G923](images/wheel-driver-coverage/g923-playstation.png)
 · [Synthetic RS50](images/wheel-driver-coverage/rs50.png)
+
+With writable driver access, **New range** edits a value within the driver
+limits. **Apply range** sends it and reports the verified driver reading.
+The panel preserves read-only access when writes are unavailable.
+[Synthetic wheel range editor](images/wheel-steering-range/wheel-range-control.png)
 
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number

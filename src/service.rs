@@ -46,6 +46,7 @@ pub struct Service {
     profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
     headset_mic: crate::headset_mic::Worker,
+    wheel_range: crate::devices::wheel::RangeWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
@@ -200,6 +201,7 @@ impl Service {
             profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
             headset_mic: Default::default(),
+            wheel_range: Default::default(),
             device_registry: Default::default(),
             macro_job: None,
             macro_id: None,
@@ -820,6 +822,7 @@ impl Service {
             preview_active: self.previews.active_count() != 0,
             camera_control_active: self.camera_controls.active_count() != 0,
             headset_mic_active: self.headset_mic.active(),
+            wheel_range_active: self.wheel_range.active(),
             voice_active: self
                 .voice_job
                 .as_ref()
@@ -1142,6 +1145,15 @@ impl Service {
                     self.headset_mic
                         .request(self.sysfs.clone(), device_id.clone(), change)?;
                 return Ok(Response::HeadsetMic { device_id, state });
+            }
+            Request::SetWheelRange { device_id, change } => {
+                let settings =
+                    self.wheel_range
+                        .request(self.sysfs.clone(), device_id.clone(), change)?;
+                return Ok(Response::WheelRange {
+                    device_id,
+                    settings,
+                });
             }
             Request::SetHostControl { device_id, enabled } => {
                 let physical = crate::devices::discover(&self.sysfs);

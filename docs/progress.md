@@ -1,3 +1,11 @@
+## Steering range adjustment
+
+The wheel Device page can submit one explicit steering range change when
+the bound driver exposes a writable range. The service revalidates the
+wheel and attribute, the last read degrees, and the reported limits, then
+reads the result. IPC 18 adds the adjustment request and keeps profile
+schema 7. [Steering range verification](research/2026-12-11-wheel-steering-range.md)
+
 ## Wheel driver coverage
 
 The existing readback panel now supports steering range on the PlayStation

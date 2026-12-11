@@ -110,6 +110,7 @@ struct App {
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
+    wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     topology_pending: bool,
     device_access: device_access::Setup,
     preferences: presentation::Preferences,
@@ -363,6 +364,43 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::SetWheelRange { device_id, change }) = &request {
+                self.wheel_range_draft = None;
+                let previous = self.editor.snapshot.wheels.remove(device_id);
+                if let Ok(response) = &result {
+                    if let Response::WheelRange {
+                        device_id: returned,
+                        settings,
+                    } = response
+                        && returned == device_id
+                        && !self.topology_pending
+                        && previous
+                            .and_then(|settings| settings.range_control)
+                            .is_some_and(|control| control.connection == change.connection)
+                        && settings
+                            .range_control
+                            .is_some_and(|control| control.connection == change.connection)
+                        && settings.range_degrees == change.degrees
+                    {
+                        self.editor
+                            .snapshot
+                            .wheels
+                            .insert(device_id.clone(), *settings);
+                        self.notice = Some((
+                            format!("Driver reported {}°", settings.range_degrees),
+                            false,
+                        ));
+                    } else {
+                        self.notice = Some((
+                            "Wheel range confirmation could not be matched. Refresh wheel.".into(),
+                            true,
+                        ));
+                    }
+                    self.connected = true;
+                    self.upgrade = None;
+                    continue;
+                }
+            }
             match result {
                 Err(error) => {
                     self.camera_request_failed(request.as_ref(), &error.message);
@@ -501,6 +539,7 @@ impl App {
                         Response::ServiceInfo(_)
                         | Response::FirmwareVersions { .. }
                         | Response::HeadsetMic { .. }
+                        | Response::WheelRange { .. }
                         | Response::OnboardProfiles { .. } => {}
                         Response::Playback(_) => {
                             self.notice = Some((

@@ -295,12 +295,17 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
                     | Request::SetCameraControl(_)
+                    | Request::SetWheelRange { .. }
                     | Request::ApplyDevice { .. }
             )
         );
         let mutation = matches!(
             &pending,
-            Some(Request::SetCameraControl(_) | Request::ApplyDevice { .. })
+            Some(
+                Request::SetCameraControl(_)
+                    | Request::SetWheelRange { .. }
+                    | Request::ApplyDevice { .. }
+            )
         );
         let queued_change = mutation && {
             let drained = hotplug.drain();
@@ -583,6 +588,17 @@ mod tests {
             },
         ));
     }
+    #[test]
+    fn hotplug_during_wheel_adjustment_invalidates_before_its_reply() {
+        blocked_device_operation_is_fenced(Request::SetWheelRange {
+            device_id: "fixture".into(),
+            change: crate::devices::wheel::RangeChange {
+                connection: [1, 2, 3, 4, 5, 6],
+                expected_degrees: 540,
+                degrees: 720,
+            },
+        });
+    }
     fn blocked_device_operation_is_fenced(operation: Request) {
         let (tx, rx, wake) = request_channel().unwrap();
         let (monitor, trigger) = UnixDatagram::pair().unwrap();
@@ -600,7 +616,9 @@ mod tests {
                 move |request| {
                     if matches!(
                         request,
-                        Request::ProbeDevice { .. } | Request::SetCameraControl(_)
+                        Request::ProbeDevice { .. }
+                            | Request::SetCameraControl(_)
+                            | Request::SetWheelRange { .. }
                     ) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();
