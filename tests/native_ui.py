@@ -594,15 +594,23 @@ try:
    for private in ['qa-headset','qa_input','Push to mute',*command.get('absent',[])]:assert private not in raw,(private,raw)
    continue
   if action in ['assert_text','assert_capture_text']:
-   if action=='assert_text':capture('assertion.png')
-   actual=' '.join(read_text(qa/command.get('path','assertion.png'),command.get('region')).split())
-   if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
-    sparse=subprocess.check_output(['tesseract',str(qa/command.get('path','assertion.png')),'stdout','--psm','11'],stderr=subprocess.DEVNULL,text=True)
-    actual+=' '+' '.join(sparse.casefold().split())
-   if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
-    actual+=' '+' '.join(read_text(qa/command.get('path','assertion.png'),region) for region in accent_regions(qa/command.get('path','assertion.png')))
-   for expected in command['contains']:assert expected.casefold() in actual,(expected,actual)
-   for absent in command.get('absent',[]):assert absent.casefold() not in actual,(absent,actual)
+   path=command.get('path','assertion.png')
+   timeout=float(command.get('timeout_seconds',0))
+   assert 0<=timeout<=10 and (action=='assert_text' or timeout==0)
+   deadline=time.monotonic()+timeout
+   while True:
+    if action=='assert_text':capture(path)
+    actual=' '.join(read_text(qa/path,command.get('region')).split())
+    if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
+     sparse=subprocess.check_output(['tesseract',str(qa/path),'stdout','--psm','11'],stderr=subprocess.DEVNULL,text=True)
+     actual+=' '+' '.join(sparse.casefold().split())
+    if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
+     actual+=' '+' '.join(read_text(qa/path,region) for region in accent_regions(qa/path))
+    missing=[expected for expected in command['contains'] if expected.casefold() not in actual]
+    unexpected=[absent for absent in command.get('absent',[]) if absent.casefold() in actual]
+    if not missing and not unexpected:break
+    assert time.monotonic()<deadline,('Text mismatch',missing,unexpected,actual)
+    time.sleep(.15)
    continue
   if action=='click':
    motion(command['x'],command['y']);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
@@ -721,7 +729,8 @@ try:
    for name in ('metadata.json','extension.js'):
     assert (installed/name).read_bytes()==(assets/name).read_bytes()
   elif action=='fixture':
-   snapshot.update(command['values']);time.sleep(2.5)
+   settle_seconds=float(command.get('settle_seconds',2.5));assert 0<=settle_seconds<=2.5
+   snapshot.update(command['values']);time.sleep(settle_seconds)
   elif action=='camera_fixture':
    if 'controls' in command:
     controls[:]=command['controls']

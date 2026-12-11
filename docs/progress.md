@@ -1,24 +1,15 @@
-## Native device button mappings in Assignments
+## First desktop frame during a hidden startup
 
-The Assignments page reads the selected HID++ mouse or keyboard's button
-table. Physical controls are displayed separately from optional native
-functions, with the original control ID and advertised capabilities.
-The selected row can read its remap target and active diversion flags. It
-can also apply a temporary, device-advertised native target or restore the
-default after an explicit click. The write requires verified device identity,
-unchanged reporting state and exact readback. Generated HID++ replies cover
-both operations, stale reads and a conflicting readback. X11 and Weston
-Wayland fixtures confirm apply and restore. Saved assignments retain their
-existing key codes. Physical testing remains open. The foreground camera
-regression test now waits for the controller to consume the worker reply
-before asserting restoration status.
-
-Generated HID++ replies now cover forced raw movement and raw wheel
-reporting. The native remap path leaves controls using either mode alone,
-and the desktop explains why the current mapping is read-only. Pending device
-changes prevent the worker from dispatching any queued remap.
-
-[Button mapping](research/2026-12-11-assignment-controls.md)
+Several hosted X11 runs reached the synthetic service but found the Logilux
+window still unmapped. The pinned eframe backend shows the window after its
+first paint and otherwise skips painting when the viewport reports it is
+hidden. Logilux now queues one hidden paint during startup. A regression test
+checks that an occluded logic-only pass emits the request once. In private
+X11, setting the minimized flag before the first paint prevented Openbox
+from receiving a new window on the baseline. With the paint request,
+Openbox took ownership and honored the injected minimized flag. Ordinary
+startup and all seven native resize and window-management checks passed on
+Openbox/X11 and Weston Wayland. The exact hosted failure remains intermittent.
 
 ## BRIO field of view
 
@@ -59,6 +50,36 @@ three attempts before installation.
 The 0.23.0 preview then failed to resolve Ubuntu's security archive while
 fetching dependencies after a successful index refresh. The validator now
 retries dependency downloads before a single install from the local cache.
+
+## Recover from a late direct surround helper
+
+If the direct surround helper misses the readiness deadline, the worker
+closes its input and waits for a successful release before starting the
+multichannel export. An unsuccessful release stays visible as a playback
+error. The helper regression checks both outcomes.
+[Surround startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
+## Native device button mappings in Assignments
+
+The Assignments page reads the selected HID++ mouse or keyboard's button
+table. Physical controls are displayed separately from optional native
+functions, with the original control ID and advertised capabilities.
+The selected row can read its remap target and active diversion flags. It
+can also apply a temporary, device-advertised native target or restore the
+default after an explicit click. The write requires verified device identity,
+unchanged reporting state and exact readback. Generated HID++ replies cover
+both operations, stale reads and a conflicting readback. X11 and Weston
+Wayland fixtures confirm apply and restore. Saved assignments retain their
+existing key codes. Physical testing remains open. The foreground camera
+regression test now waits for the controller to consume the worker reply
+before asserting restoration status.
+
+Generated HID++ replies now cover forced raw movement and raw wheel
+reporting. The native remap path leaves controls using either mode alone,
+and the desktop explains why the current mapping is read-only. Pending device
+changes prevent the worker from dispatching any queued remap.
+
+[Button mapping](research/2026-12-11-assignment-controls.md)
 
 ## Macro recording and edited profile copies
 
@@ -2251,3 +2272,17 @@ behind superseded commits. Rust CI now runs for pull requests, pushes to
 `main` and manual dispatch. For both workflows, each new pull request run
 cancels the older run for that same PR. Tag builds and dispatched package
 runs retain their publication behavior.
+
+## Wait for the microphone input inventory to reach the desktop
+
+The microphone fixture had used the service's three-second polling interval
+as a fixed delay. GitHub CI reached the assertion with the previous input
+still on screen. The fixture now waits for the selected input to become
+unavailable when it disappears and for its label to return when reconnected.
+It checks the same exact restart and stop requests as before.
+
+Two hosted resize runs on different commits observed an owned X11 window
+that never became viewable. Local X11 and Wayland resize runs passed. The
+X11 fixture now records the window manager's startup events and its final
+window inventory, including on failure. The seven pointer-driven checks
+and their existing time limits are unchanged.
