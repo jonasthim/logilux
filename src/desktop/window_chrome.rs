@@ -16,18 +16,20 @@ pub(super) fn fit_startup_size(ctx: &egui::Context, pending: &mut bool) {
             viewport.maximized == Some(true) || viewport.fullscreen == Some(true),
         )
     });
-    if managed || scale.is_some_and(|scale| scale.fract() == 0.) {
+    if managed {
         *pending = false;
         return;
     }
     // The pre-surface clamp uses the monitor's integer scale. Wait for the
     // mapped surface's logical monitor size before correcting a fractional one.
-    let (Some(_), Some(monitor)) = (scale, monitor.filter(|size| size.x > 0. && size.y > 0.))
+    let (Some(scale), Some(monitor)) = (scale, monitor.filter(|size| size.x > 0. && size.y > 0.))
     else {
         return;
     };
     *pending = false;
-    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(START_SIZE.min(monitor)));
+    if scale.fract() != 0. {
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(START_SIZE.min(monitor)));
+    }
 }
 
 pub(super) fn initialize(ctx: &egui::Context) {
@@ -132,7 +134,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fractional_startup_waits_for_monitor_size_and_requests_one_fitting_resize() {
+    fn startup_waits_for_monitor_size_before_accepting_the_scale() {
         let ctx = egui::Context::default();
         let root = egui::ViewportId::ROOT;
         let mut input = egui::RawInput::default();
@@ -140,14 +142,16 @@ mod tests {
             .viewports
             .get_mut(&root)
             .unwrap()
-            .native_pixels_per_point = Some(1.25);
+            .native_pixels_per_point = Some(1.);
         let mut pending = true;
 
         let waiting = ctx.run_logic(&input, |ctx| fit_startup_size(ctx, &mut pending));
         assert!(pending && waiting.viewport_commands.is_empty());
 
         let logical_size = egui::vec2(1200., 900.);
-        input.viewports.get_mut(&root).unwrap().monitor_size = Some(logical_size);
+        let viewport = input.viewports.get_mut(&root).unwrap();
+        viewport.monitor_size = Some(logical_size);
+        viewport.native_pixels_per_point = Some(1.25);
         let ready = ctx.run_logic(&input, |ctx| fit_startup_size(ctx, &mut pending));
         assert!(matches!(
             ready.viewport_commands[&root].as_slice(),

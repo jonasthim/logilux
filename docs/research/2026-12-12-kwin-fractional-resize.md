@@ -13,6 +13,8 @@ surface reports its logical monitor dimensions. The correction fits the
 1280 × 800 default within the available area. The first compositor configure
 can still report the smaller size before assigning the window to an output.
 Later frames leave window sizing to the compositor and the user's controls.
+A regression test starts with a provisional integer scale and no monitor
+dimensions, then supplies the fractional scale and dimensions together.
 
 | Check | 100% | 125% |
 |---|---:|---:|
