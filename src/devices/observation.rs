@@ -67,6 +67,10 @@ impl Hid {
             text,
         })
     }
+    pub fn path(&self) -> &Path {
+        &self.directory.path
+    }
+
     pub fn usb_path(&self) -> Option<&Path> {
         self.usb.as_ref().map(|u| u.path.as_path())
     }
@@ -96,6 +100,15 @@ impl Connections {
             .join(endpoint.file_name()?)
             .join("device");
         (Hid::read(sysfs, &path).as_ref() == Some(observed)).then_some(observed)
+    }
+
+    pub(crate) fn physical_interfaces<'a>(
+        &'a self,
+        device_id: &'a str,
+    ) -> impl Iterator<Item = (&'a Path, &'a Hid)> + 'a {
+        self.0
+            .iter()
+            .filter_map(move |(path, (id, hid))| (id == device_id).then_some((path.as_path(), hid)))
     }
 
     pub(crate) fn observed_hid(&self, device: &Device) -> Option<&Hid> {

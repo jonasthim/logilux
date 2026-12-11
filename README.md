@@ -19,6 +19,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
+- Racing wheel readback under **Gear → wheel → Device**. Logilux shows the steering range reported by the Linux driver for G29, G920 and Xbox G923. G29 also shows whether the accelerator and brake are combined when the driver reports it. Use **Refresh wheel** to reread the current values. This panel is read-only.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
@@ -156,7 +157,8 @@ preserving the original saved profile. This is also a way to keep your work afte
 a revision conflict. The editor opens the copy after a confirmed save; newer
 in-flight edits stay open instead. Saving waits for pending operations.
 
-On X11 or KDE Plasma 6 Wayland, link a program in Profiles and save. Enter the
+On X11, KDE Plasma 6 Wayland or supported GNOME Wayland versions, link a program
+in Profiles and save. Enter the
 absolute path of its executable or use **Steam library** to search installed
 Steam apps by name or App ID. You can also enter a link such as `steam:730`.
 When the program is in the foreground, Logilux selects its profile. A Steam
@@ -196,9 +198,14 @@ If a restore is interrupted, Logilux rereads the camera before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement
 or an outside change.
-Other Wayland desktops use **Make
-active** for manual selection. `logilux profiles status` reports the active,
+
+On GNOME Shell 46 or 50, open a profile and choose **Install GNOME integration**.
+Sign out and back in, then enable **Logilux App Profiles** in GNOME Extensions.
+This setup is per user and applies to all Logilux package formats. The link can
+follow both Wayland and Xwayland windows. Use **Make active** when foreground
+detection is unavailable. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.
+[GNOME integration and verification](docs/research/2026-12-11-gnome-foreground.md)
 
 ![Unsaved profile switching](docs/images/v0.7.0/profile-switch.png)
 

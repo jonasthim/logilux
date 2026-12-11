@@ -28,6 +28,30 @@ state during a helper write. The Rust fixture and Python helper now replace
 that file atomically, so a concurrent reader sees one complete observation.
 The fixture passed 30 repeated runs of its reconnect and restoration assertions.
 
+## Racing wheel driver readback
+
+The Device page reads the steering range of a bound Logitech G29, G920 or
+Xbox G923. It also shows G29 accelerator and brake combination when available.
+Four Rust scenarios passed, including a private service snapshot that returns
+the current range, refreshes a changed value and clears it after detachment.
+Duplicate serials, composite interfaces, invalid attributes, conflicting
+values and same-port replacement were verified with synthetic sysfs.
+Private X11 and Wayland fixtures each passed 13 commands with zero hardware
+writes. The screenshot uses a synthetic G29.
+The [source and acceptance note](research/2026-12-11-linux-wheel-readback.md)
+records the model scope and remaining physical verification.
+
+## GNOME Wayland application profiles
+
+The Profiles editor installs the optional per-user Logilux Shell extension
+from the app binary. Both GNOME Shell 46.0 and 50.1 passed native Wayland and
+Xwayland focus matching, synthetic Steam metadata, overview and persistent
+profile behavior, extension disable and re-enable, rejection of another
+display and Shell restart. A separate 12-command Weston case verified the
+embedded installer, exact installed bytes and temporary state cleanup.
+The [verification record](research/2026-12-11-gnome-foreground.md) explains
+the Shell boundary and physical acceptance still needed.
+
 ## Hosted Cargo artifact location correction
 
 The first 0.14.0 package run stops before executing audio tests because the driver

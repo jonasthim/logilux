@@ -43,6 +43,15 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
+if os.environ.get('QA_MODE')=='wheel_readback':
+ g29=device('046d:c24f','STEERING_WHEEL','G29')
+ g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
+ snapshot.update(devices=[g29,g920],wheels={
+  g29['id']:{'range_degrees':540,'combined_pedals':True},
+  g920['id']:{'range_degrees':900,'combined_pedals':None},
+ })
+if os.environ.get('QA_MODE')=='gnome_setup':
+ snapshot.update(application_detection='unavailable')
 if os.environ.get('QA_MODE')=='camera_profile':
  linked=copy.deepcopy(profile)
  linked.update(id=str(uuid.uuid4()), name='Example Call', application='/usr/bin/example-call', follow_camera=True)
@@ -192,6 +201,8 @@ try:
  listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
  thread=threading.Thread(target=serve,daemon=True);thread.start()
  session=NativeSession(qa,state,backend,desktop=os.environ.get("LOGILUX_UI_DESKTOP")=="1");session.start();env=session.app_env
+ if os.environ.get('QA_MODE')=='gnome_setup':
+  env['XDG_CURRENT_DESKTOP']='GNOME'
  if os.environ.get('QA_MODE')=='steam_library':
   fixture_home=state/'steam-fixture-home';fixture_home.mkdir()
   env.update(HOME=str(fixture_home),SNAP_USER_DATA=str(fixture_home/'snap'))
@@ -566,6 +577,12 @@ try:
    assert sorted(p['name'] for p in snapshot['profiles'])==sorted(command['names']),snapshot['profiles']
   elif action=='profile_name':
    snapshot['profiles'][0]['name']=command['name'];time.sleep(2.5)
+  elif action=='assert_gnome_extension':
+   assets=root/'assets/gnome-focus'
+   uuid=json.loads((assets/'metadata.json').read_text())['uuid']
+   installed=Path(env['XDG_DATA_HOME'])/'gnome-shell/extensions'/uuid
+   for name in ('metadata.json','extension.js'):
+    assert (installed/name).read_bytes()==(assets/name).read_bytes()
   elif action=='fixture':
    snapshot.update(command['values']);time.sleep(2.5)
   elif action=='camera_fixture':

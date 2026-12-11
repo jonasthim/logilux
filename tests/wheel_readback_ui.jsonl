@@ -1,0 +1,13 @@
+{"action":"route","query":"g29 device"}
+{"action":"assert_text","contains":["Wheel settings","Steering range","540","Accelerator and brake combined"]}
+{"action":"capture","path":"wheel-readback.png"}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["Wheel settings","Steering range","900"],"absent":["Accelerator and brake","540"]}
+{"action":"fixture","values":{"wheels":{}}}
+{"action":"click_text","text":"Refresh wheel"}
+{"action":"assert_text","contains":["Steering range unavailable"],"absent":["900","540"]}
+{"action":"fixture","values":{"wheels":{"qa-g920":{"range_degrees":360,"combined_pedals":null}}}}
+{"action":"click_text","text":"Refresh wheel"}
+{"action":"assert_text","contains":["Steering range","360"],"absent":["unavailable","Accelerator and brake"]}
+{"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}
+{"action":"quit"}

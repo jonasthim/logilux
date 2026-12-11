@@ -623,3 +623,42 @@ It verifies late USB attachment, same-port re-enumeration and a restore
 interruption that holds the editor until the camera recovers.
 The desktop fixture delays the editor's reservation, then checks live
 editing and Discard after the camera is released.
+
+### Racing wheel driver readback
+
+```sh
+cargo test --locked --lib devices::wheel::tests
+cargo build --release --locked --bin logilux
+QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+```
+
+The Rust tests use synthetic sysfs trees and a private service socket. The
+desktop tests use synthetic device snapshots. For physical acceptance,
+record the USB ID, bound driver and range shown under **Device**, then check
+that a detached wheel stops reporting its previous range. See the [driver
+evidence](docs/research/2026-12-11-linux-wheel-readback.md).
+
+### GNOME Wayland application profiles
+
+```sh
+cargo test --locked --lib application_focus
+cargo build --release --locked --bin logilux --bin logilux-audio
+QA_MODE=gnome_setup LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/gnome-setup" python3 tests/native_ui.py < tests/gnome_setup_ui.jsonl
+```
+
+For the compositor test, build the private image with Podman. Set
+`binary_dir` to an absolute directory containing the matching Logilux
+executables built for Ubuntu 24.04 or older.
+
+```sh
+podman build -t logilux-gnome-qa -f tests/containers/gnome-foreground.Containerfile .
+mkdir -p target/gnome-focus
+podman run --rm --network=none --userns=keep-id --tmpfs /tmp/.X11-unix:rw,mode=1777 \
+  -v "$PWD:/source:ro" -v "$binary_dir:/binary:ro" -v "$PWD/target/gnome-focus:/out" \
+  logilux-gnome-qa python3 /source/tests/application_profiles_gnome.py --binary /binary/logilux --out /out
+```
+
+Use `--build-arg BASE=26.04` to build the newer GNOME runtime. The case uses
+owned buses, temporary home and runtime directories, and a private Xwayland
+socket mount. See the [acceptance note](docs/research/2026-12-11-gnome-foreground.md).

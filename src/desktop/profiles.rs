@@ -185,6 +185,23 @@ impl App {
                 ApplicationDetection::Ready => "The foreground app uses its linked profile. Make active sets the fallback.",
             };
             ui.label(RichText::new(status).small().color(MUTED));
+            if self.editor.snapshot.application_detection != ApplicationDetection::Ready
+                && crate::application_focus::wayland_session()
+                && crate::application_focus::gnome::is_desktop()
+            {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Install GNOME integration").clicked() {
+                        self.notice = Some(match crate::application_focus::gnome::install() {
+                            Ok(()) => (
+                                "Sign out and back in, then enable Logilux App Profiles in Extensions.".into(),
+                                false,
+                            ),
+                            Err(error) => (format!("Could not install GNOME integration. {error}"), true),
+                        });
+                    }
+                    ui.label(RichText::new("GNOME app links require the Logilux App Profiles extension.").small().color(MUTED));
+                });
+            }
             if p.application.as_deref().is_some_and(|link| crate::application_link::ApplicationLink::parse(link).is_none()) {
                 ui.label(RichText::new("Enter an absolute path or a Steam link such as steam:730.").small().color(CAUTION));
             }

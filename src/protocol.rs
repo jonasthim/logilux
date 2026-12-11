@@ -32,6 +32,8 @@ pub struct Snapshot {
     #[serde(default)]
     pub hidpp_states:
         std::collections::BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub wheels: std::collections::BTreeMap<String, crate::devices::wheel::Settings>,
     pub audio: Vec<AudioSink>,
     #[serde(default)]
     pub audio_sources: Vec<crate::audio::AudioSource>,
