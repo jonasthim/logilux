@@ -7,7 +7,7 @@ def add(action,**values):commands.append({'action':action,**values})
 def both(name):
  add('capture',path=name+'-1280.png');add('resize',width=940,height=640)
  add('capture',path=name+'-940.png');add('resize',width=1280,height=800)
-def read(retry=False):add('click_text',text='Retry camera read' if retry else 'Refresh controls')
+def read(retry=False):add('click_text',text='Retry camera read' if retry else 'Refresh controls',expect_camera_read=True)
 add('route',query='streamcam image');read()
 add('assert_text',contains=['17 controls read','Hardware read verified','Brightness'])
 add('camera_fixture',empty=True);read()

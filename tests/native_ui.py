@@ -466,13 +466,30 @@ try:
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
    dx,dy=command.get('offset',[0,0]);x+=int(dx);y+=int(dy)
    last_text_target=(x,y)
+   expect_camera_read=command.get('expect_camera_read',False)
+   request_start=len(requests)
+   if expect_camera_read:assert action=='click_text'
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
+   if expect_camera_read:time.sleep(.06)
    if action=='drag_from_text':
     dx,dy=command['drag_by'];time.sleep(command.get('hold_before_drag',.1))
     for step in range(1,13):
      motion(x+round(dx*step/12),y+round(dy*step/12));x11.XFlush(display);time.sleep(.025)
    if action!='drag_from_text' or not command.get('keep_down',False):
     xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   if expect_camera_read:
+    # Refresh is briefly disabled while another fixture request is in flight.
+    # Retry only while no manual read has reached the service.
+    for attempt in range(3):
+     until=time.monotonic()+1
+     while 'CameraControls' not in requests[request_start:] and time.monotonic()<until:
+      time.sleep(.025)
+     if 'CameraControls' in requests[request_start:]:break
+     if attempt<2:
+      motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
+      time.sleep(.06)
+      xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+    else:raise AssertionError(('Manual camera read did not reach service',command,requests[request_start:]))
   elif action=='pointer_release':
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])

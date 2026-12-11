@@ -1667,3 +1667,11 @@ the checksums and tagged source. The downloaded app and audio helper passed
 34 synthetic audio cases on each of three Linux stacks. Ten native desktop
 flows passed 340 commands across X11 and Wayland.
 [Published acceptance](research/2026-12-11-0.14.0-release-acceptance.md).
+
+An intermediate 0.14.1 PR run reached the camera recovery assertions after
+five manual reads. The sixth click overlapped automatic read activity and
+sent no manual request. The fixture now waits for each of the six read
+requests and retries only while its request is absent. Both private native
+backends passed all 41 commands, including automatic reconnect recovery and
+the original six-manual-read assertion.
+[Earlier CI result](https://github.com/jonasthim/logilux/actions/runs/48728264322).
