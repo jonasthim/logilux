@@ -236,11 +236,16 @@ fn apply_update(
             let mut failed = None;
             command.execute_bounded(Duration::from_millis(600), |(gains, change), deadline| {
                 validate_update(&shared.status(), shared, &change)?;
-                route
+                if !route
                     .update(gains, deadline, &shared.cancel)
                     .inspect_err(|error| {
                         failed = Some(error.to_string());
-                    })?;
+                    })?
+                {
+                    return Err(Error::Unavailable(
+                        "Play a matching surround stream on your headset before updating EQ".into(),
+                    ));
+                }
                 let mut status = lock_status()?;
                 validate_update(&status, shared, &change)?;
                 publish_update(&mut status, gains, change);
@@ -315,15 +320,9 @@ fn worker(
     } = start;
     let route = (|| {
         let setup_end = deadline - Duration::from_millis(100);
-        if config.layout == PlaybackLayout::Stereo
-            && let Some(target) = pinned.as_ref()
-            && let Some(route) = InPlaceRoute::try_start(
-                &helper,
-                target.clone(),
-                config.gains,
-                setup_end,
-                &shared.cancel,
-            )?
+        if let Some(target) = pinned.as_ref()
+            && let Some(route) =
+                InPlaceRoute::try_start(&helper, target.clone(), config, setup_end, &shared.cancel)?
         {
             server::recover(&RouteDirectory::open(&root)?, &mut Pactl, setup_end)?;
             return Ok(Route::InPlace(route));

@@ -76,6 +76,22 @@ pub unsafe fn node_listen(
     invoke!(proxy, pw::pw_node_methods, add_listener, hook, events, data)
 }
 
+pub unsafe fn metadata_listen(
+    proxy: *mut c_void,
+    hook: *mut spa::spa_hook,
+    events: *const pw::pw_metadata_events,
+    data: *mut c_void,
+) -> Result<i32> {
+    invoke!(
+        proxy,
+        pw::pw_metadata_methods,
+        add_listener,
+        hook,
+        events,
+        data
+    )
+}
+
 pub unsafe fn enum_node_props(proxy: *mut pw::pw_proxy) -> Result<i32> {
     invoke!(
         proxy,
