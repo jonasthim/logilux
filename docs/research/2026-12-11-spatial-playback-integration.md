@@ -226,9 +226,20 @@ The same stream and sink stayed connected. Moving the stream back to the
 selected output reapplied the fixture's saved curve.
 
 PulseAudio still advertises the sink as stereo. Applications must send
-the multichannel format explicitly. Automatic game format discovery,
-service ownership and cleanup after a crash remain open for this route.
+the multichannel format explicitly. Automatic game format discovery and
+desktop service integration remain open for this route.
+
+The private policy now holds the effect for an owning helper connection.
+A second request cannot replace the active owner or claim the effect when
+that owner exits. Requests for an unknown sink serial leave the PCM dry.
+The fixture records the stream serial and graph instance with the
+PipeWire session cookie before attaching. On a WirePlumber restart it
+clears the recorded graph and applies the saved curve again for the same
+connected owner. The same PulseAudio stream keeps the original output.
+Normal owner exit and forced termination both restore the direct stereo
+mix. The prototype keeps this policy in the isolated test runner.
 
 ```sh
-python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --stream-policy
+cargo build --locked --release --no-default-features --example pipewire_policy_client
+python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --policy-client target/release/examples/pipewire_policy_client --stream-policy
 ```

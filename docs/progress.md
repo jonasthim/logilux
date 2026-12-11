@@ -1,3 +1,13 @@
+## Surround effect ownership and recovery
+
+The private direct surround policy keeps the effect for one helper
+connection. It recovers the saved curve for that owner after a
+WirePlumber restart and returns the live stream to its dry stereo mix
+when the owner exits or is killed. Competing requests and an unknown
+sink serial leave the original routing in place. Desktop service
+integration remains open.
+[Integration evidence](research/2026-12-11-spatial-playback-integration.md#processing-inside-the-application-stream)
+
 ## PulseAudio surround through the existing output
 
 The private test applies binaural rendering inside the existing playback
