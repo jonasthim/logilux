@@ -314,7 +314,8 @@ stream already playing through the selected headset when you start EQ.
 On compatible PipeWire and WirePlumber, that stream keeps its current output.
 When the app or game needs to discover a multichannel device, start EQ before
 playing and select **Logilux Headphones**. Logilux sends the binaural mix to
-the headset's stereo output.
+the headset's stereo output. If direct surround takes too long to start,
+Logilux can offer that output after confirming that the direct route closed.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. While using the regular headset output for surround, keep

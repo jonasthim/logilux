@@ -29,10 +29,16 @@ def serve():
    except Exception as error:errors.append(str(error))
 thread=threading.Thread(target=serve,daemon=True);thread.start()
 session=NativeSession(OUT,STATE,BACKEND,desktop=True);app=connection=log=native_display=None
+observed={};startup_events=[]
 try:
  session.start();log=(OUT/'app.log').open('w')
+ if BACKEND=='x11':
+  connection=xd.Display(session.display);root=connection.screen().root
+  # Observe startup mapping on the owned display without redirecting the WM.
+  root.change_attributes(event_mask=X.SubstructureNotifyMask);connection.sync()
  app=subprocess.Popen([os.environ.get('LOGILUX_UI_BINARY',str(ROOT/'target/release/logilux')),'gui','--state-dir',str(STATE)],env=session.app_env,stdout=log,stderr=log,start_new_session=True)
- session.wait_client(app,OUT/'app.log');connection=xd.Display(session.display);root=connection.screen().root
+ session.wait_client(app,OUT/'app.log')
+ if BACKEND=='wayland':connection=xd.Display(session.display);root=connection.screen().root
  x11=ctypes.CDLL('libX11.so.6');xtst=ctypes.CDLL('libXtst.so.6')
  x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p
  x11.XFlush.argtypes=[ctypes.c_void_p];x11.XCloseDisplay.argtypes=[ctypes.c_void_p]
@@ -40,14 +46,20 @@ try:
  xtst.XTestFakeButtonEvent.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_int,ctypes.c_ulong]
  native_display=x11.XOpenDisplay(session.display.encode());assert native_display
 
- observed={}
+ startup_types={X.CreateNotify:'created',X.MapNotify:'mapped',X.UnmapNotify:'unmapped',
+                X.ReparentNotify:'reparented',X.DestroyNotify:'destroyed'}
  until=time.monotonic()+10
  while True:
   session.ensure_alive(app)
   if BACKEND=='wayland':
    visible=[w for w in root.query_tree().children if w.get_attributes().map_state==X.IsViewable]
    window=max(visible,key=lambda w:w.get_geometry().width*w.get_geometry().height,default=None)
-  else:window,observed=managed_x11_window(connection,root,app.pid,'Logilux')
+  else:
+   window,observed=managed_x11_window(connection,root,app.pid,'Logilux')
+   while connection.pending_events():
+    event=connection.next_event()
+    if event.type in startup_types and len(startup_events)<64:
+     startup_events.append({'event':startup_types[event.type],'window':event.window.id})
   if window:break
   if time.monotonic()>=until and BACKEND=='x11':
    tree=shutil.which('xwininfo')
@@ -133,5 +145,12 @@ finally:
  session.close()
  if log is not None:log.close()
  shutil.rmtree(STATE)
- (OUT/'result.json').write_text(json.dumps(dict(completed=completed,backend=BACKEND,checks=checks,requests=requests,errors=errors,state_removed=not STATE.exists(),physical_input=False,capture=False),indent=2))
+ observed_clients={
+  xid:[value.decode('utf-8','replace') if isinstance(value,bytes) else value for value in client]
+  for xid,client in observed.items()
+ }
+ receipt=dict(completed=completed,backend=BACKEND,checks=checks,requests=requests,errors=errors,
+              state_removed=not STATE.exists(),physical_input=False,capture=False,
+              x11_startup_events=startup_events,x11_observed_clients=observed_clients)
+ (OUT/'result.json').write_text(json.dumps(receipt,indent=2))
 print(json.dumps(dict(backend=BACKEND,checks=len(checks),completed=completed)),flush=True)
