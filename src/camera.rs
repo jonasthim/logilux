@@ -321,12 +321,12 @@ fn opened_node_is_current(file: &File, path: &Path) -> Result<bool> {
         == (current.dev(), current.ino(), current.rdev()))
 }
 /// Return the validated open file description, never reopen a resolved path.
-fn open_capture_node(device: &Device) -> Result<(PathBuf, File)> {
+fn open_capture_node(device: &Device, write: bool) -> Result<(PathBuf, File)> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let (path, file) = select_capture_in(device, Path::new("/sys"), Path::new("/dev"), |path| {
         let file = OpenOptions::new()
             .read(true)
-            .write(true)
+            .write(write)
             .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOFOLLOW)
             .open(path)?;
         // SAFETY: this V4L2 ABI contains only integers and byte arrays.
@@ -372,7 +372,7 @@ fn open_capture_node(device: &Device) -> Result<(PathBuf, File)> {
     Ok((path, file))
 }
 fn open_capture(device: &Device) -> Result<File> {
-    open_capture_node(device).map(|(_, file)| file)
+    open_capture_node(device, true).map(|(_, file)| file)
 }
 fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
     use std::os::unix::fs::MetadataExt;
@@ -403,7 +403,7 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
 }
 /// Run only in an owned deadline-bounded child; never on the service thread.
 pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
-    let (path, file) = open_capture_node(device)?;
+    let (path, file) = open_capture_node(device, false)?;
     let connection = connection_in(&file, &path, Path::new("/sys"))?;
     let controls = controls_on_file(&file)?;
     if connection_in(&file, &path, Path::new("/sys"))? != connection {

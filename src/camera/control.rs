@@ -182,7 +182,7 @@ pub fn adjust_device(
     value: i32,
     expected: i32,
 ) -> Adjustment {
-    match super::open_capture_node(device) {
+    match super::open_capture_node(device, true) {
         Ok((path, file)) => adjust_bound(
             &mut NativeControlIo { file, path },
             connection,
@@ -201,7 +201,7 @@ pub(super) fn apply_saved(
     desired: &BTreeMap<u32, i32>,
     guard: Option<&ApplyGuard>,
 ) -> ApplyOutcome {
-    let (path, file) = match super::open_capture_node(device) {
+    let (path, file) = match super::open_capture_node(device, true) {
         Ok(source) => source,
         Err(error) => {
             return ApplyOutcome::Rejected {
