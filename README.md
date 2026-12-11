@@ -215,6 +215,9 @@ Report preview with synthetic fixture data.
 Create a profile and open a device. **Save profile** persists settings;
 **Apply to device** separately writes saved hardware settings. Camera controls
 preview immediately, and **Discard** restores their prior values.
+Camera Apply checks the USB connection throughout the write and reports only
+saved controls confirmed in the final readback. If Apply reports an uncertain
+outcome, use **Refresh controls** to see what the camera accepted.
 Live reads are snapshots of the device, not continuously synchronized values. PRO X2 active EQ writes preserve frequency/Q descriptors and verify readback; saving to headset flash is not implemented.
 If a receiver refuses a request, Logilux checks whether the headset is
 connected. A confirmed disconnect shows a power or connection message.

@@ -903,19 +903,24 @@ impl Service {
                 let settings = profile.devices.get(&device_id).ok_or_else(|| {
                     Error::Protocol("No saved configuration for this device".into())
                 })?;
+                let cameras = (self.control_inventory)();
+                if cameras
+                    .iter()
+                    .any(|device| device.id == device_id && device.kind == "CAMERA")
+                {
+                    crate::camera::control_helper::selected_camera(&cameras, &device_id)?;
+                    return Ok(Response::Applied(crate::protocol::AppliedDevice {
+                        profile_id,
+                        revision: profile.revision,
+                        report: self.camera_controls.apply(&device_id, &settings.camera)?,
+                    }));
+                }
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 let mut report = crate::devices::ApplyReport {
                     device_id: device_id.clone(),
                     ..Default::default()
                 };
-                if device.kind == "CAMERA" {
-                    return Ok(Response::Applied(crate::protocol::AppliedDevice {
-                        profile_id,
-                        revision: profile.revision,
-                        report: crate::camera::apply(&device, &settings.camera)?,
-                    }));
-                }
                 if device.usb_id == "046d:0af7" {
                     let mut headset = crate::devices::centurion::Centurion::open(
                         device

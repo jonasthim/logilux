@@ -503,6 +503,12 @@ On HID++ devices, **Apply to device** checks the current connection and
 returns individual readback results. A connection change can require a
 device refresh before sending the saved settings.
 
+Camera **Apply to device** also uses one bounded device session. Camera mode
+settings are applied before their dependent values. A final read checks the
+whole batch, so a later control change can mark an earlier value as
+unconfirmed. **Refresh controls** reports the current values after an
+unconfirmed result.
+
 ![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)
 
 ![Steam library picker with two synthetic installed games](images/application-profiles/steam-library.png)

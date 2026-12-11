@@ -134,6 +134,8 @@ The reversible-control tests also need no camera:
 
 ```sh
 cargo test --locked --no-default-features --test camera_control --test camera_control_helper --test camera_control_service
+cargo test --locked --lib camera::control::tests
+cargo test --locked --test camera_control_service --test camera_control_helper
 cargo test --locked --all-features --lib desktop::camera_live
 python3 tests/camera_live_acceptance.py --backend x11
 python3 tests/camera_live_acceptance.py --backend wayland

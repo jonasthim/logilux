@@ -35,6 +35,10 @@ fn main() {
     if mode == "mismatch" {
         command = command.replace("generated-camera", "wrong-camera");
     }
+    if command.contains("\"saved_controls\":") {
+        println!("{{\"command\":{},\"outcome\":{{\"status\":\"verified\",\"report\":{{\"device_id\":\"generated-camera\",\"applied\":[\"Brightness (readback verified)\"],\"errors\":[],\"unavailable\":[]}}}}}}",command.trim());
+        return;
+    }
     if !command.contains("\"id\":") {
         println!("{{\"command\":{},\"outcome\":{{\"status\":\"verified\",\"connection\":\"fixture-connection-1\",\"controls\":[{{\"id\":123,\"name\":\"Brightness\",\"kind\":1,\"minimum\":0,\"maximum\":100,\"step\":5,\"default\":10,\"current\":10,\"flags\":0,\"menu\":{{}}}}]}}}}",command.trim());
         return;

@@ -10,7 +10,7 @@ pub mod preview_client;
 pub(crate) mod transport;
 
 use crate::{
-    devices::{ApplyReport, Device},
+    devices::Device,
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
@@ -427,62 +427,6 @@ pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
     }
     Ok((connection, controls))
 }
-pub fn set_control(path: &Path, id: u32, value: i32) -> Result<()> {
-    let live = controls(path)?;
-    let control = live
-        .iter()
-        .find(|c| c.id == id)
-        .ok_or_else(|| Error::Unavailable("Camera no longer exposes this control".into()))?;
-    control.validate_value(value)?;
-    let file = open(path, true)?;
-    let mut setting = Control { id, value };
-    ioctl(&file, SET_CONTROL, &mut setting)?;
-    if current(&file, id)? != value {
-        return Err(Error::Protocol(format!(
-            "{} readback did not match the requested value",
-            control.name
-        )));
-    }
-    Ok(())
-}
-pub fn apply(device: &Device, desired: &BTreeMap<u32, i32>) -> Result<ApplyReport> {
-    let path = find_node(device)?;
-    let mut report = ApplyReport {
-        device_id: device.id.clone(),
-        ..Default::default()
-    };
-    let mut requests: Vec<_> = desired.iter().collect();
-    requests.sort_by_key(|(id, _)| (![0x0098090c, 0x009a0901, 0x009a090c].contains(id), **id));
-    if requests.is_empty() {
-        report
-            .unavailable
-            .push("No camera controls have been changed in this profile.".into());
-    }
-    for (id, value) in requests {
-        let live = controls(&path)?;
-        let Some(control) = live.iter().find(|c| c.id == *id) else {
-            report
-                .errors
-                .push(format!("Control {id:08x} is no longer available"));
-            continue;
-        };
-        if control.current == Some(*value) {
-            report.applied.push(format!(
-                "{} already matches the saved setting",
-                control.name
-            ));
-            continue;
-        }
-        match set_control(&path, *id, *value) {
-            Ok(()) => report
-                .applied
-                .push(format!("{} (readback verified)", control.name)),
-            Err(e) => report.errors.push(e.to_string()),
-        }
-    }
-    Ok(report)
-}
-
 #[cfg(test)]
 mod node_identity_tests {
     use super::*;

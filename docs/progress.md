@@ -1823,3 +1823,10 @@ the PRO X 2 USB receiver and headset separately. A physical USB receiver
 reported its bootloader as 0.02 while the headset was powered off. An
 independent read-only transaction returned the same entity. Firmware
 installation and pairing remain open. See [firmware evidence](research/2026-12-11-firmware-inventory.md).
+
+Saved-camera Apply joins live camera adjustments in the bounded control
+helper. The dedicated process keeps one validated device open through
+mode-first writes, immediate verification and final readback. Fixtures
+exercise a replacement connection, a later control changing an earlier
+value and an Apply reply that belongs to a different device.
+[Camera Apply acceptance](research/2026-12-11-camera-apply.md).

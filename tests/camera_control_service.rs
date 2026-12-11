@@ -122,6 +122,53 @@ fn control_reply_binds_exact_command() {
 }
 
 #[test]
+fn saved_camera_profile_uses_owned_helper_after_revision_validation() {
+    for mode in ["normal", "mismatch"] {
+        let count = Arc::new(AtomicUsize::new(0));
+        let service = Running::new(|| vec![camera("CAMERA")], factory(mode, count.clone()));
+        let mut profile = logilux::model::Profile::new("Camera profile").unwrap();
+        profile
+            .devices
+            .entry("generated-camera".into())
+            .or_default()
+            .camera
+            .insert(123, 30);
+        let Response::Snapshot(snapshot) = service
+            .request(Request::SaveProfile {
+                profile: profile.clone(),
+                expected_revision: 0,
+            })
+            .unwrap()
+        else {
+            panic!("expected saved profile")
+        };
+        let saved = snapshot
+            .profiles
+            .iter()
+            .find(|saved| saved.id == profile.id)
+            .unwrap();
+        let apply = |expected_revision| Request::ApplyDevice {
+            device_id: "generated-camera".into(),
+            profile_id: profile.id,
+            expected_revision,
+        };
+        assert!(service.request(apply(0)).is_err());
+        assert_eq!(count.load(Ordering::Acquire), 0);
+        let response = service.request(apply(saved.revision));
+        if mode == "normal" {
+            let Response::Applied(applied) = response.unwrap() else {
+                panic!("expected application report")
+            };
+            assert_eq!(applied.revision, saved.revision);
+            assert_eq!(applied.report.applied, ["Brightness (readback verified)"]);
+        } else {
+            assert!(response.unwrap_err().to_string().contains("uncertain"));
+        }
+        assert_eq!(count.load(Ordering::Acquire), 1);
+    }
+}
+
+#[test]
 fn wrong_device_type_never_spawns() {
     let count = Arc::new(AtomicUsize::new(0));
     let service = Running::new(|| vec![camera("HEADSET")], factory("normal", count.clone()));
