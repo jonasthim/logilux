@@ -72,6 +72,7 @@ enum VoicePanel {
     Character,
 }
 struct App {
+    window_startup_pending: bool,
     editor: EditorState,
     page: Page,
     tab: DeviceTab,
@@ -145,10 +146,10 @@ pub fn run(state: PathBuf) -> Result<()> {
         clipboard_shortcuts: false,
         viewport: egui::ViewportBuilder::default()
             .with_title("Logilux")
-            .with_inner_size([1280., 800.])
+            .with_inner_size(window_chrome::START_SIZE)
             .with_decorations(false)
             .with_resizable(true)
-            .with_min_inner_size([940., 640.]),
+            .with_min_inner_size(window_chrome::MIN_SIZE),
         ..Default::default()
     };
     eframe::run_native(
@@ -880,6 +881,7 @@ impl eframe::App for App {
         self.drive_camera_live(ctx, std::time::Instant::now());
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        window_chrome::fit_startup_size(ui.ctx(), &mut self.window_startup_pending);
         // Keep subscription outside the entire route/snapshot mutation pass,
         // including its final reconciliation. The worker's Hello write is bounded.
         let navigation = self.preview.client.navigation_guard();

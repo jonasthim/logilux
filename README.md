@@ -115,7 +115,9 @@ cargo build --release --locked --all-features
 ```
 
 The native egui window supports X11 and Wayland. Drag its edges or corners to
-resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
+resize it. The minimum is 940×640 points. Maximize and Restore are in the
+title bar. On a fractionally scaled display, the startup window fits its
+logical area. [KWin and other resize checks](docs/research/2026-12-12-kwin-fractional-resize.md).
 Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 Distribution packages, including the AUR recipe, install an optional
