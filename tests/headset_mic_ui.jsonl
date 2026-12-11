@@ -1,0 +1,22 @@
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"assert_text","contains":["Receiver microphone","Input gain","Input on","Mute input"]}
+{"action":"assert_ops","sequence":["HeadsetMic"],"counts":{"HeadsetMic":1,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"click_text","text":"Mute input"}
+{"action":"assert_text","contains":["Input muted","Unmute input"]}
+{"action":"assert_headset_microphone","values":{"muted":true,"gain":100}}
+{"action":"drag_from_text","text":"100%","drag_by":[-50,0]}
+{"action":"click_text","text":"Apply input gain"}
+{"action":"assert_ops","sequence":["HeadsetMic","HeadsetMic","HeadsetMic"],"counts":{"HeadsetMic":3,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"assert_headset_microphone","values":{"muted":true},"gain_max":90}
+{"action":"capture","path":"receiver-microphone.png"}
+{"action":"fail","ops":["HeadsetMic"]}
+{"action":"click_text","text":"Refresh microphone levels"}
+{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Unmute input"]}
+{"action":"fail","ops":[]}
+{"action":"click_text","text":"Refresh microphone levels"}
+{"action":"assert_text","contains":["Input muted","Unmute input"]}
+{"action":"click_text","text":"Unmute input"}
+{"action":"assert_text","contains":["Input on"]}
+{"action":"assert_headset_microphone","values":{"muted":false},"gain_max":90}
+{"action":"assert_ops","sequence":["HeadsetMic"],"counts":{"HeadsetMic":6,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}

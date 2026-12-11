@@ -67,6 +67,12 @@ reconnect, read again to copy a fresh backup.
 
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
+The PRO X 2 **Microphone** page shows the receiver's current input gain and
+mute status alongside voice processing. **Apply input gain** sends the selected
+level. **Mute input** and **Unmute input** act immediately. A failure clears the
+displayed readback and offers a refresh. The screenshot uses a synthetic
+receiver and profile. [Receiver microphone](images/headset-microphone-mixer/receiver-microphone.png)
+
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
 
 Draft recovery exports serialize the current editor locally, without service

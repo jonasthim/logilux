@@ -30,7 +30,7 @@ impl App {
     pub(super) fn voice_controls(
         &mut self,
         ui: &mut egui::Ui,
-        device_id: &str,
+        device: &crate::devices::Device,
         profile_id: uuid::Uuid,
         config: &mut VoiceConfig,
         changed: &mut bool,
@@ -54,7 +54,7 @@ impl App {
                 .color(MUTED),
         );
         ui.add_space(10.);
-        self.microphone_transport(ui, device_id, profile_id, config, changed);
+        self.microphone_transport(ui, &device.id, profile_id, config, changed);
         let help = if self
             .editor
             .snapshot
@@ -78,8 +78,11 @@ impl App {
                     RichText::new("Turn on Processing above to use character voices.").color(MUTED),
                 );
             }
+            ui.add_space(12.);
+            self.receiver_microphone(ui, device);
             return;
         }
+        self.receiver_microphone(ui, device);
         let width = ui.available_width();
         let list = if width > 760. { 200. } else { 156. };
         ui.horizontal_top(|ui| {
@@ -104,6 +107,97 @@ impl App {
             });
         });
     }
+
+    pub(super) fn receiver_microphone(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+    ) {
+        use crate::headset_mic::Change;
+        if !crate::headset_mic::supported(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let connected = self.connected && !self.topology_pending;
+        let ready = connected && self.pending == 0;
+        let state = self
+            .headset_mic
+            .result(&device.id, epoch)
+            .filter(|_| connected)
+            .cloned();
+        let mut refresh = ready && state.is_none();
+        let mut change = None;
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(title("Receiver microphone", 14.));
+                refresh |= ui
+                    .add_enabled(ready, egui::Button::new("Refresh microphone levels"))
+                    .clicked();
+            });
+            match state {
+                Some(Ok(levels)) => {
+                    ui.add_enabled_ui(ready, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Input gain");
+                            let mut gain = self.headset_mic_gain.unwrap_or(levels.gain);
+                            if widgets::value_slider(ui, &mut gain, 0..=100, "%", false) {
+                                self.headset_mic_gain = Some(gain);
+                            }
+                            if ui
+                                .add_enabled(
+                                    gain != levels.gain,
+                                    egui::Button::new("Apply input gain"),
+                                )
+                                .clicked()
+                            {
+                                change = Some((levels, Change::Gain(gain)));
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(if levels.muted {
+                                "Input muted"
+                            } else {
+                                "Input on"
+                            });
+                            if ui
+                                .button(if levels.muted {
+                                    "Unmute input"
+                                } else {
+                                    "Mute input"
+                                })
+                                .clicked()
+                            {
+                                change = Some((levels, Change::Mute(!levels.muted)));
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new("Changes affect apps using this receiver.")
+                            .small()
+                            .color(MUTED),
+                    );
+                }
+                Some(Err(issue)) => {
+                    ui.colored_label(CAUTION, issue);
+                }
+                None => {
+                    ui.label("Waiting for receiver microphone levels…");
+                }
+            }
+        });
+        ui.add_space(12.);
+        if refresh || change.is_some() {
+            self.send(Request::HeadsetMic {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                change,
+            });
+        }
+    }
+
     fn microphone_transport(
         &mut self,
         ui: &mut egui::Ui,

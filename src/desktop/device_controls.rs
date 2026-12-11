@@ -26,7 +26,7 @@ impl<T> ConnectionRead<T> {
         });
     }
 
-    fn result(&self, device_id: &str, epoch: u64) -> Option<&ReadResult<T>> {
+    pub fn result(&self, device_id: &str, epoch: u64) -> Option<&ReadResult<T>> {
         self.0
             .as_ref()
             .filter(|read| read.device_id == device_id && read.epoch == epoch)

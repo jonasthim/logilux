@@ -45,6 +45,7 @@ pub struct Service {
     profile_devices: profile_device_settings::Controller,
     profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
+    headset_mic: crate::headset_mic::Worker,
     device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
@@ -198,6 +199,7 @@ impl Service {
             observe_native_cameras: true,
             profile_connections: Default::default(),
             headset_states: std::collections::BTreeMap::new(),
+            headset_mic: Default::default(),
             device_registry: Default::default(),
             macro_job: None,
             macro_id: None,
@@ -816,6 +818,7 @@ impl Service {
             protocol_version: VERSION,
             preview_active: self.previews.active_count() != 0,
             camera_control_active: self.camera_controls.active_count() != 0,
+            headset_mic_active: self.headset_mic.active(),
             voice_active: self
                 .voice_job
                 .as_ref()
@@ -861,7 +864,7 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, camera preview or camera adjustment reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, camera work or a headset microphone adjustment reserved. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
@@ -1130,6 +1133,14 @@ impl Service {
                 let device = self.device_registry.resolve(&physical, &device_id)?;
                 let backup = crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
                 return Ok(Response::OnboardProfiles { device_id, backup });
+            }
+            Request::HeadsetMic {
+                device_id, change, ..
+            } => {
+                let state =
+                    self.headset_mic
+                        .request(self.sysfs.clone(), device_id.clone(), change)?;
+                return Ok(Response::HeadsetMic { device_id, state });
             }
             Request::SetHostControl { device_id, enabled } => {
                 let physical = crate::devices::discover(&self.sysfs);

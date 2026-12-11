@@ -47,6 +47,8 @@ impl App {
             readings: Default::default(),
             firmware: Default::default(),
             onboard: Default::default(),
+            headset_mic: Default::default(),
+            headset_mic_gain: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),
@@ -1366,8 +1368,20 @@ mod tests {
             let id = a.editor.draft.as_ref().unwrap().id;
             let mut config = crate::dsp::VoiceConfig::default();
             let mut changed = false;
+            let device = crate::devices::Device {
+                id: "headset".into(),
+                model_id: "fixture".into(),
+                name: "Synthetic headset".into(),
+                kind: "HEADSET".into(),
+                usb_id: "046d:0af7".into(),
+                hid_path: None,
+                capabilities: vec![],
+                status: "Synthetic".into(),
+                battery: None,
+                hidpp: None,
+            };
             let mut output = ctx.run_ui(Default::default(), |ui| {
-                a.voice_controls(ui, "headset", id, &mut config, &mut changed)
+                a.voice_controls(ui, &device, id, &mut config, &mut changed)
             });
             output.textures_delta.clear();
             assert_eq!(a.microphone_selection, expected);

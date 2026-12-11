@@ -1,3 +1,13 @@
+## PRO X 2 receiver microphone controls
+
+The Microphone page reads and applies capture gain and mute to the ALSA
+control node owned by the selected USB receiver. The physical receiver
+reported 74 of 74 gain steps and capture unmuted, matching an independent
+ALSA query. Generated tests verified both operations, identity changes,
+write readback and error recovery. Both native desktops ran the mixer flow
+with synthetic devices. Physical writes and acoustic verification remain open.
+[Receiver mixer verification](research/2026-12-11-headset-microphone-mixer.md)
+
 ## Camera preview rate negotiation
 
 Preview now selects a discrete or ranged rate advertised for the negotiated

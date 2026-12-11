@@ -16,7 +16,7 @@ fn card_number(value: &Value) -> Option<u32> {
     })?;
     (number < 4096).then_some(number as u32)
 }
-fn usb_parent(root: &Path, path: &Path) -> Option<PathBuf> {
+pub(crate) fn usb_parent(root: &Path, path: &Path) -> Option<PathBuf> {
     let path = fs::canonicalize(path).ok()?;
     if !path.starts_with(root.join("devices")) {
         return None;

@@ -394,6 +394,10 @@ self.page=Page::Catalogue;
             return;
         }
         let Some(mut profile) = self.editor.draft.clone() else {
+            if self.tab == DeviceTab::Microphone && crate::headset_mic::supported(&device) {
+                ui.heading("Microphone");
+                self.receiver_microphone(ui, &device);
+            }
             ui.add_space(20.);
             ui.heading("Create a profile first");
             ui.label("A profile keeps your device settings together.");
@@ -418,13 +422,9 @@ self.page=Page::Catalogue;
         let mut changed = false;
         match self.tab {
             DeviceTab::Acoustics => self.headphone_controls(ui, &device, settings, &mut changed),
-            DeviceTab::Microphone => self.voice_controls(
-                ui,
-                &device.id,
-                profile.id,
-                &mut settings.voice,
-                &mut changed,
-            ),
+            DeviceTab::Microphone => {
+                self.voice_controls(ui, &device, profile.id, &mut settings.voice, &mut changed)
+            }
             DeviceTab::Sensitivity => self.sensitivity(ui, &device, settings, &mut changed),
             DeviceTab::Lighting => self.lighting(ui, &device, settings, &mut changed),
             DeviceTab::Assignments => self.assignments(ui, &mut profile, &mut changed),

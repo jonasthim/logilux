@@ -52,6 +52,7 @@ impl Inspection {
                     (info.macro_active, "macro playback"),
                     (info.preview_active, "camera preview"),
                     (info.camera_control_active, "camera adjustment"),
+                    (info.headset_mic_active, "headset microphone adjustment"),
                 ]
                 .into_iter()
                 .filter_map(|(reserved, name)| reserved.then_some(name))
@@ -624,6 +625,7 @@ mod tests {
                         playback_active: false,
                         preview_active: false,
                         camera_control_active: false,
+                        headset_mic_active: false,
                     })),
                 };
                 stream
