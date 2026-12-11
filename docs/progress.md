@@ -1719,3 +1719,10 @@ The downloaded binaries also passed the 34-case private audio suite on
 all three PipeWire versions. The release image passed twelve additional
 native flows with 422 commands across X11 and Weston Wayland. Both camera
 recovery flows completed all six manual reads.
+
+The spatial implementation branch extends the playback export with typed stereo,
+5.1 and 7.1 input layouts. Its private owner marker retains enough information
+to reconstruct the expected module arguments after a crash. Existing stereo
+markers retain the same name and behavior. Conflicting markers for one FIFO
+stop recovery before any module is unloaded. The normal playback entry still
+uses stereo while the spatial signal path and application controls are in work.

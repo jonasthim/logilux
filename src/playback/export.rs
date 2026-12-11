@@ -7,10 +7,70 @@ use std::{
 
 const FORMAT: &str = "float32le";
 const RATE_HZ: &str = "48000";
-const CHANNEL_COUNT: &str = "2";
-const CHANNEL_MAP: &str = "front-left,front-right";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InputLayout {
+    Stereo,
+    Surround51,
+    Surround71,
+}
+impl InputLayout {
+    pub(super) fn channels(self) -> usize {
+        match self {
+            Self::Stereo => 2,
+            Self::Surround51 => 6,
+            Self::Surround71 => 8,
+        }
+    }
+
+    fn channel_map(self) -> &'static str {
+        match self {
+            Self::Stereo => "front-left,front-right",
+            Self::Surround51 => "front-left,front-right,front-center,lfe,rear-left,rear-right",
+            Self::Surround71 => {
+                "front-left,front-right,front-center,lfe,rear-left,rear-right,side-left,side-right"
+            }
+        }
+    }
+
+    pub(super) fn suffix(self) -> &'static str {
+        match self {
+            Self::Stereo => "",
+            Self::Surround51 => "-51",
+            Self::Surround71 => "-71",
+        }
+    }
+
+    pub(super) fn from_suffix(suffix: &str) -> Option<Self> {
+        match suffix {
+            "" => Some(Self::Stereo),
+            "-51" => Some(Self::Surround51),
+            "-71" => Some(Self::Surround71),
+            _ => None,
+        }
+    }
+
+    pub(super) fn verify(self, row: &serde_json::Value) -> Result<()> {
+        let spec = row["sample_specification"].as_str().unwrap_or_default();
+        let mut words = spec.split_ascii_whitespace();
+        let format = words.next();
+        let count = words.next().and_then(|v| v.strip_suffix("ch"));
+        let rate = words.next().and_then(|v| v.strip_suffix("Hz"));
+        if row["channel_map"].as_str() != Some(self.channel_map())
+            || format != Some(FORMAT)
+            || count.and_then(|v| v.parse().ok()) != Some(self.channels())
+            || rate != Some(RATE_HZ)
+            || words.next().is_some()
+        {
+            return Err(Error::Unavailable(
+                "Playback export input format changed or is unavailable".into(),
+            ));
+        }
+        Ok(())
+    }
+}
 
 pub(super) struct ExportPlan {
+    pub(super) layout: InputLayout,
     pub(super) fifo: PathBuf,
     pub(super) sink: String,
     pub(super) arguments: Vec<String>,
@@ -28,7 +88,7 @@ fn quote(value: &str) -> Result<String> {
     ))
 }
 impl ExportPlan {
-    pub(super) fn new(root: &Path, id: uuid::Uuid) -> Result<Self> {
+    pub(super) fn new(root: &Path, id: uuid::Uuid, layout: InputLayout) -> Result<Self> {
         if !root.is_absolute() {
             return Err(invalid(
                 "Playback export requires an absolute private state path",
@@ -44,8 +104,8 @@ impl ExportPlan {
             format!("sink_name={sink}"),
             format!("format={FORMAT}"),
             format!("rate={RATE_HZ}"),
-            format!("channels={CHANNEL_COUNT}"),
-            format!("channel_map={CHANNEL_MAP}"),
+            format!("channels={}", layout.channels()),
+            format!("channel_map={}", layout.channel_map()),
             format!(
                 "sink_properties={}",
                 quote(
@@ -54,25 +114,11 @@ impl ExportPlan {
             ),
         ];
         Ok(Self {
+            layout,
             fifo,
             sink,
             arguments,
         })
-    }
-    pub(super) fn verify_input_format(row: &serde_json::Value) -> Result<()> {
-        let spec = row["sample_specification"].as_str().unwrap_or_default();
-        let mut words = spec.split_ascii_whitespace();
-        if row["channel_map"].as_str() != Some(CHANNEL_MAP)
-            || words.next() != Some(FORMAT)
-            || words.next().and_then(|v| v.strip_suffix("ch")) != Some(CHANNEL_COUNT)
-            || words.next().and_then(|v| v.strip_suffix("Hz")) != Some(RATE_HZ)
-            || words.next().is_some()
-        {
-            return Err(Error::Unavailable(
-                "Playback export input format changed or is unavailable".into(),
-            ));
-        }
-        Ok(())
     }
     /// Pulse's JSON module list may omit IDs. The short format retains the
     /// ID/name/argument/empty-column tuple; compare our entire argument string, not a path
@@ -131,7 +177,12 @@ mod tests {
     use std::path::Path;
     const ARGS: &str = "file=\"/tmp/owned state/playback-00000000000000000000000000000000.fifo\" sink_name=logilux_headphones_00000000000000000000000000000000 format=float32le rate=48000 channels=2 channel_map=front-left,front-right sink_properties=\"device.description='Logilux Headphones' priority.session=0 node.virtual=true\"";
     fn plan() -> ExportPlan {
-        ExportPlan::new(Path::new("/tmp/owned state"), uuid::Uuid::nil()).unwrap()
+        ExportPlan::new(
+            Path::new("/tmp/owned state"),
+            uuid::Uuid::nil(),
+            InputLayout::Stereo,
+        )
+        .unwrap()
     }
     #[test]
     fn planned_export_matches_observed_pulse_argument_encoding() {
@@ -144,8 +195,12 @@ mod tests {
             plan().sink,
             "logilux_headphones_00000000000000000000000000000000"
         );
-        let quoted =
-            ExportPlan::new(Path::new("/tmp/eq \"export\" \\"), uuid::Uuid::nil()).unwrap();
+        let quoted = ExportPlan::new(
+            Path::new("/tmp/eq \"export\" \\"),
+            uuid::Uuid::nil(),
+            InputLayout::Stereo,
+        )
+        .unwrap();
         assert!(quoted.arguments[0].starts_with("file=\"/tmp/eq \\\"export\\\" \\\\/playback-"));
     }
     #[test]
@@ -200,7 +255,9 @@ mod tests {
     #[test]
     fn invalid_paths_and_unbounded_or_malformed_inventory_are_rejected() {
         for root in ["relative/path", "/tmp/bad\npath"] {
-            assert!(ExportPlan::new(Path::new(root), uuid::Uuid::nil()).is_err());
+            assert!(
+                ExportPlan::new(Path::new(root), uuid::Uuid::nil(), InputLayout::Stereo).is_err()
+            );
         }
         assert!(plan().matching_modules(&vec![b' '; 1048577]).is_err());
         assert!(plan().matching_modules(&[0xff]).is_err());

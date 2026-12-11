@@ -1,7 +1,8 @@
 //! Private state ownership for playback exports.
-use super::export::ExportPlan;
+use super::export::{ExportPlan, InputLayout};
 use crate::error::{Error, Result};
 use std::{
+    collections::HashSet,
     ffi::CString,
     fs::{self, File, Metadata, OpenOptions},
     io,
@@ -114,9 +115,14 @@ impl RouteDirectory {
             owner_pid: unsafe { libc::getpid() },
         })
     }
-    fn record(&self, id: uuid::Uuid) -> Result<ExportRecord> {
-        let plan = ExportPlan::new(&self.root, id)?;
-        let marker_path = self.root.join(format!("playback-{}.owner", id.simple()));
+    fn marker_path(&self, id: uuid::Uuid, layout: InputLayout) -> PathBuf {
+        self.root
+            .join(format!("playback-{}{}.owner", id.simple(), layout.suffix()))
+    }
+
+    fn record(&self, id: uuid::Uuid, layout: InputLayout) -> Result<ExportRecord> {
+        let plan = ExportPlan::new(&self.root, id, layout)?;
+        let marker_path = self.marker_path(id, layout);
         let marker_identity = marker(&fs::symlink_metadata(&marker_path)?)?;
         let fifo_identity = metadata(&plan.fifo)?.as_ref().map(fifo).transpose()?;
         Ok(ExportRecord {
@@ -128,6 +134,7 @@ impl RouteDirectory {
     }
     pub(super) fn records(&self) -> Result<Vec<ExportRecord>> {
         let mut records = Vec::new();
+        let mut seen = HashSet::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -138,10 +145,15 @@ impl RouteDirectory {
             else {
                 continue;
             };
-            if id.len() != 32
-                || !id
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            let Some((id, suffix)) = id.split_at_checked(32) else {
+                continue;
+            };
+            let Some(layout) = InputLayout::from_suffix(suffix) else {
+                continue;
+            };
+            if !id
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
             {
                 continue;
             }
@@ -150,14 +162,17 @@ impl RouteDirectory {
             }
             let id = uuid::Uuid::parse_str(id)
                 .map_err(|_| invalid("Invalid playback owner identity"))?;
-            records.push(self.record(id)?);
+            if !seen.insert(id) {
+                return Err(invalid("Playback recovery marker is ambiguous"));
+            }
+            records.push(self.record(id, layout)?);
         }
         Ok(records)
     }
-    pub(super) fn create(&self) -> Result<(ExportRecord, File)> {
+    pub(super) fn create(&self, layout: InputLayout) -> Result<(ExportRecord, File)> {
         let id = uuid::Uuid::new_v4();
-        let plan = ExportPlan::new(&self.root, id)?;
-        let marker_path = self.root.join(format!("playback-{}.owner", id.simple()));
+        let plan = ExportPlan::new(&self.root, id, layout)?;
+        let marker_path = self.marker_path(id, layout);
         // The atomic empty marker is deliberately valid before any FIFO/server
         // mutation. Failure leaves a retryable record; Drop cannot assert unload.
         let owner = OpenOptions::new()
@@ -177,7 +192,7 @@ impl RouteDirectory {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(&plan.fifo)?;
-        let record = self.record(id)?;
+        let record = self.record(id, layout)?;
         if record.fifo_identity != Some(fifo(&reader.metadata()?)?) {
             return Err(invalid("Playback FIFO changed during creation"));
         }
@@ -266,7 +281,7 @@ mod tests {
         )
         .unwrap();
         let directory = RouteDirectory::open(root.path()).unwrap();
-        let (record, mut reader) = directory.create().unwrap();
+        let (record, mut reader) = directory.create(InputLayout::Stereo).unwrap();
         assert!(reader.metadata().unwrap().file_type().is_fifo());
         assert_eq!(reader.metadata().unwrap().mode() & 0o777, 0o600);
         let mut byte = [0];
@@ -296,12 +311,59 @@ mod tests {
             b"keep"
         );
     }
+    #[test]
+    fn recovery_retains_the_exact_surround_layout_and_rejects_duplicate_owners() {
+        let root = root();
+        let directory = RouteDirectory::open(root.path()).unwrap();
+        for (layout, count) in [(InputLayout::Surround51, 6), (InputLayout::Surround71, 8)] {
+            let (record, reader) = directory.create(layout).unwrap();
+            drop(reader);
+            let records = directory.records().unwrap();
+            assert_eq!(records.len(), 1);
+            let recovered = &records[0];
+            assert_eq!(recovered.plan.layout, layout);
+            assert_eq!(recovered.plan.arguments, record.plan.arguments);
+            let arguments = recovered.plan.arguments.join(" ");
+            let exact = format!("8\tmodule-pipe-sink\t{arguments}\t\n");
+            let other = exact.replace(&format!("channels={count}"), "channels=2");
+            assert_eq!(
+                recovered.plan.matching_modules(exact.as_bytes()).unwrap(),
+                [8]
+            );
+            assert!(
+                recovered
+                    .plan
+                    .matching_modules(other.as_bytes())
+                    .unwrap()
+                    .is_empty()
+            );
+
+            let foreign = recovered.marker.with_file_name(
+                recovered
+                    .marker
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .replace(layout.suffix(), ""),
+            );
+            File::create_new(&foreign).unwrap();
+            fs::set_permissions(&foreign, fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(directory.records().is_err());
+            assert!(recovered.marker.exists());
+            assert!(foreign.exists());
+            assert!(recovered.plan.fifo.exists());
+            fs::remove_file(foreign).unwrap();
+            directory.remove(recovered).unwrap();
+        }
+    }
+
     // Following an old marker/FIFO symlink would touch another file.
     #[test]
     fn recovery_refuses_replaced_marker_or_fifo_without_removing_either() {
         let root = root();
         let directory = RouteDirectory::open(root.path()).unwrap();
-        let (record, reader) = directory.create().unwrap();
+        let (record, reader) = directory.create(InputLayout::Stereo).unwrap();
         drop(reader);
         let foreign = root.path().join("foreign");
         fs::write(&foreign, b"keep").unwrap();
@@ -323,7 +385,7 @@ mod tests {
     fn marker_only_crash_is_recoverable_but_nonempty_marker_is_not_trusted() {
         let root = root();
         let directory = RouteDirectory::open(root.path()).unwrap();
-        let (record, reader) = directory.create().unwrap();
+        let (record, reader) = directory.create(InputLayout::Stereo).unwrap();
         drop(reader);
         fs::remove_file(&record.plan.fifo).unwrap();
         let records = directory.records().unwrap();
