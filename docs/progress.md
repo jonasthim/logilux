@@ -27,6 +27,11 @@ budget. The X11 resize fixture searches nested frames and still requires a
 visible managed client. A private Xvfb fixture verifies nested selection with
 an empty EWMH list and rejects a different process.
 
+The package lifetime check expects the typed disconnect reply from an AppImage
+camera helper read of a missing device. It still checks that an adjustment
+against that missing device is rejected and that the pinned app survives
+until the daemon shuts down.
+
 ## Foreground camera release fixture
 
 The GitHub pull request build caught a reader opening the generated camera
