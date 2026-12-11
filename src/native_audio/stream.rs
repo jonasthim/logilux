@@ -78,6 +78,10 @@ impl Properties {
     pub(super) fn take(&mut self) -> *mut pw::pw_properties {
         std::mem::replace(&mut self.0, ptr::null_mut())
     }
+
+    pub(super) unsafe fn update_core(&self, core: *mut pw::pw_core) -> Result<()> {
+        ffi::checked(unsafe { pw::pw_core_update_properties(core, &(*self.0).dict) })
+    }
 }
 impl Drop for Properties {
     fn drop(&mut self) {

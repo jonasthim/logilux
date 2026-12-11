@@ -1,11 +1,14 @@
 //! Service-owned lifetime of a verified in-place PipeWire playback graph.
-use super::{EQ_POLICY, process, target::OutputTarget};
-use crate::error::{Error, Result};
+use super::{EQ_POLICY, PlaybackConfig, process, target::OutputTarget};
+use crate::{
+    error::{Error, Result},
+    model::PlaybackLayout,
+};
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     thread,
     time::{Duration, Instant},
 };
@@ -16,6 +19,7 @@ pub(super) struct InPlaceRoute {
     instance: Uuid,
     helper: PathBuf,
     child: process::AudioHelper,
+    surround: Option<String>,
 }
 
 fn command(
@@ -33,17 +37,26 @@ fn command(
     command
 }
 
+fn surround_command(helper: &Path, action: &str, spec: &str) -> Command {
+    let mut command = Command::new(helper);
+    command.arg(action).arg(spec);
+    command
+}
+
 impl InPlaceRoute {
     pub(super) fn try_start(
         helper: &Path,
         endpoint: OutputTarget,
-        gains: [f32; 10],
+        config: PlaybackConfig,
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<Option<Self>> {
+        if config.layout != PlaybackLayout::Stereo {
+            return Self::try_start_surround(helper, endpoint, config, deadline, cancel);
+        }
         let instance = Uuid::new_v4();
         let reply = process::output(
-            command(helper, "probe-eq", &endpoint, instance, gains),
+            command(helper, "probe-eq", &endpoint, instance, config.gains),
             deadline.min(Instant::now() + Duration::from_secs(1)),
             cancel,
         )?;
@@ -56,25 +69,94 @@ impl InPlaceRoute {
             ));
         }
         let mut child = process::AudioHelper::spawn(
-            command(helper, "start-eq", &endpoint, instance, gains),
+            command(helper, "start-eq", &endpoint, instance, config.gains),
             deadline,
             cancel,
         )?;
-        while !child.is_ready()? {
-            if cancel.load(Ordering::Acquire) {
-                return Err(Error::Unavailable("Playback setup cancelled".into()));
-            }
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
+        child.wait_ready(deadline, cancel)?;
         Ok(Some(Self {
             endpoint,
             instance,
             helper: helper.to_owned(),
             child,
+            surround: None,
         }))
+    }
+
+    fn try_start_surround(
+        helper: &Path,
+        endpoint: OutputTarget,
+        config: PlaybackConfig,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Self>> {
+        let now = Instant::now();
+        let fallback_start = deadline - Duration::from_secs(2);
+        if fallback_start < now + Duration::from_millis(1600) {
+            return Ok(None);
+        }
+        let instance = Uuid::new_v4();
+        let spec = json!({
+            "sink": endpoint.name,
+            "serial": endpoint.serial,
+            "graph": instance,
+            "request": Uuid::new_v4(),
+            "layout": config.layout,
+            "gains": config.gains,
+        })
+        .to_string();
+        let setup_end = now + Duration::from_millis(500);
+        match process::output(
+            surround_command(helper, "status-surround", &spec),
+            setup_end,
+            cancel,
+        ) {
+            Ok(reply) if reply == b"unavailable\n" => return Ok(None),
+            Ok(reply) if reply == b"inactive\n" => {}
+            Err(Error::Timeout) => return Ok(None),
+            Err(error) => return Err(error),
+            _ => return Err(Error::Protocol("Unexpected direct surround status".into())),
+        }
+        let mut child = process::AudioHelper::spawn(
+            surround_command(helper, "start-surround", &spec),
+            setup_end,
+            cancel,
+        )?;
+        child.wait_ready(setup_end, cancel)?;
+
+        // Let the policy finish attaching to an existing stream. Applications
+        // that discover channels from the device still need the export.
+        let attach_end = Instant::now() + Duration::from_millis(350);
+        while Instant::now() < attach_end {
+            child.ensure_live()?;
+            match process::output(
+                surround_command(helper, "status-surround", &spec),
+                attach_end,
+                cancel,
+            ) {
+                Ok(reply) if reply == b"attached\n" => {
+                    child.ensure_live()?;
+                    return Ok(Some(Self {
+                        endpoint,
+                        instance,
+                        helper: helper.to_owned(),
+                        child,
+                        surround: Some(spec),
+                    }));
+                }
+                Ok(reply) if reply == b"ready\n" => {
+                    thread::sleep(
+                        Duration::from_millis(50)
+                            .min(attach_end.saturating_duration_since(Instant::now())),
+                    );
+                }
+                Err(Error::Timeout) => break,
+                Err(error) => return Err(error),
+                _ => return Err(Error::Protocol("Unexpected direct surround status".into())),
+            }
+        }
+        child.release(fallback_start.min(Instant::now() + Duration::from_millis(750)))?;
+        Ok(None)
     }
 
     pub(super) fn endpoint(&self) -> &OutputTarget {
@@ -86,8 +168,25 @@ impl InPlaceRoute {
         gains: [f32; 10],
         deadline: Instant,
         cancel: &AtomicBool,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         self.child.ensure_live()?;
+        if let Some(spec) = &self.surround {
+            let status = process::output(
+                surround_command(&self.helper, "status-surround", spec),
+                deadline.min(Instant::now() + Duration::from_millis(100)),
+                cancel,
+            )?;
+            return match status.as_slice() {
+                b"attached\n" => {
+                    self.child.update_surround(gains, deadline, cancel)?;
+                    Ok(true)
+                }
+                b"ready\n" => Ok(false),
+                _ => Err(Error::Unavailable(
+                    "Direct surround policy disconnected".into(),
+                )),
+            };
+        }
         let reply = process::output(
             command(&self.helper, "set-eq", &self.endpoint, self.instance, gains),
             deadline,
@@ -96,7 +195,8 @@ impl InPlaceRoute {
         if reply != b"Verified\n" {
             return Err(Error::Protocol("Unexpected in-place EQ readback".into()));
         }
-        self.child.ensure_live()
+        self.child.ensure_live()?;
+        Ok(true)
     }
 
     pub(super) fn tick(&mut self) -> Result<()> {
