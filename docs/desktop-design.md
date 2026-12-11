@@ -473,6 +473,10 @@ The service monitors configured links even while the desktop window is
 closed.
 The executable field reports when the desktop session lacks detection.
 
+On HID++ devices, **Apply to device** checks the current connection and
+returns individual readback results. A connection change can require a
+device refresh before sending the saved settings.
+
 ![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)
 
 ![Steam library picker with two synthetic installed games](images/application-profiles/steam-library.png)

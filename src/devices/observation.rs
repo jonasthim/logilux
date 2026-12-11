@@ -80,24 +80,70 @@ impl Connections {
         self.0.insert(path, (id, hid));
     }
     pub(crate) fn owns_usb(&self, sysfs: &Path, device: &Device, usb: &Path) -> bool {
-        let Some(endpoint) = device.hid_path.as_ref() else {
-            return false;
-        };
-        let Some((id, observed)) = self.0.get(endpoint) else {
-            return false;
-        };
+        self.current_hid(sysfs, device)
+            .is_some_and(|hid| hid.usb_path() == Some(usb))
+    }
+
+    pub(crate) fn owns_hid(&self, sysfs: &Path, device: &Device) -> bool {
+        self.current_hid(sysfs, device).is_some()
+    }
+
+    fn current_hid(&self, sysfs: &Path, device: &Device) -> Option<&Hid> {
+        let endpoint = device.hid_path.as_ref()?;
+        let (id, observed) = self.0.get(endpoint)?;
         let physical_id = device
             .hidpp
             .as_ref()
             .and_then(|h| h.parent_id.as_ref())
             .unwrap_or(&device.id);
-        if id != physical_id || observed.usb_path() != Some(usb) {
-            return false;
+        if id != physical_id {
+            return None;
         }
-        let Some(name) = endpoint.file_name() else {
-            return false;
+        let path = sysfs
+            .join("class/hidraw")
+            .join(endpoint.file_name()?)
+            .join("device");
+        (Hid::read(sysfs, &path).as_ref() == Some(observed)).then_some(observed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn observed_hid_rejects_reuse_of_the_same_device_node_name() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let interface = sysfs.join("class/hidraw/hidraw987654");
+        let original = sysfs.join("devices/original");
+        let replacement = sysfs.join("devices/replacement");
+        fs::create_dir_all(&interface).unwrap();
+        for path in [&original, &replacement] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(path.join("uevent"), "HID_ID=0005:0000046D:0000B034\n").unwrap();
+            fs::write(
+                path.join("report_descriptor"),
+                [6, 0, 255, 0x85, 16, 0x75, 8, 0x95, 6, 0x81, 0, 0x91, 0],
+            )
+            .unwrap();
+        }
+        let link = interface.join("device");
+        symlink(original, &link).unwrap();
+        let (devices, connections) = super::super::discover_with_connections(sysfs);
+        let [device] = devices.as_slice() else {
+            panic!("expected one HID device");
         };
-        Hid::read(sysfs, &sysfs.join("class/hidraw").join(name).join("device")).as_ref()
-            == Some(observed)
+        assert!(device.hidpp.is_some());
+        assert!(connections.owns_hid(sysfs, device));
+        fs::remove_file(&link).unwrap();
+        symlink(replacement, &link).unwrap();
+        assert!(!connections.owns_hid(sysfs, device));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        assert!(matches!(
+            super::super::registry::open_current_verified(sysfs, &connections, device, deadline),
+            Err(crate::error::Error::Unavailable(message)) if message.contains("HID interface changed")
+        ));
     }
 }

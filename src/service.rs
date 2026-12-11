@@ -20,7 +20,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 type MacroJob = (
     Arc<AtomicBool>,
@@ -608,7 +608,7 @@ impl Service {
                 let settings = profile.devices.get(&device_id).ok_or_else(|| {
                     Error::Protocol("No saved configuration for this device".into())
                 })?;
-                let devices = crate::devices::discover(&self.sysfs);
+                let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 let mut report = crate::devices::ApplyReport {
                     device_id: device_id.clone(),
@@ -650,9 +650,21 @@ impl Service {
                         self.headset_states.insert(device_id, state);
                     }
                 } else if device.hidpp.is_some() {
-                    let mut client = crate::devices::registry::open_verified(&device)?;
+                    // Leave room in the eight-second IPC window for request handling.
+                    let deadline = Instant::now() + Duration::from_secs(6);
+                    let mut client = crate::devices::registry::open_current_verified(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        deadline,
+                    )?;
                     report = client.apply_settings(&device_id, settings, device.kind == "MOUSE")?;
-                    if let Ok(entries) = crate::devices::registry::probe(&device) {
+                    drop(client);
+                    if connections.owns_hid(&self.sysfs, &device)
+                        && let Ok(entries) =
+                            crate::devices::registry::probe_until(&device, deadline)
+                        && connections.owns_hid(&self.sysfs, &device)
+                    {
                         self.device_registry.replace(&device, entries);
                     }
                 } else {

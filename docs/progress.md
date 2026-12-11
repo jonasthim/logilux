@@ -1792,3 +1792,8 @@ game fixtures and an exact saved ID. The service now starts foreground
 monitoring at launch for saved links. Private X11 and KWin tests restarted
 the daemon and observed that monitoring resumed before the first client
 request. [Steam link verification](research/2026-12-11-steam-profile-links.md).
+
+HID++ profile application checks the discovered connection before and after
+opening the endpoint. Its commands, readback and subsequent registry refresh
+share a six-second budget. The transport stops accepting replies at the
+deadline. [Apply evidence](research/2026-12-11-hidpp-profile-apply.md).

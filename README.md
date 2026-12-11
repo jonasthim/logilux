@@ -167,7 +167,9 @@ fallback for unlinked apps. **Persistent profile** takes priority over
 application links. Keep each link unique. Ambiguous links and unavailable
 detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
-Hardware settings use **Apply to device**. Audio jobs and the editor continue
+Use **Apply to device** to send saved hardware settings. For HID++ devices the
+service checks the current connection before writing, and the result lists which
+settings passed readback. Audio jobs and the editor continue
 to use the profiles they were opened with. Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.

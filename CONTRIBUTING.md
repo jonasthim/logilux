@@ -267,6 +267,15 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 
 This checks private synthetic profiles and writes screenshots under `target/`.
 
+The HID++ profile-application checks cover connection reuse, the complete
+transaction deadline and readback using synthetic devices and scripted
+transport replies:
+
+```sh
+cargo test --locked --no-default-features --lib devices::
+cargo test --locked --no-default-features --test hidpp --test hidpp_controls --test device_registry
+```
+
 The Catalogue fixtures cover the scrolling area and search on both backends,
 and the tall and minimum-height windows on X11. Run them with the same native
 desktop dependencies as the profile checks.
