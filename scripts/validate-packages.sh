@@ -27,7 +27,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     export DEBIAN_FRONTEND=noninteractive
     # Ubuntu container images exclude docs globally; retain our license notices.
     echo "path-include=/usr/share/doc/logilux/*" > /etc/dpkg/dpkg.cfg.d/zz-logilux-docs
-    apt-get update -qq
+    bash /source/scripts/refresh-package-index.sh
     apt-get install -y --no-install-recommends /packages/*.deb
     logilux --help
     logilux-audio --version
@@ -171,7 +171,7 @@ LOGILUX_ARCH_QA
 # container; no setuid fixture is installed on the runner or in release packages.
 run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
+  bash /source/scripts/refresh-package-index.sh
   apt-get install -y --no-install-recommends python3 util-linux libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxcb1 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1 libudev1
   useradd -m qa
   python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec

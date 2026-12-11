@@ -97,6 +97,11 @@ requires its package-version/protocol acknowledgement before reporting Running.
 User installation also copies/removes both and rejects a missing helper before
 replacing an existing app.
 
+The clean-distribution validator allows up to three pulls for each missing
+image and up to three attempts to refresh the Ubuntu package indexes.
+A valid, complete index refresh is required before installation. Package
+installation, application checks and removal run once per container.
+
 Releases package the Rust LADSPA module for in-place audio.
 Build it beside the two executables. Debian and AUR install it in
 `/usr/lib/ladspa`. The x86-64 RPM installs it in `/usr/lib64/ladspa`.

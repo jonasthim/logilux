@@ -20,6 +20,39 @@ SPEC.loader.exec_module(release)
 
 
 class Packaging(unittest.TestCase):
+    def test_ubuntu_index_refresh_retries_apt_errors_and_requires_a_complete_update(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            apt = root / 'apt-get'
+            apt.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+assert sys.argv[1:] == ['-o', 'APT::Update::Error-Mode=any',
+                       '-o', 'Acquire::http::No-Cache=true', 'update', '-qq']
+log = Path(os.environ['LOGILUX_QA_APT_LOG'])
+attempt = len(log.read_text().splitlines())
+with log.open('a') as report:
+    print('update', file=report)
+sys.exit(int(os.environ['LOGILUX_QA_APT_CODES'].split(',')[attempt]))
+""")
+            delay = root / 'sleep'
+            delay.write_text('#!/bin/sh\nexit 0\n')
+            for path in apt, delay:
+                path.chmod(0o755)
+            log = root / 'apt.log'
+            for codes in ((0,), (100, 100, 0), (100, 100, 100), (127,)):
+                with self.subTest(codes=codes):
+                    log.write_text('')
+                    env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
+                               LOGILUX_QA_APT_LOG=str(log),
+                               LOGILUX_QA_APT_CODES=','.join(map(str, codes)))
+                    result = subprocess.run(['bash', ROOT / 'scripts/refresh-package-index.sh'],
+                                            env=env, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, codes[-1], result.stderr)
+                    self.assertEqual(log.read_text().splitlines(), ['update'] * len(codes))
+
     def test_container_validation_retries_only_missing_image_downloads(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

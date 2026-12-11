@@ -1,10 +1,16 @@
-## Retry distribution image downloads during package validation
+## Retry distribution downloads during package validation
 
 The first 0.22.0 release run built the packages and verified the AppImage
 before Docker Hub authentication timed out while fetching Ubuntu 22.04.
 The clean distribution validator now retries a missing image download
 up to three attempts before it starts that container. Each installation
 and removal check still runs once.
+
+The second 0.22.0 run passed Ubuntu 22.04 installation and removal.
+In Ubuntu 24.04, the archive delivered an index whose size disagreed
+with its signed release metadata. Ubuntu package acceptance now requires
+a complete signed index refresh and retries transient APT failures up to
+three attempts before installation.
 
 ## Macro recording and edited profile copies
 
