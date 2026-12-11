@@ -5,6 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const FORMAT: &str = "float32le";
+const RATE_HZ: &str = "48000";
+const CHANNEL_COUNT: &str = "2";
+const CHANNEL_MAP: &str = "front-left,front-right";
+
 pub(super) struct ExportPlan {
     pub(super) fifo: PathBuf,
     pub(super) sink: String,
@@ -37,10 +42,10 @@ impl ExportPlan {
         let arguments = vec![
             format!("file={}", quote(file)?),
             format!("sink_name={sink}"),
-            "format=float32le".into(),
-            "rate=48000".into(),
-            "channels=2".into(),
-            "channel_map=front-left,front-right".into(),
+            format!("format={FORMAT}"),
+            format!("rate={RATE_HZ}"),
+            format!("channels={CHANNEL_COUNT}"),
+            format!("channel_map={CHANNEL_MAP}"),
             format!(
                 "sink_properties={}",
                 quote(
@@ -53,6 +58,21 @@ impl ExportPlan {
             sink,
             arguments,
         })
+    }
+    pub(super) fn verify_input_format(row: &serde_json::Value) -> Result<()> {
+        let spec = row["sample_specification"].as_str().unwrap_or_default();
+        let mut words = spec.split_ascii_whitespace();
+        if row["channel_map"].as_str() != Some(CHANNEL_MAP)
+            || words.next() != Some(FORMAT)
+            || words.next().and_then(|v| v.strip_suffix("ch")) != Some(CHANNEL_COUNT)
+            || words.next().and_then(|v| v.strip_suffix("Hz")) != Some(RATE_HZ)
+            || words.next().is_some()
+        {
+            return Err(Error::Unavailable(
+                "Playback export input format changed or is unavailable".into(),
+            ));
+        }
+        Ok(())
     }
     /// Pulse's JSON module list may omit IDs. The short format retains the
     /// ID/name/argument/empty-column tuple; compare our entire argument string, not a path

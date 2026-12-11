@@ -1,5 +1,6 @@
 //! Owned playback route factory and teardown, run on the persistent worker thread.
 use super::{
+    export::ExportPlan,
     process::PlaybackChild,
     resources::{ExportRecord, RouteDirectory},
     server::{self, Control, Pactl},
@@ -227,6 +228,7 @@ fn read_export(bytes: &[u8], sink: &str, module: u32, fifo: &Path) -> Result<Exp
             "Playback export ownership changed".into(),
         ));
     }
+    ExportPlan::verify_input_format(row)?;
     let index = row["index"]
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
@@ -299,7 +301,7 @@ mod tests {
     fn legacy_export_metadata_retains_ownership_without_optional_device_string() {
         // Observed PW0.3.48/pactl15.99 export: module arguments retain the FIFO,
         // while sink metadata has owner_module + pulse.module.id but no device.string.
-        let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
+        let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"channel_map":"front-left,front-right","sample_specification":"float32le 2ch 48000Hz","properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
         let identity = read_export(
             &serde_json::to_vec(&row).unwrap(),
             "logilux_headphones_fixture",
@@ -323,7 +325,7 @@ mod tests {
             serde_json::json!({"pulse.module.id":"536870914","object.serial":"54","device.string":"/tmp/foreign.fifo"}),
             serde_json::json!({"pulse.module.id":"536870915","object.serial":"54","device.string":"/tmp/owned/playback-fixture.fifo"}),
         ] {
-            let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"properties":properties}]);
+            let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"channel_map":"front-left,front-right","sample_specification":"float32le 2ch 48000Hz","properties":properties}]);
             assert!(
                 read_export(
                     &serde_json::to_vec(&row).unwrap(),
@@ -334,7 +336,7 @@ mod tests {
                 .is_err()
             );
         }
-        let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870915,"properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
+        let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870915,"channel_map":"front-left,front-right","sample_specification":"float32le 2ch 48000Hz","properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
         assert!(
             read_export(
                 &serde_json::to_vec(&row).unwrap(),
@@ -344,6 +346,51 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn refuses_renegotiated_playback_input_without_an_identity_change() {
+        let baseline = serde_json::json!([{
+            "index":54,
+            "name":"logilux_headphones_fixture",
+            "owner_module":536870914,
+            "channel_map":"front-left,front-right",
+            "sample_specification":"float32le 2ch 48000Hz",
+            "properties":{"pulse.module.id":"536870914","object.serial":"54"}
+        }]);
+        let observe = |inventory: &serde_json::Value| {
+            read_export(
+                &serde_json::to_vec(inventory).unwrap(),
+                "logilux_headphones_fixture",
+                536870914,
+                Path::new("/tmp/owned/playback-fixture.fifo"),
+            )
+        };
+        assert!(observe(&baseline).is_ok());
+        for (field, invalid) in [
+            ("channel_map", serde_json::json!("front-right,front-left")),
+            ("channel_map", serde_json::json!("aux0,aux1")),
+            (
+                "sample_specification",
+                serde_json::json!("s16le 2ch 48000Hz"),
+            ),
+            (
+                "sample_specification",
+                serde_json::json!("float32le 2ch 44100Hz"),
+            ),
+            (
+                "sample_specification",
+                serde_json::json!("float32le 6ch 48000Hz"),
+            ),
+            ("sample_specification", serde_json::Value::Null),
+        ] {
+            let mut inventory = baseline.clone();
+            inventory[0][field] = invalid;
+            assert!(
+                observe(&inventory).is_err(),
+                "{field}: {}",
+                inventory[0][field]
+            );
+        }
     }
     #[test]
     fn invalid_cancelled_or_expired_factory_never_allocates_resources() {

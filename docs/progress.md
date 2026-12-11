@@ -1685,3 +1685,13 @@ reserve for active recordings, holds input while recovering and still
 drains end-of-input. The amplitude acceptance window remains in place
 and now also checks for continuous PCM.
 [Focused comparison](research/2026-12-11-native-microphone-quantum.md).
+
+## Playback export PCM format proof
+
+The stereo playback worker used to trust the export's ownership and identity
+without reading back its input channel map or sample format. The failing
+same-identity reversed-channel fixture now passes. Playback verifies the
+ordered map, 48 kHz rate, two channels and float32 format at startup and
+during route monitoring. Modules are still removed using exact ownership
+fingerprints. Private PipeWire 0.3.48, 1.6.2 and 1.6.12 all report the same
+stereo PCM description. This is the format check for the existing route.
