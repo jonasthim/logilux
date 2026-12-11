@@ -39,3 +39,14 @@ connection. The synthetic service test covers initial absence and direct
 replacement on the same port between observations. On focus loss, the
 replacement restores its own baseline. A USB fixture separately verifies
 that an unchanged saved device ID can have a different connection token.
+
+An in-flight restore retains the original baseline. After an interrupted
+write or failed readback, the controller rereads the connection and control
+values. It retries only with a fresh guard covering the original profile
+values, any values already restored, and the relevant mode. Unreadable
+values retain the pending restore. A definite disconnect, replacement or
+outside value change releases it. Image editing waits for this decision.
+The service fixture interrupts a restore, checks that the editor is still
+waiting, and verifies that the original values return when the helper recovers.
+Controller tests cover partial restoration and a mode write that exposes a
+previously unreadable manual control.

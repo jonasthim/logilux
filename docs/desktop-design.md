@@ -471,6 +471,11 @@ service answers with an inventory.
 
 ## Application profiles
 
+When opening Image releases a linked camera profile, editing waits for a
+fresh reading after an interrupted restore. The service verifies the
+previous values before granting the editor control, or releases ownership
+if it confirms a disconnect, replacement or outside change.
+
 In Profiles, save an absolute executable path or a Steam App ID to link a
 profile on X11 or KDE Plasma 6 Wayland. **Steam library** searches the local
 installation by title or App ID. Choosing a result updates the open draft.

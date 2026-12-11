@@ -1,3 +1,21 @@
+## 0.16.0 public downloads and 0.17 release review
+
+The 0.16.0 release passed verification of all nine public downloads.
+The same downloaded application and helper passed 35 private audio
+cases on each of three PipeWire stacks after initial signal-threshold
+failures in two stacks. The native desktop pass covered 23 flows and
+567 commands, plus private X11 and KWin foreground matching.
+[Published verification](research/2026-12-11-0.16.0-release-acceptance.md).
+
+For 0.17, an interrupted camera restore keeps its baseline and rereads the
+device before retrying. The editor waits for confirmed restoration or
+confirmed loss of ownership. Private tests cover failure followed by
+recovery, partial restoration, a replacement, and an external value
+change. The receiver firmware deadline is tested with a shortened operation
+budget. The X11 resize fixture searches nested frames and still requires a
+visible managed client. A private Xvfb fixture verifies nested selection with
+an empty EWMH list and rejects a different process.
+
 ## Foreground camera release fixture
 
 The GitHub pull request build caught a reader opening the generated camera

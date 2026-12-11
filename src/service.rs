@@ -1520,13 +1520,16 @@ else:
     else:
         assert len(request['saved_controls']) == 1 and request['saved_controls'][0][0] == 123
         value = request['saved_controls'][0][1]
-        written = [123] if value != camera['value'] else []
-        camera['value'] = value
-        with tempfile.NamedTemporaryFile(mode='w', dir=p.parent, delete=False) as next_camera:
-            json.dump(camera, next_camera)
-        os.replace(next_camera.name, p)
-        report = dict(device_id=request['device_id'], applied=['Brightness'], unavailable=[], errors=[])
-        outcome = dict(status='verified', report=report, controls=[control()], written=written)
+        if value == 10 and p.with_name('restore-fault').exists():
+            outcome = dict(status='uncertain', message='Fixture restore interrupted')
+        else:
+            written = [123] if value != camera['value'] else []
+            camera['value'] = value
+            with tempfile.NamedTemporaryFile(mode='w', dir=p.parent, delete=False) as next_camera:
+                json.dump(camera, next_camera)
+            os.replace(next_camera.name, p)
+            report = dict(device_id=request['device_id'], applied=['Brightness'], unavailable=[], errors=[])
+            outcome = dict(status='verified', report=report, controls=[control()], written=written)
 print(json.dumps(dict(command=request, outcome=outcome)))
 "#).arg(&source);
             spawn_command(command)
@@ -1564,17 +1567,22 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let id = profile.id;
         service.application_profiles = vec![profile];
         let time = Instant::now();
-        let settle = |service: &mut Service, foreground, now, value| {
+        let settle = |service: &mut Service, foreground, now, value, busy| {
             service.reconcile_profile_cameras(foreground, now);
-            let stop = Instant::now() + Duration::from_secs(3);
+            let started = Instant::now();
             loop {
-                service.reconcile_profile_cameras(foreground, now + Duration::from_millis(500));
-                if current() == value && service.camera_controls.active_count() == 0 {
-                    service.reconcile_profile_cameras(foreground, now + Duration::from_millis(550));
+                service.reconcile_profile_cameras(
+                    foreground,
+                    now + Duration::from_millis(500) + started.elapsed(),
+                );
+                if current() == value
+                    && service.camera_controls.active_count() == 0
+                    && service.profile_cameras.busy("fixture-camera") == busy
+                {
                     break;
                 }
                 assert!(
-                    Instant::now() < stop,
+                    started.elapsed() < Duration::from_secs(3),
                     "camera stayed at {}, diagnostics: {:?}",
                     current(),
                     service.profile_cameras.diagnostics().collect::<Vec<_>>()
@@ -1601,7 +1609,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(service.profile_cameras.diagnostics().next().is_none());
         assert_eq!(current(), 10);
         observe(&mut service, "10");
-        settle(&mut service, Some(id), time, 80);
+        settle(&mut service, Some(id), time, 80, true);
         let session = uuid::Uuid::new_v4();
         let lease = |service: &mut Service, devices| {
             let Response::CameraEditing { ready, .. } = service
@@ -1613,26 +1621,66 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             ready
         };
         assert!(lease(&mut service, vec!["fixture-camera".into()]).is_empty());
-        settle(&mut service, Some(id), time + Duration::from_secs(1), 10);
+        let fault = root.path().join("restore-fault");
+        fs::write(&fault, []).unwrap();
+        let started = Instant::now();
+        while !service
+            .profile_cameras
+            .diagnostics()
+            .any(|message| message == "Fixture restore interrupted")
+        {
+            assert!(started.elapsed() < Duration::from_secs(3));
+            service.reconcile_profile_cameras(
+                Some(id),
+                time + Duration::from_secs(1) + started.elapsed(),
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(current(), 80);
+        assert!(lease(&mut service, vec!["fixture-camera".into()]).is_empty());
+        fs::remove_file(fault).unwrap();
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(2),
+            10,
+            false,
+        );
         assert_eq!(
             lease(&mut service, vec!["fixture-camera".into()]),
             ["fixture-camera"]
         );
         set("camera-1", 55);
-        settle(&mut service, Some(id), time + Duration::from_secs(2), 55);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(3),
+            55,
+            false,
+        );
         assert!(lease(&mut service, vec![]).is_empty());
-        settle(&mut service, Some(id), time + Duration::from_secs(3), 80);
-        settle(&mut service, None, time + Duration::from_secs(4), 55);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(4),
+            80,
+            true,
+        );
+        settle(&mut service, None, time + Duration::from_secs(5), 55, false);
 
-        settle(&mut service, Some(id), time + Duration::from_secs(5), 80);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(6),
+            80,
+            true,
+        );
         set("replacement", 80);
-        settle(&mut service, None, time + Duration::from_secs(6), 80);
+        settle(&mut service, None, time + Duration::from_secs(7), 80, false);
         assert!(!service.profile_cameras.busy("fixture-camera"));
         assert!(
-            service
-                .profile_cameras
-                .diagnostics()
-                .any(|message| message == "Fixture camera changed")
+            service.profile_cameras.diagnostics().any(|message| message
+                == "Camera connection changed before the profile could be restored")
         );
 
         // No empty inventory is observed between these USB generations.
@@ -1640,12 +1688,30 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         // own current value is the one restored on exit.
         observe(&mut service, "11");
         set("camera-3", 15);
-        settle(&mut service, Some(id), time + Duration::from_secs(7), 80);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(8),
+            80,
+            true,
+        );
         observe(&mut service, "12");
         set("camera-4", 63);
-        settle(&mut service, Some(id), time + Duration::from_secs(8), 80);
+        settle(
+            &mut service,
+            Some(id),
+            time + Duration::from_secs(9),
+            80,
+            true,
+        );
         assert!(service.profile_cameras.diagnostics().next().is_none());
-        settle(&mut service, None, time + Duration::from_secs(9), 63);
+        settle(
+            &mut service,
+            None,
+            time + Duration::from_secs(10),
+            63,
+            false,
+        );
     }
 
     struct OwnedAudio(Vec<Child>);

@@ -94,6 +94,7 @@ pub enum ReadOutcome {
     Rejected {
         message: String,
     },
+    Disconnected,
     Uncertain {
         message: String,
     },
@@ -463,6 +464,12 @@ impl ControlHelpers {
                 outcome: ReadOutcome::Rejected { message } | ReadOutcome::Uncertain { message },
                 ..
             }) => Err(Error::Unavailable(message)),
+            ControlResult::Read(ReadReply {
+                outcome: ReadOutcome::Disconnected,
+                ..
+            }) => Err(Error::Unavailable(
+                "Selected camera is no longer connected".into(),
+            )),
             _ => Err(Error::Protocol("Unexpected camera read reply".into())),
         }
     }
@@ -712,6 +719,9 @@ pub fn run() -> Result<()> {
                             connection,
                             controls,
                         },
+                        Err(_) if !devices.iter().any(|d| d.id == command.device_id) => {
+                            ReadOutcome::Disconnected
+                        }
                         Err(error) => ReadOutcome::Rejected {
                             message: error.to_string(),
                         },

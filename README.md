@@ -192,6 +192,10 @@ focus settles and restores those values when you leave the app. Opening
 capture running and require a readable baseline on the current connection. A USB camera that connects or
 reconnects while its linked app is already active picks up the saved settings
 after the service sees the new connection.
+If a restore is interrupted, Logilux rereads the camera before retrying.
+Image editing waits while the service still owns values it must restore.
+The editor becomes available after a verified restore, a confirmed replacement
+or an outside change.
 Other Wayland desktops use **Make
 active** for manual selection. `logilux profiles status` reports the active,
 fallback and persistent profile IDs and whether detection is available.
