@@ -158,11 +158,19 @@ mod deadline_tests {
         let (t, listener) = listener();
         assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
         let _queued = UnixStream::connect(t.path().join("service.sock")).unwrap();
-        let start = Instant::now();
-        let result = Client::new(t.path())
-            .request_until(Request::Snapshot, start + Duration::from_millis(60));
-        assert!(result.is_err());
-        assert!(start.elapsed() < Duration::from_millis(200));
+        let client = Client::new(t.path());
+        let (finished, result) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_millis(60);
+            let _ = finished.send(client.request_until(Request::Snapshot, deadline));
+        });
+        // Keep the queue full while waiting for the actual timeout. A test
+        // watchdog detects a blocked connect without using a scheduler benchmark.
+        let result = result
+            .recv_timeout(Duration::from_secs(3))
+            .expect("client did not return while the listen backlog was full");
+        assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
+        worker.join().unwrap();
     }
     #[test]
     fn ordinary_client_partial_reply_cannot_renew_its_deadline() {

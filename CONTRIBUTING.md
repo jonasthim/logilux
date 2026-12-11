@@ -280,7 +280,8 @@ cargo test --locked --no-default-features --test hidpp --test hidpp_controls --t
 
 The Catalogue fixtures cover the scrolling area and search on both backends,
 and the tall and minimum-height windows on X11. Run them with the same native
-desktop dependencies as the profile checks.
+desktop dependencies as the profile checks, plus Openbox for the X11
+window-resize check. On Ubuntu, install it with `sudo apt-get install openbox`.
 
 ```bash
 LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-x11" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
