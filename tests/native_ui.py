@@ -44,14 +44,14 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_pedals'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
   g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
   g920['id']:{'range_degrees':900,'pedal_mode':None},
  })
- if os.environ.get('QA_MODE')=='wheel_range':
+ if os.environ.get('QA_MODE') in ('wheel_range','wheel_range_profile'):
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
@@ -224,7 +224,14 @@ def serve():
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
      assert data['device_id'] in saved['devices']
-     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':['Synthetic hardware revision confirmed'],'unavailable':[],'errors':[]}}}
+     applied='Synthetic hardware revision confirmed'
+     if os.environ.get('QA_MODE')=='wheel_range_profile':
+      assert data['device_id']==g29['id']
+      degrees=saved['devices'][g29['id']]['wheel_range']
+      assert degrees==720
+      snapshot['wheels'][g29['id']]['range_degrees']=degrees
+      applied=f'Steering range {degrees}° (readback verified)'
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':[applied],'unavailable':[],'errors':[]}}}
     elif op=='ImportProfile':
      imported=json.loads(req['request']['data']['json'])
      assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)

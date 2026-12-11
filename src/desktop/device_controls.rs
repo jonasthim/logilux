@@ -133,6 +133,7 @@ impl App {
                         .color(MUTED),
                 );
             }
+            self.wheel_profile_range(ui, &device.id);
             if let Some((mode, control)) = settings.pedal_mode.zip(settings.pedal_control) {
                 self.wheel_pedal_editor(ui, &device.id, mode, control);
             } else {
@@ -147,6 +148,50 @@ impl App {
                 .color(MUTED),
         );
         ui.separator();
+    }
+
+    fn wheel_profile_range(&mut self, ui: &mut egui::Ui, device_id: &str) {
+        let Some(profile) = self.editor.draft.as_mut() else {
+            return;
+        };
+        let saved = profile
+            .devices
+            .get(device_id)
+            .and_then(|settings| settings.wheel_range);
+        let proposed = self
+            .wheel_range_draft
+            .as_ref()
+            .filter(|(id, _)| id == device_id)
+            .map(|(_, change)| change.degrees);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(saved.map_or_else(
+                || "No profile range".into(),
+                |degrees| format!("Profile range: {degrees}°"),
+            ));
+            if ui
+                .add_enabled(
+                    self.pending == 0 && proposed.is_some() && proposed != saved,
+                    egui::Button::new("Use range in profile"),
+                )
+                .clicked()
+            {
+                profile
+                    .devices
+                    .entry(device_id.into())
+                    .or_default()
+                    .wheel_range = proposed;
+                self.editor.dirty = true;
+            }
+            if saved.is_some()
+                && ui
+                    .add_enabled(self.pending == 0, egui::Button::new("Clear profile range"))
+                    .clicked()
+                && let Some(settings) = profile.devices.get_mut(device_id)
+            {
+                settings.wheel_range = None;
+                self.editor.dirty = true;
+            }
+        });
     }
 
     fn wheel_range_editor(
@@ -351,12 +396,34 @@ impl App {
                 );
             });
         });
-        if d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
+        let wheel = crate::devices::wheel::supported(d);
+        let saved_wheel = wheel
+            && self.editor.draft.as_ref().is_some_and(|draft| {
+                self.editor.snapshot.profiles.iter().any(|saved| {
+                    saved.id == draft.id
+                        && saved
+                            .devices
+                            .get(&d.id)
+                            .is_some_and(|settings| settings.wheel_range.is_some())
+                })
+            });
+        if saved_wheel || d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
             let saved = self
                 .editor
                 .draft
                 .as_ref()
-                .filter(|p| p.devices.contains_key(&d.id))
+                .filter(|p| {
+                    p.devices.get(&d.id).is_some_and(|settings| {
+                        !wheel
+                            || settings.wheel_range.is_some()
+                                && self
+                                    .editor
+                                    .snapshot
+                                    .wheels
+                                    .get(&d.id)
+                                    .is_some_and(|settings| settings.range_control.is_some())
+                    })
+                })
                 .map(|p| (p.id, p.revision));
             if ui.add_enabled(!self.editor.dirty&&self.pending==0&&saved.is_some(),egui::Button::new("Apply saved settings")).on_hover_text("Writes the supported saved hardware settings for this device. Physical write verification may still be pending.").clicked()&&let Some((profile_id,expected_revision))=saved{self.send(Request::ApplyDevice{device_id:d.id.clone(),profile_id,expected_revision});}
         }

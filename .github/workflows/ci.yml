@@ -156,6 +156,8 @@ jobs:
           QA_MODE=wheel_driver_coverage LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-driver-wayland" python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
           QA_MODE=wheel_range LOGILUX_UI_OUT="$PWD/target/wheel-range-x11" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
           QA_MODE=wheel_range LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-range-wayland" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
+          QA_MODE=wheel_range_profile LOGILUX_UI_OUT="$PWD/target/wheel-range-profile-x11" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
+          QA_MODE=wheel_range_profile LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-range-profile-wayland" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
           QA_MODE=wheel_pedals LOGILUX_UI_OUT="$PWD/target/wheel-pedals-x11" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
           QA_MODE=wheel_pedals LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-pedals-wayland" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
       - name: Exercise GNOME profile setup on a private display

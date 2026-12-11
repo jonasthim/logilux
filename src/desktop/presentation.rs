@@ -87,7 +87,7 @@ pub(super) fn feature_support(
     }
 }
 pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support {
-    if r.proof.get(&d.id).is_some_and(|f| !f.is_empty()) {
+    if r.proof.get(&d.id).is_some_and(|f| !f.is_empty()) || s.wheels.contains_key(&d.id) {
         return Support::VerifiedRead;
     }
     if d.has_pro_x2_hid()

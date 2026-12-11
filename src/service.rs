@@ -410,6 +410,7 @@ impl Service {
                     || profile.follow_playback_eq
                     || profile.follow_microphone
                     || profile.follow_camera
+                    || profile.follow_wheel_range
             });
         let mut links = profiles
             .iter()
@@ -466,6 +467,7 @@ impl Service {
                     || profile.follow_playback_eq
                     || profile.follow_microphone
                     || profile.follow_camera
+                    || profile.follow_wheel_range
             })
         {
             self.application_profiles.clear();
@@ -600,6 +602,44 @@ impl Service {
     ) -> profile_device_settings::Outcome {
         use profile_device_settings::{Outcome, Value};
         let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        if let (Value::WheelRange(degrees), Value::WheelRange(fallback)) =
+            (&action.value, &action.restore)
+        {
+            use crate::devices::wheel::{self, Adjustment};
+            let id = &action.key.device_id;
+            if self.wheel_adjustment.active() {
+                return Outcome::Unavailable("Steering range: previous adjustment pending".into());
+            }
+            let change = match wheel::plan_saved_range(
+                &self.sysfs,
+                &devices,
+                &connections,
+                id,
+                *degrees,
+                Some(*fallback),
+            ) {
+                Ok(change) => change,
+                Err(error) => return Outcome::Unavailable(format!("Steering range: {error}")),
+            };
+            let observed = devices
+                .iter()
+                .find(|device| &device.id == id)
+                .and_then(|device| connections.observed_hid(device))
+                .cloned();
+            self.profile_connections
+                .entry(id.clone())
+                .or_insert(observed);
+            return match self.wheel_adjustment.request_until(
+                self.sysfs.clone(),
+                id.clone(),
+                Adjustment::Range(change),
+                deadline,
+            ) {
+                (Ok(_), _) => Outcome::Applied,
+                (Err(error), true) => Outcome::WriteFailed(format!("Steering range: {error}")),
+                (Err(error), false) => Outcome::Unavailable(format!("Steering range: {error}")),
+            };
+        }
         let client = self
             .device_registry
             .resolve_profile_endpoint(&devices, &action.key.device_id)
@@ -641,6 +681,7 @@ impl Service {
             Value::Dpi(dpi) => client.set_dpi(*dpi).map(|_| ()),
             Value::ReportRate(rate) => client.set_report_rate(*rate).map(|_| ()),
             Value::Lighting(lighting) => client.set_lighting(lighting).map(|_| ()),
+            Value::WheelRange(_) => unreachable!("wheel adjustments use the wheel driver"),
         };
         match result {
             Ok(()) => Outcome::Applied,
@@ -997,7 +1038,37 @@ impl Service {
                     device_id: device_id.clone(),
                     ..Default::default()
                 };
-                if device.has_pro_x2_hid() {
+                if crate::devices::wheel::supported(&device) {
+                    use crate::devices::wheel::{self, Adjustment};
+                    if self.profile_devices.owns_wheel_range(&device_id) {
+                        return Err(Error::Unavailable(
+                            "An application profile is controlling the steering range.".into(),
+                        ));
+                    }
+                    if let Some(degrees) = settings.wheel_range {
+                        let change = wheel::plan_saved_range(
+                            &self.sysfs,
+                            &devices,
+                            &connections,
+                            &device_id,
+                            degrees,
+                            None,
+                        )?;
+                        let confirmed = self.wheel_adjustment.request(
+                            self.sysfs.clone(),
+                            device_id.clone(),
+                            Adjustment::Range(change),
+                        )?;
+                        report.applied.push(format!(
+                            "Steering range {}° (readback verified)",
+                            confirmed.range_degrees
+                        ));
+                    } else {
+                        report
+                            .unavailable
+                            .push("Save a steering range for this wheel first.".into());
+                    }
+                } else if device.has_pro_x2_hid() {
                     let mut headset = crate::devices::centurion::Centurion::open(
                         device
                             .hid_path
@@ -1147,6 +1218,13 @@ impl Service {
                 return Ok(Response::HeadsetMic { device_id, state });
             }
             Request::AdjustWheel { device_id, change } => {
+                if matches!(change, crate::devices::wheel::Adjustment::Range(_))
+                    && self.profile_devices.owns_wheel_range(&device_id)
+                {
+                    return Err(Error::Unavailable(
+                        "An application profile is controlling the steering range.".into(),
+                    ));
+                }
                 let settings =
                     self.wheel_adjustment
                         .request(self.sysfs.clone(), device_id.clone(), change)?;
@@ -2090,6 +2168,131 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(service.playback_follow_notice.is_some());
         service.stop_playback();
         assert_eq!(service.playback_status().phase, "Stopped");
+    }
+
+    #[test]
+    fn saved_wheel_range_applies_manually_and_restores_the_fallback_after_focus_loss() {
+        use crate::devices::wheel::{Adjustment, RangeChange, tests::interface};
+        use crate::model::{DeviceSettings, Profile};
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let range =
+            interface(&sysfs, "hidraw1", "3-1", "C262", "logitech-hidpp-device").join("range");
+        fs::write(&range, "620\n").unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let mut desktop = Profile::new("Desktop").unwrap();
+        desktop.devices.insert(
+            id.clone(),
+            DeviceSettings {
+                wheel_range: Some(540),
+                ..Default::default()
+            },
+        );
+        let mut desktop = service.store.save_profile(&desktop, 0).unwrap();
+        service.store.select_profile(desktop.id).unwrap();
+        let mut game = Profile::new("Game").unwrap();
+        game.application = Some("steam:730".into());
+        game.follow_wheel_range = true;
+        game.devices.insert(
+            id.clone(),
+            DeviceSettings {
+                wheel_range: Some(720),
+                ..Default::default()
+            },
+        );
+        let game = service.store.save_profile(&game, 0).unwrap();
+        let read = || fs::read_to_string(&range).unwrap();
+        let saved_apply = |revision| Request::ApplyDevice {
+            device_id: id.clone(),
+            profile_id: desktop.id,
+            expected_revision: revision,
+        };
+        assert!(service.dispatch(saved_apply(0)).is_err());
+        assert_eq!(read(), "620\n");
+        let Response::Applied(applied) = service.dispatch(saved_apply(desktop.revision)).unwrap()
+        else {
+            panic!("expected an Apply report");
+        };
+        assert_eq!(
+            applied.report.applied,
+            ["Steering range 540° (readback verified)"]
+        );
+        assert_eq!(read(), "540\n");
+
+        let now = Instant::now();
+        let settle = Duration::from_millis(400);
+        let update = |service: &mut Service, foreground, at| {
+            service
+                .reconcile_profile_devices(at, foreground, Service::apply_profile_control)
+                .unwrap();
+        };
+        // An imported fallback can be valid in storage but outside this driver's bounds.
+        desktop.devices.get_mut(&id).unwrap().wheel_range = Some(90);
+        service.application_profiles = vec![desktop.clone(), game.clone()];
+        update(&mut service, Some(game.id), now);
+        update(&mut service, Some(game.id), now + settle);
+        assert_eq!(read(), "540\n");
+        assert!(
+            service
+                .profile_devices
+                .diagnostics()
+                .any(|message| message.contains("180–900"))
+        );
+
+        desktop.devices.get_mut(&id).unwrap().wheel_range = Some(540);
+        service.application_profiles = vec![desktop, game.clone()];
+        update(&mut service, Some(game.id), now + settle * 2);
+        update(&mut service, Some(game.id), now + settle * 3);
+        assert_eq!(read(), "720\n");
+        let observed = service.snapshot().unwrap().wheels[&id];
+        let manual = Request::AdjustWheel {
+            device_id: id.clone(),
+            change: Adjustment::Range(RangeChange {
+                connection: observed.range_control.unwrap().connection,
+                expected_degrees: 720,
+                degrees: 800,
+            }),
+        };
+        assert!(
+            service
+                .dispatch(manual)
+                .unwrap_err()
+                .to_string()
+                .contains("application profile")
+        );
+        assert_eq!(read(), "720\n");
+        service.application_profiles[0]
+            .devices
+            .get_mut(&id)
+            .unwrap()
+            .wheel_range = Some(90);
+        update(&mut service, Some(game.id), now + settle * 4);
+        update(&mut service, Some(game.id), now + settle * 5);
+        assert_eq!(read(), "720\n");
+        update(&mut service, None, now + settle * 6);
+        update(&mut service, None, now + settle * 7);
+        assert_eq!(read(), "540\n");
+        assert!(!service.profile_devices.owns_wheel_range(&id));
+
+        service.application_profiles[0]
+            .devices
+            .get_mut(&id)
+            .unwrap()
+            .wheel_range = Some(540);
+        service.application_profiles[1]
+            .devices
+            .get_mut(&id)
+            .unwrap()
+            .wheel_range = Some(540);
+        fs::write(&range, "620\n").unwrap();
+        update(&mut service, Some(game.id), now + settle * 8);
+        update(&mut service, Some(game.id), now + settle * 9);
+        assert_eq!(read(), "540\n");
     }
 
     #[test]

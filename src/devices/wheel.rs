@@ -8,6 +8,10 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -197,9 +201,40 @@ impl Driver {
     }
 }
 
-#[cfg(feature = "desktop")]
 pub(crate) fn supported(device: &Device) -> bool {
     !Driver::for_device(device).is_empty()
+}
+
+pub(crate) fn plan_saved_range(
+    sysfs: &Path,
+    devices: &[Device],
+    connections: &Connections,
+    device_id: &str,
+    degrees: u16,
+    fallback: Option<u16>,
+) -> Result<RangeChange> {
+    let device = devices
+        .iter()
+        .find(|device| device.id == device_id)
+        .ok_or_else(stale_wheel)?;
+    let mut candidates = observations(sysfs, device, connections);
+    let (_, current) = candidates.next().ok_or_else(stale_wheel)?;
+    let control = current
+        .range_control
+        .filter(|_| candidates.next().is_none())
+        .ok_or_else(|| Error::Unavailable("Wheel range is read-only or ambiguous.".into()))?;
+    let allowed = control.min_degrees..=control.max_degrees;
+    if !allowed.contains(&degrees) || fallback.is_some_and(|degrees| !allowed.contains(&degrees)) {
+        return Err(Error::Unavailable(format!(
+            "The saved range and any fallback must be within {}–{} degrees for this wheel.",
+            control.min_degrees, control.max_degrees
+        )));
+    }
+    Ok(RangeChange {
+        connection: control.connection,
+        expected_degrees: current.range_degrees,
+        degrees,
+    })
 }
 
 pub(crate) fn readbacks(
@@ -389,7 +424,13 @@ fn stale_wheel() -> Error {
     Error::Unavailable("The wheel or its settings changed. Refresh wheel before applying.".into())
 }
 
-fn apply(sysfs: &Path, device_id: &str, change: Adjustment, deadline: Instant) -> Result<Settings> {
+fn apply_with_progress(
+    sysfs: &Path,
+    device_id: &str,
+    change: Adjustment,
+    deadline: Instant,
+    writing: impl FnOnce(),
+) -> Result<Settings> {
     let (devices, connections) = super::discover_with_connections(sysfs);
     let device = devices
         .iter()
@@ -442,6 +483,12 @@ fn apply(sysfs: &Path, device_id: &str, change: Adjustment, deadline: Instant) -
         return Err(stale_wheel());
     }
     let value = format!("{requested}\n");
+    // Mark the write phase before rechecking the deadline so a timed-out
+    // caller can distinguish a rejected plan from a possibly started write.
+    writing();
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
     let actual = file.write(value.as_bytes()).map_err(|error| {
         Error::Unavailable(format!(
             "Wheel adjustment failed. Refresh wheel before retrying. {error}"
@@ -471,13 +518,44 @@ impl AdjustmentWorker {
         device_id: String,
         change: Adjustment,
     ) -> Result<Settings> {
-        self.0.exchange(
+        self.request_until(
+            sysfs,
+            device_id,
+            change,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .0
+    }
+
+    pub fn request_until(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        change: Adjustment,
+        deadline: Instant,
+    ) -> (Result<Settings>, bool) {
+        let budget = deadline.saturating_duration_since(Instant::now());
+        if budget.is_zero() {
+            return (Err(Error::Timeout), false);
+        }
+        let started = Arc::new(AtomicBool::new(false));
+        let writing = Arc::clone(&started);
+        let result = self.0.exchange(
             "wheel-adjustment",
             "Waiting for the previous wheel adjustment. Refresh wheel when it finishes.",
             "The wheel adjustment is still pending. Refresh wheel before retrying.",
-            Duration::from_secs(2),
-            move |deadline| apply(&sysfs, &device_id, change, deadline),
-        )
+            budget,
+            move |worker_deadline| {
+                apply_with_progress(
+                    &sysfs,
+                    &device_id,
+                    change,
+                    deadline.min(worker_deadline),
+                    || writing.store(true, Ordering::SeqCst),
+                )
+            },
+        );
+        (result, started.load(Ordering::SeqCst))
     }
 
     pub fn active(&self) -> bool {
@@ -486,11 +564,26 @@ impl AdjustmentWorker {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{os::unix::fs::symlink, path::PathBuf};
 
-    fn interface(sysfs: &Path, node: &str, port: &str, product: &str, driver: &str) -> PathBuf {
+    fn apply(
+        sysfs: &Path,
+        device_id: &str,
+        change: Adjustment,
+        deadline: Instant,
+    ) -> Result<Settings> {
+        apply_with_progress(sysfs, device_id, change, deadline, || {})
+    }
+
+    pub(crate) fn interface(
+        sysfs: &Path,
+        node: &str,
+        port: &str,
+        product: &str,
+        driver: &str,
+    ) -> PathBuf {
         let usb = sysfs.join("devices").join(port);
         let hid = usb.join(node);
         let endpoint = sysfs.join("class/hidraw").join(node);
@@ -900,7 +993,7 @@ mod tests {
         };
         fs::write(&mode, "onboard\n").unwrap();
         let apply = || {
-            super::apply(
+            apply(
                 sysfs,
                 id,
                 Adjustment::Range(change),

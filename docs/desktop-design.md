@@ -83,6 +83,13 @@ updates after the driver confirms the request. The extended pedal option
 appears when the driver exposes the corresponding interface.
 [Synthetic pedal mode](images/wheel-pedal-modes/wheel-pedal-mode-confirmed.png)
 
+**Use range in profile** copies the range editor's value into the selected
+profile draft. The wheel's live reading stays visible while you edit and
+save. **Apply saved settings** sends the saved revision. Application-linked
+profiles can apply the saved range while a game has focus and restore
+the range saved in the desktop fallback.
+[Synthetic wheel profile](images/wheel-range-profiles/wheel-range-profile-draft.png)
+
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number
 of profiles and enables **Copy backup JSON**. After a read failure or device

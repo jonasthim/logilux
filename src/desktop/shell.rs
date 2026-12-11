@@ -847,7 +847,12 @@ impl App {
                                             && self.pending == 0
                                             && !self.camera_live.busy()
                                             && device.as_ref().is_some_and(|d| {
-                                                profile.devices.contains_key(&d.id)
+                                                profile.devices.get(&d.id).is_some_and(|settings| {
+                                                    !crate::devices::wheel::supported(d)
+                                                        || settings.wheel_range.is_some()
+                                                            && self.editor.snapshot.wheels.get(&d.id)
+                                                                .is_some_and(|live| live.range_control.is_some())
+                                                })
                                             });
                                         if ui
                                             .add_enabled(

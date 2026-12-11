@@ -327,6 +327,8 @@ cargo test --locked --no-default-features --lib devices::wheel
 cargo build --locked --bin logilux
 QA_MODE=wheel_range LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
 QA_MODE=wheel_pedals LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
+cargo test --locked --lib saved_wheel_range_applies_manually
+QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```
 
 Run the onboard profile reader and desktop export against generated HID++

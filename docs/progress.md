@@ -2015,3 +2015,10 @@ wheel worker as steering range. The service rejects unsupported modes
 before writing and rechecks the device and driver afterward. Generated
 sysfs and both private desktops passed. Physical wheel acceptance
 remains open. [Pedal mode evidence](research/2026-12-11-wheel-pedal-modes.md).
+
+Steering range can now be saved in a profile, applied explicitly and
+switched by an opted-in application profile. The driver validates the
+game and desktop ranges before the service takes ownership. The generated
+G920 test exercised manual Apply, focus changes and safe fallback handling.
+The desktop workflow passed on private X11 and Weston Wayland.
+[Wheel range profile evidence](research/2026-12-11-wheel-range-profiles.md).
