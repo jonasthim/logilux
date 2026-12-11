@@ -1801,3 +1801,10 @@ game fixtures and an exact saved ID. The service now starts foreground
 monitoring at launch for saved links. Private X11 and KWin tests restarted
 the daemon and observed that monitoring resumed before the first client
 request. [Steam link verification](research/2026-12-11-steam-profile-links.md).
+
+The 0.16.0 release-package PR run reached the deliberately full Unix listener
+fixture and exceeded its 200 ms wall-clock assertion under hosted load. The
+fixture now keeps the queue full until the client returns an explicit deadline
+error, with a separate three-second watchdog for a stuck connect. The client
+still receives the same 60 ms deadline. This changes test scheduling tolerance
+only.
