@@ -1762,6 +1762,11 @@ Published 0.14.2 passed all nine public downloads, 34 audio cases on each of
 three Linux stacks and 14 native desktop flows. The checks include normal
 AppImage mounts and extraction mode. [Release acceptance](research/2026-12-11-0.14.2-release-acceptance.md).
 
+Published 0.15.0 passed all nine public downloads, 35 audio cases on each of
+three Linux stacks and 16 native desktop flows. The downloaded tests cover
+surround format selection and service handoff as well as camera and input
+recovery. [Release acceptance](research/2026-12-11-0.15.0-release-acceptance.md).
+
 Catalogue previously capped its results at 500 pixels. The viewport check
 reproduced the missing lower rows in a 1280×960 window. The revised layout
 shows those rows and keeps model details reachable at 940×640. X11 and
