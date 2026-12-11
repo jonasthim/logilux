@@ -9,10 +9,11 @@ local nodes = ObjectManager { Interest {
 } }
 local hardware_id
 local frontend_ready = false
+local retiring = false
 local module
 
 local function hide_backend(client)
-  if frontend_ready and not client.properties["wireplumber.daemon"] then
+  if frontend_ready and not retiring and not client.properties["wireplumber.daemon"] then
     client:update_permissions { [hardware_id] = Perm.NONE }
   end
 end
@@ -23,6 +24,7 @@ end)
 
 -- ObjectManager enumerates sinks that survived a policy restart and new sinks.
 nodes:connect("object-added", function (_, node)
+  if retiring then return end
   local props = node.properties
   if props["api.alsa.path"] == "logiluxqa" and props["factory.name"] == "api.alsa.pcm.sink" then
     if module then return end
@@ -38,6 +40,32 @@ nodes:connect("object-added", function (_, node)
   end
 end)
 
+local metadata = ObjectManager { Interest {
+  type = "metadata",
+  Constraint { "metadata.name", "=", "default" },
+} }
+metadata:connect("object-added", function (_, proxy)
+  proxy:connect("changed", function (_, subject, key, _, value)
+    if subject ~= 0 or key ~= "logilux.qa.retire" or value ~= "true" or not frontend_ready or retiring then
+      return
+    end
+    retiring = true
+    -- Restore access only for the unrestricted player in this private server.
+    -- All subsequent clients get their ordinary private-session permissions.
+    for client in clients:iterate { type = "client" } do
+      local props = client.properties
+      if props["application.name"] == "pacat" and props["pipewire.access.effective"] == "unrestricted" then
+        client:update_permissions { [hardware_id] = Perm.ALL }
+      end
+    end
+    Core.sync(function ()
+      module = nil
+      collectgarbage("collect")
+    end)
+  end)
+end)
+
 clients:activate()
 nodes:activate()
-logilux_surround_qa = { clients, nodes }
+metadata:activate()
+logilux_surround_qa = { clients, nodes, metadata }

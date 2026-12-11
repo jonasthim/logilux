@@ -15,6 +15,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 RATE = 48000
+TONE_PERIOD = 160
 SINK = "logilux_qa_alsa_surround"
 POSITIONS = ("FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR")
 PULSE_POSITIONS = ("front-left", "front-right", "front-center", "lfe",
@@ -69,17 +70,27 @@ def set_filter(node, graph):
             json.dumps({"params": ["audioconvert.filter-graph.0", graph]}))
 
 
+def tail_frames(data, count):
+    aligned_length = len(data) // 4 * 4
+    samples = list(struct.iter_unpack("<hh", data[max(0, aligned_length - count * 4):aligned_length]))
+    assert len(samples) == count, len(samples)
+    return samples
+
+
+def spectrum(data, frequencies):
+    samples = tail_frames(data, 4800)
+    phases = [cmath.exp(-1j * math.tau * hz / RATE) for hz in frequencies]
+    return [[2 * abs(sum(frame[ear] * phase**n for n, frame in enumerate(samples))) / (len(samples) * 32768)
+             for phase in phases]
+            for ear in range(2)]
+
+
 def measure(data, frequencies, channels):
-    stereo = list(struct.iter_unpack("<hh", data[:len(data) // 4 * 4]))
-    samples = stereo[-4800:]
-    assert len(samples) == 4800, len(stereo)
     bank = struct.unpack("<4608f", (ROOT / "assets/audio/sadie-ii-d2-48k.f32le").read_bytes())
     placement = (0, 1, 2, None, 3, 4) if channels == 6 else (0, 1, 2, None, 7, 8, 5, 6)
-    for ear in range(2):
-        for position, hz in zip(placement, frequencies):
+    for ear, levels in enumerate(spectrum(data, frequencies)):
+        for position, hz, actual in zip(placement, frequencies, levels):
             phase = cmath.exp(-1j * math.tau * hz / RATE)
-            actual = 2 * abs(sum(frame[ear] * phase**n for n, frame in enumerate(samples)))
-            actual /= len(samples) * 32768
             if position is None:
                 alpha = 0.01558524
                 expected = abs(0.025 * alpha / (1 - (1 - alpha) * phase))
@@ -88,22 +99,24 @@ def measure(data, frequencies, channels):
                 expected = 0.05 * abs(sum(tap * phase**n for n, tap in enumerate(bank[start:start + 256])))
             assert abs(actual - expected) < 0.0005, (ear, hz, actual, expected)
             print(f"ear={ear} tone={hz} Hz measured={actual:.4f} expected={expected:.4f}")
-    print(f"Measured audio from {len(stereo)} stereo frames.")
+    print(f"Measured audio from {len(data) // 4} stereo frames.")
 
 
 @contextmanager
-def play_tones(output, channel_map, seconds):
+def play_tones(output, channel_map, seconds, *, remix=False):
     channels = len(channel_map)
     positions = [PULSE_POSITIONS.index(position) for position in channel_map]
     frequencies = [600 + 300 * index for index in positions]
     pcm = struct.Struct("<" + "f" * channels)
     # All tones repeat exactly after 160 frames at 48 kHz.
     period = b"".join(pcm.pack(*(0.1 * math.sin(math.tau * frame * hz / RATE)
-                                for hz in frequencies)) for frame in range(160))
+                                for hz in frequencies)) for frame in range(TONE_PERIOD))
     tone = output.with_name("tones.raw")
-    tone.write_bytes(period * (RATE * seconds // 160))
+    tone.write_bytes(period * (RATE * seconds // TONE_PERIOD))
     play = ["pacat", "--raw", f"--rate={RATE}", "--format=float32le", f"--channels={channels}",
-            "--channel-map=" + ",".join(channel_map), "--no-remap", "--no-remix", "--device=" + SINK]
+            "--channel-map=" + ",".join(channel_map), "--device=" + SINK]
+    if not remix:
+        play.extend(("--no-remap", "--no-remix"))
     with tone.open("rb") as source, subprocess.Popen(play, stdin=source) as player:
         try:
             wait_for(lambda: output.exists() and output.stat().st_size >= RATE * 4,
@@ -162,10 +175,10 @@ def verify_restart(layout, channels, output, restart):
         if sink["index"] != previous_index and set(sink["channel_map"].split(",")) == expected_map:
             return sink
 
-    create_sink()
+    backend = create_sink()
     original = wait_for(frontend, "Original output name did not advertise surround")
     channel_map = original["channel_map"].split(",")
-    with play_tones(output, channel_map, 15) as player:
+    with play_tones(output, channel_map, 15, remix=True) as player:
         measure(output.read_bytes(), frequencies, channels)
         streams = pulse_entries("sink-inputs")
         [selected] = [entry for entry in streams if entry["properties"].get("application.name") == "pacat"]
@@ -182,7 +195,47 @@ def verify_restart(layout, channels, output, restart):
                  "The restored route did not deliver half a second of stereo audio")
         assert player.poll() is None, player.returncode
         measure(output.read_bytes(), frequencies, channels)
-    print(f"{layout} recovered on the original output name with the same playing stream.")
+        print(f"{layout} recovered on the original output name with the same playing stream.")
+
+        before_stop = output.stat().st_size
+        command("pw-metadata", "-n", "default", "0", "logilux.qa.retire", "true", "Spa:String")
+        wait_for(lambda: sink_inventory().get(SINK, (None, None, None))[2] == "front-left,front-right",
+                 "Stop did not restore the stereo listing")
+        stereo_index = sink_inventory()[SINK][0]
+        wait_for(lambda: any(entry["index"] == selected["index"] and entry["sink"] == stereo_index
+                             for entry in pulse_entries("sink-inputs")),
+                 "The same app stream did not return to the stereo sink")
+        wait_for(lambda: output.stat().st_size >= before_stop + RATE * 6,
+                 "The stereo route did not deliver enough audio after Stop")
+        assert player.poll() is None, player.returncode
+        stopped_pcm = output.read_bytes()
+
+    # Replay directly to a fresh copy of the same stereo sink for comparison.
+    command("pw-cli", "destroy", str(backend))
+    wait_for(lambda: SINK not in sink_inventory(), "Stopped fixture sink did not disappear")
+    output.unlink()
+    create_sink()
+    wait_for(lambda: sink_inventory().get(SINK, (None, None, None))[2] == "front-left,front-right",
+             "Direct reference sink did not advertise stereo")
+    with play_tones(output, channel_map, 4, remix=True):
+        reference_pcm = output.read_bytes()
+    stopped_spectrum = spectrum(stopped_pcm, frequencies)
+    baseline = spectrum(reference_pcm, frequencies)
+    assert baseline[0][0] > 0.05 and baseline[1][1] > 0.05, baseline
+    assert all(abs(actual - expected) < 0.0005
+               for actual_ear, expected_ear in zip(stopped_spectrum, baseline)
+               for actual, expected in zip(actual_ear, expected_ear)), (stopped_spectrum, baseline)
+    # A new stream starts at a different phase. Apply one common frame shift
+    # for both ears so the comparison also catches a flipped or delayed channel.
+    stopped_frames = tail_frames(stopped_pcm, TONE_PERIOD)
+    reference_frames = tail_frames(reference_pcm, TONE_PERIOD)
+    error = min(sum((actual[ear] - reference_frames[(index + shift) % TONE_PERIOD][ear])**2
+                    for index, actual in enumerate(stopped_frames)
+                    for ear in range(2))
+                for shift in range(TONE_PERIOD))
+    rms_error = math.sqrt(error / (2 * TONE_PERIOD)) / 32768
+    assert rms_error < 0.0005, rms_error
+    print(f"{layout} Stop restored the same stream and matched the direct stereo mix.")
 
 
 def chain_config(graph, layout):

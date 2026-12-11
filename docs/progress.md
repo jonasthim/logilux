@@ -4,10 +4,10 @@ A private smart filter let the PulseAudio client discover both surround
 layouts under the headset's existing name and send every channel to the
 correct stereo mix. With the same policy installed, the existing stream
 reattached after the policy owner restarted and passed the stereo level
-checks again. Removing the policy during restart still left the existing
-stream unlinked. A clean-stop probe resumed playback with the original
-device permissions restored in the fixture, with lower levels than direct
-playback. Production permission restoration and mix behavior remain open.
+checks again. Clean Stop restores the original stereo route for the same
+stream. After the buffered surround audio drains, its mix matches a fresh
+stream played directly to stereo. The fixture restores known access for
+its private player. Production permission restoration remains open.
 [Integration evidence](research/2026-12-11-spatial-playback-integration.md#discovering-surround-under-the-existing-headset-name)
 
 ## In-place surround rendering prototype

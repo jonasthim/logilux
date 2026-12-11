@@ -160,11 +160,14 @@ stereo device and failed to activate its links. Allowing links to the hidden
 node without exposing it produced the same result. This prototype remains
 outside the shipped route.
 
-A separate clean-stop probe restored the original visibility for the
-unrestricted test clients before unloading the filter. The same 5.1 and 7.1
-streams both resumed through the original stereo device. Their output level
-was lower than that of fresh streams routed directly to stereo without the
-filter. This setup restored the known permissions of an isolated fixture.
-Production Stop still needs to preserve client-specific device access and
-verify the resulting playback mix. Physical game and headset verification
-remain open.
+The restart fixture also tests clean Stop. It restores the private player's
+known access before unloading the filter and checks that the original
+stereo device takes the same live stream. The captured stereo mix settles to
+the default PipeWire downmix. Per-channel levels for both layouts matched a
+fresh stream played directly to the same stereo PCM within 0.0005. An
+aligned comparison also required the two stereo waveforms to match within
+0.0005 RMS of full scale, using a single frame shift for both ears. Sampling
+in the first half-second had measured the remaining surround output in the
+buffer. The clean-stop comparison waits for 1.5 seconds of captured audio
+after the request. Production Stop still needs to preserve client-specific
+device access. Physical game and headset verification remain open.
