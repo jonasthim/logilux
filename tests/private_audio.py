@@ -126,7 +126,9 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("target/private-audio"))
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--wireplumber-filter-rules", type=Path)
-    parser.add_argument("--wireplumber-surround-qa", type=Path)
+    surround = parser.add_mutually_exclusive_group()
+    surround.add_argument("--wireplumber-surround-qa", type=Path)
+    surround.add_argument("--wireplumber-surround-stream-qa", type=Path)
     eq_policy = parser.add_mutually_exclusive_group()
     eq_policy.add_argument("--wireplumber-eq-leases", action="store_true")
     eq_policy.add_argument("--installed-wireplumber-eq-leases", action="store_true")
@@ -163,21 +165,26 @@ def main():
             fragments.mkdir(mode=0o700, exist_ok=True)
             (fragments / '90-logilux-qa.conf').write_text(
                 'node.filter-graph.rules = ' + json.dumps(rules) + '\n')
-        if args.wireplumber_surround_qa is not None:
-            if config_mode != 'profiles' or not args.expect_wireplumber_restart:
-                parser.error("--wireplumber-surround-qa requires WirePlumber 0.5 and --expect-wireplumber-restart")
-            chain = json.loads(args.wireplumber_surround_qa.read_text())
+        surround_graph = args.wireplumber_surround_qa or args.wireplumber_surround_stream_qa
+        if surround_graph is not None:
+            if config_mode != 'profiles':
+                parser.error("Surround policy fixtures require WirePlumber 0.5")
+            if args.wireplumber_surround_qa is not None and not args.expect_wireplumber_restart:
+                parser.error("--wireplumber-surround-qa requires --expect-wireplumber-restart")
+            fixture = 'surround-stream' if args.wireplumber_surround_stream_qa else 'surround'
+            graph = json.loads(surround_graph.read_text())
             fragments = root / 'wp/wireplumber.conf.d'
             scripts = root / 'data/wireplumber/scripts/logilux'
             fragments.mkdir(mode=0o700, exist_ok=True)
-            scripts.mkdir(parents=True, mode=0o700)
-            shutil.copyfile(ROOT / 'tests/wireplumber_surround_qa.lua', scripts / 'surround-qa.lua')
+            scripts.mkdir(parents=True, mode=0o700, exist_ok=True)
+            shutil.copyfile(ROOT / f'tests/wireplumber_{fixture.replace("-", "_")}_qa.lua',
+                            scripts / f'{fixture}-qa.lua')
             (fragments / '95-logilux-surround-qa.conf').write_text(
-                'wireplumber.profiles = { main = { qa.surround = required '
+                f'wireplumber.profiles = {{ main = {{ qa.{fixture} = required '
                 'pw.node-factory.adapter = required } }\n'
-                'wireplumber.components = [ { name = logilux/surround-qa.lua '
-                'type = script/lua provides = qa.surround } ]\n'
-                'logilux.qa.surround = ' + json.dumps(chain) + '\n')
+                f'wireplumber.components = [ {{ name = logilux/{fixture}-qa.lua '
+                f'type = script/lua provides = qa.{fixture} }} ]\n'
+                f'logilux.qa.{fixture} = ' + json.dumps(graph) + '\n')
         env = dict(os.environ, XDG_RUNTIME_DIR=str(root / "runtime"),
                    PIPEWIRE_RUNTIME_DIR=str(root / "runtime"), PIPEWIRE_REMOTE="pipewire-0",
                    PULSE_SERVER="unix:" + str(root / "runtime/pulse/native"),

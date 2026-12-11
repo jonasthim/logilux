@@ -1,3 +1,13 @@
+## PulseAudio surround through the existing output
+
+The private test applies binaural rendering inside the existing playback
+stream. It measures 5.1 and 7.1 through the chosen stereo output, moves the
+same live stream away and back, and checks dry PCM after Stop. A stereo
+stream stays dry. The sink still advertises stereo, so this route requires
+apps to send multichannel audio explicitly. Application format discovery
+and service integration remain open.
+[Integration evidence](research/2026-12-11-spatial-playback-integration.md#processing-inside-the-application-stream)
+
 ## Logilux 0.21.0 published
 
 The stable workflow published nine files. The downloaded AppImage passed

@@ -137,10 +137,10 @@ def play_tones(output, channel_map, seconds, *, remix=False, native=False, defau
                 player.wait(timeout=4)
 
 
-def create_sink():
-    alsa = {"factory.name": "api.alsa.pcm.sink", "node.name": SINK, "media.class": "Audio/Sink",
+def create_sink(name=SINK, pcm="logiluxqa"):
+    alsa = {"factory.name": "api.alsa.pcm.sink", "node.name": name, "media.class": "Audio/Sink",
             "object.linger": True, "priority.session": -50, "audio.channels": 2, "audio.rate": RATE,
-            "audio.format": "S16LE", "audio.position": ["FL", "FR"], "api.alsa.path": "logiluxqa",
+            "audio.format": "S16LE", "audio.position": ["FL", "FR"], "api.alsa.path": pcm,
             "api.alsa.disable-mmap": True}
     pipewire_objects()
     command("pw-cli", "create-node", "adapter", json.dumps(alsa))
@@ -148,7 +148,7 @@ def create_sink():
     def file_sink():
         return next((obj["id"] for obj in pipewire_objects()
                      if obj["type"] == "PipeWire:Interface:Node"
-                     and obj["info"]["props"].get("api.alsa.path") == "logiluxqa"), None)
+                     and obj["info"]["props"].get("api.alsa.path") == pcm), None)
 
     return wait_for(file_sink, "ALSA file sink did not register")
 
@@ -324,6 +324,68 @@ def verify_transparent(layout, channels, output, restart):
     print(f"{layout} used the same visible output and returned to the direct stereo mix after Stop.")
 
 
+def verify_stream_policy(layout, channels, output):
+    other_name = "logilux_qa_unrelated"
+    other_pcm = output.with_name("unrelated.raw")
+    create_sink()
+    create_sink(other_name, "logiluxqa_unrelated")
+    wait_for(lambda: {SINK, other_name}.issubset(sink_inventory()), "The two stereo outputs did not register")
+    sinks = sink_inventory()
+    assert all(sinks[name][2] == "front-left,front-right" for name in (SINK, other_name)), sinks
+    tones = range(600, 600 + 300 * channels, 300)
+
+    def selected(target):
+        command("pw-metadata", "-n", "default", "0", "logilux.qa.surround-target",
+                target, "Spa:String")
+
+    def after(path):
+        start = path.stat().st_size if path.exists() else 0
+        wait_for(lambda: path.exists() and path.stat().st_size >= start + RATE * 6,
+                 "The selected stereo output did not receive enough audio")
+        return path.read_bytes()
+
+    selected(sinks[SINK][1])
+    with play_tones(output, PULSE_POSITIONS[:2], 5, remix=True):
+        baseline = spectrum(after(output), (600, 900))
+        assert all(abs(result - expected) < 0.0005
+                   for result, expected in zip(sum(baseline, []), (0.1, 0.0, 0.0, 0.1))), baseline
+    selected("off")
+
+    with play_tones(output, PULSE_POSITIONS[:channels], 22, remix=True) as player:
+        stream = wait_for(lambda: next((entry for entry in pulse_entries("sink-inputs")
+                                       if entry["properties"].get("application.name") == "pacat"
+                                       and entry["sample_specification"].split()[1] == f"{channels}ch"),
+                                      None), "The multichannel PulseAudio stream did not register")
+        index = stream["index"]
+
+        def verify_target(name):
+            wait_for(lambda: any(entry["index"] == index and entry["sink"] == sinks[name][0]
+                                 for entry in pulse_entries("sink-inputs")),
+                     "The same PulseAudio stream did not reach the requested output")
+            assert sink_inventory() == sinks, sink_inventory()
+
+        verify_target(SINK)
+        dry = after(output)
+        selected(sinks[SINK][1])
+        measure(after(output), tones, channels)
+        verify_target(SINK)
+        assert not other_pcm.exists() or other_pcm.stat().st_size == 0
+
+        command("pactl", "move-sink-input", str(index), other_name)
+        verify_target(other_name)
+        verify_downmix(after(other_pcm), dry, tones)
+
+        command("pactl", "move-sink-input", str(index), SINK)
+        verify_target(SINK)
+        measure(after(output), tones, channels)
+
+        selected("off")
+        verify_downmix(after(output), dry, tones)
+        verify_target(SINK)
+        assert player.poll() is None, player.returncode
+    print(f"{layout} matched the binaural mix only on the chosen output and restored the dry mix on Stop.")
+
+
 def chain_config(graph, layout, transparent=False):
     effect = json.loads(command(graph, layout))
     inputs = effect["inputs.audio.position"]
@@ -354,6 +416,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--restart-policy", action="store_true", help="test the same-name surround prototype")
     modes.add_argument("--transparent-policy", action="store_true", help="test a filter on the visible stereo output")
+    modes.add_argument("--stream-policy", action="store_true", help="test output-specific filtering on playback streams")
     args = parser.parse_args()
     graph = args.graph.resolve(strict=True)
     module_dir = args.module_dir.resolve(strict=True)
@@ -364,19 +427,30 @@ def main():
             config = temp / "alsa.conf"
             config.write_text('pcm.null { type null }\n'
                               'pcm.logiluxqa { type file slave.pcm "null" format "raw" '
-                              f'file {json.dumps(str(output))} }}\n')
+                              f'file {json.dumps(str(output))} }}\n'
+                              'pcm.logiluxqa_unrelated { type file slave.pcm "null" format "raw" '
+                              f'file {json.dumps(str(output.with_name("unrelated.raw")))} }}\n')
             env = dict(os.environ, ALSA_CONFIG_PATH=str(config), LADSPA_PATH=str(module_dir))
             qa_options = []
+            mode = "default"
             report = args.out.resolve() / layout
             if args.restart_policy or args.transparent_policy:
                 chain = temp / "surround-chain.json"
                 chain.write_text(json.dumps(chain_config(graph, layout, args.transparent_policy)))
                 qa_options = ["--wireplumber-surround-qa", str(chain), "--expect-wireplumber-restart"]
                 report /= "policy-transparent" if args.transparent_policy else "policy-restart"
+                if args.transparent_policy:
+                    mode = "transparent"
+            elif args.stream_policy:
+                chain = temp / "surround-graph.json"
+                chain.write_text(command(graph, layout))
+                qa_options = ["--wireplumber-surround-stream-qa", str(chain)]
+                report /= "policy-stream"
+                mode = "stream"
             subprocess.run([sys.executable, ROOT / "tests/private_audio.py",
-                            "--out", report, "--timeout", "25", *qa_options, "--",
+                            "--out", report, "--timeout", "30", *qa_options, "--",
                             sys.executable, Path(__file__).resolve(), str(graph), layout, str(output),
-                            "transparent" if args.transparent_policy else "default"],
+                            mode],
                            env=env, check=True)
 
 
@@ -384,7 +458,9 @@ if __name__ == "__main__":
     if os.environ.get("LOGILUX_PRIVATE_AUDIO") == "1":
         graph, layout, output, mode = sys.argv[1:]
         channels = {"5.1": 6, "7.1": 8}[layout]
-        if mode == "transparent":
+        if mode == "stream":
+            verify_stream_policy(layout, channels, Path(output))
+        elif mode == "transparent":
             verify_transparent(layout, channels, Path(output),
                                Path(os.environ["LOGILUX_PRIVATE_WP_RESTART"]))
         elif restart := os.environ.get("LOGILUX_PRIVATE_WP_RESTART"):

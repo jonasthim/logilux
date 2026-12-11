@@ -198,3 +198,29 @@ The shipped surround export continues to serve both client types.
 ```sh
 python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --transparent-policy
 ```
+
+## Processing inside the application stream
+
+A second prototype attaches the Logilux graph to an application's existing
+PipeWire playback adapter. The fixture checks the live output link against
+the selected stereo sink's serial. It also checks the stream's negotiated
+48 kHz PCM channel positions before applying the 5.1 or 7.1 graph.
+The application still sees and connects to the same stereo sink through
+PulseAudio, with no intermediary sink and no permission changes.
+
+The private PipeWire 1.6.12 and WirePlumber 0.5.21 sessions started the
+effect on an already-playing PulseAudio stream. Both layouts matched the
+binaural reference within 0.0005 for each channel at each ear. Moving the
+same stream to a second stereo sink restored its direct mix. Moving it
+back restored the effect. Stop restored the direct mix on the original
+sink. A stereo stream stayed dry when the surround policy was enabled.
+Both device selections, the device list and defaults stayed stable except
+for the explicit stream moves. The test read only its generated PCM.
+
+PulseAudio still advertises the sink as stereo. Applications must send
+the multichannel format explicitly. Automatic game format discovery,
+service ownership and cleanup after a crash remain open for this route.
+
+```sh
+python3 tests/in_place_surround.py --graph target/release/examples/surround_graph --module-dir target/release --stream-policy
+```
