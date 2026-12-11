@@ -37,8 +37,15 @@ Current releases still offer **Logilux Microphone** and **Logilux Headphones**.
 The lifecycle fixture uses static rules for synthetic targets and fixed DSP
 settings. The desktop service still needs a way to select the exact device
 instance, update its live settings, and detect when the requested graph
-actually loads. Packaging also needs to install the module into the PipeWire
-server's LADSPA search path.
-The private harness supplied its own search path. The current proof covers
+actually loads.
+
+The candidate packaging puts the Rust module in the default LADSPA search
+path with Debian, RPM and AUR. AppImage and the portable archive carry it in
+their payloads. An already-running PipeWire server needs a module installation
+in its configured LADSPA search path, so simply opening a portable build
+still uses the current virtual audio routes.
+[PipeWire module loader](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/filter-graph/plugin_ladspa.c)
+
+The current proof covers
 microphone processing and playback EQ. Binaural surround, desktop version
 matrix testing and physical PRO X 2 acceptance are open.

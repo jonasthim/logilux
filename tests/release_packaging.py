@@ -20,6 +20,18 @@ SPEC.loader.exec_module(release)
 
 
 class Packaging(unittest.TestCase):
+    def test_missing_dsp_module_is_rejected(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            binary = root / 'logilux'
+            helper = root / 'logilux-audio'
+            for path in (binary, helper):
+                path.touch(mode=0o755)
+            stage = root / 'stage'
+            with self.assertRaisesRegex(ValueError, 'liblogilux_pipewire_dsp'):
+                release.stage_native(ROOT, binary, stage)
+            self.assertFalse(stage.exists())
+
     def test_runtime_notices_preserve_every_declared_original_text(self):
         bundle=(ROOT/'packaging/appimage-runtime-dependency-licenses.txt').read_bytes()
         records=json.loads((ROOT/'packaging/appimage-runtime-license-sources.json').read_text())
@@ -57,6 +69,8 @@ class Packaging(unittest.TestCase):
             helper = tmp / 'logilux-audio'
             helper.write_text('#!/bin/sh\necho helper\n')
             helper.chmod(0o755)
+            dsp = tmp / release.DSP_MODULE
+            dsp.write_bytes(b'Logilux DSP fixture')
             stage = tmp / 'stage'
             release.stage_native(ROOT, binary, stage)
             self.assertEqual((stage / 'usr/bin/logilux-audio').read_bytes(), helper.read_bytes())
@@ -72,6 +86,8 @@ class Packaging(unittest.TestCase):
             (source / 'bin').mkdir()
             (source / 'bin/logilux').symlink_to(binary)
             (source / 'bin/logilux-audio').symlink_to(helper)
+            (source / 'lib/ladspa').mkdir(parents=True)
+            (source / 'lib/ladspa' / dsp.name).symlink_to(dsp)
             for path in ('packaging', 'assets', 'LICENSE', 'THIRD_PARTY_NOTICES.md'):
                 (source / path).symlink_to(ROOT / path, target_is_directory=(ROOT / path).is_dir())
             aur_stage = tmp / 'aur-stage'
@@ -80,6 +96,7 @@ class Packaging(unittest.TestCase):
             self.assertEqual((aur_stage / 'usr/lib/udev/rules.d/60-logilux.rules').read_bytes(), policy.read_bytes())
             self.assertTrue((aur_stage / 'usr/lib/modules-load.d/logilux.conf').is_file())
             for packaged in [stage,aur_stage]:
+                self.assertEqual((packaged / 'usr/lib/ladspa' / dsp.name).read_bytes(), dsp.read_bytes())
                 docs=packaged/'usr/share/doc/logilux'
                 for name in ['upstream/LICENSE','upstream/src/runtime/runtime.c',
                              'runtime.patch','Containerfile','build-runtime.sh','upstream.json']:
@@ -105,13 +122,20 @@ class Packaging(unittest.TestCase):
             binary=tmp/'logilux';helper=tmp/'logilux-audio'
             for path in (binary,helper):
                 path.write_text('#!/bin/sh\nprintf "fixture\\n"\n');path.chmod(0o755)
+            (tmp / release.DSP_MODULE).write_bytes(b'Logilux DSP fixture')
             stage=tmp/'stage';out=tmp/'out';out.mkdir()
             release.stage_native(ROOT,binary,stage)
             release.native_packages(stage,out,VERSION,tmp)
             packages=list(out.glob('*.rpm'));self.assertEqual(len(packages),1)
             actual=set(subprocess.check_output(['rpm','-qpl',str(packages[0])],text=True).splitlines())
             expected={'/'+str(path.relative_to(stage)) for path in stage.rglob('*') if path.is_file()}
+            expected.remove(f'/usr/lib/ladspa/{release.DSP_MODULE}')
+            expected.add(f'/usr/lib64/ladspa/{release.DSP_MODULE}')
             self.assertFalse(expected-actual,'staged files absent from actual RPM: '+str(sorted(expected-actual)))
+            deb_root = tmp / 'extracted-deb'
+            subprocess.run(['dpkg-deb', '--extract', str(next(out.glob('*.deb'))), str(deb_root)], check=True)
+            self.assertEqual((deb_root / 'usr/lib/ladspa' / release.DSP_MODULE).read_bytes(),
+                             (tmp / release.DSP_MODULE).read_bytes())
 
     def test_layout_and_archive_include_licenses_and_matching_source(self):
         with tempfile.TemporaryDirectory(prefix='logilux package ') as tmp:
@@ -122,6 +146,8 @@ class Packaging(unittest.TestCase):
             helper = tmp / 'logilux-audio'
             helper.write_text('#!/bin/sh\necho helper\n')
             helper.chmod(0o755)
+            dsp = tmp / release.DSP_MODULE
+            dsp.write_bytes(b'Logilux DSP fixture')
             stage = tmp / 'stage'
             release.stage_native(ROOT, binary, stage)
             self.assertEqual((stage / 'usr/bin/logilux-audio').read_bytes(), helper.read_bytes())
@@ -137,6 +163,7 @@ class Packaging(unittest.TestCase):
                 prefix = f'logilux-{VERSION}-linux-x86_64/'
                 self.assertIn(prefix + 'bin/logilux', names)
                 self.assertEqual(tar.extractfile(prefix + 'bin/logilux-audio').read(), helper.read_bytes())
+                self.assertEqual(tar.extractfile(prefix + 'lib/ladspa/' + dsp.name).read(), dsp.read_bytes())
                 self.assertIn(prefix + 'Cargo.lock', names)
                 self.assertIn(prefix + 'src/main.rs', names)
                 self.assertFalse(any('/.analysis/' in name for name in names))

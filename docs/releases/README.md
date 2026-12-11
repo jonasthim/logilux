@@ -67,6 +67,8 @@ require Docker (or a compatible executable selected by `CONTAINER_ENGINE`).
 python3 tests/release_packaging.py
 cargo test --release --locked --test highpass --test native_limiter --test native_gating
 cargo build --release --locked --all-features
+cargo test --release --locked -p logilux-pipewire-dsp
+cargo build --release --locked -p logilux-pipewire-dsp
 release_version=$(python3 -c 'import re; print(re.search(r"^version = \"([0-9.]+)\"", open("Cargo.toml").read(), re.M)[1])')
 python3 scripts/package-release.py --version "$release_version" --out dist/local-check
 rsvg-convert -w 256 -h 256 packaging/logilux.svg -o dist/local-check/Logilux.AppDir/logilux.png
@@ -88,6 +90,15 @@ executables. The app resolves the installed sibling directly, and playback
 requires its package-version/protocol acknowledgement before reporting Running.
 User installation also copies/removes both and rejects a missing helper before
 replacing an existing app.
+
+Release candidates also package the Rust LADSPA module for in-place audio.
+Build it beside the two executables. Debian and AUR install it in
+`/usr/lib/ladspa`. The x86-64 RPM installs it in `/usr/lib64/ladspa`.
+The package checks compare the installed module with the AppDir copy, load
+its LADSPA entry point as an ordinary user and check package removal.
+AppImage and portable tar carry the module inside their payloads. Audio-server
+activation from those portable formats and desktop control of all in-place
+graphs remain in development.
 
 Camera preview uses an internal mode of `logilux`, rather than a third packaged
 executable. The native factory pins the running app before an upgrade can replace

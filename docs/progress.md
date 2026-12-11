@@ -1,3 +1,11 @@
+## In-place audio package payloads
+
+The release packager requires the Rust LADSPA build alongside the app and
+audio helper. Native packages install it into their standard LADSPA directory.
+The portable archive and AppImage carry the same binary inside their payloads.
+Package checks cover file ownership, loadability and removal. The desktop
+service still uses its existing virtual audio routes.
+
 ## In-place audio lifecycle
 
 A private session exercised WirePlumber-owned graph slots for the Logilux

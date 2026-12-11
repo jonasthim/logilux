@@ -25,6 +25,8 @@ name: Release packages
       - 'tests/release_ui.jsonl'
       - 'packaging/**'
       - 'docs/releases/**'
+      - 'plugins/pipewire-dsp/**'
+      - 'src/dsp/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
   workflow_dispatch:
@@ -107,6 +109,8 @@ jobs:
           cargo +stable test --locked --all-features
           cargo +stable test --release --locked --test highpass --test native_limiter --test native_gating --test character
           cargo +stable build --release --locked --all-features
+          cargo +stable test --release --locked -p logilux-pipewire-dsp
+          cargo +stable build --release --locked -p logilux-pipewire-dsp
           python3 tests/release_packaging.py
           python3 tests/device_access_install.py
           python3 -m unittest discover -s tests -p test_private_audio.py
@@ -184,6 +188,15 @@ jobs:
             --runtime-file target/appimage-tools/runtime dist/release/Logilux.AppDir \
             "dist/release/Logilux-$VERSION-x86_64.AppImage"
           "dist/release/Logilux-$VERSION-x86_64.AppImage" --appimage-extract-and-run --help
+          (
+            packaged_image="$PWD/dist/release/Logilux-$VERSION-x86_64.AppImage"
+            dsp="$PWD/target/release/liblogilux_pipewire_dsp.so"
+            workdir="$(mktemp -d)"
+            trap 'rm -rf "$workdir"' EXIT
+            cd "$workdir"
+            "$packaged_image" --appimage-extract usr/lib/ladspa/liblogilux_pipewire_dsp.so
+            cmp "$dsp" squashfs-root/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+          )
           python3 scripts/appimage-runtime-provenance.py \
             --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json \
             --image "dist/release/Logilux-$VERSION-x86_64.AppImage" --out target/runtime-prefix-receipt.json

@@ -13,6 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = 'https://github.com/jonasthim/logilux'
+DSP_MODULE = 'liblogilux_pipewire_dsp.so'
 
 
 def run(*args, **kwargs):
@@ -44,8 +45,12 @@ def stage_native(root, binary, stage):
     helper = binary.with_name('logilux-audio')
     if not helper.is_file() or not os.access(helper, os.X_OK):
         raise ValueError('matching executable logilux-audio must be beside the app')
+    dsp = binary.with_name(DSP_MODULE)
+    if not dsp.is_file() or dsp.stat().st_size == 0:
+        raise ValueError(f'matching {DSP_MODULE} must be beside the app')
     copy(binary, stage / 'usr/bin/logilux', 0o755)
     copy(helper, stage / 'usr/bin/logilux-audio', 0o755)
+    copy(dsp, stage / 'usr/lib/ladspa' / DSP_MODULE)
     copy(root / 'packaging/60-logilux.rules', stage / 'usr/lib/udev/rules.d/60-logilux.rules')
     copy(root / 'packaging/logilux.conf', stage / 'usr/lib/modules-load.d/logilux.conf')
     docs = stage / 'usr/share/doc/logilux'
@@ -84,6 +89,7 @@ def portable_archive(root, binary, out, version):
                 archive.addfile(member, source_tar.extractfile(member) if member.isfile() else None)
             archive.add(binary, arcname=f'{prefix}/bin/logilux')
             archive.add(binary.with_name('logilux-audio'), arcname=f'{prefix}/bin/logilux-audio')
+            archive.add(binary.with_name(DSP_MODULE), arcname=f'{prefix}/lib/ladspa/{DSP_MODULE}')
             data = (f'Logilux {version}\nSource: {URL}\nCommit: ' + subprocess.check_output(
                 ['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip() +
                 '\nBuild baseline: Ubuntu 22.04 / glibc 2.35 (CI builds)\n').encode()
@@ -124,6 +130,7 @@ package() {{
     cd "logilux-$pkgver-linux-x86_64"
     install -Dm755 bin/logilux "$pkgdir/usr/bin/logilux"
     install -Dm755 bin/logilux-audio "$pkgdir/usr/bin/logilux-audio"
+    install -Dm644 lib/ladspa/{DSP_MODULE} "$pkgdir/usr/lib/ladspa/{DSP_MODULE}"
     install -Dm644 packaging/60-logilux.rules "$pkgdir/usr/lib/udev/rules.d/60-logilux.rules"
     install -Dm644 packaging/logilux.conf "$pkgdir/usr/lib/modules-load.d/logilux.conf"
     install -Dm644 packaging/logilux.desktop "$pkgdir/usr/share/applications/logilux.desktop"
@@ -198,6 +205,9 @@ Independent Logitech device manager. Full device and DSP parity is in developmen
 %install
 mkdir -p "%{{buildroot}}"
 tar -xf "%{{SOURCE0}}" -C "%{{buildroot}}"
+mkdir -p "%{{buildroot}}/usr/lib64/ladspa"
+mv "%{{buildroot}}/usr/lib/ladspa/{DSP_MODULE}" "%{{buildroot}}/usr/lib64/ladspa/"
+rmdir "%{{buildroot}}/usr/lib/ladspa"
 %post
 /usr/bin/logilux device-access activate-system || :
 %postun
@@ -207,6 +217,7 @@ if command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || :;
 /usr/lib/modules-load.d/logilux.conf
 /usr/bin/logilux
 /usr/bin/logilux-audio
+/usr/lib64/ladspa/{DSP_MODULE}
 /usr/share/applications/logilux.desktop
 /usr/share/icons/hicolor/scalable/apps/logilux.svg
 %license /usr/share/doc/logilux/LICENSE
@@ -234,9 +245,6 @@ def main():
     version = validate_version(ROOT, args.version)
     if not args.binary.is_file() or not os.access(args.binary, os.X_OK):
         parser.error('binary must be an executable file')
-    helper = args.binary.with_name('logilux-audio')
-    if not helper.is_file() or not os.access(helper, os.X_OK):
-        parser.error('matching executable logilux-audio must be beside the app')
     out = args.out.resolve()
     if out.exists() and any(out.iterdir()):
         parser.error('output directory must be empty; previous assets are never overwritten')
@@ -244,7 +252,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix='logilux-package-') as tmp:
         temp = Path(tmp)
         stage = temp / 'stage'
-        stage_native(ROOT, args.binary, stage)
+        try:
+            stage_native(ROOT, args.binary, stage)
+        except ValueError as error:
+            parser.error(str(error))
         native_packages(stage, out, version, temp)
         appdir = out / 'Logilux.AppDir'
         shutil.copytree(stage, appdir)

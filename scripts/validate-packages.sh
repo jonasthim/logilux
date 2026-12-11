@@ -18,9 +18,11 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
     test -f /usr/lib/udev/rules.d/60-logilux.rules
     test -f /usr/lib/modules-load.d/logilux.conf
+    cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
     apt-get install -y --no-install-recommends python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
     python3 /source/tests/device_access_policy.py
     useradd -m qa
+    runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib/ladspa/liblogilux_pipewire_dsp.so
     python3 -c "import ctypes; ctypes.CDLL(\"libxkbcommon-x11.so.0\")"
     runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit) LOGILUX_UI_OUT=/tmp/logilux-ui-appimage python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
@@ -40,6 +42,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test ! -f /usr/bin/logilux-audio
     test ! -f /usr/lib/udev/rules.d/60-logilux.rules
     test ! -f /usr/lib/modules-load.d/logilux.conf
+    test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
     # Inert auth cancellation only inside this disposable container, as user qa.
     printf "#!/bin/sh\n# LOGILUX_INERT_AUTH_CANCELLATION\nexit 126\n" > /usr/bin/pkexec
     chmod 755 /usr/bin/pkexec
@@ -58,9 +61,11 @@ done
   test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
+  cmp /usr/lib64/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
   dnf install -y python3-xlib ImageMagick tesseract tesseract-langpack-eng libXtst xorg-x11-server-Xvfb mesa-dri-drivers
   python3 /source/tests/device_access_policy.py
   useradd -m qa
+  runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   rpm -V logilux
   dnf remove -y logilux
@@ -68,6 +73,7 @@ done
   test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
+  test ! -e /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
 LOGILUX_FEDORA_QA
 "$engine" run --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" archlinux:base bash -exs <<'LOGILUX_ARCH_QA'
   pacman -Syu --noconfirm --needed base-devel
@@ -89,15 +95,18 @@ LOGILUX_FEDORA_QA
   test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
+  cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
   pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa
   python3 /source/tests/device_access_policy.py
   useradd -m qa
+  runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib/ladspa/liblogilux_pipewire_dsp.so
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   pacman -R --noconfirm logilux-bin
   test ! -f /usr/bin/logilux
   test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
+  test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
 LOGILUX_ARCH_QA
 # Successful administrator path uses an inert authenticator only in this fresh
 # container; no setuid fixture is installed on the runner or in release packages.
