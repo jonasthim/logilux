@@ -321,18 +321,24 @@ impl Service {
         profile_id: uuid::Uuid,
         device_id: &str,
         expected_revision: u64,
-    ) -> Result<([f32; 10], crate::playback::PlaybackOwner)> {
+    ) -> Result<(
+        crate::playback::PlaybackConfig,
+        crate::playback::PlaybackOwner,
+    )> {
         let profile = self.store.profile(profile_id)?;
         if profile.revision != expected_revision {
             return Err(crate::store::StoreError::Conflict.into());
         }
-        let gains = profile
+        let config = profile
             .devices
             .get(device_id)
-            .map(|settings| settings.eq)
-            .unwrap_or([0.; 10]);
+            .map(|settings| crate::playback::PlaybackConfig {
+                gains: settings.eq,
+                layout: settings.playback_layout,
+            })
+            .unwrap_or_default();
         Ok((
-            gains,
+            config,
             crate::playback::PlaybackOwner {
                 profile_id,
                 device_id: device_id.into(),
@@ -790,7 +796,7 @@ impl Service {
                 expected_revision,
             } => {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-                let (gains, owner) =
+                let (config, owner) =
                     self.playback_settings(profile_id, &device_id, expected_revision)?;
                 self.playback_status();
                 if self.playback_job.is_some() {
@@ -801,17 +807,21 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let devices = self.device_registry.devices(&physical);
-                if devices
-                    .iter()
-                    .filter(|device| {
-                        device.id == device_id
-                            && matches!(device.kind.as_str(), "HEADSET" | "SPEAKER")
-                    })
-                    .count()
-                    != 1
+                let mut candidates = devices.iter().filter(|device| {
+                    device.id == device_id && matches!(device.kind.as_str(), "HEADSET" | "SPEAKER")
+                });
+                let device = candidates
+                    .next()
+                    .filter(|_| candidates.next().is_none())
+                    .ok_or_else(|| {
+                        Error::Unavailable(
+                            "Selected headset or speaker is disconnected or ambiguous".into(),
+                        )
+                    })?;
+                if config.layout != crate::model::PlaybackLayout::Stereo && device.kind != "HEADSET"
                 {
                     return Err(Error::Unavailable(
-                        "Selected headset or speaker is disconnected or ambiguous".into(),
+                        "Surround playback requires a headset.".into(),
                     ));
                 }
                 let preflight_end = (std::time::Instant::now() + std::time::Duration::from_secs(2))
@@ -835,7 +845,7 @@ impl Service {
                 let job = match crate::playback::PlaybackJob::start_with_target_until(
                     &self.state_dir,
                     target,
-                    gains,
+                    config,
                     owner.clone(),
                     &self.audio_helper,
                     deadline,
@@ -848,7 +858,8 @@ impl Service {
                         self.last_playback_status = crate::playback::PlaybackStatus {
                             phase: "Failed".into(),
                             owner: Some(owner),
-                            gains,
+                            gains: config.gains,
+                            layout: config.layout,
                             error: Some(error.to_string()),
                             ..Default::default()
                         };
@@ -864,7 +875,7 @@ impl Service {
                 device_id,
                 expected_revision,
             } => {
-                let (gains, owner) =
+                let (config, owner) =
                     self.playback_settings(profile_id, &device_id, expected_revision)?;
                 self.playback_status();
                 let job = self.playback_job.as_mut().ok_or_else(|| {
@@ -878,7 +889,12 @@ impl Service {
                         "Stop playback EQ before changing its running owner".into(),
                     ));
                 }
-                job.update(gains, owner.revision)?;
+                if active.layout != config.layout {
+                    return Err(Error::Unavailable(
+                        "Stop playback and start again to change its format.".into(),
+                    ));
+                }
+                job.update(config.gains, owner.revision)?;
                 self.last_playback_status = job.status();
                 return Ok(Response::Playback(self.last_playback_status.clone()));
             }

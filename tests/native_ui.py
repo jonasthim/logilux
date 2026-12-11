@@ -132,14 +132,17 @@ def serve():
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])
      owner={'profile_id':saved['id'],'device_id':data['device_id'],'revision':saved['revision']}
-     gains=saved['devices'].get(data['device_id'],{}).get('eq',[0.]*10)
+     device_settings=saved['devices'].get(data['device_id'],{})
+     gains=device_settings.get('eq',[0.]*10)
+     layout=device_settings.get('playback_layout','Stereo')
      if op=='StartPlaybackEq':
       assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
       assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
       snapshot['playback'].update(output='logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'})
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
-     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),error=None)
+      assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'
+     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),layout=layout,error=None)
      result={'Playback':snapshot['playback']}
     elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
@@ -385,6 +388,7 @@ try:
    del expected['voice']['high_pass']
    assert snapshot['profiles'][0]['devices']['qa-camera']==expected
    expected['eq']=command['gains']
+   if 'layout' in command:expected['playback_layout']=command['layout']
    assert actual==expected,actual
    continue
   if action=='assert_playback':
@@ -392,6 +396,7 @@ try:
    if 'target' in command:assert active['target']['name']==command['target'],active
    if 'revision' in command:assert active['owner']['revision']==command['revision'],active
    if 'gains' in command:assert active['gains']==command['gains'],active
+   if 'layout' in command:assert active.get('layout','Stereo')==command['layout'],active
    if 'voice_phase' in command:assert snapshot['voice']['phase']==command['voice_phase'],snapshot['voice']
    for expected in command.get('requests',[]):
     actual=[r for r in request_details if r['op']==expected['op']]

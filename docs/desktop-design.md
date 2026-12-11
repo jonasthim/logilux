@@ -417,3 +417,23 @@ The 0.14.0 public AppImage repeats these six audio flows and the four camera
 preview/footer flows across X11 and Wayland. The tests used synthetic device
 data and private state.
 [Published acceptance](research/2026-12-11-0.14.0-release-acceptance.md).
+
+
+## Headphones surround format
+
+Headphones places the saved playback format beside Reset curve. Stereo
+keeps the existing playback path. The headset's optional 5.1 and 7.1
+formats expose matching channels on Logilux Headphones and render them
+to the same selected physical stereo output. The running format is
+shown with the active profile revision. A saved format change asks the
+user to stop and start playback. Saved equalizer changes can still update
+a running stream in the same format.
+
+[Private audio and desktop verification](research/2026-12-11-spatial-playback-integration.md).
+
+
+![Synthetic 5.1 playback through the selected headset](images/spatial-playback/headphones-surround.png)
+
+The 25-command desktop flow passes on private X11 and Weston Wayland. It
+saves 5.1 and 7.1 formats, confirms the old route continues in its saved
+format, and checks the new format after Stop and Start.

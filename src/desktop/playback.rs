@@ -1,5 +1,8 @@
 use super::*;
-use crate::playback::{PlaybackOwner, PlaybackStatus};
+use crate::{
+    model::PlaybackLayout,
+    playback::{PlaybackOwner, PlaybackStatus},
+};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -12,11 +15,13 @@ pub(super) enum Pending {
         sink: String,
         owner: PlaybackOwner,
         gains: [f32; 10],
+        layout: PlaybackLayout,
     },
     Update {
         output: String,
         owner: PlaybackOwner,
         gains: [f32; 10],
+        layout: PlaybackLayout,
     },
     Stop,
 }
@@ -78,11 +83,17 @@ impl Pending {
                 (status.phase == "Stopped" && status.error.is_none())
                     || (status.phase == "Failed" && status.error.is_some())
             }
-            Self::Start { owner, gains, sink } => {
+            Self::Start {
+                owner,
+                gains,
+                sink,
+                layout,
+            } => {
                 status.phase == "Running"
                     && status.error.is_none()
                     && status.owner.as_ref() == Some(owner)
                     && status.gains == *gains
+                    && status.layout == *layout
                     && !status.output.is_empty()
                     && status
                         .target
@@ -93,16 +104,26 @@ impl Pending {
                 owner,
                 gains,
                 output,
+                layout,
             } => {
                 status.phase == "Running"
                     && status.error.is_none()
                     && status.owner.as_ref() == Some(owner)
                     && status.gains == *gains
+                    && status.layout == *layout
                     && status.output == *output
             }
         }
     }
 }
+pub(super) fn layout_label(layout: PlaybackLayout) -> &'static str {
+    match layout {
+        PlaybackLayout::Stereo => "Stereo",
+        PlaybackLayout::Surround51 => "5.1 surround",
+        PlaybackLayout::Surround71 => "7.1 surround",
+    }
+}
+
 pub(super) fn playback_owner(kind: &str) -> bool {
     matches!(kind, "HEADSET" | "SPEAKER")
 }
@@ -146,14 +167,27 @@ impl App {
                 .map(|p| p.name.as_str())
                 .unwrap_or("Another profile");
             return format!(
-                "Running {name} · revision {}{}",
+                "Running {name} · revision {}{}{}",
                 owner.revision,
+                if active.layout == PlaybackLayout::Stereo {
+                    String::new()
+                } else {
+                    format!(" · {}", layout_label(active.layout))
+                },
                 if self.editor.dirty {
                     " · unsaved edits"
                 } else if saved
                     .is_some_and(|p| p.id == owner.profile_id && p.revision != owner.revision)
                 {
-                    " · saved update ready"
+                    if saved
+                        .and_then(|profile| profile.devices.get(&owner.device_id))
+                        .map_or(PlaybackLayout::Stereo, |settings| settings.playback_layout)
+                        != active.layout
+                    {
+                        " · stop and start to change format"
+                    } else {
+                        " · saved update ready"
+                    }
                 } else {
                     ""
                 }
@@ -342,17 +376,20 @@ impl App {
             device_id: device.id.clone(),
             revision: profile.revision,
         };
-        let gains = profile
+        let (gains, layout) = profile
             .devices
             .get(&device.id)
-            .map(|s| s.eq)
-            .unwrap_or([0.; 10]);
+            .map(|settings| (settings.eq, settings.playback_layout))
+            .unwrap_or(([0.; 10], PlaybackLayout::Stereo));
         let active = &self.editor.snapshot.playback;
         if active.phase == "Running" {
             if active.owner.as_ref().is_none_or(|current| {
                 current.profile_id != owner.profile_id || current.device_id != owner.device_id
             }) {
                 return Err("Stop the running EQ before changing its profile or device.".into());
+            }
+            if active.layout != layout {
+                return Err("Stop playback and start again to change its format.".into());
             }
             if active.owner.as_ref() == Some(&owner) && active.gains == gains {
                 return Err("The running saved EQ revision is current.".into());
@@ -361,13 +398,19 @@ impl App {
                 output: active.output.clone(),
                 owner,
                 gains,
+                layout,
             });
         }
         if active.error.is_some() || active.phase == "Stopping" {
             return Err("Stop EQ to finish cleanup before starting again.".into());
         }
         let sink = self.playback_output_for_device(&device.id)?.name.clone();
-        Ok(Pending::Start { sink, owner, gains })
+        Ok(Pending::Start {
+            sink,
+            owner,
+            gains,
+            layout,
+        })
     }
     fn queue_playback(&mut self, pending: Pending) {
         if self.tx.send(pending.request()).is_ok() {

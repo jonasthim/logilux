@@ -8,10 +8,18 @@ pub mod processor;
 mod resources;
 mod route;
 mod server;
+mod spatial;
 pub mod target;
 mod transfer;
 mod updates;
 pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, recover_orphans};
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PlaybackConfig {
+    pub gains: [f32; 10],
+    pub layout: crate::model::PlaybackLayout,
+}
+
 /// Internal wire acknowledgement. Packages must ship the matching helper.
 pub const HELPER_READY: &str = concat!("READY ", env!("CARGO_PKG_VERSION"), " 1\n");
 

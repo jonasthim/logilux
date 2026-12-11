@@ -1,11 +1,12 @@
 //! Owned playback route factory and teardown, run on the persistent worker thread.
 use super::{
+    PlaybackConfig,
     export::InputLayout,
     process::PlaybackChild,
     resources::{ExportRecord, RouteDirectory},
     server::{self, Control, Pactl},
     target::OutputTarget,
-    transfer::{Progress, StereoTransfer},
+    transfer::{PlaybackTransfer, Progress},
 };
 use crate::error::{Error, Result};
 use std::{
@@ -26,7 +27,7 @@ pub(super) struct OwnedRoute {
     export: ExportRecord,
     input: File,
     child: Option<PlaybackChild>,
-    transfer: StereoTransfer,
+    transfer: PlaybackTransfer,
     pub(super) target: OutputTarget,
     module: Option<u32>,
     export_identity: Option<ExportIdentity>,
@@ -51,12 +52,12 @@ impl OwnedRoute {
         helper: &Path,
         selected: &str,
         pinned: Option<OutputTarget>,
-        gains: [f32; 10],
+        config: PlaybackConfig,
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<Self> {
         budget(deadline, cancel)?;
-        let transfer = StereoTransfer::new(gains)?;
+        let transfer = PlaybackTransfer::new(config.layout, config.gains)?;
         let setup_end = deadline
             .checked_sub(Duration::from_secs(1))
             .ok_or(Error::Timeout)?;
@@ -78,7 +79,7 @@ impl OwnedRoute {
             }
             None => OutputTarget::from_pactl(&inventory, selected)?,
         };
-        let (export, input) = directory.create(InputLayout::Stereo)?;
+        let (export, input) = directory.create(config.layout)?;
         let node_name = format!("{}_playback", export.plan.sink);
         let mut route = Self {
             directory,
@@ -304,7 +305,18 @@ mod tests {
             .parent()
             .unwrap()
             .join("logilux-audio");
-        OwnedRoute::start(root, &helper, selected, None, gains, deadline, cancel)
+        OwnedRoute::start(
+            root,
+            &helper,
+            selected,
+            None,
+            PlaybackConfig {
+                gains,
+                ..Default::default()
+            },
+            deadline,
+            cancel,
+        )
     }
     #[test]
     fn legacy_export_metadata_retains_ownership_without_optional_device_string() {

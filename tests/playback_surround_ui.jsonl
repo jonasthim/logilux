@@ -1,0 +1,25 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"assert_text","contains":["Playback EQ","PLAYBACK FORMAT","Stereo"]}
+{"action":"click","x":590,"y":645}
+{"action":"click","x":590,"y":726}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Surround51","gains":[0,0,0,0,0,0,0,0,0,0]}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","revision":2,"layout":"Surround51"}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"headphones-surround.png"}
+{"action":"click","x":590,"y":645}
+{"action":"click","x":590,"y":768}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Surround71","gains":[0,0,0,0,0,0,0,0,0,0]}
+{"action":"assert_playback","phase":"Running","revision":2,"layout":"Surround51"}
+{"action":"click","x":740,"y":756}
+{"action":"assert_ops","sequence":[],"counts":{"UpdatePlaybackEq":0}}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","revision":3,"layout":"Surround71"}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"assert_ops","sequence":["SaveProfile","StartPlaybackEq","SaveProfile","StopPlaybackEq","StartPlaybackEq","StopPlaybackEq"],"counts":{"StartPlaybackEq":2,"UpdatePlaybackEq":0,"StopPlaybackEq":2,"ApplyDevice":0}}
+{"action":"quit"}

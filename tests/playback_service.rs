@@ -733,3 +733,158 @@ fn embedded_audio_service_entry() {
     .run_until(Arc::new(AtomicBool::new(false)))
     .unwrap();
 }
+
+#[test]
+#[ignore = "requires tests/private_audio.py; owned synthetic output only"]
+fn saved_surround_formats_render_directional_pcm_and_require_restart() {
+    use logilux::model::PlaybackLayout;
+    use std::{
+        process::{Child, Command, Stdio},
+        time::{Duration, Instant},
+    };
+
+    struct AudioChild(Child);
+    impl Drop for AudioChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let server = RunningService::start();
+    let client = server.client();
+    let mut profile = Profile::new("Surround playback").unwrap();
+    let mut settings = DeviceSettings {
+        playback_layout: PlaybackLayout::Surround51,
+        ..Default::default()
+    };
+    for (layout, positions) in [
+        (
+            PlaybackLayout::Surround51,
+            "front-left,front-right,front-center,lfe,rear-left,rear-right",
+        ),
+        (
+            PlaybackLayout::Surround71,
+            "front-left,front-right,front-center,lfe,rear-left,rear-right,side-left,side-right",
+        ),
+    ] {
+        settings.playback_layout = layout;
+        profile.devices.insert(DEVICE_ID.into(), settings.clone());
+        profile = save(&client, profile);
+        let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+        assert_eq!(active.layout, layout);
+
+        let frequencies = [600.0, 1100.0, 1700.0, 2400.0];
+        let count = positions.split(',').count();
+        let data = server.state.path().join("surround.f32");
+        let frames: Vec<_> = (0..48000 * 4)
+            .flat_map(|frame| {
+                (0..count).flat_map(move |channel| {
+                    let sample = if channel < 4 {
+                        0.
+                    } else {
+                        0.1 * (std::f64::consts::TAU * frame as f64 * frequencies[channel - 4]
+                            / 48000.)
+                            .sin()
+                    };
+                    (sample as f32).to_le_bytes()
+                })
+            })
+            .collect();
+        fs::write(&data, frames).unwrap();
+        let capture = server.state.path().join("consumer.f32");
+        let _recorder = AudioChild(
+            Command::new("parec")
+                .args([
+                    "--raw",
+                    "--format=float32le",
+                    "--rate=48000",
+                    "--channels=2",
+                    "--no-remap",
+                    "--no-remix",
+                    "--latency-msec=10",
+                    &format!("--device={}.monitor", server.output()),
+                ])
+                .stdout(fs::File::create(&capture).unwrap())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let _producer = AudioChild(
+            Command::new("pacat")
+                .args([
+                    "--raw",
+                    "--format=float32le",
+                    "--rate=48000",
+                    "--no-remap",
+                    "--no-remix",
+                    &format!("--channels={count}"),
+                    &format!("--channel-map={positions}"),
+                    &format!("--device={}", active.output),
+                ])
+                .stdin(fs::File::open(&data).unwrap())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let captured = fs::read(&capture).unwrap();
+            let frames = captured.as_chunks::<8>().0;
+            if frames.len() >= 24000 {
+                let steady = &frames[frames.len() - 12000..];
+                let level = |ear: usize, frequency: f64| {
+                    let mut real = 0.0;
+                    let mut imag = 0.0;
+                    for (i, frame) in steady.iter().enumerate() {
+                        let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
+                        assert!(sample.is_finite() && sample.abs() <= 1.0);
+                        let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
+                        real += f64::from(sample) * phase.cos();
+                        imag += f64::from(sample) * phase.sin();
+                    }
+                    2. * real.hypot(imag) / steady.len() as f64
+                };
+                if frequencies[..count - 4]
+                    .iter()
+                    .enumerate()
+                    .all(|(port, &hz)| {
+                        let near = level(port % 2, hz);
+                        let far = level(1 - port % 2, hz);
+                        near > 0.020 && far > 0.004 && near > 1.6 * far
+                    })
+                {
+                    break;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Missing directional {layout:?} audio"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        profile.devices.get_mut(DEVICE_ID).unwrap().playback_layout = PlaybackLayout::Stereo;
+        profile = save(&client, profile);
+        assert!(
+            update(&client, &profile, DEVICE_ID)
+                .unwrap_err()
+                .to_string()
+                .contains("change its format")
+        );
+        assert_eq!(snapshot(&client).playback.output, active.output);
+        assert_eq!(snapshot(&client).playback.layout, layout);
+        let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+        assert!(stopped.error.is_none());
+        assert!(
+            !logilux::audio::sinks()
+                .unwrap()
+                .iter()
+                .any(|sink| sink.name == active.output)
+        );
+    }
+}

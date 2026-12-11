@@ -16,11 +16,11 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
-- Stereo playback EQ in Headphones, with draggable bands, original presets, automatic device output selection and saved-revision Start/Update/Stop controls.
+- Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Macro editing and cancellable Linux key-code playback; audio output volume controls.
 
-The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Surround playback, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, automatic application switching, physical button assignments, remaining lighting transports, firmware, pairing and many device adapters remain unfinished. The 150-model catalogue identifies devices; it does not mean 150 configurable adapters are implemented.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -207,6 +207,11 @@ clarity**. In 0.14.0, the headset's compatible output is automatic.
 Choose only when that device has multiple compatible outputs. Save the profile,
 then press **Start EQ**. Select
 **Logilux Headphones** as the output in the application you want to process.
+For multichannel media, choose **5.1 surround** or **7.1 surround** beside
+the curve, save the profile, then Stop and Start EQ if playback is already
+running. Select the corresponding channel layout in your media or game
+settings. Logilux sends the binaural mix to the headset's stereo output.
+[Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. The running profile/revision stays visible, and **Stop EQ**
 remains in the header across navigation and pending startup. Stop before choosing

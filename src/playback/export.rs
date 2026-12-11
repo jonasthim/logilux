@@ -7,12 +7,8 @@ use std::{
 
 const FORMAT: &str = "float32le";
 const RATE_HZ: &str = "48000";
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum InputLayout {
-    Stereo,
-    Surround51,
-    Surround71,
-}
+pub(super) use crate::model::PlaybackLayout as InputLayout;
+
 impl InputLayout {
     pub(super) fn channels(self) -> usize {
         match self {

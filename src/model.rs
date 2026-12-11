@@ -74,6 +74,19 @@ pub enum Assignment {
     Launch { program: String, args: Vec<String> },
     Disabled,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlaybackLayout {
+    #[default]
+    Stereo,
+    Surround51,
+    Surround71,
+}
+impl PlaybackLayout {
+    fn is_stereo(&self) -> bool {
+        *self == Self::Stereo
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DeviceSettings {
     pub dpi: Vec<u16>,
@@ -82,6 +95,8 @@ pub struct DeviceSettings {
     pub lighting: Lighting,
     pub headset: HeadsetSettings,
     pub eq: [f32; 10],
+    #[serde(default, skip_serializing_if = "PlaybackLayout::is_stereo")]
+    pub playback_layout: PlaybackLayout,
     #[serde(default)]
     pub onboard_eq: Option<[i8; 5]>,
     #[serde(default)]
@@ -98,6 +113,7 @@ impl Default for DeviceSettings {
             lighting: Lighting::default(),
             headset: HeadsetSettings::default(),
             eq: [0.0; 10],
+            playback_layout: PlaybackLayout::Stereo,
             onboard_eq: None,
             camera: BTreeMap::new(),
             voice: crate::dsp::VoiceConfig::default(),

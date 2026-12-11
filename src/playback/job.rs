@@ -1,5 +1,6 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
+    PlaybackConfig,
     processor::StereoEqStream,
     resources::RouteDirectory,
     route::{OwnedRoute, RouteObserver},
@@ -7,7 +8,10 @@ use super::{
     target::OutputTarget,
     updates,
 };
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    model::PlaybackLayout,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -33,6 +37,8 @@ pub struct PlaybackStatus {
     pub output: String,
     pub target: Option<OutputTarget>,
     pub gains: [f32; 10],
+    #[serde(default)]
+    pub layout: PlaybackLayout,
     pub frames: u64,
     pub peak: f32,
     pub error: Option<String>,
@@ -186,7 +192,7 @@ struct Start {
     helper: std::path::PathBuf,
     selected: String,
     pinned: Option<OutputTarget>,
-    gains: [f32; 10],
+    config: PlaybackConfig,
     owner: PlaybackOwner,
     deadline: Instant,
 }
@@ -201,7 +207,7 @@ fn worker(
         helper,
         selected,
         pinned,
-        gains,
+        config,
         owner,
         deadline,
     } = start;
@@ -210,7 +216,7 @@ fn worker(
         &helper,
         &selected,
         pinned,
-        gains,
+        config,
         // Keep100ms of the public5s Start bound for readiness/error delivery
         // and joining after the factory's bounded rollback finishes.
         deadline - Duration::from_millis(100),
@@ -247,7 +253,8 @@ fn worker(
         status.owner = Some(owner);
         status.output = route.sink().into();
         status.target = Some(route.target.clone());
-        status.gains = gains;
+        status.gains = config.gains;
+        status.layout = config.layout;
     }
     if ready.send(Ok(())).is_err() {
         shared.request_stop();
@@ -323,7 +330,10 @@ impl PlaybackJob {
             root,
             selected,
             None,
-            gains,
+            PlaybackConfig {
+                gains,
+                ..Default::default()
+            },
             owner,
             helper,
             Instant::now() + Duration::from_secs(5),
@@ -333,7 +343,7 @@ impl PlaybackJob {
         root: &Path,
         selected: &str,
         pinned: Option<OutputTarget>,
-        gains: [f32; 10],
+        config: PlaybackConfig,
         owner: PlaybackOwner,
         helper: &Path,
         deadline: Instant,
@@ -350,7 +360,7 @@ impl PlaybackJob {
                 "Playback requires a valid saved owner revision".into(),
             ));
         }
-        StereoEqStream::new(gains)?;
+        StereoEqStream::new(config.gains)?;
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
@@ -374,7 +384,7 @@ impl PlaybackJob {
                         helper,
                         selected,
                         pinned,
-                        gains,
+                        config,
                         owner,
                         deadline,
                     },
@@ -401,7 +411,10 @@ impl PlaybackJob {
         Self::start_with_target_until(
             root,
             target,
-            gains,
+            PlaybackConfig {
+                gains,
+                ..Default::default()
+            },
             owner,
             helper,
             Instant::now() + Duration::from_secs(5),
@@ -410,7 +423,7 @@ impl PlaybackJob {
     pub(crate) fn start_with_target_until(
         root: &Path,
         target: OutputTarget,
-        gains: [f32; 10],
+        config: PlaybackConfig,
         owner: PlaybackOwner,
         helper: &Path,
         deadline: Instant,
@@ -420,7 +433,7 @@ impl PlaybackJob {
             root,
             &selected,
             Some(target),
-            gains,
+            config,
             owner,
             helper,
             deadline,

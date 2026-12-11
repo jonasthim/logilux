@@ -1726,3 +1726,12 @@ to reconstruct the expected module arguments after a crash. Existing stereo
 markers retain the same name and behavior. Conflicting markers for one FIFO
 stop recovery before any module is unloaded. The normal playback entry still
 uses stereo while the spatial signal path and application controls are in work.
+
+
+The headset now exposes saved 5.1 and 7.1 playback formats. Both render
+in Rust through the existing equalizer and the proven stereo output
+route. The first private service test used real multichannel PCM and an
+owned stereo recorder on three PipeWire versions. It also checked that
+changing the saved layout requires Stop and Start, and that stopping
+removes the export.
+[Surround playback verification](research/2026-12-11-spatial-playback-integration.md).

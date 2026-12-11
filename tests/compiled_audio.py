@@ -29,6 +29,7 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                     'process_crash_stops_playback_and_next_start_recovers_only_its_state',
                     'blocked_playback_child_is_reaped_without_stranding_export'],
  'playback_service': ['a_disconnected_device_cannot_start_eq_or_allocate_an_export',
+                      'saved_surround_formats_render_directional_pcm_and_require_restart',
                       'a_connected_device_rejects_an_unassociated_output_before_allocating_audio',
                       'private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner',
                       'replacement_during_audio_inventory_cannot_receive_the_old_profile',
