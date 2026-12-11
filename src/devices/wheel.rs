@@ -1,4 +1,4 @@
-//! Observe and adjust the operating range exported by the bound Linux wheel driver.
+//! Observe and adjust settings exported by the bound Linux wheel driver.
 use super::{Connections, Device, observation::Hid};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,8 @@ pub struct Settings {
     pub pedal_mode: Option<PedalMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range_control: Option<RangeControl>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedal_control: Option<PedalControl>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -40,6 +42,93 @@ pub enum PedalMode {
     AcceleratorBrake,
     AcceleratorClutch,
 }
+
+impl PedalMode {
+    fn from_driver(value: u16) -> Option<Self> {
+        match value {
+            0 => Some(Self::Separate),
+            1 => Some(Self::AcceleratorBrake),
+            2 => Some(Self::AcceleratorClutch),
+            _ => None,
+        }
+    }
+
+    fn driver_value(self) -> u16 {
+        match self {
+            Self::Separate => 0,
+            Self::AcceleratorBrake => 1,
+            Self::AcceleratorClutch => 2,
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Separate => "Separate pedal axes",
+            Self::AcceleratorBrake => "Combine accelerator and brake",
+            Self::AcceleratorClutch => "Combine accelerator and clutch",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PedalControl {
+    pub connection: [u64; 6],
+    pub accelerator_clutch: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PedalChange {
+    pub connection: [u64; 6],
+    pub expected_mode: PedalMode,
+    pub mode: PedalMode,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Adjustment {
+    Range(RangeChange),
+    Pedals(PedalChange),
+}
+
+impl Adjustment {
+    fn values(self) -> (u16, u16) {
+        match self {
+            Self::Range(change) => (change.expected_degrees, change.degrees),
+            Self::Pedals(change) => (
+                change.expected_mode.driver_value(),
+                change.mode.driver_value(),
+            ),
+        }
+    }
+
+    fn connection(self) -> [u64; 6] {
+        match self {
+            Self::Range(change) => change.connection,
+            Self::Pedals(change) => change.connection,
+        }
+    }
+
+    fn reading(self, settings: Settings) -> Option<u16> {
+        let (connection, value) = match self {
+            Self::Range(_) => (settings.range_control?.connection, settings.range_degrees),
+            Self::Pedals(_) => (
+                settings.pedal_control?.connection,
+                settings.pedal_mode?.driver_value(),
+            ),
+        };
+        (connection == self.connection()).then_some(value)
+    }
+
+    pub(crate) fn matches_before(self, settings: Settings) -> bool {
+        self.reading(settings) == Some(self.values().0)
+    }
+
+    pub(crate) fn matches_after(self, settings: Settings) -> bool {
+        self.reading(settings) == Some(self.values().1)
+    }
+}
+
+const PEDAL_ATTRIBUTE: &str = "combine_pedals";
 
 struct Driver {
     binding: &'static str,
@@ -106,18 +195,6 @@ impl Driver {
             _ => &[],
         }
     }
-
-    fn pedal_mode(&self, path: &Path) -> Option<PedalMode> {
-        if !self.pedal_modes {
-            return None;
-        }
-        match decimal(&attribute(&path.join("combine_pedals"), false).ok()?)? {
-            0 => Some(PedalMode::Separate),
-            1 => Some(PedalMode::AcceleratorBrake),
-            2 => Some(PedalMode::AcceleratorClutch),
-            _ => None,
-        }
-    }
 }
 
 #[cfg(feature = "desktop")]
@@ -142,6 +219,7 @@ pub(crate) fn readbacks(
                     return None;
                 }
                 settings.range_control = None;
+                settings.pedal_control = None;
             }
             Some((device.id.clone(), settings))
         })
@@ -217,6 +295,34 @@ impl<'a> BoundWheel<'a> {
         Some([hid_dev, hid_ino, usb_dev, usb_ino, meta.dev(), meta.ino()])
     }
 
+    fn writable_connection(&self, path: &Path, reader: &File) -> Option<[u64; 6]> {
+        let connection = self.connection(reader)?;
+        let writer = attribute(path, true).ok()?;
+        (self.connection(&writer) == Some(connection)).then_some(connection)
+    }
+
+    fn pedals(&self) -> Option<(PedalMode, Option<PedalControl>)> {
+        if !self.driver.pedal_modes {
+            return None;
+        }
+        let path = self.observed.path().join(PEDAL_ATTRIBUTE);
+        let reader = attribute(&path, false).ok()?;
+        let mode = PedalMode::from_driver(decimal(&reader)?)?;
+        let control = self.writable_connection(&path, &reader).map(|connection| {
+            // The stock LG4FF driver clamps 2 to 1. new-lg4ff exports these
+            // additional controls on the same interface as combine_pedals.
+            let extended = self.driver.binding == Driver::TRUEFORCE_PLAYSTATION.binding
+                || ["spring_level", "damper_level"]
+                    .iter()
+                    .all(|name| attribute(&self.observed.path().join(name), false).is_ok());
+            PedalControl {
+                connection,
+                accelerator_clutch: extended,
+            }
+        });
+        Some((mode, control))
+    }
+
     fn desktop_allowed(&self) -> bool {
         !self.driver.requires_desktop
             || attribute(&self.observed.path().join("wheel_mode"), false)
@@ -233,25 +339,21 @@ impl<'a> BoundWheel<'a> {
         let range = attribute(&path, false).ok()?;
         let range_degrees =
             decimal(&range).filter(|degrees| self.driver.bounds.contains(degrees))?;
-        let pedal_mode = self.driver.pedal_mode(self.observed.path());
-        let range_control = if self.desktop_allowed() {
-            let connection = self.connection(&range);
-            attribute(&path, true)
-                .ok()
-                .and_then(|writer| self.connection(&writer))
-                .filter(|writer| Some(*writer) == connection)
-                .map(|connection| RangeControl {
-                    connection,
-                    min_degrees: *self.driver.bounds.start(),
-                    max_degrees: *self.driver.bounds.end(),
-                })
-        } else {
-            None
-        };
+        let pedals = self.pedals();
+        let range_control = self
+            .desktop_allowed()
+            .then(|| self.writable_connection(&path, &range))
+            .flatten()
+            .map(|connection| RangeControl {
+                connection,
+                min_degrees: *self.driver.bounds.start(),
+                max_degrees: *self.driver.bounds.end(),
+            });
         self.current().then_some(Settings {
             range_degrees,
-            pedal_mode,
+            pedal_mode: pedals.map(|(mode, _)| mode),
             range_control,
+            pedal_control: pedals.and_then(|(_, control)| control),
         })
     }
 }
@@ -283,90 +385,98 @@ fn decimal(file: &File) -> Option<u16> {
         .flatten()
 }
 
-fn stale_range() -> Error {
-    Error::Unavailable("Wheel identity or range changed. Refresh wheel before applying.".into())
+fn stale_wheel() -> Error {
+    Error::Unavailable("The wheel or its settings changed. Refresh wheel before applying.".into())
 }
 
-fn apply_range(
-    sysfs: &Path,
-    device_id: &str,
-    change: RangeChange,
-    deadline: Instant,
-) -> Result<Settings> {
+fn apply(sysfs: &Path, device_id: &str, change: Adjustment, deadline: Instant) -> Result<Settings> {
     let (devices, connections) = super::discover_with_connections(sysfs);
     let device = devices
         .iter()
         .find(|device| device.id == device_id)
-        .ok_or_else(stale_range)?;
+        .ok_or_else(stale_wheel)?;
     let mut candidates = observations(sysfs, device, &connections);
-    let (wheel, before) = candidates.next().ok_or_else(stale_range)?;
+    let (wheel, before) = candidates.next().ok_or_else(stale_wheel)?;
     if candidates.next().is_some() {
         return Err(Error::Unavailable(
-            "More than one wheel interface reports range.".into(),
+            "More than one interface reports wheel settings.".into(),
         ));
     }
-    if before.range_control.map(|control| control.connection) != Some(change.connection)
-        || before.range_degrees != change.expected_degrees
-    {
-        return Err(stale_range());
+    if !change.matches_before(before) {
+        return Err(stale_wheel());
     }
-    if !wheel.driver.bounds.contains(&change.degrees) {
-        return Err(Error::Protocol(format!(
-            "Choose a range from {} to {} degrees.",
-            wheel.driver.bounds.start(),
-            wheel.driver.bounds.end()
-        )));
-    }
-    if change.degrees == before.range_degrees {
+    let path = match change {
+        Adjustment::Range(change) => {
+            if !wheel.driver.bounds.contains(&change.degrees) {
+                return Err(Error::Protocol(format!(
+                    "Choose a range from {} to {} degrees.",
+                    wheel.driver.bounds.start(),
+                    wheel.driver.bounds.end()
+                )));
+            }
+            wheel.range_path()
+        }
+        Adjustment::Pedals(change) => {
+            if change.mode == PedalMode::AcceleratorClutch
+                && !before
+                    .pedal_control
+                    .is_some_and(|control| control.accelerator_clutch)
+            {
+                return Err(Error::Unavailable(
+                    "This driver has no verified accelerator and clutch mode.".into(),
+                ));
+            }
+            wheel.observed.path().join(PEDAL_ATTRIBUTE)
+        }
+    };
+    let (expected, requested) = change.values();
+    if requested == expected {
         return Ok(before);
     }
 
-    let path = wheel.range_path();
     let mut file = attribute(&path, true)?;
-    if wheel.connection(&file) != Some(change.connection)
+    if wheel.connection(&file) != Some(change.connection())
         || wheel.read() != Some(before)
         || Instant::now() >= deadline
     {
-        return Err(stale_range());
+        return Err(stale_wheel());
     }
-    let value = format!("{}\n", change.degrees);
+    let value = format!("{requested}\n");
     let actual = file.write(value.as_bytes()).map_err(|error| {
         Error::Unavailable(format!(
-            "Wheel range change failed. Refresh wheel before retrying. {error}"
+            "Wheel adjustment failed. Refresh wheel before retrying. {error}"
         ))
     })?;
     if actual != value.len() {
         return Err(Error::Unavailable(
-            "Wheel range change is uncertain. Refresh wheel before retrying.".into(),
+            "Wheel adjustment is uncertain. Refresh wheel before retrying.".into(),
         ));
     }
-    let after = wheel.read().ok_or_else(stale_range)?;
-    if after.range_control.map(|control| control.connection) != Some(change.connection)
-        || after.range_degrees != change.degrees
-    {
+    let after = wheel.read().ok_or_else(stale_wheel)?;
+    if !change.matches_after(after) {
         return Err(Error::Unavailable(
-            "The driver returned a different wheel range. Refresh wheel before retrying.".into(),
+            "The driver returned a different wheel setting. Refresh wheel before retrying.".into(),
         ));
     }
     Ok(after)
 }
 
 #[derive(Default)]
-pub(crate) struct RangeWorker(crate::device_operation::Worker);
+pub(crate) struct AdjustmentWorker(crate::device_operation::Worker);
 
-impl RangeWorker {
+impl AdjustmentWorker {
     pub fn request(
         &mut self,
         sysfs: PathBuf,
         device_id: String,
-        change: RangeChange,
+        change: Adjustment,
     ) -> Result<Settings> {
         self.0.exchange(
-            "wheel-range",
+            "wheel-adjustment",
             "Waiting for the previous wheel adjustment. Refresh wheel when it finishes.",
             "The wheel adjustment is still pending. Refresh wheel before retrying.",
             Duration::from_secs(2),
-            move |deadline| apply_range(&sysfs, &device_id, change, deadline),
+            move |deadline| apply(&sysfs, &device_id, change, deadline),
         )
     }
 
@@ -598,6 +708,8 @@ mod tests {
         let wheel = interface(&sysfs, "hidraw1", "3-1", "C24F", "logitech");
         let range = wheel.join("range");
         fs::write(&range, "540\n").unwrap();
+        let pedals = wheel.join(PEDAL_ATTRIBUTE);
+        fs::write(&pedals, "0\n").unwrap();
         let exe = std::env::current_exe().unwrap();
         let service = Service::bind_with_platform(&state, exe.clone(), &exe, &sysfs).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
@@ -614,7 +726,18 @@ mod tests {
             expected_degrees: 540,
             degrees: 720,
         };
-        let applied = client.request(Request::SetWheelRange { device_id, change });
+        let applied = client.request(Request::AdjustWheel {
+            device_id: device_id.clone(),
+            change: Adjustment::Range(change),
+        });
+        let changed_pedals = client.request(Request::AdjustWheel {
+            device_id: device_id.clone(),
+            change: Adjustment::Pedals(PedalChange {
+                connection: start.wheels[&device_id].pedal_control.unwrap().connection,
+                expected_mode: PedalMode::Separate,
+                mode: PedalMode::AcceleratorBrake,
+            }),
+        });
         fs::write(&range, "360\n").unwrap();
         let changed = client.request(Request::Snapshot);
         fs::remove_file(sysfs.join("class/hidraw/hidraw1/device")).unwrap();
@@ -632,7 +755,7 @@ mod tests {
         };
         let id = &first.devices[0].id;
         assert_eq!(first.wheels[id].range_degrees, 540);
-        let Response::WheelRange {
+        let Response::WheelSettings {
             device_id,
             settings,
         } = applied.unwrap()
@@ -641,9 +764,74 @@ mod tests {
         };
         assert_eq!(&device_id, id);
         assert_eq!(settings.range_degrees, 720);
+        assert!(matches!(
+            changed_pedals.unwrap(),
+            Response::WheelSettings { device_id, settings }
+                if &device_id == id && settings.pedal_mode == Some(PedalMode::AcceleratorBrake)
+        ));
+        assert_eq!(fs::read_to_string(pedals).unwrap(), "1\n");
         assert_eq!(changed.wheels[id].range_degrees, 360);
         assert!(disconnected.devices.is_empty());
         assert!(disconnected.wheels.is_empty());
+    }
+
+    #[test]
+    fn pedal_modes_follow_the_bound_driver_and_reject_a_stale_attribute() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = interface(sysfs, "hidraw1", "1-1", "C24F", "logitech");
+        fs::write(wheel.join("range"), "540\n").unwrap();
+        let pedals = wheel.join(PEDAL_ATTRIBUTE);
+        fs::write(&pedals, "0\n").unwrap();
+        let (devices, before) = discover(sysfs);
+        let id = &devices[0].id;
+        let control = before[id].pedal_control.unwrap();
+        assert!(!control.accelerator_clutch);
+        let change = PedalChange {
+            connection: control.connection,
+            expected_mode: PedalMode::Separate,
+            mode: PedalMode::AcceleratorClutch,
+        };
+        let adjust = |change| {
+            apply(
+                sysfs,
+                id,
+                Adjustment::Pedals(change),
+                Instant::now() + Duration::from_secs(1),
+            )
+        };
+        assert!(adjust(change).is_err());
+        assert_eq!(fs::read_to_string(&pedals).unwrap(), "0\n");
+
+        fs::write(wheel.join("spring_level"), "30\n").unwrap();
+        assert!(
+            !discover(sysfs).1[id]
+                .pedal_control
+                .unwrap()
+                .accelerator_clutch
+        );
+        fs::write(wheel.join("damper_level"), "30\n").unwrap();
+        let after = adjust(change).unwrap();
+        assert_eq!(after.pedal_mode, Some(PedalMode::AcceleratorClutch));
+        assert_eq!(after.range_degrees, 540);
+        assert!(after.pedal_control.unwrap().accelerator_clutch);
+        assert!(adjust(change).is_err(), "expected mode has changed");
+
+        let second = interface(sysfs, "hidraw2", "1-1", "C24F", "logitech");
+        fs::write(second.join("range"), "540\n").unwrap();
+        fs::write(second.join(PEDAL_ATTRIBUTE), "2\n").unwrap();
+        assert!(discover(sysfs).1[id].pedal_control.is_none());
+        let reset = PedalChange {
+            expected_mode: PedalMode::AcceleratorClutch,
+            mode: PedalMode::Separate,
+            ..change
+        };
+        assert!(adjust(reset).is_err(), "ambiguous interface");
+        fs::remove_file(sysfs.join("class/hidraw/hidraw2/device")).unwrap();
+        fs::rename(&pedals, wheel.join("retired-pedals")).unwrap();
+        fs::write(&pedals, "2\n").unwrap();
+        assert!(adjust(reset).is_err(), "replaced attribute");
+        assert_eq!(fs::read_to_string(pedals).unwrap(), "2\n");
     }
 
     #[test]
@@ -661,8 +849,14 @@ mod tests {
             expected_degrees: 540,
             degrees: 720,
         };
-        let apply =
-            |change| apply_range(sysfs, id, change, Instant::now() + Duration::from_secs(1));
+        let apply = |change| {
+            apply(
+                sysfs,
+                id,
+                Adjustment::Range(change),
+                Instant::now() + Duration::from_secs(1),
+            )
+        };
 
         assert!(
             apply(RangeChange {
@@ -705,7 +899,14 @@ mod tests {
             degrees: 720,
         };
         fs::write(&mode, "onboard\n").unwrap();
-        let apply = || apply_range(sysfs, id, change, Instant::now() + Duration::from_secs(1));
+        let apply = || {
+            super::apply(
+                sysfs,
+                id,
+                Adjustment::Range(change),
+                Instant::now() + Duration::from_secs(1),
+            )
+        };
         assert!(apply().is_err());
         assert_eq!(fs::read_to_string(&mode).unwrap(), "onboard\n");
         assert_eq!(

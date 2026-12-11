@@ -111,6 +111,7 @@ struct App {
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
+    wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
     topology_pending: bool,
     device_access: device_access::Setup,
     preferences: presentation::Preferences,
@@ -364,35 +365,36 @@ impl App {
                     continue;
                 }
             }
-            if let Some(Request::SetWheelRange { device_id, change }) = &request {
+            if let Some(Request::AdjustWheel { device_id, change }) = &request {
                 self.wheel_range_draft = None;
+                self.wheel_pedal_draft = None;
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
-                    if let Response::WheelRange {
+                    if let Response::WheelSettings {
                         device_id: returned,
                         settings,
                     } = response
                         && returned == device_id
                         && !self.topology_pending
-                        && previous
-                            .and_then(|settings| settings.range_control)
-                            .is_some_and(|control| control.connection == change.connection)
-                        && settings
-                            .range_control
-                            .is_some_and(|control| control.connection == change.connection)
-                        && settings.range_degrees == change.degrees
+                        && previous.is_some_and(|settings| change.matches_before(settings))
+                        && change.matches_after(*settings)
                     {
                         self.editor
                             .snapshot
                             .wheels
                             .insert(device_id.clone(), *settings);
-                        self.notice = Some((
-                            format!("Driver reported {}°", settings.range_degrees),
-                            false,
-                        ));
+                        let confirmation = match change {
+                            crate::devices::wheel::Adjustment::Range(_) => {
+                                format!("Driver reported {}°", settings.range_degrees)
+                            }
+                            crate::devices::wheel::Adjustment::Pedals(_) => {
+                                "Driver confirmed pedal mode.".into()
+                            }
+                        };
+                        self.notice = Some((confirmation, false));
                     } else {
                         self.notice = Some((
-                            "Wheel range confirmation could not be matched. Refresh wheel.".into(),
+                            "Wheel confirmation could not be matched. Refresh wheel.".into(),
                             true,
                         ));
                     }
@@ -539,7 +541,7 @@ impl App {
                         Response::ServiceInfo(_)
                         | Response::FirmwareVersions { .. }
                         | Response::HeadsetMic { .. }
-                        | Response::WheelRange { .. }
+                        | Response::WheelSettings { .. }
                         | Response::OnboardProfiles { .. } => {}
                         Response::Playback(_) => {
                             self.notice = Some((

@@ -2009,3 +2009,9 @@ has gained focus. A same-port reconnect uses a new baseline and preserves
 the manual editor reservation. The synthetic service fixture verifies
 attachment, replacement between inventory observations and restoration on
 exit with the new baseline.
+
+The Device page now applies and verifies pedal modes through the same
+wheel worker as steering range. The service rejects unsupported modes
+before writing and rechecks the device and driver afterward. Generated
+sysfs and both private desktops passed. Physical wheel acceptance
+remains open. [Pedal mode evidence](research/2026-12-11-wheel-pedal-modes.md).

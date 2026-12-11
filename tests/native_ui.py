@@ -44,7 +44,7 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_pedals'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
@@ -53,6 +53,8 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range'):
  })
  if os.environ.get('QA_MODE')=='wheel_range':
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
+ if os.environ.get('QA_MODE')=='wheel_pedals':
+  snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
 if os.environ.get('QA_MODE')=='wheel_driver_coverage':
  g923=device('046d:c266','STEERING_WHEEL','G923 PlayStation')
  rs50=dict(device('046d:c272','STEERING_WHEEL','RS50 DRIVE'),id='qa-rs50',
@@ -164,14 +166,19 @@ def serve():
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
-    elif op=='SetWheelRange':
-     target=req['request']['data'];change=target['change']
+    elif op=='AdjustWheel':
+     target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
      wheel=snapshot['wheels'][g29['id']]
-     assert change['connection']==wheel['range_control']['connection']
-     assert change['expected_degrees']==wheel['range_degrees'] and change['degrees']==720
-     wheel['range_degrees']=change['degrees']
-     result={'WheelRange':{'device_id':target['device_id'],'settings':wheel}}
+     if kind=='Range':
+      assert change['connection']==wheel['range_control']['connection']
+      assert change['expected_degrees']==wheel['range_degrees'] and change['degrees']==720
+      wheel['range_degrees']=change['degrees']
+     else:
+      assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']
+      assert change['expected_mode']==wheel['pedal_mode'] and change['mode']=='accelerator_clutch'
+      wheel['pedal_mode']=change['mode']
+     result={'WheelSettings':{'device_id':target['device_id'],'settings':wheel}}
     elif op=='HeadsetMic':
      target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
      if target['change'] is not None:
@@ -608,7 +615,10 @@ try:
    request_start=len(requests)
    if expect_camera_read:assert action=='click_text'
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
-   if expect_camera_read:time.sleep(.06)
+   if action=='click_text':
+    hold_seconds=float(command.get('hold_before_release',.06 if expect_camera_read else 0))
+    assert 0<=hold_seconds<=1
+    if hold_seconds:time.sleep(hold_seconds)
    if action=='drag_from_text':
     dx,dy=command['drag_by'];time.sleep(command.get('hold_before_drag',.1))
     for step in range(1,13):

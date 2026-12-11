@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,9 +113,9 @@ pub enum Request {
         connection_epoch: u64,
         change: Option<(crate::headset_mic::State, crate::headset_mic::Change)>,
     },
-    SetWheelRange {
+    AdjustWheel {
         device_id: String,
-        change: crate::devices::wheel::RangeChange,
+        change: crate::devices::wheel::Adjustment,
     },
     AutomaticReadDevice {
         device_id: String,
@@ -233,7 +233,7 @@ pub enum Response {
         device_id: String,
         state: crate::headset_mic::State,
     },
-    WheelRange {
+    WheelSettings {
         device_id: String,
         settings: crate::devices::wheel::Settings,
     },

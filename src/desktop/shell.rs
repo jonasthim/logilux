@@ -50,6 +50,7 @@ impl App {
             headset_mic: Default::default(),
             headset_mic_gain: None,
             wheel_range_draft: None,
+            wheel_pedal_draft: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),

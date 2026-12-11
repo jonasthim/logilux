@@ -133,6 +133,11 @@ impl App {
                         .color(MUTED),
                 );
             }
+            if let Some((mode, control)) = settings.pedal_mode.zip(settings.pedal_control) {
+                self.wheel_pedal_editor(ui, &device.id, mode, control);
+            } else {
+                self.wheel_pedal_draft = None;
+            }
         } else {
             ui.colored_label(CAUTION, "Steering range unavailable from the Linux driver.");
         }
@@ -151,7 +156,7 @@ impl App {
         current: u16,
         control: crate::devices::wheel::RangeControl,
     ) {
-        use crate::devices::wheel::RangeChange;
+        use crate::devices::wheel::{Adjustment, RangeChange};
         if self.wheel_range_draft.as_ref().is_none_or(|(id, change)| {
             id != device_id
                 || change.connection != control.connection
@@ -188,7 +193,70 @@ impl App {
             .inner;
         if submit {
             let change = *change;
-            self.send(Request::SetWheelRange {
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::Range(change),
+            });
+        }
+    }
+
+    fn wheel_pedal_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        current: crate::devices::wheel::PedalMode,
+        control: crate::devices::wheel::PedalControl,
+    ) {
+        use crate::devices::wheel::{Adjustment, PedalChange, PedalMode};
+        if self.wheel_pedal_draft.as_ref().is_none_or(|(id, change)| {
+            id != device_id
+                || change.connection != control.connection
+                || change.expected_mode != current
+                || (change.mode == PedalMode::AcceleratorClutch && !control.accelerator_clutch)
+        }) {
+            self.wheel_pedal_draft = Some((
+                device_id.into(),
+                PedalChange {
+                    connection: control.connection,
+                    expected_mode: current,
+                    mode: current,
+                },
+            ));
+        }
+        let (_, change) = self
+            .wheel_pedal_draft
+            .as_mut()
+            .expect("pedal draft was populated");
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("Pedal mode");
+                ui.add_enabled_ui(self.pending == 0, |ui| {
+                    egui::ComboBox::from_id_salt(("pedal-mode", device_id))
+                        .selected_text(change.mode.label())
+                        .show_ui(ui, |ui| {
+                            for mode in [
+                                PedalMode::Separate,
+                                PedalMode::AcceleratorBrake,
+                                PedalMode::AcceleratorClutch,
+                            ] {
+                                if mode != PedalMode::AcceleratorClutch
+                                    || control.accelerator_clutch
+                                {
+                                    ui.selectable_value(&mut change.mode, mode, mode.label());
+                                }
+                            }
+                        });
+                });
+                ui.add_enabled(
+                    self.pending == 0 && change.mode != current,
+                    egui::Button::new("Apply pedal mode"),
+                )
+                .clicked()
+            })
+            .inner;
+        if submit {
+            let change = Adjustment::Pedals(*change);
+            self.send(Request::AdjustWheel {
                 device_id: device_id.into(),
                 change,
             });

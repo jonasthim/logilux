@@ -77,6 +77,12 @@ limits. **Apply range** sends it and reports the verified driver reading.
 The panel preserves read-only access when writes are unavailable.
 [Synthetic wheel range editor](images/wheel-steering-range/wheel-range-control.png)
 
+When the G29 or PlayStation G923 driver grants write access, choose a **Pedal
+mode** and press **Apply pedal mode**. The current mode above the editor
+updates after the driver confirms the request. The extended pedal option
+appears when the driver exposes the corresponding interface.
+[Synthetic pedal mode](images/wheel-pedal-modes/wheel-pedal-mode-confirmed.png)
+
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number
 of profiles and enables **Copy backup JSON**. After a read failure or device

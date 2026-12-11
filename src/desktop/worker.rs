@@ -295,7 +295,7 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
                     | Request::SetCameraControl(_)
-                    | Request::SetWheelRange { .. }
+                    | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
             )
         );
@@ -303,7 +303,7 @@ fn run_worker<M: DeviceMonitor>(
             &pending,
             Some(
                 Request::SetCameraControl(_)
-                    | Request::SetWheelRange { .. }
+                    | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
             )
         );
@@ -590,13 +590,13 @@ mod tests {
     }
     #[test]
     fn hotplug_during_wheel_adjustment_invalidates_before_its_reply() {
-        blocked_device_operation_is_fenced(Request::SetWheelRange {
+        blocked_device_operation_is_fenced(Request::AdjustWheel {
             device_id: "fixture".into(),
-            change: crate::devices::wheel::RangeChange {
+            change: crate::devices::wheel::Adjustment::Range(crate::devices::wheel::RangeChange {
                 connection: [1, 2, 3, 4, 5, 6],
                 expected_degrees: 540,
                 degrees: 720,
-            },
+            }),
         });
     }
     fn blocked_device_operation_is_fenced(operation: Request) {
@@ -618,7 +618,7 @@ mod tests {
                         request,
                         Request::ProbeDevice { .. }
                             | Request::SetCameraControl(_)
-                            | Request::SetWheelRange { .. }
+                            | Request::AdjustWheel { .. }
                     ) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();
