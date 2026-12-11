@@ -590,7 +590,7 @@ impl App {
                                 let name = self
                                     .editor
                                     .snapshot
-                                    .selected
+                                    .active_profile()
                                     .and_then(|id| {
                                         self.editor.snapshot.profiles.iter().find(|p| p.id == id)
                                     })

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Exercise saved application links through a private X11 desktop and daemon."""
+
+import argparse
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+from Xlib import X, Xatom, display, error, protocol
+
+from native_session import NativeSession
+
+
+def window(forged_pid):
+    connection = display.Display()
+    try:
+        root = connection.screen().root
+        client = root.create_window(50, 50, 180, 90, 0, X.CopyFromParent)
+        client.set_wm_name("Logilux application profile fixture")
+        client.change_property(connection.intern_atom("_NET_WM_PID"), Xatom.CARDINAL, 32, [forged_pid])
+        client.map()
+        connection.sync()
+        print(client.id, flush=True)
+        while True:
+            connection.next_event()
+    except error.ConnectionClosedError:
+        pass
+    finally:
+        with suppress(error.ConnectionClosedError):
+            connection.close()
+
+
+def wait_for(get, expected, description):
+    deadline = time.monotonic() + 8
+    while True:
+        actual = get()
+        if actual == expected:
+            return actual
+        if time.monotonic() >= deadline:
+            raise AssertionError((description, expected, actual))
+        time.sleep(0.06)
+
+
+def request(state, op, data=None):
+    wire = {"id": 1, "version": PROTOCOL, "client_version": VERSION, "request": {"op": op}}
+    if data is not None:
+        wire["request"]["data"] = data
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(4)
+        channel.connect(str(state / "service.sock"))
+        channel.sendall(json.dumps(wire).encode() + b"\n")
+        reply = json.loads(channel.makefile("rb").readline())
+    assert reply["id"] == 1 and "Ok" in reply["result"], reply
+    return reply["result"]["Ok"]
+
+
+def create_profile(state, name, executable=None):
+    ident = str(uuid.uuid4())
+    profile = {"id": ident, "name": name, "application": executable, "schema_version": PROFILE_SCHEMA,
+               "revision": 0, "persistent": False, "devices": {}, "bindings": {}}
+    request(state, "SaveProfile", {"profile": profile, "expected_revision": 0})
+    return ident
+
+
+def exercise(binary, out, state):
+    session = NativeSession(out, state, "x11", desktop=True)
+    children = []
+    connection = None
+    try:
+        session.start()
+        env = session.app_env | {"PULSE_SERVER": f"unix:{state}/no-audio", "PIPEWIRE_RUNTIME_DIR": str(state)}
+        with (out / "daemon.log").open("w") as log:
+            service = subprocess.Popen([binary, "daemon", "--state-dir", state], env=env,
+                                       stdout=log, stderr=log, start_new_session=True)
+        children.append(service)
+        wait_for((state / "service.sock").is_socket, True, "service socket")
+        connection = display.Display(session.display)
+        active = connection.intern_atom("_NET_ACTIVE_WINDOW")
+        root = connection.screen().root
+
+        def launch(folder, forged_pid):
+            executable = state / folder / "same-name"
+            executable.parent.mkdir()
+            shutil.copy2(Path(sys.executable).resolve(), executable)
+            child = subprocess.Popen([executable, __file__, "--window", str(forged_pid)], env=env,
+                                     stdout=subprocess.PIPE, start_new_session=True, text=True)
+            children.append(child)
+            with child.stdout:
+                wid = int(child.stdout.readline())
+            return child, executable, wid
+
+        def focused():
+            value = root.get_full_property(active, Xatom.WINDOW)
+            return int(value.value[0]) if value is not None and len(value.value) else None
+
+        def focus(wid):
+            message = protocol.event.ClientMessage(window=wid, client_type=active,
+                                                   data=(32, [2, X.CurrentTime, 0, 0, 0]))
+            root.send_event(message, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            connection.flush()
+            wait_for(focused, wid, "window manager focus")
+
+        def snapshot():
+            return request(state, "Snapshot")["Snapshot"]
+
+        def observe(foreground, persistent=None, detection="ready"):
+            def observed():
+                state_now = snapshot()
+                return tuple(state_now.get(key) for key in ("application_detection", "foreground_profile", "persistent_profile", "selected"))
+            wait_for(observed, (detection, foreground, persistent, fallback), "profile snapshot")
+
+        first, first_path, first_window = launch("first", os.getpid())
+        second, second_path, second_window = launch("second", first.pid)
+        _, _, unrelated_window = launch("unrelated", first.pid)
+        fallback = create_profile(state, "Desktop")
+        request(state, "SelectProfile", {"id": fallback})
+        first_id = create_profile(state, "First app", str(first_path))
+        second_id = create_profile(state, "Second app", str(second_path))
+
+        focus(first_window)
+        observe(first_id)
+        focus(second_window)
+        observe(second_id)
+        focus(unrelated_window)
+        observe(None)
+        focus(first_window)
+        request(state, "SetPersistentProfile", {"id": fallback})
+        observe(None, fallback)
+        request(state, "SetPersistentProfile", {"id": None})
+        observe(first_id)
+        duplicate = create_profile(state, "Duplicate app link", str(first_path))
+        observe(None)
+        request(state, "DeleteProfile", {"id": duplicate})
+        observe(first_id)
+
+        NativeSession.stop_process(second)
+        NativeSession.stop_process(first)
+        observe(None)
+        connection.close()
+        connection = None
+        session.close()
+        observe(None, detection="unavailable")
+        request(state, "Shutdown")
+        assert service.wait(timeout=6) == 0
+        return {"executable_path": True, "same_basename": True, "forged_client_pid_ignored": True,
+                "unrelated_app_fallback": True, "persistent_override": True, "ambiguous_link_fallback": True,
+                "exited_app_fallback": True, "display_loss_fallback": True}
+    finally:
+        if connection is not None:
+            connection.close()
+        for child in reversed(children):
+            NativeSession.stop_process(child)
+        session.close()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--window":
+        window(int(sys.argv[2]))
+    else:
+        import re
+
+        root = Path(__file__).resolve().parents[1]
+        VERSION = re.search(r'^version = "([0-9.]+)"', (root / "Cargo.toml").read_text(), re.M)[1]
+        PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (root / "src/protocol.rs").read_text(), re.M)[1])
+        PROFILE_SCHEMA = int(re.search(r"^pub const PROFILE_SCHEMA: u32 = ([0-9]+);", (root / "src/model.rs").read_text(), re.M)[1])
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--binary", type=Path, default=root / "target/release/logilux")
+        parser.add_argument("--out", type=Path, required=True)
+        args = parser.parse_args()
+        args.out.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="logilux-focus-") as temporary:
+            results = exercise(args.binary.resolve(), args.out.resolve(), Path(temporary))
+        results["state_removed"] = not Path(temporary).exists()
+        (args.out / "result.json").write_text(json.dumps(results, indent=2) + "\n")
+        print(json.dumps(results))

@@ -266,6 +266,14 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
+
+Run the foreground selection integration check with Xvfb, Openbox and
+`python3-xlib` installed. It starts an isolated X11 window manager and a
+private Logilux daemon using the built app and its adjacent audio helper.
+
+```bash
+python3 tests/application_profiles.py --out target/application-profiles
+```
 The Rust CI workflow runs the same sequence. Recovery/report clipboard acceptance
 also reads the actual selection on that isolated X11 server:
 

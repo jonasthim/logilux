@@ -44,6 +44,10 @@ snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node'}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
+if os.environ.get('QA_MODE')=='application_focus':
+ linked=copy.deepcopy(profile)
+ linked.update(id=str(uuid.uuid4()),name='Example Game',application='/usr/bin/example-game')
+ snapshot.update(profiles=[profile,linked],foreground_profile=linked['id'],application_detection='ready')
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()

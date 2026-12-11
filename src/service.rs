@@ -1,4 +1,5 @@
 use crate::{
+    application_focus,
     client::read_message,
     error::{Error, Result},
     protocol::*,
@@ -31,6 +32,7 @@ pub struct Service {
     store: Store,
     state_dir: PathBuf,
     _lock: File,
+    application_focus: Option<application_focus::Monitor>,
     headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
     device_registry: crate::devices::registry::DeviceRegistry,
     macro_job: Option<MacroJob>,
@@ -173,6 +175,7 @@ impl Service {
             store,
             state_dir: state.into(),
             _lock: lock,
+            application_focus: None,
             headset_states: std::collections::BTreeMap::new(),
             device_registry: Default::default(),
             macro_job: None,
@@ -386,10 +389,36 @@ impl Service {
                 };
             }
         }
+        let profiles = self.store.profiles()?;
+        let persistent_profile = self.store.persistent_profile()?;
+        let has_links = profiles
+            .iter()
+            .any(|profile| application_focus::application_path(profile).is_some());
+        if has_links && self.application_focus.is_none() {
+            self.application_focus = application_focus::Monitor::start();
+        } else if !has_links {
+            self.application_focus = None;
+        }
+        let (application_detection, foreground_profile) =
+            self.application_focus.as_ref().map_or_else(
+                || {
+                    (
+                        if has_links {
+                            ApplicationDetection::Unavailable
+                        } else {
+                            ApplicationDetection::Unconfigured
+                        },
+                        None,
+                    )
+                },
+                |monitor| monitor.resolve(&profiles),
+            );
         Ok(Snapshot {
-            profiles: self.store.profiles()?,
+            profiles,
             selected: self.store.selected_profile()?,
-            persistent_profile: self.store.persistent_profile()?,
+            persistent_profile,
+            foreground_profile: foreground_profile.filter(|_| persistent_profile.is_none()),
+            application_detection,
             macros: self.store.macros()?,
             devices,
             hidpp_states: self.device_registry.states(),

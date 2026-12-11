@@ -146,6 +146,10 @@ jobs:
         run: |
           python3 tests/webcam_preview_acceptance.py --backend x11
           python3 tests/webcam_preview_acceptance.py --backend wayland
+      - name: Exercise application profile selection on a private X11 desktop
+        run: |
+          python3 tests/application_profiles.py --out target/application-profiles
+          QA_MODE=application_focus LOGILUX_UI_OUT="$PWD/target/application-profile-ui" python3 tests/native_ui.py < tests/application_profile_ui.jsonl
       - name: Exercise reversible live camera controls on both desktops
         run: |
           python3 tests/camera_live_acceptance.py --backend x11

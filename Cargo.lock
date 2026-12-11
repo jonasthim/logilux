@@ -1780,6 +1780,7 @@ dependencies = [
  "turbojpeg-sys",
  "udev",
  "uuid",
+ "x11rb",
 ]
 
 [[package]]

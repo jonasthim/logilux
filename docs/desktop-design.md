@@ -449,3 +449,13 @@ view and any required device access prompt return after a matching
 service answers with an inventory.
 
 ![Synthetic upgrade notice showing a reserved microphone session](images/service-upgrade/active-microphone.png)
+
+## Application profiles
+
+In Profiles, save an absolute executable path to link a profile on X11.
+The list and Gear show the active profile. Opening a profile in the editor
+holds it through later focus changes. **Make active** sets the fallback,
+and the persistent selector holds its profile through focus changes.
+The executable field reports when the desktop session lacks detection.
+
+![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)

@@ -1757,3 +1757,10 @@ The downloaded 0.14.1 executable rejected both a schema 6 database and its
 7.1 profile export in private state. The candidate preserved the existing
 schema 5 profile and the older executable left the schema 6 database byte
 for byte intact.
+
+The private X11 daemon now selects a profile by a local foreground process's
+exact executable. The integration test distinguishes programs with the same
+basename, ignores a client-reported PID, and verifies fallback for duplicate
+links, application exit and display loss. It also checks the persistent
+override. The editor test keeps an unsaved draft attached to its own profile
+while the active profile changes.

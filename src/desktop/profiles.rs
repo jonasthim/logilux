@@ -38,7 +38,7 @@ impl App {
                             let text = format!(
                                 "{}{}\n{} devices · revision {}",
                                 p.name,
-                                if self.editor.snapshot.selected == Some(p.id) {
+                                if self.editor.snapshot.active_profile() == Some(p.id) {
                                     " · Active"
                                 } else {
                                     ""
@@ -58,7 +58,7 @@ impl App {
                             ui.set_width(238.);
                             ui.label(title("Persistent profile", 13.));
                             ui.label(
-                                RichText::new("Stays active whatever is selected above.")
+                                RichText::new("Stays active when you switch applications.")
                                     .small()
                                     .color(MUTED),
                             );
@@ -102,8 +102,15 @@ impl App {
         };
         ui.horizontal_wrapped(|ui| {
             ui.label(title(&p.name, 24.));
-            if self.editor.snapshot.selected == Some(p.id) {
-                ui.colored_label(OK, "Active");
+            if self.editor.snapshot.active_profile() == Some(p.id) {
+                ui.colored_label(
+                    OK,
+                    if self.editor.snapshot.foreground_profile == Some(p.id) {
+                        "Active · foreground app"
+                    } else {
+                        "Active"
+                    },
+                );
             }
             if ui
                 .add_enabled(
@@ -145,19 +152,26 @@ impl App {
         });
         ui.add_space(12.);
         let mut changed = false;
-        card().show(ui,|ui|{
-ui.set_width(ui.available_width());
-ui.label(RichText::new("Profile name").small().color(MUTED));
-changed|=ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();
-ui.label(RichText::new("Application executable (optional)").small().color(MUTED));
-let mut application=p.application.clone().unwrap_or_default();
-if ui.add(egui::TextEdit::singleline(&mut application).hint_text("/usr/bin/…").desired_width(f32::INFINITY)).changed(){
-p.application=(!application.trim().is_empty()).then_some(application);
-changed=true;
-}
-ui.label(RichText::new("Automatic switching by application is not connected yet. Activate profiles manually.").small().color(MUTED));
-}
-);
+        card().show(ui, |ui| {
+            use crate::protocol::ApplicationDetection;
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Profile name").small().color(MUTED));
+            changed |= ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();
+            ui.label(RichText::new("Application executable (optional)").small().color(MUTED));
+            let mut application = p.application.clone().unwrap_or_default();
+            if ui.add(egui::TextEdit::singleline(&mut application).hint_text("/usr/bin/…").desired_width(f32::INFINITY)).changed() {
+                p.application = (!application.trim().is_empty()).then_some(application);
+                changed = true;
+            }
+            let status = match self.editor.snapshot.application_detection {
+                ApplicationDetection::Unconfigured => "Save the absolute path of a running executable to link this profile.",
+                ApplicationDetection::Waiting => "Connecting to foreground application detection…",
+                ApplicationDetection::Unavailable => "Foreground application detection is unavailable in this session. Use Make active.",
+                ApplicationDetection::Ready if self.editor.snapshot.persistent_profile.is_some() => "The persistent profile takes priority over application links.",
+                ApplicationDetection::Ready => "The foreground app uses its linked profile. Make active sets the fallback.",
+            };
+            ui.label(RichText::new(status).small().color(MUTED));
+        });
         ui.add_space(16.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());

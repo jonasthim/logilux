@@ -30,7 +30,7 @@ impl EditorState {
                 .cloned()
                 .or_else(|| {
                     snapshot
-                        .selected
+                        .active_profile()
                         .and_then(|id| snapshot.profiles.iter().find(|p| p.id == id).cloned())
                 })
                 .or_else(|| snapshot.profiles.first().cloned());
@@ -78,5 +78,35 @@ impl EditorState {
         if let Some(id) = self.draft.as_ref().map(|p| p.id) {
             self.select_profile(id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn focus_changes_the_active_profile_while_preserving_the_open_draft() {
+        let desktop = Profile::new("Desktop").unwrap();
+        let app = Profile::new("Application").unwrap();
+        let mut editor = EditorState::default();
+        let snapshot = Snapshot {
+            profiles: vec![desktop.clone(), app.clone()],
+            selected: Some(desktop.id),
+            foreground_profile: Some(app.id),
+            ..Default::default()
+        };
+        editor.reconcile(snapshot.clone());
+        assert_eq!(editor.draft.as_ref(), Some(&app));
+
+        editor.select_profile(desktop.id);
+        editor.draft.as_mut().unwrap().name = "Unsaved".into();
+        editor.dirty = true;
+        let draft = editor.draft.clone();
+        editor.reconcile(snapshot);
+        assert_eq!(editor.snapshot.active_profile(), Some(app.id));
+        assert_eq!(editor.snapshot.selected, Some(desktop.id));
+        assert_eq!(editor.draft, draft);
+        assert!(editor.dirty);
     }
 }
