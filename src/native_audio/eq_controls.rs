@@ -1,5 +1,5 @@
-//! Update only an already installed Logilux EQ graph on a verified sink.
-use super::ffi;
+//! Hold or update an in-place Logilux EQ graph on a verified PipeWire sink.
+use super::{ffi, stream::Properties};
 use libspa_sys as spa;
 use logilux::{
     dsp::pipewire::EQ_NAMES,
@@ -9,6 +9,7 @@ use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
+    io::Write,
     mem::zeroed,
     ptr::{null, null_mut},
     time::{Duration, Instant},
@@ -38,7 +39,7 @@ fn unavailable(message: &str) -> Error {
     Error::Unavailable(message.into())
 }
 
-pub(super) fn set(spec: Spec) -> Result<()> {
+fn connect(spec: Spec, lease: bool) -> Result<Session> {
     if spec.serial == 0
         || spec.graph.is_nil()
         || spec.sink.is_empty()
@@ -51,26 +52,47 @@ pub(super) fn set(spec: Spec) -> Result<()> {
     }
     let graph_name = logilux::dsp::pipewire::equalizer_instance_name(spec.graph);
     let controls = EQ_NAMES.map(|name| CString::new(format!("{graph_name}:{name}")).unwrap());
-    let mut watch = Session::connect(Watch {
-        spec,
-        controls,
-        target: None,
-        bound: false,
-        values: [None; 10],
-        done: None,
-        error: None,
-    })?;
-    watch.bind_target()?;
-    watch.read_curve()?;
-    watch.write_curve()?;
-    watch.read_curve()?;
-    if watch.state.values != watch.state.spec.gains.map(Some) {
-        return Err(unavailable(
-            "PipeWire EQ control readback differs from the request",
-        ));
-    }
+    let properties = if lease {
+        Some(Properties::new(&[
+            ("application.name", "Logilux playback EQ".into()),
+            ("logilux.eq.sink", spec.sink.clone()),
+            ("logilux.eq.serial", spec.serial.to_string()),
+            ("logilux.eq.instance", spec.graph.simple().to_string()),
+        ])?)
+    } else {
+        None
+    };
+    let mut session = Session::connect(
+        Watch {
+            spec,
+            controls,
+            target: None,
+            bound: false,
+            values: [None; 10],
+            done: None,
+            error: None,
+        },
+        properties,
+    )?;
+    session.bind_target()?;
+    Ok(session)
+}
+
+pub(super) fn set(spec: Spec) -> Result<()> {
+    let mut session = connect(spec, false)?;
+    session.require_graph()?;
+    session.apply_curve()?;
     println!("Verified");
     Ok(())
+}
+
+pub(super) fn start(spec: Spec) -> Result<()> {
+    let mut session = connect(spec, true)?;
+    session.wait_for_graph()?;
+    session.apply_curve()?;
+    writeln!(std::io::stdout(), "Verified")?;
+    std::io::stdout().flush()?;
+    session.hold_lease()
 }
 
 struct Session {
@@ -92,7 +114,7 @@ struct Session {
 }
 
 impl Session {
-    fn connect(state: Watch) -> Result<Self> {
+    fn connect(state: Watch, mut properties: Option<Properties>) -> Result<Self> {
         let mut client = Self {
             state: Box::new(state),
             main_loop: null_mut(),
@@ -131,7 +153,11 @@ impl Session {
             if client.context.is_null() {
                 return Err(unavailable("PipeWire context is unavailable"));
             }
-            client.core = pw::pw_context_connect(client.context, null_mut(), 0);
+            client.core = pw::pw_context_connect(
+                client.context,
+                properties.as_mut().map_or_else(null_mut, Properties::take),
+                0,
+            );
             if client.core.is_null() {
                 return Err(unavailable("PipeWire connection is unavailable"));
             }
@@ -202,16 +228,74 @@ impl Session {
         Ok(())
     }
 
-    fn read_curve(&mut self) -> Result<()> {
+    fn read_curve(&mut self) -> Result<bool> {
         self.state.values = [None; 10];
         ffi::checked(unsafe { ffi::enum_node_props(self.node)? })?;
         self.sync()?;
-        if self.state.values.iter().any(Option::is_none) {
+        Ok(self.state.values.iter().all(Option::is_some))
+    }
+
+    fn require_graph(&mut self) -> Result<()> {
+        if !self.read_curve()? {
             return Err(unavailable(
                 "Selected sink has no matching Logilux EQ graph",
             ));
         }
         Ok(())
+    }
+
+    fn wait_for_graph(&mut self) -> Result<()> {
+        loop {
+            match self.read_curve() {
+                Ok(true) => return Ok(()),
+                Ok(false) if Instant::now() < self.deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Ok(false) | Err(Error::Timeout) => {
+                    return Err(unavailable(
+                        "WirePlumber did not attach the Logilux EQ graph",
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn apply_curve(&mut self) -> Result<()> {
+        self.write_curve()?;
+        self.require_graph()?;
+        if self.state.values != self.state.spec.gains.map(Some) {
+            return Err(unavailable(
+                "PipeWire EQ control readback differs from the request",
+            ));
+        }
+        Ok(())
+    }
+
+    fn hold_lease(&mut self) -> Result<()> {
+        let mut stdin = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            if let Some(error) = self.state.error.take() {
+                return Err(error);
+            }
+            let result = unsafe { libc::poll(&mut stdin, 1, 0) };
+            if result > 0 {
+                // The caller holds stdin open for the life of the effect.
+                // EOF or an unexpected message closes this connection.
+                return Ok(());
+            }
+            if result < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.kind() != std::io::ErrorKind::Interrupted {
+                    return Err(error.into());
+                }
+            }
+            ffi::checked(unsafe { ffi::iterate(self.loop_)? })?;
+        }
     }
 
     fn write_curve(&mut self) -> Result<()> {

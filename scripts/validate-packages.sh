@@ -105,12 +105,13 @@ LOGILUX_FEDORA_QA
   chown qa "$audio_qa"
   qa_examples=/source/target/release/examples
   runuser -u qa -- "$qa_examples/verification_graphs" /usr/lib/ladspa/liblogilux_pipewire_dsp.so > "$audio_qa/graphs.jsonl"
-  runuser -u qa -- python3 /source/tests/in_place_audio.py "$audio_qa/graphs.jsonl" --write-policy "$audio_qa/rules.json"
+  runuser -u qa -- python3 /source/tests/in_place_audio.py "$audio_qa/graphs.jsonl" \
+    --write-policy "$audio_qa/rules.json" --eq-leases
   audio_status=0
   runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/results" \
-    --wireplumber-filter-rules "$audio_qa/rules.json" -- python3 /source/tests/in_place_audio.py \
+    --wireplumber-filter-rules "$audio_qa/rules.json" --wireplumber-eq-leases -- python3 /source/tests/in_place_audio.py \
     "$audio_qa/graphs.jsonl" --policy-client "$qa_examples/pipewire_policy_client" \
-    --eq-helper /usr/bin/logilux-audio || audio_status=$?
+    --eq-helper /usr/bin/logilux-audio --eq-leases || audio_status=$?
   find "$audio_qa/results" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$audio_status" -eq 0
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl

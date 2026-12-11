@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import tempfile
@@ -101,7 +102,7 @@ def measure(target, source, graph, expected_range):
             "endpoint_id": node, "device_list_unchanged": True}
 
 
-def write_policy(path, graphs):
+def write_policy(path, graphs, eq_leases):
     attenuation = {"nodes": [
         {"type": "builtin", "label": "linear", "name": "attenuator", "control": {"Mult": 0.5}}
     ]}
@@ -110,6 +111,8 @@ def write_policy(path, graphs):
         if direction == "playback":
             target = PLAYBACK_SINK
         for owner, effect in (("other", attenuation), ("logilux", json.loads(graph))):
+            if eq_leases and direction == "playback" and owner == "logilux":
+                continue
             rules.append({
                 "matches": [{"node.name": target}],
                 "conditions": [{"matches": [
@@ -136,17 +139,49 @@ def running_client(argv, **kwargs):
                 client.wait(timeout=2)
 
 
-def native_gain(helper, sink, serial, graph_name, gain, expect=None):
+def eq_spec(sink, serial, graph_name, gain):
     gains = [0.0] * 10
     gains[5] = gain
-    spec = {"sink": sink, "serial": serial,
+    return {"sink": sink, "serial": serial,
             "graph": graph_name.removeprefix("logilux_equalizer_"), "gains": gains}
+
+
+def native_gain(helper, sink, serial, graph_name, gain, expect=None):
+    spec = eq_spec(sink, serial, graph_name, gain)
     result = subprocess.run([helper, "set-eq", json.dumps(spec)],
                             capture_output=True, text=True, timeout=5)
     if expect:
         assert result.returncode != 0 and expect in result.stderr, result
     else:
         assert result.returncode == 0 and result.stdout.strip() == "Verified", result
+
+
+@contextmanager
+def playback_lease(helper, sink, serial, graph_name, crash=False, disconnected=False):
+    spec = eq_spec(sink, serial, graph_name, 6.0)
+    with subprocess.Popen([helper, "start-eq", json.dumps(spec)],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as client:
+        try:
+            ready, _, _ = select.select([client.stdout], [], [], 5)
+            assert ready, "WirePlumber EQ lease did not acknowledge Start"
+            reply = client.stdout.readline().strip()
+            if reply != "Verified":
+                client.wait(timeout=2)
+                raise AssertionError(f"WirePlumber EQ lease failed: {client.stderr.read()}")
+            yield client
+        finally:
+            if crash and client.poll() is None:
+                client.kill()
+            client.stdin.close()
+            try:
+                client.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                client.kill()
+                client.wait(timeout=2)
+                raise
+        expected = -9 if crash else (1 if disconnected else 0)
+        assert client.returncode == expected, client.stderr.read()
 
 
 def verify_replaced_sink(helper, graph_name):
@@ -168,7 +203,7 @@ def verify_replaced_sink(helper, graph_name):
         assert name not in endpoints()["sinks"]
 
 
-def measure_policy(direction, target, source, policy_client, graph_name, eq_helper):
+def measure_policy(direction, target, source, policy_client, graph_name, eq_helper, eq_leases):
     playback = direction == "playback"
     if playback:
         target = PLAYBACK_SINK
@@ -219,7 +254,9 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
         with running_client([policy_client, f"other-{direction}"]):
             other_effect = sample(recording, sample_window)
             assert 0.45 < other_effect / baseline < 0.55, (source, baseline, other_effect)
-            with running_client([policy_client, f"logilux-{direction}"]):
+            lease = (playback_lease(eq_helper, target, serial, graph_name)
+                     if playback and eq_leases else running_client([policy_client, f"logilux-{direction}"]))
+            with lease:
                 both_effects = sample(recording, sample_window)
                 assert 1.85 < both_effects / other_effect < 2.10, (source, other_effect, both_effects)
                 if playback:
@@ -230,6 +267,13 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                                     "no matching Logilux EQ graph")
                         unchanged = sample(recording, sample_window)
                         assert 0.90 < unchanged / both_effects < 1.10
+                    if eq_leases:
+                        duplicate = eq_spec(target, serial, uuid.uuid4().hex, 0.0)
+                        result = subprocess.run([eq_helper, "start-eq", json.dumps(duplicate)],
+                                                input="", capture_output=True, text=True, timeout=5)
+                        assert result.returncode != 0 and "did not attach" in result.stderr, result
+                        same = sample(recording, sample_window)
+                        assert 0.90 < same / both_effects < 1.10, (source, both_effects, same)
                     set_gain(0.0)
                     flat = sample(recording, sample_window)
                     assert 0.90 < flat / other_effect < 1.10, (source, other_effect, flat)
@@ -249,6 +293,14 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                             "native_control_identity_checks": bool(eq_helper)}
             restored_other = sample(recording, sample_window)
             assert 0.90 < restored_other / other_effect < 1.10, (source, other_effect, restored_other)
+            if playback and eq_leases:
+                fresh_graph = f"logilux_equalizer_{uuid.uuid4().hex}"
+                with playback_lease(eq_helper, target, serial, fresh_graph, crash=True):
+                    restarted = sample(recording, sample_window)
+                    assert 0.90 < restarted / both_effects < 1.10, (source, both_effects, restarted)
+                after_crash = sample(recording, sample_window)
+                assert 0.90 < after_crash / other_effect < 1.10, (source, other_effect, after_crash)
+                live.update(lease_restarted_rms=restarted, lease_after_crash_rms=after_crash)
         restored = sample(recording, sample_window)
         assert 0.90 < restored / baseline < 1.10, (source, baseline, restored)
         assert node_id(stream_name) == stream
@@ -265,13 +317,16 @@ def main():
     mode.add_argument("--write-policy", type=Path)
     mode.add_argument("--policy-client", type=Path)
     parser.add_argument("--eq-helper", type=Path)
+    parser.add_argument("--eq-leases", action="store_true")
     args = parser.parse_args()
     graphs = args.graphs.read_text().splitlines()
     if args.write_policy:
-        write_policy(args.write_policy, graphs)
+        write_policy(args.write_policy, graphs, args.eq_leases)
         return
     if args.eq_helper and not args.policy_client:
         parser.error("--eq-helper requires --policy-client")
+    if args.eq_leases and not args.eq_helper:
+        parser.error("--eq-leases requires --eq-helper")
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert os.environ.get("LOGILUX_PRIVATE_AUDIO") == "1"
     assert runtime.parent.name.startswith("logilux-audio-qa-")
@@ -286,7 +341,7 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
     tone = runtime / "tone.raw"
     period = array.array("h", (int(8000 * math.sin(2 * math.pi * i / 48))
                                for i in range(48) for _ in range(2)))
-    tone.write_bytes(period.tobytes() * 15000)
+    tone.write_bytes(period.tobytes() * 20000)
     fifo = runtime / "mic.fifo"
     modules = []
     children = []
@@ -319,13 +374,25 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
             if args.policy_client:
                 graph_name = json.loads(graph)["nodes"][0]["name"]
                 report[direction] = measure_policy(direction, target, source, args.policy_client,
-                                                   graph_name, args.eq_helper)
+                                                   graph_name, args.eq_helper, args.eq_leases)
             else:
                 report[direction] = measure(target, source, graph, (1.85, 2.10))
         if args.eq_helper:
             graph_name = json.loads(graphs[1])["nodes"][0]["name"]
             report["replaced_sink"] = verify_replaced_sink(args.eq_helper, graph_name)
         assert all(child.poll() is None for child in children)
+        if args.eq_leases:
+            serial = int(node_record(PLAYBACK_SINK)["info"]["props"]["object.serial"])
+            graph_name = f"logilux_equalizer_{uuid.uuid4().hex}"
+            with playback_lease(args.eq_helper, PLAYBACK_SINK, serial, graph_name,
+                                disconnected=True) as lease:
+                # The playback stream is still open when the selected sink
+                # disappears. Keep the owner pipe open until the helper exits.
+                command("pactl", "unload-module", modules[0])
+                modules.pop(0)
+                assert lease.wait(timeout=4) == 1
+                assert "sink disappeared" in lease.stderr.read()
+            report["lease_exited_on_sink_removal"] = True
         print(json.dumps(report), flush=True)
     finally:
         for child in reversed(children):

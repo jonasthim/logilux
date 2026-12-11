@@ -1,3 +1,13 @@
+## Start and stop for in-place playback EQ
+
+The Rust helper holds the selected sink's graph through a PipeWire client
+connection. The private WirePlumber policy extension uses the distribution's
+filter-graph allocator and removes the request when the connection ends.
+The test covers Start, duplicate Start, Stop, restart, helper termination
+and selected-sink removal while an independent effect and second playback
+sink remain active. Desktop and installer integration are still open.
+[In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
 ## Native control of the selected in-place EQ
 
 The audio helper binds a sink by its current PipeWire serial and checks

@@ -100,8 +100,10 @@ The package checks compare the installed module with the AppDir copy, load
 its LADSPA entry point as an ordinary user and check package removal.
 On Arch the package check also runs the private PipeWire test using the
 installed module and default search path. It plays audio on two sinks,
-changes the EQ on one with the installed audio helper and measures both
-before removing the package.
+starts, changes and stops EQ on one with the installed audio helper and
+measures both before removing the package. The test verifies cleanup after
+the helper is killed and when the selected sink disappears. Its WirePlumber
+extension is loaded in the private session's temporary data directory.
 AppImage and portable tar carry the module inside their payloads. Audio-server
 activation from those portable formats and desktop control of all in-place
 graphs remain in development.

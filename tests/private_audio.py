@@ -12,6 +12,20 @@ import subprocess
 import tempfile
 import time
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def enable_eq_policy(data):
+    # Extend the distributor's filter-graph component only in this test
+    # session. Other graphs still go through its original allocator.
+    original = Path('/usr/share/wireplumber/scripts/node/filter-graph.lua').read_text()
+    if 'filter_graph_dr = DynamicRules ()' not in original:
+        raise RuntimeError('WirePlumber filter-graph policy is incompatible with the lease fixture')
+    destination = data / 'wireplumber/scripts/node/filter-graph.lua'
+    destination.parent.mkdir(parents=True)
+    extension = (ROOT / 'packaging/wireplumber/logilux-eq-leases.lua').read_text()
+    destination.write_text(original + '\n' + extension)
+
 
 def wireplumber_configuration(destination, share=Path('/usr/share/wireplumber'), *, allow_legacy=False):
     """Prepare only inspected layouts; never edit the system/session configuration."""
@@ -109,6 +123,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("target/private-audio"))
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--wireplumber-filter-rules", type=Path)
+    parser.add_argument("--wireplumber-eq-leases", action="store_true")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -118,7 +133,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="logilux-audio-qa-") as name:
         root = Path(name)
         root.chmod(0o700)
-        for part in ("runtime", "config", "state", "cache", "wp"):
+        for part in ("runtime", "config", "data", "state", "cache", "wp"):
             (root / part).mkdir(mode=0o700)
         # Legacy Lua setup is accepted only in an explicitly isolated container
         # without audio/camera device mounts; its loaded guards must also log proof.
@@ -126,6 +141,10 @@ def main():
         mounted_hardware = any(any(Path('/dev').glob(pattern)) for pattern in ('snd', 'video*', 'media*', 'v4l-subdev*'))
         allow_legacy = os.environ.get('LOGILUX_QA_ISOLATED_CONTAINER') == '1' and container and not mounted_hardware
         config_mode, config_proofs = wireplumber_configuration(root / 'wp', allow_legacy=allow_legacy)
+        if args.wireplumber_eq_leases:
+            if config_mode != 'profiles':
+                parser.error("--wireplumber-eq-leases requires a WirePlumber 0.5 layout")
+            enable_eq_policy(root / "data")
         if args.wireplumber_filter_rules is not None:
             if config_mode != 'profiles':
                 parser.error("--wireplumber-filter-rules requires a WirePlumber 0.5 layout")
@@ -140,12 +159,13 @@ def main():
                    PIPEWIRE_RUNTIME_DIR=str(root / "runtime"), PIPEWIRE_REMOTE="pipewire-0",
                    PULSE_SERVER="unix:" + str(root / "runtime/pulse/native"),
                    XDG_CONFIG_HOME=str(root / "config"), XDG_STATE_HOME=str(root / "state"),
+                   XDG_DATA_HOME=str(root / "data"),
                    XDG_CACHE_HOME=str(root / "cache"), WIREPLUMBER_CONFIG_DIR=str(root / "wp"),
                    LOGILUX_PRIVATE_AUDIO="1")
         # Do not let inherited host client/session configuration select a server.
         for key in ("PIPEWIRE_CONFIG_DIR", "PIPEWIRE_CONFIG_NAME", "PIPEWIRE_NODE",
                     "PIPEWIRE_PROPS", "PULSE_CLIENTCONFIG", "PULSE_COOKIE",
-                    "WIREPLUMBER_PROFILE", "DBUS_SESSION_BUS_ADDRESS", "PULSE_RUNTIME_PATH"):
+                    "WIREPLUMBER_PROFILE", "WIREPLUMBER_DATA_DIR", "DBUS_SESSION_BUS_ADDRESS", "PULSE_RUNTIME_PATH"):
             env.pop(key, None)
         children, logs = [], []
         servers = {}

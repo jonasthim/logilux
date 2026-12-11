@@ -34,9 +34,8 @@ and session defaults stayed stable. The fixture used WirePlumber 0.5.19's
 [WirePlumber 0.5.19 rule implementation](https://github.com/PipeWire/wireplumber/blob/0.5.19/lib/wp/dynamic-rules.c)
 
 Current releases still offer **Logilux Microphone** and **Logilux Headphones**.
-The lifecycle fixture uses static rules for synthetic targets and fixed DSP
-settings when attaching a graph. The desktop service still needs to attach and
-remove processing for the selected hardware connection.
+The first lifecycle fixture used static rules for synthetic targets and fixed
+DSP settings when attaching a graph.
 
 For playback, a follow-up measured PCM leaving a synthetic PipeWire sink
 while a second sink played the same tone. The policy attached the EQ to
@@ -58,6 +57,25 @@ and a new serial. It also checked the selected and independent outputs
 through the full edit and restore cycle.
 The optimized helper passed on WirePlumber 0.5.19. The Ubuntu 22.04 build of
 the helper also passed the same test under WirePlumber 0.5.21 on Arch.
+
+The playback helper can now request an EQ graph for one current sink. It
+holds a PipeWire client connection for the life of that graph. A WirePlumber
+extension gives these requests to the existing filter-graph rule allocator.
+That allocator also tracks the user's independent effects. The request names
+only the sink and Logilux graph instance. The extension selects the installed
+LADSPA module, and the helper reads back the initial curve before confirming
+Start. Closing the owner pipe or killing the helper removes its rule.
+
+The private fixture exercised duplicate Start, clean Stop, restart, helper
+termination and loss of the selected sink. Playback continued through
+Start, Stop and termination. The other sink kept its level and the independent
+effect retained its gain. The optimized helper passed on WirePlumber 0.5.19
+and the Ubuntu 22.04 build passed on WirePlumber 0.5.21 under Arch. The fixture
+loads the extension alongside the
+distribution's policy inside a temporary WirePlumber data directory. Desktop
+ownership of the helper, installation of the policy, recovery across a
+WirePlumber restart, and physical headset acceptance remain open.
+[WirePlumber rule allocator](https://github.com/PipeWire/wireplumber/blob/0.5.19/src/scripts/node/filter-graph.lua)
 
 The candidate packaging puts the Rust module in the default LADSPA search
 path with Debian, RPM and AUR. AppImage and the portable archive carry it in

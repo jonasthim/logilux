@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Properties(*mut pw::pw_properties);
+pub(super) struct Properties(*mut pw::pw_properties);
 #[derive(Clone, Copy)]
 enum Role {
     Playback(logilux::audio_layout::ChannelLayout),
@@ -26,7 +26,7 @@ enum Role {
     Source,
 }
 impl Properties {
-    fn new(pairs: &[(&str, String)]) -> Result<Self> {
+    pub(super) fn new(pairs: &[(&str, String)]) -> Result<Self> {
         let keys = pairs
             .iter()
             .map(|(k, _)| CString::new(*k))
@@ -58,7 +58,7 @@ impl Properties {
         }
         Ok(Self(props))
     }
-    fn take(&mut self) -> *mut pw::pw_properties {
+    pub(super) fn take(&mut self) -> *mut pw::pw_properties {
         std::mem::replace(&mut self.0, ptr::null_mut())
     }
 }
