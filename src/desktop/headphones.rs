@@ -410,6 +410,7 @@ impl App {
         });
         let playback = &self.editor.snapshot.playback;
         if playback.phase == "Running"
+            && !playback.started_without_direct_policy
             && self.current_device().is_some_and(|device| {
                 playback
                     .owner

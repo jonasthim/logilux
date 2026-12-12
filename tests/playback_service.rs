@@ -237,6 +237,9 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
         .insert(DEVICE_ID.into(), DeviceSettings::default());
     let mut b = save(&client, b);
     let active = playback(start(&client, &a, DEVICE_ID, server.output()).unwrap());
+    assert!(!active.in_place);
+    assert!(active.started_without_direct_policy);
+    assert!(snapshot(&client).playback.started_without_direct_policy);
     let output = active.output;
     assert_eq!(active.owner.unwrap().revision, a.revision);
     assert_eq!(active.gains, [0.; 10]);
@@ -378,6 +381,7 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
     let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
     assert_eq!(active.phase, "Running");
     assert!(active.in_place);
+    assert!(!active.started_without_direct_policy);
     assert_eq!(active.output, server.output());
     assert_eq!(outputs(), before);
     assert!(start(&client, &profile, DEVICE_ID, server.output()).is_err());
