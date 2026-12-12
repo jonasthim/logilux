@@ -39,7 +39,7 @@ def tone_amplitude(pcm, frequency):
     return 2 * math.hypot(real, imag) / len(samples)
 
 
-def main(helper, auxiliary):
+def main(helper, auxiliary, alsa):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
@@ -49,17 +49,23 @@ def main(helper, auxiliary):
     module = command("pactl", "load-module", "module-pipe-source", f"source_name={source}",
                      f"file={fifo}", "rate=48000", "channels=1", f"channel_map={channel_map}",
                      "source_properties=priority.session=-200 media.class=Audio/Source")
-    writer = '''import array, math, sys
+    writer = '''import array, math, sys, time
 tones = [(50, 1200), (375, 7200), (12000, 1200)]
 samples = (
     int(sum(amplitude * math.sin(math.tau * frequency * i / 48000)
             for frequency, amplitude in tones))
     for i in range(3840)
 )
-pcm = array.array("h", samples).tobytes() * 3
+pcm = array.array("h", samples).tobytes()
+chunk_bytes = 960 * 2
 with open(sys.argv[1], "wb", buffering=0) as stream:
+    # Give the reader an initial reserve, then keep up with the audio clock.
+    next_chunk = time.monotonic() - .08
     while True:
-        stream.write(pcm)
+        for offset in range(0, len(pcm), chunk_bytes):
+            stream.write(pcm[offset:offset + chunk_bytes])
+            next_chunk += .02
+            time.sleep(max(0, next_chunk - time.monotonic()))
 '''
     try:
         serial = int(node_record(source)["info"]["props"]["object.serial"])
@@ -75,10 +81,25 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
             stream_name = "logilux_retained_capture_fixture"
             recorder = [*capture_command(source), f"--channel-map={channel_map}",
                         f"--property=node.name={stream_name}"]
-            with tempfile.TemporaryFile(dir=runtime) as recording, running_client(recorder, stdout=recording):
+            recorder_env = None
+            if alsa:
+                # Only expose the PipeWire PCM to this recorder, even on a host
+                # with its own ALSA aliases or default hardware device.
+                config = runtime / "logilux-alsa.conf"
+                config.write_text("pcm.pipewire { type pipewire }\n")
+                recorder_env = dict(os.environ, ALSA_CONFIG_PATH=str(config), PIPEWIRE_NODE=source,
+                                    PIPEWIRE_PROPS=f"node.name={stream_name}")
+                recorder = ["arecord", "-q", "-D", "pipewire", "-t", "raw", "-f", "S16_LE",
+                            "-c", "1", "-r", "48000", "--buffer-time=40000", "--period-time=10000"]
+            with tempfile.TemporaryFile(dir=runtime) as recording, running_client(
+                recorder, env=recorder_env, stdout=recording,
+            ):
                 def sample_pcm():
                     deadline = time.monotonic() + 4
-                    earliest = os.fstat(recording.fileno()).st_size + 28800
+                    # The ALSA client can still have PCM queued in the plugin
+                    # when a live update returns. Measure after that backlog.
+                    advance = 57600 if alsa else 28800
+                    earliest = os.fstat(recording.fileno()).st_size + advance
                     while (end := os.fstat(recording.fileno()).st_size) < earliest:
                         assert time.monotonic() < deadline, "Capture stopped producing PCM"
                         time.sleep(.025)
@@ -91,7 +112,10 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                 baseline_pcm = sample_pcm()
                 baseline = rms_amplitude(baseline_pcm)
                 assert baseline > 2000, baseline
-                first_stream = node_record(stream_name)["info"]["props"]["object.serial"]
+                stream_properties = node_record(stream_name)["info"]["props"]
+                first_stream = stream_properties["object.serial"]
+                if alsa:
+                    assert stream_properties.get("target.object") == source, stream_properties
                 with effect_lease(helper, "start-mic", spec):
                     boosted = sample()
                     assert 1.85 < boosted / baseline < 2.10, (baseline, boosted)
@@ -174,7 +198,8 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                     assert 0.90 < sample() / baseline < 1.10
                 assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
                 assert endpoints() == devices
-        print(json.dumps(dict(layout=channel_map, baseline=baseline, boosted=boosted, flat=flat, restored=restored,
+        print(json.dumps(dict(layout=channel_map, client="ALSA PipeWire PCM" if alsa else "PulseAudio",
+                              baseline=baseline, boosted=boosted, flat=flat, restored=restored,
                               pitch_levels=pitch_levels, robot_sidebands_hz=[305, 445], radio_levels=radio_levels,
                               retained_capture=first_stream, unchanged_devices=True)))
     finally:
@@ -185,5 +210,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper")
     parser.add_argument("--aux", action="store_true", help="Use a one-channel AUX0 capture profile")
+    parser.add_argument("--alsa", action="store_true", help="Record through the ALSA PipeWire PCM")
     args = parser.parse_args()
-    main(args.helper, args.aux)
+    main(args.helper, args.aux, args.alsa)

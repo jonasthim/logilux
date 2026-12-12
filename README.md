@@ -284,6 +284,9 @@ signal cleanup and character voices on the microphone already selected in
 your apps. The page shows **Bypassed** when the current session carries
 unprocessed audio. Save and restart to apply a changed processing setting.
 Audio effects change what other apps capture from the microphone.
+For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
+when it captures the selected microphone. Direct ALSA hardware inputs bypass
+the PipeWire filters.
 [Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md)
 
 After installing Logilux in an existing desktop session, sign out and back in

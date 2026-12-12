@@ -33,6 +33,12 @@ to the same levels as the original capture with cleanup enabled. The devices
 and defaults remained stable throughout the changes.
 [Direct route verification](research/2026-12-12-direct-character-voices.md)
 
+The published build also passed the same effect transitions through the
+ALSA PipeWire PCM on Mono and AUX0. Recorded samples and the PipeWire node
+identity confirmed that processing happened on the original input. The Arch
+install check now includes the AUX0 ALSA capture. Direct hardware selection
+and actual calls are outside this fixture.
+
 ## Keep microphone Restart available during device polling
 
 The microphone source-switch workflow exposed a lost click during periodic
