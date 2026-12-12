@@ -70,6 +70,9 @@ stereo and surround exports now use low automatic routing priority. They
 remain selectable by application. Playback recovery still recognizes the
 complete module arguments used by earlier releases when it has the matching
 private owner record.
+The playback regression uses a regular output with a lower priority than
+the old exports. It checks automatic output selection before, during and
+after stereo, 5.1 and 7.1 playback through explicitly selected exports.
 [WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
 
 ## Read a LIGHTSPEED pairing slot

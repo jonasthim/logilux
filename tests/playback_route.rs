@@ -171,6 +171,7 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
     .unwrap();
     let mic_output = mic.status().output;
     let default_output = pactl(&["get-default-sink"]);
+    assert_eq!(default_output, b"logilux_qa_baseline\n");
     let mut job = start_job(&playback, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
     let output = job.status().output;
     let sinks: Vec<serde_json::Value> =
@@ -263,6 +264,7 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
     let stopped = job.stop();
     assert!(before.elapsed() < Duration::from_secs(1));
     assert!(stopped.error.is_none(), "{stopped:?}");
+    assert_eq!(pactl(&["get-default-sink"]), default_output);
     assert!(
         !Path::new(&format!("/proc/{owned_child}")).exists(),
         "playback helper survived Stop"

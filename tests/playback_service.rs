@@ -933,6 +933,14 @@ exec "$folder/real-helper" "$@"
         names
     };
     let before = outputs();
+    let assert_default_output = || {
+        let result = Command::new("pactl")
+            .arg("get-default-sink")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"logilux_qa_baseline\n");
+    };
     let associated_sink = direct.then(|| {
         let result = Command::new("pactl")
             .args(["--format=json", "list", "sinks"])
@@ -969,6 +977,9 @@ exec "$folder/real-helper" "$@"
             fs::File::create(&path).unwrap();
             path
         });
+        if !direct {
+            assert_default_output();
+        }
         let export = (!direct)
             .then(|| playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap()));
         if let Some(path) = helper_order {
@@ -1116,6 +1127,9 @@ exec "$folder/real-helper" "$@"
             }
         };
         let (_, initial_level) = measure(0, None);
+        if !direct {
+            assert_default_output();
+        }
         if direct {
             profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
             profile = save(&client, profile);
@@ -1188,6 +1202,8 @@ exec "$folder/real-helper" "$@"
         assert_eq!(outputs(), before);
         if direct {
             assert_eq!(Some(wait_for_stream()), original_stream);
+        } else {
+            assert_default_output();
         }
     }
 }
