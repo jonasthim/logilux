@@ -96,6 +96,12 @@ of profiles and enables **Copy backup JSON**. After a read failure or device
 reconnect, read again to copy a fresh backup.
 [Onboard memory with a synthetic mouse](images/onboard-profile-backup/onboard-profiles.png)
 
+A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
+verified result. It lists the onboard trigger slots and alternate action
+records for each saved profile.
+
+![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
+
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and

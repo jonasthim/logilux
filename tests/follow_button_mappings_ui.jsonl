@@ -1,7 +1,8 @@
 {"action":"route","query":"g502 x assignments"}
 {"action":"click_text","text":"Reported physical controls"}
 {"action":"click_text","text":"Read current mapping"}
-{"action":"click_text","text":"Use default action"}
+{"action":"assert_text","contains":["Mapped to control","Native action 0x00C5"],"timeout_seconds":8}
+{"action":"click_text","text":"Native action 0x00C5"}
 {"action":"click_text","text":"Native action 0x0050"}
 {"action":"click_text","text":"Save mapping to draft"}
 {"action":"click_text","text":"Save profile"}
