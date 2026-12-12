@@ -73,6 +73,32 @@ fn camera_cli_rejects_an_unknown_id_and_extra_arguments_without_creating_state()
 }
 
 #[test]
+fn pairing_slot_cli_rejects_an_invalid_slot_or_unknown_receiver_without_creating_state() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("absent");
+    for (slot, expected) in [
+        ("256", "Usage: logilux pairing-slot RECEIVER_ID SLOT"),
+        ("1", "Selected receiver is no longer connected"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args([
+                "pairing-slot",
+                "logilux-fixture-missing-receiver",
+                slot,
+                "--state-dir",
+            ])
+            .arg(&state)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!state.exists());
+    }
+}
+
+#[test]
 fn shipping_cli_creates_and_reloads_profile_without_database_seeding() {
     let t = tempfile::tempdir().unwrap();
     let state = t.path().join("state");

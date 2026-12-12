@@ -60,5 +60,20 @@ reports for a write-capable workflow.
 · [Solaar receiver register implementation](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L331-L347)
 · [Solaar LIGHTSPEED receiver class](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L545-L554).
 
-The connected equipment for this inspection was a StreamCam and a PRO X 2
-audio receiver. Pairing traffic and physical acceptance remain open.
+`logilux pairing-slot RECEIVER_ID SLOT` uses the selected receiver's observed
+USB HID++ interface and checks that the connection still matches at the end
+of the read. The CLI sends functions 5, 6 and 7 only after feature discovery.
+It requires the requested slot in each reply and returns the original bytes
+for both information records. The name stops at the first zero byte and is
+shown as text when the field contains valid UTF-8. The original name bytes
+remain available in either case. The three records arrive in separate replies.
+A rejected request is reported as an error. Empty-slot identification,
+receiver compatibility, pairing changes and physical acceptance remain open.
+
+Testing on disposable CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 kernels
+used an emulated USB HID++ receiver. On each kernel, the unprivileged CLI
+read one slot through real hidraw and decoded the same three records. A
+different slot in the reply and a rejected HID++ request both produced
+errors without partial JSON. The fixture observed the three expected slot
+reads for the successful request. No running service or profile database
+was needed.
