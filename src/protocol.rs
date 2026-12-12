@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +134,11 @@ pub enum Request {
         connection_epoch: u64,
         control_id: u16,
         change: Option<crate::devices::assignment_controls::Remap>,
+    },
+    ApplyButtonMappings {
+        device_id: String,
+        profile_id: Uuid,
+        expected_revision: u64,
     },
     HeadsetMic {
         device_id: String,

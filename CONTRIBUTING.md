@@ -400,6 +400,9 @@ Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment
 reads through the guest kernel. The installed kernel needs generic HID,
 hidraw and UHID. The fixture emulates a G502 X inside the guest, checks two
 independent readers and exercises Logilux's public daemon request path.
+With IPC 23 or newer it also checks that Save leaves the device unchanged,
+rejects a stale apply revision, applies the saved target and reads back the
+restored default through the same guest hidraw device.
 Build the Rust observer separately with
 `cargo build --locked --no-default-features --example hidpp_assignment_events`.
 Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on
@@ -422,6 +425,14 @@ and verifies independent restore records across restart before bringing back
 the original unit. With two separate interfaces, a held command lock on the
 first pending button still allows the second to recover in the same retry.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
+
+The saved mapping desktop fixture checks that **Save profile** and **Remove
+mapping** leave the device alone and that explicit Apply uses the saved
+revision. It runs in desktop CI on both backends. For a local X11 run:
+
+```sh
+QA_MODE=saved_button_mappings LOGILUX_UI_OUT="$PWD/target/saved-button-mappings-x11" python3 tests/native_ui.py < tests/saved_button_mappings_ui.jsonl
+```
 
 The Assignments desktop fixture uses a private service and a generated
 button inventory. It verifies the revision-scoped arm request, the title-bar

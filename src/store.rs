@@ -1,6 +1,6 @@
 use crate::{
     devices::assignment_controls::DiversionRecovery,
-    model::{MacroDefinition, PROFILE_SCHEMA, Profile},
+    model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
 use std::path::Path;
 use uuid::Uuid;
@@ -131,7 +131,7 @@ impl Store {
         saved.schema_version = PROFILE_SCHEMA;
         saved.revision = expected_revision + 1;
         let body = serde_json::to_string(&saved)?;
-        if body.len() > 1048576 {
+        if body.len() > MAX_PROFILE_JSON {
             return Err(StoreError::Invalid("Profile exceeds 1 MiB".into()));
         }
         let transaction = self
@@ -254,7 +254,7 @@ impl Store {
         Ok(serde_json::to_vec(&self.profile(id)?)?)
     }
     pub fn import_profile(&mut self, bytes: &[u8]) -> Result<Profile> {
-        if bytes.len() > 1048576 {
+        if bytes.len() > MAX_PROFILE_JSON {
             return Err(StoreError::Invalid("Import exceeds 1 MiB".into()));
         }
         let mut profile: Profile = serde_json::from_slice(bytes)?;

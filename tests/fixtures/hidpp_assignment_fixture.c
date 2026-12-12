@@ -36,6 +36,7 @@ static unsigned int activations;
 static unsigned int active_readbacks;
 static uint8_t diverted;
 static uint8_t alternate_diversion;
+static uint8_t back_target = 0x53;
 static uint8_t held_buttons[2];
 static uint8_t onboard_mode = 1;
 static int macro_service;
@@ -178,7 +179,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply_length = 20;
         reply[5] = request[5];
         reply[8] = request[5];
-        if (request[5] == 0x53 && macro_service && !receiver_service) {
+        if (request[5] == 0x53 && !macro_service) {
+            reply[8] = back_target;
+        } else if (request[5] == 0x53 && macro_service && !receiver_service) {
             reply[6] = alternate_diversion;
         } else if (request[5] == 0x56) {
             reply[6] = *button_diverted;
@@ -189,6 +192,13 @@ static void answer(int fd, const uint8_t *request, size_t length) {
                 reply[8] = 0x56;
             }
         }
+    } else if (!macro_service && request[2] == 7 && function == 3 && length == 20 &&
+               request[4] == 0 && request[5] == 0x53 && request[6] == 0 &&
+               request[7] == 0 && (request[8] == 0x53 || request[8] == 0x56)) {
+        back_target = request[8];
+        reply[0] = 0x11;
+        reply_length = 20;
+        memcpy(reply + 4, request + 4, 5);
     } else if (request[2] == 7 && function == 3 && length == 20 &&
                request[4] == 0 && (request[5] == 0x56 ||
                    (request[5] == 0x53 && macro_service && !receiver_service)) &&

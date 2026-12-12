@@ -1689,6 +1689,34 @@ impl Service {
                 )?;
                 return Ok(Response::AssignmentReporting { device_id, mapping });
             }
+            Request::ApplyButtonMappings {
+                device_id,
+                profile_id,
+                expected_revision,
+            } => {
+                let profile = self.store.profile(profile_id)?;
+                if profile.revision != expected_revision {
+                    return Err(crate::store::StoreError::Conflict.into());
+                }
+                let mappings = profile.button_mappings.get(&device_id).ok_or_else(|| {
+                    Error::Unavailable("This profile has no saved mappings for the device.".into())
+                })?;
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                self.assignment_observation = None;
+                let report = crate::devices::assignment_controls::apply_saved_mappings(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    mappings,
+                )?;
+                return Ok(Response::Applied(crate::protocol::AppliedDevice {
+                    profile_id,
+                    revision: profile.revision,
+                    report,
+                }));
+            }
             Request::HeadsetMic {
                 device_id, change, ..
             } => {
