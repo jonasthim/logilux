@@ -16,6 +16,11 @@ ID and publishes by that ID. A changed tag, an unexpected draft or another
 release appearing during upload stops publication before the edit.
 [GitHub release API](https://docs.github.com/en/rest/releases/releases#update-a-release).
 
+Manual builds skip the tag preflight, so both publication jobs check the
+results of their direct prerequisites explicitly. A skipped preflight can
+otherwise propagate through the job chain and prevent manual publication.
+[GitHub Actions dependencies](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs#defining-prerequisite-jobs).
+
 The packaging tests cover the existing stable release, abandoned draft,
 read failure, tag changes, competing publication and the exact draft ID.
 The script also exercised its read-only branches against the real 0.25.0

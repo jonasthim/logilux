@@ -289,7 +289,10 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -316,7 +319,10 @@ jobs:
 
   aur:
     needs: [build, publish]
-    if: vars.AUR_USERNAME != '' && github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.prerelease
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.publish.result == 'success' &&
+          vars.AUR_USERNAME != '' && github.event_name == 'workflow_dispatch' &&
+          inputs.publish && !inputs.prerelease }}
     runs-on: ubuntu-24.04
     env:
       AUR_USERNAME: ${{ vars.AUR_USERNAME }}

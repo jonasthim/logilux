@@ -7,6 +7,10 @@ before packaging. The publisher also checks before uploading and publishes
 the exact draft by its numeric release ID.
 [Incident and verification](research/2026-12-12-duplicate-release-prevention.md).
 
+Manual release publication now requires the build job to succeed, and AUR
+publication also requires the GitHub publish job to succeed. Checking those
+results explicitly preserves publication after the tag preflight is skipped.
+
 ## 0.24.0 publication and downloads
 
 The stable workflow passed the package checks. Its release-creation token

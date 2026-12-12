@@ -18,8 +18,11 @@ Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
    prerelease, use `gh release edit vX.Y.Z --prerelease=false --latest` and
    publish its validated AUR recipe manually; assets are not rebuilt or replaced.
 
-A manual run without Publish is a build preview. Pull requests affecting
-packaging build and install packages and exercise the GUI with synthetic devices and private IPC, without publication or AUR secrets.
+A manual run without Publish is a build preview.
+Manual runs skip the tag preflight. Publication uses the successful build result,
+and AUR publication also waits for the GitHub release job to succeed.
+Pull requests affecting packaging build and install packages and exercise the
+GUI with synthetic devices and private IPC, without publication or AUR secrets.
 Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
