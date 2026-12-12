@@ -102,6 +102,63 @@ def completed(expected):
     return until(observe, expected)
 
 
+def verify_xorg(node_path, repeated, held):
+    node = Path('/sys/class/input') / node_path.name
+    classification = subprocess.run(['/usr/bin/udevadm', 'test-builtin', 'input_id', str(node)],
+                                    text=True, capture_output=True, timeout=4, check=True).stdout.splitlines()
+    assert 'ID_INPUT_KEYBOARD=1' in classification, classification
+    Path('/dev/logilux-macro-fixture').symlink_to(node_path)
+    Path('/tmp').chmod(0o1777)
+    server_log = Path('/xorg.log')
+    client_log = Path('/xorg-client.log')
+    with server_log.open('wb') as server_out, subprocess.Popen(
+        ['/usr/lib/Xorg', ':0', '-config', '/etc/X11/xorg.conf', '-nolisten', 'tcp',
+         '-modulepath', '/usr/lib/xorg/modules', '-noreset', '-ac', '-novtswitch',
+         '-sharevts', '-noautoBindGPU', '-extension', 'GLX', '-logfile', '/xorg-full.log', 'vt1'],
+        stdout=server_out, stderr=server_out,
+    ) as server:
+        try:
+            def serving():
+                assert server.poll() is None, server_log.read_text()
+                return Path('/tmp/.X11-unix/X0').is_socket()
+
+            until(serving, 'Xorg display socket')
+            with client_log.open('wb') as client_err, subprocess.Popen(
+                ['/usr/bin/logilux-xorg-capture'], **AS_USER, stdout=subprocess.PIPE,
+                stderr=client_err, bufsize=0,
+            ) as client:
+                def read_line():
+                    assert select.select([client.stdout], [], [], 4)[0], 'No focused X11 key event'
+                    return client.stdout.readline().decode().strip()
+
+                try:
+                    assert read_line() == 'READY'
+                    cli('macros', 'run', repeated)
+                    letters = [read_line() for _ in range(4)]
+                    assert letters == ['press 38 61', 'release 38 61'] * 2, letters
+                    completed('2 cycles · 4 events')
+                    cli('macros', 'run', held)
+                    assert read_line() == 'press 37 ffe3'
+                    assert 'key cleanup completed' in cli('macros', 'stop')
+                    assert read_line() == 'release 37 ffe3'
+                    assert client.wait(timeout=4) == 0
+                finally:
+                    if client.poll() is None:
+                        client.kill()
+        except Exception:
+            for log in (server_log, client_log, Path('/xorg-full.log')):
+                if log.exists():
+                    print(log.read_text()[-11000:], flush=True)
+            raise
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                server.kill()
+    return {'events': 6, 'input_properties': classification}
+
+
 UID_DIR.mkdir(parents=True, mode=0o700)
 STATE.mkdir(mode=0o700)
 for path in [UID_DIR, STATE, Path('/dev/uinput')]:
@@ -155,13 +212,14 @@ with subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER) as 
             assert not select.select([fd], [], [], 0.1)[0], 'Unexpected input reports following completion'
         finally:
             os.close(fd)
+        xorg = verify_xorg(node_path, repeated, held) if Path('/usr/bin/logilux-xorg-capture').is_file() else None
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
         until(lambda: not node_path.exists(), 'virtual input device removal')
         print(json.dumps(dict(build=BUILD, protocol=PROTOCOL, kernel=os.uname().release, daemon_uid=USER,
                               repeated=repeat_status, stopped=stop_status, stop_ms=stop_ms,
                               matched_key_events=10, synchronization_packets=10, device_reused=True,
-                              recovered_uinput_permission=True, shutdown_removed_device=True)))
+                              recovered_uinput_permission=True, shutdown_removed_device=True, xorg=xorg)))
     finally:
         if daemon.poll() is None:
             daemon.terminate()
