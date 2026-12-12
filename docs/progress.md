@@ -8,14 +8,18 @@ different per-axis lists, a normal profile save and no hardware commands
 from editing.
 [DPI verification](research/device-families.md#advertised-dpi-steps)
 
-## Read LIGHTSPEED pairing receiver information
+## Confirm microphone Start and Restart on the requested input
 
-The CLI now reads the capability and information records from USB receivers
-that advertise HID++ 0x1894. The Windows reference established the
-seven-byte information boundary. Three Linux kernel guests verified both
-reads and rejection of a short reply through hidraw as an ordinary user.
-Slot enumeration, physical receiver acceptance and pairing changes remain
-open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
+The desktop now checks the reported input and active state before clearing
+saved microphone changes. A different input gives an explicit error and
+keeps Restart available. A failed or stopped worker cannot confirm a restart.
+A Rust regression reproduced the previous confirmation with a different
+input. The expanded 31-command fixture passed on X11 and Weston Wayland,
+including a rejected restart, wrong-input reply, successful retry and Stop
+while a restart was pending. The retry reaches the original source with
+Automatic input selected, and a successful Start clears an earlier Start
+error. The fixture used no physical microphone.
+[Restart screenshot](images/microphone-restart/restart-input-mismatch.png)
 
 ## Match the Lighting menu to the connected zones
 
@@ -49,6 +53,15 @@ emulated receiver passed on CachyOS, Debian and Ubuntu kernels. Invalid input
 and transport failures produce errors without partial JSON or changes to the
 saved app state.
 [Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md)
+
+## Read LIGHTSPEED pairing receiver information
+
+The CLI now reads the capability and information records from USB receivers
+that advertise HID++ 0x1894. The Windows reference established the
+seven-byte information boundary. Three Linux kernel guests verified both
+reads and rejection of a short reply through hidraw as an ordinary user.
+Slot enumeration, physical receiver acceptance and pairing changes remain
+open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
 
 ## Verify character voices on the regular microphone
 

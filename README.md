@@ -302,6 +302,8 @@ Microphone** in that app to hear the processed signal.
 
 Save, then use **Restart microphone** to hear edited settings on the current
 route. A background device read queues the restart until that read finishes.
+If the service reports a different input, **Restart microphone** retries
+the originally requested input. You can also choose another input.
 **Stop microphone** removes the effects or virtual source and keeps
 your default input. Reopening the window uses the active input. To switch
 to another compatible microphone, select it and choose Restart. Stop first
