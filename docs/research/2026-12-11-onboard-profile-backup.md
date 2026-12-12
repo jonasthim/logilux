@@ -124,8 +124,10 @@ outcome.
 The same edit and restore went through UHID and hidraw inside three
 disposable guests running CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 5.15.0.
 The unprivileged Rust test sent 36 write reports per run, restored the
-whole backup exactly and removed the fixture on exit. The existing
-assignment-read guest test also passed with the updated runner. The app
+whole backup exactly and removed the fixture on exit. The runner requires
+the verification message, so a binary that runs no matching test fails
+even if its process exits successfully. The existing assignment-read
+guest test also passed with the updated runner. The app
 still offers editing and backup export. A physical mouse write is still
 required before enabling Apply.
 [Published protocol transaction](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/src/drivers/logitech/hidpp.ts#L1969-L1989).

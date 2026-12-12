@@ -23,9 +23,14 @@ try:
     env = dict(AS_USER['env'], LOGILUX_FLASH_HIDRAW=str(path))
     process = subprocess.run(['/usr/bin/onboard-shift-write-test', '--ignored', '--exact',
                               'devices::onboard::write_probe::replay_through_guest_hidraw',
-                              '--nocapture'], **dict(AS_USER, env=env), timeout=12)
+                              '--nocapture'], **dict(AS_USER, env=env), timeout=12,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    print(process.stdout, end='', flush=True)
     if process.returncode:
         raise SystemExit(process.returncode)
+    receipt = 'Verified and restored through guest hidraw with 36 write reports'
+    if process.stdout.splitlines().count(receipt) != 1:
+        raise RuntimeError('The test did not verify both flash transactions')
 finally:
     emulator.terminate()
     emulator.wait(timeout=3)
