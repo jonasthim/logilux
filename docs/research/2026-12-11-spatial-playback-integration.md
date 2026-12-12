@@ -140,3 +140,11 @@ exit. It checks the helper and service boundary with synthetic data.
 Both `saved_surround_formats` service tests also passed with generated audio
 in a private PipeWire and WirePlumber session. The tests covered the direct
 and exported 5.1 and 7.1 paths with the published 0.23.0 LADSPA module.
+
+The private service suite also simulates a direct helper that starts and
+withholds its readiness acknowledgement. The replacement helper records the
+order of startup, clean exit on input closure and export startup. The
+export then runs the real audio helper. Both 5.1 and 7.1 cases measure
+directional PCM at the selected synthetic headset sink, reject a live
+format change and verify that Stop restores the original output inventory.
+The release workflow runs this case in the generated-audio suite.

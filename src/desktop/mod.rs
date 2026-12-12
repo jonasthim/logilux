@@ -87,6 +87,8 @@ struct App {
     macro_dirty: bool,
     key_code: u16,
     assignment_draft: assignments::AssignmentDraft,
+    assignment_key_capture: Option<assignments::KeyCapture>,
+    captured_assignment_key: Option<egui::Key>,
     json_open: bool,
     json_buffer: String,
     json_export: bool,
@@ -236,6 +238,7 @@ impl App {
         self.camera_live.restoring()
             || self.profile_switch.is_some()
             || self.steam_picker.is_open()
+            || self.assignment_key_capture.is_some()
             || self.support_report.is_some()
             || self.json_open
             || self.delete_profile.is_some()
@@ -935,6 +938,11 @@ impl eframe::App for App {
         // eframe also runs logic while minimized/occluded, without a UI pass.
         self.receive();
         self.check_macro_recording(ctx);
+        if (self.assignment_key_capture.is_some() || self.captured_assignment_key.is_some())
+            && !ctx.input(macro_recording::window_captures_keys)
+        {
+            self.capture_assignment_keys(ctx);
+        }
         self.reconcile_camera_preview(ctx);
         self.drive_camera_live(ctx, std::time::Instant::now());
     }
@@ -947,6 +955,7 @@ impl eframe::App for App {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.receive();
         self.record_macro_input(ui.ctx());
+        self.capture_assignment_keys(ui.ctx());
         if self.macro_recording.is_none() {
             macro_recording::clipboard_shortcuts(ui.ctx());
         }
@@ -1065,6 +1074,8 @@ impl eframe::App for App {
             self.profile_switch_dialog(ui.ctx());
         } else if self.steam_picker.is_open() {
             self.steam_picker_dialog(ui.ctx());
+        } else if self.assignment_key_capture.is_some() {
+            self.assignment_key_dialog(ui.ctx());
         } else {
             self.dialogs(ui.ctx());
             self.close_dialog(ui.ctx());

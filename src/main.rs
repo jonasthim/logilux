@@ -1,5 +1,7 @@
 use logilux::{
+    camera::control_helper::ControlHelpers,
     client::{Client, ensure_service},
+    devices::Device,
     error::{Error, Result},
     protocol::{Request, Response},
 };
@@ -27,6 +29,18 @@ fn state_directory() -> Result<PathBuf> {
         Error::Unavailable("Set HOME or XDG_STATE_HOME to a private state location".into())
     })?;
     Ok(PathBuf::from(home).join(".local/state/logilux"))
+}
+fn sole_camera_id(devices: &[Device]) -> Result<&str> {
+    let mut cameras = devices.iter().filter(|device| device.kind == "CAMERA");
+    let camera = cameras
+        .next()
+        .ok_or_else(|| Error::Unavailable("No camera detected".into()))?;
+    if cameras.next().is_some() {
+        return Err(Error::Unavailable(
+            "Multiple cameras detected. Use logilux devices to find the ID, then run logilux camera DEVICE_ID.".into(),
+        ));
+    }
+    Ok(&camera.id)
 }
 extern "C" fn terminate(_signal: libc::c_int) {
     logilux::service::TERMINATE.store(true, Ordering::Relaxed);
@@ -115,7 +129,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             // SAFETY: the handler only stores to a lock-free atomic flag.
@@ -132,16 +146,17 @@ fn run() -> Result<()> {
             )))?
         ),
         "camera" => {
-            let devices = logilux::devices::discover(std::path::Path::new("/sys"));
-            let device = devices
-                .iter()
-                .find(|d| d.kind == "CAMERA")
-                .ok_or_else(|| Error::Unavailable("No camera detected".into()))?;
-            let node = logilux::camera::find_node(device)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&logilux::camera::controls(&node)?)?
-            );
+            let devices;
+            let device_id = match args.as_slice() {
+                [_] => {
+                    devices = logilux::devices::discover(std::path::Path::new("/sys"));
+                    sole_camera_id(&devices)?
+                }
+                [_, id] if !id.is_empty() && id.len() <= 4096 => id,
+                _ => return Err(Error::Protocol("Usage: logilux camera [DEVICE_ID]".into())),
+            };
+            let (_, controls) = ControlHelpers::new(std::env::current_exe()?)?.read(device_id)?;
+            println!("{}", serde_json::to_string_pretty(&controls)?);
         }
         "probe" => {
             ensure_service(&state)?;
@@ -332,4 +347,40 @@ fn run() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn implicit_camera_selection_requires_one_camera_even_for_identical_models() {
+        let camera = Device {
+            id: "streamcam-port-1".into(),
+            model_id: "streamcam".into(),
+            name: "StreamCam".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:0893".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let headset = Device {
+            id: "headset".into(),
+            kind: "HEADSET".into(),
+            ..camera.clone()
+        };
+        let second_camera = Device {
+            id: "streamcam-port-2".into(),
+            ..camera.clone()
+        };
+        assert!(sole_camera_id(std::slice::from_ref(&headset)).is_err());
+        assert_eq!(
+            sole_camera_id(&[headset, camera.clone()]).unwrap(),
+            "streamcam-port-1"
+        );
+        assert!(sole_camera_id(&[camera, second_camera]).is_err());
+    }
 }

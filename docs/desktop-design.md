@@ -382,12 +382,28 @@ from the previous connection. When a compatible native action is available,
 choose it from the row and select **Apply button mapping**. The row shows
 the target read back from the device. Select **Use default action** and apply
 to restore it. Primary and secondary click can only be restored to their
-defaults. The saved assignment editor still uses Linux key codes.
+defaults.
 [Verification and limits](research/2026-12-11-assignment-controls.md)
 
 ![Assignments page with a native mapping read back from a simulated HID++ device](images/assignment-native-remap.png)
 
 ![Read-only assignment on a simulated HID++ control using raw wheel reports](images/assignment-raw-wheel.png)
+
+## Capture keys in saved assignments
+
+On **Gear → device → Assignments**, choose **Capture input** or **Capture
+output** and press a key while the capture dialog has focus. For a chord,
+choose **Capture chord**, hold Ctrl, Shift or Alt, then press a key. Press
+Escape or choose **Cancel** to keep the prior field value. Leaving the window
+also cancels capture, even if focus quickly returns. Use the number row and
+left-side modifiers in the capture dialog. Enter keypad and right-side modifier
+codes in the numeric fields. Click **Save binding to draft** before saving the
+profile. While capturing Ctrl+S or Ctrl+K, the shortcut stays suppressed until
+you release its key.
+
+![Chord capture on a synthetic assignment profile](images/assignment-key-capture.png)
+
+[Verification and limits](research/2026-12-11-assignment-key-capture.md)
 
 ## Automatic controls (0.8.4)
 

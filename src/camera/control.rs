@@ -186,7 +186,7 @@ pub fn adjust_device(
     value: i32,
     expected: i32,
 ) -> Adjustment {
-    match NativeControlIo::open(device) {
+    match NativeControlIo::open(device, true) {
         Ok(mut io) => adjust_bound(&mut io, connection, id, value, expected),
         Err(error) => Adjustment::Rejected {
             message: error.to_string(),
@@ -199,7 +199,7 @@ pub(super) fn apply_saved(
     desired: &BTreeMap<u32, i32>,
     guard: Option<&ApplyGuard>,
 ) -> ApplyOutcome {
-    let mut io = match NativeControlIo::open(device) {
+    let mut io = match NativeControlIo::open(device, true) {
         Ok(source) => source,
         Err(error) => {
             return ApplyOutcome::Rejected {
@@ -403,8 +403,8 @@ pub(super) struct NativeControlIo {
 }
 
 impl NativeControlIo {
-    pub(super) fn open(device: &Device) -> Result<Self> {
-        let (path, file) = super::open_capture_node(device)?;
+    pub(super) fn open(device: &Device, write: bool) -> Result<Self> {
+        let (path, file) = super::open_capture_node(device, write)?;
         let mut io = Self {
             file,
             path,

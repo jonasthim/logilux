@@ -68,6 +68,9 @@ The 27-command remapping fixture passed on both desktops. It confirms no
 write while selecting an action, one explicit apply, one default restore
 and zero profile writes. In the forced movement and raw wheel cases it
 confirms the row explains the active reporting mode and offers no Apply.
+The saved-key fixture also runs on a device with a visible button table.
+It confirms one inventory read, the two expected saved bindings and zero
+mapping requests on both desktops. [Assignment capture](2026-12-11-assignment-key-capture.md).
 The original workspace check passed 814 tests with 48 explicit ignores.
 The reporting guard also passed all four assignment unit tests, 23 HID++
 transport tests and strict library Clippy. Both desktop flows use simulated

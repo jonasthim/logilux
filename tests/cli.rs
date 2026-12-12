@@ -10,6 +10,34 @@ impl Drop for Daemon {
     }
 }
 #[test]
+fn camera_cli_rejects_an_unknown_id_and_extra_arguments_without_creating_state() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("absent");
+    for (args, message) in [
+        (
+            &["camera", "logilux-fixture-missing-camera"][..],
+            "Selected camera is no longer connected",
+        ),
+        (
+            &["camera", "logilux-fixture-missing-camera", "extra"][..],
+            "Usage: logilux camera [DEVICE_ID]",
+        ),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(args)
+            .arg("--state-dir")
+            .arg(&state)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(message), "{error}");
+        assert!(!state.exists());
+    }
+}
+
+#[test]
 fn shipping_cli_creates_and_reloads_profile_without_database_seeding() {
     let t = tempfile::tempdir().unwrap();
     let state = t.path().join("state");

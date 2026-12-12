@@ -94,6 +94,17 @@ returned HTTP 403 before the build could start. The scoped commands
 passed in a clean Ubuntu container with an unreachable source configured
 alongside the Ubuntu archive.
 
+## Read controls for a selected camera from the CLI
+
+`logilux camera DEVICE_ID` now reads the requested camera through the same
+bounded helper as the desktop. With one camera the ID is optional. With
+several cameras the command requires an ID, even when they share the same
+model. Control reads open the device read-only and verify the connection
+before and after reading. The implicit and explicit reads both returned 17
+readable controls with matching metadata on a physical StreamCam. An unknown
+ID and the connected headset ID both failed before returning controls. The
+checks created no profile state, captured no frames, and wrote no settings.
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio
@@ -105,6 +116,16 @@ files and that removing setup deleted the owned files. A fresh private
 PipeWire session used the installed component for measured stereo EQ
 and microphone processing without changing its devices or defaults.
 [Audio verification](research/2026-12-11-in-place-audio-processor.md)
+
+## Verify normal preview and Stop on a physical StreamCam
+
+The released 0.23.0 app delivered preview frames in two isolated sessions on
+CachyOS. Each session switched from 640 × 480 YUYV to 1280 × 720 MJPEG at
+30 fps. Both Stop acknowledgements cleared the camera reservation, closed the
+device, and returned it to the original V4L2 format at 30 fps.
+Closing the preview client without Stop in a third physical session
+also released the camera and restored the original format.
+[StreamCam hardware verification](research/2026-12-11-streamcam-preview-hardware.md).
 
 ## Direct audio setup from the portable archive
 
@@ -168,6 +189,14 @@ controls. The private service
 test checks the saved profile revision, idle startup and updates, Stop,
 restart and profile removal. The desktop identifies the active output path.
 [In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Verify the late surround fallback through the service
+
+A private service test withheld the direct helper's readiness message
+and observed it exit before the export helper started. Both exported
+layouts delivered measured directional PCM. Stop restored the original
+output inventory. The release acceptance runner includes this test.
+[Surround evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
 
 ## Start and stop for in-place playback EQ
 
@@ -2272,6 +2301,16 @@ behind superseded commits. Rust CI now runs for pull requests, pushes to
 `main` and manual dispatch. For both workflows, each new pull request run
 cancels the older run for that same PR. Tag builds and dispatched package
 runs retain their publication behavior.
+
+## Focused capture for saved assignment fields
+
+The Assignments editor can capture physical input and output keys and
+modifier chords while its dialog has focus. Capture fills the current field.
+A separate action adds the binding to the draft, and the ordinary profile
+save persists it. The numeric editing path still covers Linux codes outside
+the desktop's key mapping.
+
+[Assignment key capture](research/2026-12-11-assignment-key-capture.md)
 
 ## Wait for the microphone input inventory to reach the desktop
 

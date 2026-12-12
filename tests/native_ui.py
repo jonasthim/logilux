@@ -106,9 +106,9 @@ if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
 assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
-if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap'):
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','assignment_capture'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
- snapshot['devices']=[mouse]
+ snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]
  onboard_backup={
   'schema_version':1,'model_id':mouse['model_id'],'usb_id':mouse['usb_id'],
   'memory_model':1,'profile_format':7,'macro_format':1,'sector_size':255,
@@ -535,6 +535,9 @@ try:
    continue
   if action=='assert_button_writes':
    assert assignment_mapping["writes"]==command["targets"],assignment_mapping
+   continue
+  if action=='assert_profile_bindings':
+   assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
    continue
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
