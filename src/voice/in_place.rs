@@ -43,24 +43,29 @@ fn request(
     command
 }
 
-fn compatible(
+#[derive(PartialEq, Eq)]
+pub(super) enum Availability {
+    Ready,
+    Unsupported,
+    PolicyMissing,
+}
+
+pub(super) fn availability(
     helper: &Path,
     source: &SourceTarget,
     config: &VoiceConfig,
     deadline: Instant,
     stop: &AtomicBool,
-) -> Result<bool> {
-    if source.monitor {
-        return Ok(false);
-    }
+) -> Result<Availability> {
     let reply = process::output(
         request(helper, "probe-mic", source, Uuid::new_v4(), config),
         deadline.min(Instant::now() + Duration::from_secs(1)),
         stop,
     )?;
     match reply.strip_prefix(MIC_POLICY.as_bytes()) {
-        Some(b" yes\n") => Ok(true),
-        Some(b" no\n") => Ok(false),
+        Some(b" yes\n") => Ok(Availability::Ready),
+        Some(b" no\n") => Ok(Availability::Unsupported),
+        Some(b" no-policy\n") => Ok(Availability::PolicyMissing),
         _ => Err(Error::Protocol("Unexpected microphone policy reply".into())),
     }
 }
@@ -107,7 +112,7 @@ impl Route {
         if let Some(input) = input
             && input != self.source
         {
-            if !compatible(&self.helper, &input, config, deadline, stop)? {
+            if availability(&self.helper, &input, config, deadline, stop)? != Availability::Ready {
                 return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
             }
             let replacement = Self::open(
@@ -155,16 +160,13 @@ pub(super) struct Job {
 }
 
 impl Job {
-    pub(super) fn try_start(
+    pub(super) fn start(
         helper: &Path,
         source: SourceTarget,
         config: &VoiceConfig,
         deadline: Instant,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
-        if !compatible(helper, &source, config, deadline, &stop)? {
-            return Ok(None);
-        }
         let (changes, requests) = mpsc::sync_channel::<Update<Change>>(1);
         let (ready, acknowledgement) = mpsc::sync_channel(0);
         let status = Arc::new(Mutex::new(VoiceStatus {
@@ -245,14 +247,14 @@ impl Job {
             let _ = worker.join();
             return Err(error);
         }
-        Ok(Some(Self {
+        Ok(Self {
             stop,
             changes,
             status,
             worker: Some(worker),
             baseline: config.clone(),
             follow: FollowState::default(),
-        }))
+        })
     }
 
     pub(super) fn restart(&mut self, source: SourceTarget, config: &VoiceConfig) -> Result<()> {

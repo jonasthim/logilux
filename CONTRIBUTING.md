@@ -715,6 +715,14 @@ force another cold dependency build. Release packaging retains a separate
 Ubuntu 22 cache to preserve its glibc 2.35 baseline. Tests and actual native flows
 still run for each revision; cache reuse does not skip acceptance.
 
+After the Rust checks, the build job uploads the desktop and audio helper
+executables with their checksums and source revision. General desktop flows
+and the X11 and Wayland camera jobs run in parallel using those exact files.
+Each job checks that its checkout and downloaded binaries match the build
+receipt. The `linux` check reports success once the build and all desktop
+and camera jobs pass. Camera failures retain a diagnostic artifact for the
+affected backend.
+
 The microphone restart retry/Stop fixture is separate from the character selection
 flow, using only private synthetic IPC:
 
@@ -840,9 +848,10 @@ as an independent functional case.
 
 The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
 and the Arch image run the identical clients read-only with hardware monitors
-disabled. All three stacks must pass 37 functional cases with their original
-defaults and zero hardware devices. Compare `compiled-inputs.json` before
-claiming the same-input result.
+disabled. All three stacks must pass every functional case named by the test
+driver, with their original defaults and zero hardware devices. The base suite
+includes the virtual microphone fallback when the direct component is absent.
+Compare `compiled-inputs.json` before claiming the same-input result.
 Stacks with the installed in-place policy also run three service cases for
 stereo EQ, microphone effects and direct 5.1/7.1 playback. The surround
 case verifies live EQ on the existing sink. The base suite exercises the
@@ -872,11 +881,10 @@ Pull requests changing the private server harness or its unit tests trigger the
 release package check so reviewers can inspect the resulting audio receipts.
 
 
-The release check runs the same 34 cases on an Arch runtime as well. A server
-reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
-a stale marker without a live module. The retained test export belongs to the
-outer private server until it shuts down. The other tested server versions
-must unload the exact owned modules and preserve unrelated exports.
+A server reporting PipeWire 1.6.2 must retain a real, active legacy microphone
+and clear a stale marker without a live module. The retained test export belongs
+to the outer private server until it shuts down. The other tested server
+versions must unload the exact owned modules and preserve unrelated exports.
 
 ### Installed firmware
 

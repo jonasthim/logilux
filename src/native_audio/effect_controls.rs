@@ -343,13 +343,18 @@ pub(super) fn probe_microphone(spec: MicrophoneSpec) -> Result<()> {
 }
 
 fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
+    let microphone = matches!(effect.kind, Kind::Microphone(_));
     let mut session = connect(effect, false)?;
     session.sync()?;
-    if session.policy_available() {
+    let available = if session.policy_available() {
         session.bind_target()?;
-    }
-    let available = if session.policy_available() && session.state.audio_convert {
-        "yes"
+        if session.state.audio_convert {
+            "yes"
+        } else {
+            "no"
+        }
+    } else if microphone {
+        "no-policy"
     } else {
         "no"
     };
