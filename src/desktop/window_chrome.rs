@@ -1,5 +1,37 @@
 //! Native startup and resize behavior for the custom frameless window.
 use eframe::egui;
+
+pub(super) const START_SIZE: egui::Vec2 = egui::vec2(1280., 800.);
+pub(super) const MIN_SIZE: egui::Vec2 = egui::vec2(940., 640.);
+
+pub(super) fn fit_startup_size(ctx: &egui::Context, pending: &mut bool) {
+    if !*pending {
+        return;
+    }
+    let (scale, monitor, managed) = ctx.input(|input| {
+        let viewport = input.viewport();
+        (
+            viewport.native_pixels_per_point,
+            viewport.monitor_size,
+            viewport.maximized == Some(true) || viewport.fullscreen == Some(true),
+        )
+    });
+    if managed {
+        *pending = false;
+        return;
+    }
+    // The pre-surface clamp uses the monitor's integer scale. Wait for the
+    // mapped surface's logical monitor size before correcting a fractional one.
+    let (Some(scale), Some(monitor)) = (scale, monitor.filter(|size| size.x > 0. && size.y > 0.))
+    else {
+        return;
+    };
+    *pending = false;
+    if scale.fract() != 0. {
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(START_SIZE.min(monitor)));
+    }
+}
+
 pub(super) fn initialize(ctx: &egui::Context) {
     // eframe shows the window after its first paint. Allow that frame even
     // if the viewport is reported hidden while eframe is starting up.
@@ -103,6 +135,56 @@ pub(super) fn resize_edges(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_waits_for_monitor_size_before_accepting_the_scale() {
+        let ctx = egui::Context::default();
+        let root = egui::ViewportId::ROOT;
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&root)
+            .unwrap()
+            .native_pixels_per_point = Some(1.);
+        let mut pending = true;
+
+        let waiting = ctx.run_logic(&input, |ctx| fit_startup_size(ctx, &mut pending));
+        assert!(pending && waiting.viewport_commands.is_empty());
+
+        let logical_size = egui::vec2(1200., 900.);
+        let viewport = input.viewports.get_mut(&root).unwrap();
+        viewport.monitor_size = Some(logical_size);
+        viewport.native_pixels_per_point = Some(1.25);
+        let ready = ctx.run_logic(&input, |ctx| fit_startup_size(ctx, &mut pending));
+        assert!(matches!(
+            ready.viewport_commands[&root].as_slice(),
+            [egui::ViewportCommand::InnerSize(size)] if *size == egui::vec2(1200., 800.)
+        ));
+        assert!(!pending);
+        assert!(
+            ctx.run_logic(&input, |ctx| fit_startup_size(ctx, &mut pending))
+                .viewport_commands
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn integer_scale_and_managed_startup_do_not_request_a_resize() {
+        for (scale, maximized, fullscreen) in
+            [(1., false, false), (1.25, true, false), (1.25, false, true)]
+        {
+            let ctx = egui::Context::default();
+            let mut input = egui::RawInput::default();
+            let viewport = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+            viewport.native_pixels_per_point = Some(scale);
+            viewport.monitor_size = Some(egui::vec2(1600., 1000.));
+            viewport.maximized = Some(maximized);
+            viewport.fullscreen = Some(fullscreen);
+            let mut pending = true;
+            let output = ctx.run_logic(&input, |ctx| fit_startup_size(ctx, &mut pending));
+            assert!(!pending && output.viewport_commands.is_empty());
+        }
+    }
 
     #[test]
     fn hidden_startup_requests_a_single_paint_without_a_ui_pass() {
