@@ -150,7 +150,7 @@ def stage_weston(root, runtime, shell_protocol):
 
 
 def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
-                    weston_runtime, shell_protocol, hidpp_assignment_read):
+                    weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -182,7 +182,6 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
     desktop = stage_xorg(root, xorg_modules) if xorg_modules else []
     if weston_runtime:
         desktop = stage_weston(root, weston_runtime, shell_protocol)
-    stage_libraries(root, [binary, helper, python, *extensions, *desktop])
     if hidpp_assignment_read:
         modules = ['hid_generic', 'uhid']
         shutil.copy2(FIXTURES / 'hidpp_assignment_guest.py', root / 'hidpp_assignment_guest.py')
@@ -193,6 +192,10 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         modules = ['evdev', 'uinput']
         if weston_runtime:
             modules.append('vkms')
+    if hidpp_events_binary:
+        shutil.copy2(hidpp_events_binary, root / 'usr/bin/hidpp-assignment-events')
+        desktop.append(hidpp_events_binary)
+    stage_libraries(root, [binary, helper, python, *extensions, *desktop])
     stage_modules(directory, root, kernel_root, kernel_release, modules)
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static', '-I', directory,
                     FIXTURES / 'macro_uinput_init.c', '-o', root / 'init'], check=True)
@@ -223,10 +226,16 @@ def main():
                          help='Verify Wayland discovery and delivery using Weston installed under this directory')
     mode.add_argument('--hidpp-assignment-read', action='store_true',
                       help='Verify assignment reads and an independent event reader through guest hidraw')
+    parser.add_argument('--hidpp-events-binary', type=Path,
+                        help='Also verify the Rust observer using the hidpp_assignment_events example')
     parser.add_argument('--xdg-shell-protocol', type=Path,
                         default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
                         help='xdg-shell XML used with --weston-runtime')
     args = parser.parse_args()
+    if args.hidpp_events_binary and not args.hidpp_assignment_read:
+        parser.error('--hidpp-events-binary requires --hidpp-assignment-read')
+    if args.hidpp_events_binary:
+        args.hidpp_events_binary = args.hidpp_events_binary.resolve(strict=True)
     kernel_root = args.kernel_root.resolve(strict=True)
     kernels = (kernel_root / 'usr/lib/modules' / args.kernel_release / 'vmlinuz',
                kernel_root / 'boot' / f'vmlinuz-{args.kernel_release}')
@@ -244,7 +253,8 @@ def main():
         try:
             initramfs = build_initramfs(Path(name), binary, kernel_root, args.kernel_release,
                                          args.version, args.ipc, args.xorg_module_dir, args.weston_runtime,
-                                         args.xdg_shell_protocol, args.hidpp_assignment_read)
+                                         args.xdg_shell_protocol, args.hidpp_assignment_read,
+                                         args.hidpp_events_binary)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'

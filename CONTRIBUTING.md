@@ -400,6 +400,11 @@ Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment
 reads through the guest kernel. The installed kernel needs generic HID,
 hidraw and UHID. The fixture emulates a G502 X inside the guest, checks two
 independent readers and exercises Logilux's public daemon request path.
+Build the Rust observer separately with
+`cargo build --locked --no-default-features --example hidpp_assignment_events`.
+Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on
+the same guest command to verify the observer's press and release transitions
+and its behavior on removal.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 ### HID++ profile application

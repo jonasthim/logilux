@@ -14,6 +14,9 @@ use std::{
 };
 use uuid::Uuid;
 
+mod events;
+pub use events::{ButtonEvent, ButtonEvents};
+
 const REPROGRAMMABLE_CONTROLS: u16 = 0x1b04;
 const GET_COUNT: u8 = 0;
 const GET_CONTROL_INFO: u8 = 1;

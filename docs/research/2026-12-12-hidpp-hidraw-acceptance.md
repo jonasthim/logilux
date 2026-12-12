@@ -27,10 +27,26 @@ reports and the requested reply. Both woke on device removal. The guest had
 no network, disks or host input devices attached. The fixture wrote no HID++
 configuration commands and used no physical mouse.
 
-This confirms the transport and read prerequisites for hardware triggers.
-The current request path finishes its command while ignoring asynchronous
-reports. Trigger execution still needs to track transitions between reported
-held-control sets for the selected device and cancel a held action on release
-or removal. Explicit, temporary diversion and restoration need their own
-acceptance before enabling hardware-bound macros on physical devices.
+## Rust button-event reader
+
+The Rust reader discovers the feature index and receives unsolicited
+pressed-state reports from its own hidraw connection. It produces presses
+and releases by comparing control IDs across reports. Reordering or
+repeating a held list produces no new edge. A command reply, mouse motion
+or report from another slot cannot produce a button edge. A malformed
+matching list leaves the last held state available for cleanup.
+
+The unprivileged observer ran on all three guest kernels. It observed four
+press and release transitions, then another press whose button remained held
+as the virtual device disappeared. Removing the device interrupted the
+read, and the observer returned the held button for cleanup exactly once.
+The fixture used ordinary UHID notifications and made no configuration
+changes. It ran the existing assignment commands separately on the actual
+published daemon.
+
+The desktop and daemon do not yet route these events to saved assignments.
+Before enabling that path, the service must acquire and restore temporary
+diversion using verified reads, associate each observer with an exact
+connection and receiver identity, and release the corresponding input
+action on release, removal or shutdown.
 [Repeat the guest verification](../../CONTRIBUTING.md#kernel-level-macro-playback).
