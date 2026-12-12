@@ -15,6 +15,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - **Gear → device → Assignments** automatically reads the buttons reported by a compatible HID++ mouse or keyboard. Expand **Reported physical controls**, then choose **Read current mapping**. If the device offers native targets for that button, select an action and choose **Apply button mapping**. Choose **Use default action** and apply to restore the factory mapping for that button. Native mappings are temporary device settings. The mapping is read-only while the button sends diverted movement or wheel reports to software. [Button mapping and current limits](docs/research/2026-12-11-assignment-controls.md)
+- To keep a native button mapping in a profile, choose **Save mapping to draft** on the control row, then **Save profile**. Choose **Apply saved button mappings** in the **Profile button mappings** card to send that saved revision to the connected device. Removing a stored mapping only edits the profile. To restore the device control, apply **Use default action**.
 - Under **Gear → device → Assignments**, use **Capture input**, **Capture output** or **Capture chord** to enter a supported physical key without looking up its Linux code. Press Escape to cancel. Choose **Save binding to draft**, then save the profile.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
@@ -169,7 +170,7 @@ when the service is unavailable. It creates a fresh recovery-profile identity
 so Import can restore it beside the original. **Export saved** exports the
 stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
-normal validation and 1 MiB import limit. Before deleting a macro, remove its
+normal validation and the profile import limit of 1 MiB plus one byte for the two-digit schema version. Before deleting a macro, remove its
 assignments and save each profile that uses it. Logilux names a saved profile
 that still references the macro if deletion is blocked.
 
@@ -559,7 +560,7 @@ Open the installed build for this handoff; a different AppImage or source build
 cannot take over another installation's unit.
 
 
-State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
+State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
 Logilux 0.27.0 uses database and profile schema 8 and IPC 21. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app also reads and imports older profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 

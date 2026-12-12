@@ -396,6 +396,7 @@ impl App {
         let mut refresh = false;
         let mut inspect = None;
         let mut apply = None;
+        let mut stage_mapping = None;
         let mut button_action = None;
         self.button_macro_picker.select_device(&device.id, epoch);
         ui.horizontal_wrapped(|ui| {
@@ -455,7 +456,7 @@ impl App {
                             if self
                                 .assignment_reporting
                                 .shows(&device.id, epoch, control.id)
-                                && let Some(change) = show_reporting(
+                                && let Some(action) = show_reporting(
                                     ui,
                                     &mut self.assignment_reporting,
                                     inventory,
@@ -463,9 +464,17 @@ impl App {
                                         && crate::devices::assignment_controls::known_endpoint(
                                             device,
                                         ),
+                                    profile_draft.is_some(),
                                 )
                             {
-                                apply = Some((control.id, change));
+                                match action {
+                                    NativeMappingAction::Apply(change) => {
+                                        apply = Some((control.id, change));
+                                    }
+                                    NativeMappingAction::Stage(target) => {
+                                        stage_mapping = Some((control.id, target));
+                                    }
+                                }
                             }
                         }
                     });
@@ -514,6 +523,17 @@ impl App {
                 return;
             }
             None => {}
+        }
+        if let Some((control, target)) = stage_mapping
+            && let Some((profile, changed)) = profile_draft
+        {
+            let previous = profile
+                .button_mappings
+                .entry(device.id.clone())
+                .or_default()
+                .insert(control, target);
+            *changed |= previous != Some(target);
+            return;
         }
         if refresh {
             self.assignment_reporting = ReportingRead::default();
@@ -631,6 +651,7 @@ impl App {
     ) {
         ui.heading("Assignments");
         self.assignment_controls(ui, device, Some((profile, changed)));
+        self.saved_button_mappings(ui, device, profile, changed);
         if let Some(bindings) = profile.button_macros.get_mut(&device.id) {
             let mut remove = None;
             card().show(ui, |ui| {
@@ -780,6 +801,76 @@ impl App {
             }
         });
     }
+
+    fn saved_button_mappings(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        profile: &mut Profile,
+        changed: &mut bool,
+    ) {
+        let Some(mappings) = profile.button_mappings.get_mut(&device.id) else {
+            return;
+        };
+        let can_apply = self.connected
+            && !self.topology_pending
+            && self.pending == 0
+            && !self.editor.dirty
+            && !*changed
+            && crate::devices::assignment_controls::supported_connection(device)
+            && crate::devices::assignment_controls::known_endpoint(device)
+            && self.editor.snapshot.profiles.iter().any(|saved| {
+                saved.id == profile.id
+                    && saved.revision == profile.revision
+                    && saved.button_mappings.get(&device.id) == Some(mappings)
+            });
+        let mut remove = None;
+        let mut apply = false;
+        card().show(ui, |ui| {
+            ui.label(title("Profile button mappings", 14.));
+            for (&source, &target) in mappings.iter() {
+                ui.push_id(source, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(mono(format!("Control 0x{source:04X}"), 12.));
+                        ui.label(native_mapping_name(source, target));
+                        if ui.small_button("Remove mapping").clicked() {
+                            remove = Some(source);
+                        }
+                    });
+                });
+            }
+            apply = ui
+                .add_enabled(can_apply, egui::Button::new("Apply saved button mappings"))
+                .clicked();
+        });
+        if let Some(source) = remove {
+            mappings.remove(&source);
+            if mappings.is_empty() {
+                profile.button_mappings.remove(&device.id);
+            }
+            *changed = true;
+        } else if apply {
+            self.assignment_reporting = ReportingRead::default();
+            self.send(Request::ApplyButtonMappings {
+                device_id: device.id.clone(),
+                profile_id: profile.id,
+                expected_revision: profile.revision,
+            });
+        }
+    }
+}
+
+enum NativeMappingAction {
+    Apply(Remap),
+    Stage(u16),
+}
+
+fn native_mapping_name(source: u16, target: u16) -> String {
+    if source == target {
+        "Use default action".into()
+    } else {
+        format!("Native action 0x{target:04X}")
+    }
 }
 
 fn show_reporting(
@@ -787,7 +878,8 @@ fn show_reporting(
     read: &mut ReportingRead,
     inventory: &Inventory,
     ready: bool,
-) -> Option<Remap> {
+    can_stage: bool,
+) -> Option<NativeMappingAction> {
     match &read.result {
         Some(Ok(current)) => {
             let reporting = &current.reporting;
@@ -817,13 +909,7 @@ fn show_reporting(
             }
             let current_target = reporting.mapped_to.unwrap_or(source);
             let target = read.target.get_or_insert(current_target);
-            let label = |id| {
-                if id == source {
-                    "Use default action".into()
-                } else {
-                    format!("Native action 0x{id:04X}")
-                }
-            };
+            let label = |id| native_mapping_name(source, id);
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(ready, |ui| {
                     egui::ComboBox::from_id_salt(("native_mapping", source))
@@ -841,10 +927,16 @@ fn show_reporting(
                     )
                     .clicked()
                 {
-                    Some(Remap {
+                    Some(NativeMappingAction::Apply(Remap {
                         observation: current.observation,
                         target_id: *target,
-                    })
+                    }))
+                } else if can_stage
+                    && ui
+                        .add_enabled(ready, egui::Button::new("Save mapping to draft"))
+                        .clicked()
+                {
+                    Some(NativeMappingAction::Stage(*target))
                 } else {
                     None
                 }

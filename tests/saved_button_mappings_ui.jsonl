@@ -1,0 +1,24 @@
+{"action":"route","query":"g502 x assignments"}
+{"action":"click_text","text":"Reported physical controls"}
+{"action":"click_text","text":"Read current mapping"}
+{"action":"click_text","text":"Use default action"}
+{"action":"click_text","text":"Native action 0x0050"}
+{"action":"click_text","text":"Save mapping to draft"}
+{"action":"assert_text","contains":["Profile button mappings","Remove mapping","Save profile"]}
+{"action":"assert_button_writes","targets":[]}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_button_mappings","value":{"195":80}}
+{"action":"assert_button_writes","targets":[]}
+{"action":"assert_text","contains":["Apply saved button mappings","Remove mapping","Native action 0x0050"]}
+{"action":"capture","path":"profile-button-mappings.png"}
+{"action":"click_text","text":"Apply saved button mappings"}
+{"action":"assert_text","contains":["readback verified"]}
+{"action":"assert_button_writes","targets":[80]}
+{"action":"click_text","text":"Read current mapping"}
+{"action":"assert_text","contains":["Mapped to control 0x0050"]}
+{"action":"click_text","text":"Remove mapping"}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_button_mappings","value":{}}
+{"action":"assert_button_writes","targets":[80]}
+{"action":"assert_ops","sequence":["AssignmentControls","AssignmentReporting","SaveProfile","ApplyButtonMappings","AssignmentReporting","SaveProfile"],"counts":{"ApplyButtonMappings":1,"SaveProfile":2,"ApplyDevice":0,"AssignmentReporting":2}}
+{"action":"quit"}

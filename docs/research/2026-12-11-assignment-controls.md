@@ -45,10 +45,8 @@ fresh read. This command changes a temporary firmware mapping and leaves
 the saved profile intact.
 [Logitech remapping command](https://lekensteyn.nl/files/logitech/x1b04_specialkeysmsebuttons.html)
 
-Device-specific Linux event mapping, trigger delivery, G-SHIFT, profile-based
-native mapping and physical verification remain open.
-
-The new request uses IPC 21. The profile format stays unchanged.
+The original immediate mapping request used IPC 21 without changing the
+profile format. See the saved mappings section below for the newer path.
 
 Generated HID++ replies exercise supported and missing features, version 0
 and version 2 descriptor fields, optional native functions, duplicate IDs
@@ -77,3 +75,24 @@ transport tests and strict library Clippy. Both desktop flows use simulated
 devices.
 [Mapping read screenshot](../images/assignment-device-buttons.png) ·
 [Applied mapping screenshot](../images/assignment-native-remap.png).
+
+## Saved native button mappings
+
+**Save mapping to draft** records an advertised target or the default action
+for this device. Saving or removing that entry edits the profile. **Apply saved
+button mappings** checks the saved revision and resolves the original logical
+HID++ endpoint. It reads the active control table, validates each target, checks
+diversion and other software reporting, and reads back each write. An already
+matching target needs no write. Uncertain transport or identity failures stop
+further writes in the batch.
+
+Profile schema 10 adds device-scoped native targets. The profile JSON limit
+includes the extra byte used by the two-digit schema number, so existing backups
+at the old limit still import and re-export. IPC 23 adds the explicit
+application request. On X11 and Wayland, a synthetic desktop device verifies
+that draft and profile edits send no write and that Apply sends the current
+saved revision. Disposable CachyOS 7.3.8, Debian 6.12 and Ubuntu 5.15
+kernel guests exercise the real daemon over Unix IPC and kernel hidraw.
+The emulated mouse confirms that Save and a stale revision leave its control
+alone, then reads back the valid target and the default restoration. Automatic application on profile switches,
+G-SHIFT and physical mapping writes remain open.

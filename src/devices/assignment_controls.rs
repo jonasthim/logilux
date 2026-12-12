@@ -1,6 +1,6 @@
 //! Read and change native button mappings through HID++ 0x1b04.
 use super::{
-    Connections, Device,
+    ApplyReport, Connections, Device,
     hidpp::{Feature, Hidpp, malformed},
     registry,
     transport::{Hidraw, Transport},
@@ -8,7 +8,7 @@ use super::{
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     time::{Duration, Instant},
 };
@@ -234,6 +234,28 @@ pub(crate) fn mapping(
     Ok(mapping)
 }
 
+pub(crate) fn apply_saved_mappings(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    mappings: &BTreeMap<u16, u16>,
+) -> Result<ApplyReport> {
+    let address = device
+        .hidpp
+        .as_ref()
+        .filter(|_| known_endpoint(device))
+        .ok_or_else(stale_mapping)?;
+    read_current(sysfs, connections, device, |client| {
+        client.apply_button_mappings(&device.id, mappings, |client| {
+            registry::verify_identity(client, address)?;
+            connections
+                .owns_hid(sysfs, device)
+                .then_some(())
+                .ok_or_else(stale_mapping)
+        })
+    })
+}
+
 pub(crate) fn stale_mapping() -> Error {
     Error::Unavailable("The button or its connection changed. Read the mapping again.".into())
 }
@@ -336,12 +358,7 @@ impl<T: Transport> Hidpp<T> {
         target_id: u16,
         verify_connection: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<Reporting> {
-        let feature = self
-            .feature(REPROGRAMMABLE_CONTROLS)?
-            .filter(|feature| feature.version >= 1)
-            .ok_or_else(|| {
-                Error::Unavailable("This device does not advertise native remapping".into())
-            })?;
+        let feature = self.remapping_feature()?;
         let source_id = expected.control_id;
         if !self
             .button_inventory(feature)?
@@ -356,12 +373,73 @@ impl<T: Transport> Hidpp<T> {
         if &baseline != expected {
             return Err(stale_mapping());
         }
+        self.set_button_target(feature, baseline, target_id, verify_connection)
+    }
+
+    fn remapping_feature(&mut self) -> Result<Feature> {
+        self.feature(REPROGRAMMABLE_CONTROLS)?
+            .filter(|feature| feature.version >= 1)
+            .ok_or_else(|| {
+                Error::Unavailable("This device does not advertise native remapping".into())
+            })
+    }
+
+    fn apply_button_mappings(
+        &mut self,
+        device_id: &str,
+        mappings: &BTreeMap<u16, u16>,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<ApplyReport> {
+        let feature = self.remapping_feature()?;
+        let inventory = self.button_inventory(feature)?;
+        let mut report = ApplyReport {
+            device_id: device_id.into(),
+            ..Default::default()
+        };
+        for (&source, &target) in mappings {
+            let button = format!("Button 0x{source:04X}");
+            if !inventory.targets(source).any(|row| row.id == target) {
+                report
+                    .unavailable
+                    .push(format!("{button} does not support the saved mapping."));
+                continue;
+            }
+            let result = self.button_reporting(feature, source).and_then(|baseline| {
+                if baseline.is_diverted() {
+                    report
+                        .unavailable
+                        .push(format!("{button} is currently reporting to software."));
+                    return Ok(None);
+                }
+                self.set_button_target(feature, baseline, target, &mut verify_connection)
+                    .map(Some)
+            });
+            match result {
+                Ok(Some(_)) => report.applied.push(format!("{button} (readback verified)")),
+                Ok(None) => {}
+                Err(error) => {
+                    report.errors.push(format!("{button}: {error}"));
+                    break;
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    fn set_button_target(
+        &mut self,
+        feature: Feature,
+        baseline: Reporting,
+        target_id: u16,
+        verify_connection: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<Reporting> {
         if baseline.is_diverted() {
             return Err(Error::Unavailable(
                 "The device is currently sending this button to software.".into(),
             ));
         }
         verify_connection(self)?;
+        let source_id = baseline.control_id;
         let mapped_to = (target_id != source_id).then_some(target_id);
         if baseline.mapped_to == mapped_to {
             return Ok(baseline);
@@ -594,6 +672,46 @@ mod tests {
             assert_eq!(actual, report(0, (after != 0).then_some(u16::from(after))));
             assert!(client.transport.steps.is_empty());
         }
+    }
+
+    #[test]
+    fn saved_mappings_apply_only_verified_targets_and_skip_unchanged_writes() {
+        let payload = vec![0, 0xc3, 0, 0, 0x50];
+        let mappings = BTreeMap::from([(0x50, 0x50), (0xc3, 0x50), (0xc4, 0x50)]);
+        for already_mapped in [false, true] {
+            let mut steps = buttons();
+            steps.push((7, 2, vec![0, 0x50], vec![0, 0x50, 0, 0, 0, 0]));
+            steps.push(current(0, if already_mapped { 0x50 } else { 0 }));
+            if !already_mapped {
+                steps.extend([(7, 3, payload.clone(), payload.clone()), current(0, 0x50)]);
+            }
+            let mut connection = client(steps);
+            let report = connection
+                .apply_button_mappings("mouse", &mappings, |_| Ok(()))
+                .unwrap();
+            assert_eq!(report.applied.len(), 2);
+            assert_eq!(report.unavailable.len(), 1);
+            assert!(report.unavailable[0].contains("0x00C4"));
+            assert!(report.errors.is_empty());
+            assert!(connection.transport.steps.is_empty());
+        }
+    }
+
+    #[test]
+    fn saved_mapping_stops_after_a_connection_change_without_writing() {
+        let mut steps = buttons();
+        steps.push((7, 2, vec![0, 0x50], vec![0, 0x50, 0, 0, 0x51, 0]));
+        let mut connection = client(steps);
+        let report = connection
+            .apply_button_mappings(
+                "mouse",
+                &BTreeMap::from([(0x50, 0x50), (0xc3, 0x50)]),
+                |_| Err(stale_mapping()),
+            )
+            .unwrap();
+        assert!(report.applied.is_empty());
+        assert_eq!(report.errors.len(), 1);
+        assert!(connection.transport.steps.is_empty());
     }
 
     #[test]
