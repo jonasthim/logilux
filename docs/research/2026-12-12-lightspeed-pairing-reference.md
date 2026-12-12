@@ -21,19 +21,32 @@ operations.
 
 | Function | Operation | Entry RVA | Observed boundary |
 |---|---|---|---|
-| 0 | Read capabilities | `0x1f3e2f0` | At least one payload byte |
+| 0 | Read capabilities | `0x1f3e2f0` | Empty request. Reply has at least one payload byte. |
 | 1 | Read receiver information | `0x1f3e520` | Request has no payload |
 | 2 | Open the pairing window | `0x1f3e750` | Separate completion parser |
 | 3 | Close the pairing window | `0x1f3ea80` | Separate completion path |
 | 4 | Remove a pairing | `0x1f3ed50` | Separate completion parser |
-| 5 | Read the paired device name | `0x1f3efb0` | At least 16 payload bytes, with matching slot in byte 0 |
-| 6 | Read paired device information | `0x1f3f210` | At least 13 payload bytes, with matching slot in byte 0 |
-| 7 | Read extended pairing information | `0x1f3f470` | At least 10 payload bytes, with matching slot in byte 0 |
+| 5 | Read the paired device name | `0x1f3efb0` | One-byte slot request. Reply has at least 16 payload bytes with matching slot in byte 0. |
+| 6 | Read paired device information | `0x1f3f210` | One-byte slot request. Reply has at least 13 payload bytes with matching slot in byte 0. |
+| 7 | Read extended pairing information | `0x1f3f470` | One-byte slot request. Reply has at least 10 payload bytes with matching slot in byte 0. |
 
-The handlers that verify the slot for functions 5, 6 and 7 begin at
-`0x1f450a0`, `0x1f45350` and `0x1f44ed0` respectively. The lock-change event
-handler at `0x1f3e0f0` checks for three payload bytes. These observations
-come from the executable's dispatch and reply-handling paths.
+Functions 5, 6 and 7 store the slot in a one-byte buffer immediately
+before dispatch at `0x1f3f065`, `0x1f3f2c5` and `0x1f3f525`. The reply
+handlers begin at `0x1f450a0`, `0x1f45350` and `0x1f44ed0` respectively.
+
+- Function 5 copies bytes 1 through 15 up to the first zero byte. The
+  parser establishes the field boundary. Character encoding needs a capture.
+- Function 6 reads byte 1, assembles bytes 2 and 3 as a big-endian number,
+  and copies bytes 4 through 12 individually.
+- Function 7 assembles bytes 1 through 4 as a big-endian number and copies
+  bytes 5 through 9 individually. The meanings of the numeric fields in
+  functions 6 and 7 still need corroboration.
+
+The lock-change event handler at `0x1f3e0f0` requires three payload bytes.
+It treats byte 0 as true when equal to `1`. The diagnostic at `0x417e1d0`
+names bytes 0, 1 and 2 as locking information, error type and a remaining
+value respectively. The error codes and the unit of that last value need a
+receiver trace.
 
 ## Linux implementation boundary
 
