@@ -1,3 +1,12 @@
+## 0.24.0 publication and downloads
+
+The stable workflow passed the package checks. Its release-creation token
+received HTTP 403 twice, so the exact Actions artifact was published using
+maintainer access. All nine public downloads, the source tag and the package
+payloads matched their verification records. The public AppImage passed both
+BRIO and surround desktop flows on X11 and Weston Wayland.
+[Release verification](research/2026-12-12-0.24.0-release-acceptance.md).
+
 ## First desktop frame during a hidden startup
 
 Several hosted X11 runs reached the synthetic service but found the Logilux
