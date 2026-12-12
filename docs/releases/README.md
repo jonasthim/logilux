@@ -24,24 +24,69 @@ Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
-build/test/package/install steps must all pass first. The workflow creates a
-draft, uploads every asset, then publishes it. Existing releases are never
+build/test/package/install steps must all pass first. Publication checks the
+live tag and build receipt, creates a draft, uploads the nine verified files
+and checks the resulting tag after publication. The draft always names the
+tested source SHA, including when a matching tag already exists. Existing releases are never
 overwritten. If a failed upload leaves a draft, inspect and delete that draft
 before retrying. Do not move released tags or replace published assets.
 
+## Optional GitHub release publishing credential
+
+The publish step defaults to the Actions token. GitHub can reject release
+creation or publication when the tested commit's workflow files differ from
+the current default branch. This happened during the 0.24.0 build after two
+workflow changes merged. The built-in token cannot write workflows.
+[GitHub release API permissions](https://docs.github.com/en/rest/releases/releases#create-a-release).
+
+For automatic publication across those merges, set the repository secret
+`RELEASE_PUBLISH_TOKEN` to a fine-grained token limited to this repository
+with **Contents** and **Workflows** write access. Only the publish step
+receives that token. The tag and package provenance still identify the exact
+tested commit.
+
+If GitHub rejects the Actions token after a successful build, a maintainer
+can download the `logilux-release` artifact from that run and publish it
+using an authenticated `gh` session with release access. Confirm the
+commit in `BUILD_INFO.txt` belongs to `origin/main` and the package and
+install checks passed. Set `GH_REPO` to the release repository, `VERSION`
+to the tested version and `SOURCE_SHA` to that exact commit, then run
+`bash scripts/publish-release.sh /path/to/logilux-release`. It uses the
+artifact's checksums and notes and publishes a stable release by default.
+
+## Build artifacts and checksums
+
 The `logilux-release` Actions artifact contains the same files as the release,
-plus an unpacked `aur/` directory. Artifacts expire after 14 days; published
+plus an unpacked `aur/` directory. Artifacts expire after 14 days. Published
 release assets remain available. BUILD_INFO.txt records the exact source SHA
 and Rust toolchain. APPIMAGE_TOOLS.json keeps the verified official appimagetool
-asset identity and labels the runtime as a Logilux build with source/patch/build
-inputs and its actual SHA256. The custom runtime has no official binary asset ID.
-Official appimagetool follows its continuous release; action dependencies are pinned to commit SHAs.
+asset identity and labels the runtime as a Logilux build with source, patch and
+build inputs and its actual SHA256. The custom runtime has no official binary asset ID.
+Official appimagetool follows its continuous release. Action dependencies are pinned to commit SHAs.
 
 Checksum assembly first enumerates and sorts the asset names, excluding any
 existing SHA256SUMS, then hashes that fixed Bash array and checks the result.
 Exactly eight payload files must exist before adding the ninth checksum asset.
 It does not discover inputs while opening the output manifest. Run Actionlint
-with ShellCheck when changing this workflow; do not suppress a failing check.
+with ShellCheck when changing this workflow.
+
+## Recover publication from a verified build
+
+When package validation succeeds and the publish job fails, retry the failed
+job on the same run. If GitHub still rejects publication, a maintainer with
+release write access can publish that run's verified artifact.
+
+1. Download `logilux-release` from the stable run. Match the commit in
+   BUILD_INFO.txt to the run's source SHA and confirm it is on main. Verify
+   all eight payloads with `sha256sum --strict --check SHA256SUMS`.
+2. Use the same version, source commit and RELEASE_NOTES.md to create a
+   draft. Upload the eight manifest entries and SHA256SUMS. Check that the
+   draft reports the expected source, notes and all nine file digests.
+3. Publish the draft as stable. Verify the public tag and downloads against
+   the original build. If the newly created tag starts another packaging run,
+   cancel that duplicate after the public release appears.
+
+[Logilux 0.24.0 recovery and verification](../research/2026-12-12-0.24.0-release-acceptance.md).
 
 ## Optional AUR publication
 
