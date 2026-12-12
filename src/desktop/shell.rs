@@ -95,8 +95,15 @@ impl App {
     pub(super) fn stop_voice(&mut self) {
         self.send(Request::StopMicrophone);
     }
+    fn microphone_restart_blocked(&self) -> bool {
+        // Device polling is read-only. The worker runs a queued restart after
+        // the in-flight read without bypassing a user operation or a save.
+        self.editor.dirty
+            || self.mic_start_pending
+            || self.pending > usize::from(self.automatic.in_flight())
+    }
     pub(super) fn restart_voice(&mut self) {
-        if self.editor.dirty || self.pending > 0 {
+        if self.microphone_restart_blocked() {
             self.notice = Some((
                 "Save the profile and wait for pending changes before restarting.".into(),
                 true,
@@ -806,7 +813,7 @@ impl App {
                                 {
                                     if widgets::action(
                                         ui,
-                                        self.pending == 0 && self.microphone_input_available(),
+                                        !self.microphone_restart_blocked() && self.microphone_input_available(),
                                         "Restart microphone",
                                     )
                                     .clicked()
@@ -1549,6 +1556,38 @@ mod tests {
         assert_eq!(a.pending, 0);
         assert!(!a.mic_start_pending && !a.voice_running());
     }
+    #[test]
+    fn microphone_restart_queues_behind_a_background_device_read_once() {
+        let (mut app, requests, _, _state) = app();
+        let now = std::time::Instant::now();
+        app.automatic.reconcile(
+            &[automatic::ReadState {
+                id: "camera".into(),
+                epoch: 1,
+                stamp: None,
+            }],
+            now,
+        );
+        let camera_read = app.automatic.next(None, now).unwrap();
+        app.send(Request::AutomaticReadDevice {
+            device_id: camera_read.id,
+            connection_epoch: camera_read.epoch,
+        });
+
+        app.restart_voice();
+        app.restart_voice();
+
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(Request::AutomaticReadDevice { .. })
+        ));
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(Request::RestartMicrophone { source, .. }) if source.name() == "synthetic"
+        ));
+        assert!(requests.try_recv().is_err());
+    }
+
     #[test]
     fn saving_voice_settings_never_queues_hardware_apply_or_automatic_capture() {
         let (mut app, requests, events, _state) = app();
