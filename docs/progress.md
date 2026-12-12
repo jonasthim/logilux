@@ -11,6 +11,14 @@ Openbox took ownership and honored the injected minimized flag. Ordinary
 startup and all seven native resize and window-management checks passed on
 Openbox/X11 and Weston Wayland. The exact hosted failure remains intermittent.
 
+## LIGHTSPEED pairing reference
+
+Inspection of the G HUB Windows agent identified the LIGHTSPEED pairing
+feature registration, function table, slot-reply checks and lock-change
+handler. The older Linux receiver-register path is documented separately.
+Receiver eligibility and physical pairing remain open.
+[Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md).
+
 ## BRIO field of view
 
 BRIO cameras that expose the documented Logitech extension can show 65°,
@@ -21,7 +29,7 @@ Physical read/write verification is pending.
 
 [BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
 
-## 0.23.0 direct surround candidate
+## 0.23.0 direct surround release
 
 The playback worker keeps the regular headset output when it verifies a
 matching 48 kHz surround stream. A running route accepts saved EQ changes
@@ -32,6 +40,7 @@ confirm that moving the stream away prevents an Update from advancing the
 active revision. Returning the stream restores the last confirmed curve.
 
 [Surround evidence](research/2026-12-11-spatial-playback-integration.md#surround-on-the-existing-headset-output)
+and [published release verification](research/2026-12-11-0.23.0-release-acceptance.md).
 
 ## Retry distribution downloads during package validation
 
