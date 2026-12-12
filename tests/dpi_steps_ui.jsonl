@@ -1,0 +1,26 @@
+{"action":"route","query":"g502 x sensitivity"}
+{"action":"assert_text","contains":["777 DPI unavailable","Use 750 DPI"],"timeout_seconds":4}
+{"action":"assert_dpi_stages","values":[777,400,1200,3000],"active":0}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"capture","path":"dpi-unavailable.png"}
+{"action":"click_text","text":"Use 750 DPI"}
+{"action":"click_text","text":"Add stage"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_dpi_stages","values":[750,400,1200,3000,3000],"active":0}
+{"action":"click_text","text":"750 DPI"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"999"}
+{"action":"key","keys":["Return"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_dpi_stages","values":[750,400,1200,3000,3000],"active":0}
+{"action":"click_text","text":"750 DPI"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"1200"}
+{"action":"key","keys":["Return"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_dpi_stages","values":[1200,400,1200,3000,3000],"active":0}
+{"action":"assert_ops","sequence":["SaveProfile","SaveProfile"],"counts":{"SaveProfile":2,"ApplyDevice":0}}
+{"action":"resize","width":940,"height":640}
+{"action":"assert_text","contains":["Sensitivity","1200"]}
+{"action":"capture","path":"dpi-steps-940.png"}
+{"action":"quit"}

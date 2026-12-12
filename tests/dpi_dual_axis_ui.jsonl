@@ -1,0 +1,13 @@
+{"action":"route","query":"g502 x sensitivity"}
+{"action":"assert_text","contains":["777 DPI unavailable","Use 400 DPI","Use current DPI"],"absent":["Use 750 DPI"],"timeout_seconds":4}
+{"action":"click_text","text":"Use current DPI"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_dpi_stages","values":[777,400,1200,3000],"active":0}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"click_text","text":"Use 400 DPI"}
+{"action":"click_text","text":"Add stage"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_dpi_stages","values":[400,400,1200,3000,4200],"active":0}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
+{"action":"capture","path":"dpi-dual-axis.png"}
+{"action":"quit"}
