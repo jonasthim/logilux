@@ -114,6 +114,7 @@ An isolated UHID guest now exercises the published service's assignment
 reads over kernel hidraw. The virtual button table answers two controls and
 interleaves four pressed-state notifications with the reporting reply. Two
 independent hidraw readers see the same packets and wake on removal.
+The same scenario passed on Debian 13 with modular HID and UHID.
 [Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The native onboard-profile and assignment fixtures now confirm that the UI
@@ -134,6 +135,9 @@ and the held Ctrl release through the Logilux virtual input node.
 Weston in the same two kernel guests automatically discovered the device
 during the first macro and delivered both repeats and the Ctrl release to
 a focused native Wayland client. It removed the device at daemon shutdown.
+The fixture stages the kernel's module dependencies in order. Ubuntu 22.04
+passed the Wayland scenario with modular DRM, and Debian 13 passed raw and
+Xorg playback with modular evdev and uinput.
 [Playback verification](research/2026-12-12-macro-uinput-acceptance.md).
 
 ## Macro recording and edited profile copies

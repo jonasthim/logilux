@@ -1,6 +1,6 @@
 # HID++ assignment reads through Linux hidraw
 
-The published Logilux 0.25.0 daemon ran as UID 1000 in two RAM-only QEMU/KVM
+The published Logilux 0.25.0 daemon ran as UID 1000 in three RAM-only QEMU/KVM
 Linux guests. A UHID transport exposed a small, emulated G502 X wired button
 table with two known control IDs. The daemon found the input through normal
 sysfs discovery, opened the actual guest hidraw device and read both controls
@@ -15,6 +15,11 @@ pressed-state notifications arrived ahead of the command reply.
 |---|---|---|
 | CachyOS 7.3.8 | Pass | Pass |
 | CachyOS LTS 6.18.67 | Pass | Pass |
+| Debian 13 6.12.117 | Pass | Pass |
+
+On Debian, the fixture resolved generic HID and UHID against the kernel's
+module index. Both depended on the same core HID module, which the fixture
+loaded once before either consumer.
 
 A separate test step opened two file descriptors for the same hidraw node.
 Both received the five frames in order, including all four pressed-state
