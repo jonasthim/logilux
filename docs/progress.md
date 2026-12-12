@@ -1,3 +1,12 @@
+## Publish and verify the 0.29.0 downloads
+
+GitHub Actions published 0.29.0. All nine public files matched their uploaded
+digests and the tagged source matched the build record. Four private desktop
+flows passed on the downloaded AppImage. The released microphone helper
+preserved the existing recording route on generated Mono and AUX0 input,
+and the public recipe built the package on CachyOS.
+[Release verification](research/2026-12-12-0.29.0-release-acceptance.md).
+
 ## Verify the LIGHTSPEED pairing read layout
 
 Static inspection of the Windows pairing feature confirms the slot argument
