@@ -13,6 +13,10 @@ pub(super) struct GShiftDraft {
 }
 
 impl GShiftDraft {
+    pub(super) fn is_current(&self, readings: &readings::Readings) -> bool {
+        readings.connection_epoch(&self.device_id) == Some(self.epoch)
+    }
+
     fn edit_row(&mut self, ui: &mut egui::Ui, button: u8, current: [u8; 4]) {
         let mut selected = self.edits.get(&button).copied();
         let label = G_SHIFT_ACTIONS
@@ -425,9 +429,7 @@ impl App {
             || self
                 .onboard_shift_draft
                 .as_ref()
-                .is_some_and(|draft| draft.device_id != device.id || draft.epoch != epoch)
-            || !self.connected
-            || self.topology_pending
+                .is_some_and(|draft| draft.device_id != device.id)
         {
             self.onboard_shift_draft = None;
         }
@@ -884,7 +886,84 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
 
 #[cfg(test)]
 mod tests {
-    use super::onboard_action_label;
+    use super::*;
+
+    #[test]
+    fn g_shift_draft_is_retained_only_for_the_same_device_connection() {
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let mouse = crate::devices::Device {
+            id: "mouse".into(),
+            model_id: "g502x".into(),
+            name: "G502 X".into(),
+            kind: "MOUSE".into(),
+            usb_id: "046d:c09d".into(),
+            hid_path: Some("/dev/hidraw7".into()),
+            capabilities: vec![],
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let camera_path = "/sys/devices/pci/usb1/1-2";
+        let camera = crate::devices::Device {
+            id: "046d:086b:usb-path:abcd:devices/pci/usb1/1-2".into(),
+            model_id: "4kpro".into(),
+            name: "BRIO".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:086b".into(),
+            hid_path: None,
+            ..mouse.clone()
+        };
+        let snapshot = Response::Snapshot(Box::new(crate::protocol::Snapshot {
+            devices: vec![mouse.clone(), camera],
+            ..Default::default()
+        }));
+        let send_snapshot = || {
+            events
+                .send(worker::Event::Reply {
+                    request: None,
+                    result: Ok(snapshot.clone()),
+                })
+                .unwrap();
+        };
+        send_snapshot();
+        app.receive();
+        let epoch = app.readings.connection_epoch(&mouse.id).unwrap();
+        let edits = BTreeMap::from([(1, G_SHIFT_ACTIONS[0].1)]);
+        app.onboard_shift_draft = Some(GShiftDraft {
+            device_id: mouse.id.clone(),
+            epoch,
+            slot: 1,
+            edits: edits.clone(),
+        });
+        events
+            .send(worker::Event::DevicesChanged(worker::TopologyChanges {
+                paths: vec![camera_path.into()],
+                ..Default::default()
+            }))
+            .unwrap();
+        app.receive();
+        assert!(app.topology_pending);
+        assert_eq!(app.onboard_shift_draft.as_ref().unwrap().edits, edits);
+
+        send_snapshot();
+        app.receive();
+        assert!(!app.topology_pending);
+        assert_eq!(app.onboard_shift_draft.as_ref().unwrap().edits, edits);
+
+        events
+            .send(worker::Event::DevicesChanged(worker::TopologyChanges {
+                nodes: vec![mouse.hid_path.unwrap()],
+                ..Default::default()
+            }))
+            .unwrap();
+        send_snapshot();
+        app.receive();
+        assert_ne!(app.readings.connection_epoch(&mouse.id).unwrap(), epoch);
+        assert!(app.onboard_shift_draft.is_none());
+    }
 
     #[test]
     fn onboard_shortcut_label_preserves_modifiers_and_hid_key() {

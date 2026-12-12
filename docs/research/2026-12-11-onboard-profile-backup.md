@@ -88,8 +88,10 @@ sector length and checksum again, then compares the decoded G-SHIFT records
 with the raw bytes. The exported draft replaces only the chosen four-byte
 records and recalculates the sector checksum. The user directory, normal
 actions, triggers, other profiles and unedited bytes are preserved. A new read
-or a changed connection invalidates the draft. The original export remains
-available alongside the draft. The current action choices follow the pinned
+or a changed connection for that mouse invalidates the draft. A desktop
+fixture verifies that the draft survives unrelated hotplug and is retired
+when the same mouse reconnects with its existing device ID. The original export remains available alongside
+the draft. The current action choices follow the pinned
 Solaar encoding for click, media, firmware function and no-action records.
 [Reference encoding](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py).
 

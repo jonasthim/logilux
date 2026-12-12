@@ -558,8 +558,10 @@ The same view can draft a replacement alternate action and copy an edited
 archive. The original export stays available. Both button table layouts are
 covered, including the format-7 geometry from a published Superlight 2 capture.
 Generated sector and clipboard checks cover exact byte preservation and the
-recalculated checksum. Applying the draft to device memory and physical
-write acceptance remain open.
+recalculated checksum. A desktop regression test checks that hotplug for
+another device preserves staged edits and a reconnect of the edited mouse
+clears them. Applying the draft to device memory and physical write acceptance
+remain open.
 
 ## Onboard profile backup
 

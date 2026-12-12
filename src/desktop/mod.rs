@@ -502,6 +502,7 @@ impl App {
                     }
                     if request.is_none() || !error.reachable {
                         self.connected = false;
+                        self.onboard_shift_draft = None;
                     }
                     self.upgrade = error.upgrade;
                     if matches!(
@@ -901,6 +902,13 @@ impl App {
                     }
                 }
             }
+        }
+        if self
+            .onboard_shift_draft
+            .as_ref()
+            .is_some_and(|draft| !draft.is_current(&self.readings))
+        {
+            self.onboard_shift_draft = None;
         }
     }
     fn automatic_reads(&mut self, ctx: &egui::Context) {

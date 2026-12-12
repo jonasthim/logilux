@@ -106,7 +106,9 @@ tooltip. Other actions show their original bytes in the list.
 **Edit alternate actions** adds a choice to each button in one onboard profile.
 Choose a supported click, media action, DPI Shift or **No action**. **Copy
 edited backup** exports the staged changes and **Copy backup JSON** exports the
-original read. **Discard G-SHIFT draft** or a new device read clears the draft.
+original read. **Discard G-SHIFT draft**, a new device read or reconnecting
+the selected mouse clears the draft. Connecting or disconnecting other
+devices preserves it.
 
 ![Staged G-SHIFT alternate action in a synthetic onboard profile](images/onboard-g-shift-draft.png)
 
