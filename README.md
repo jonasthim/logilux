@@ -356,6 +356,8 @@ When a virtual route is active, select **Logilux Microphone** as an input or
 **Logilux Headphones** as an output in the receiving application. An app using a hardware-only ALSA device list may
 expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
 backend when available so it can enumerate server sources and sinks by name.
+The native virtual microphone keeps queued audio when PipeWire changes buffer
+sizes during a recording, as long as it has enough samples for the next request.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same
