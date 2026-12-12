@@ -159,7 +159,9 @@ versions and compositor-specific limits.
 ## Save confirmation quality iteration
 
 Profile and macro saves require exact persisted content and next-revision
-confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Clean
+confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Deleting
+an assigned macro reports a saved profile that still uses it. The user can
+remove the assignment and save the profile before trying again. Clean
 shortcuts do not write. The existing controls and layout are retained; native
 checks cover held acknowledgements and edits made while saving. See the
 [save-integrity acceptance](research/2026-12-08-save-integrity-acceptance.md).
@@ -450,7 +452,10 @@ Actual pointer drags pass seven checks on private Openbox/X11 and Weston desktop
 Wayland: edge, both opposite corners, minimum, maximized suppression, Restore and
 Close. These checks do not substitute XConfigure for a user drag. Wayland logs
 contain exactly four native resize requests and committed client dimensions.
-This is reference-compositor acceptance, not a KWin/GNOME hardware claim.
+KWin's private Wayland session also passed pointer-driven resizing and the
+title-bar actions at 100% and 125%. At fractional scale the window waits
+for logical monitor dimensions before correcting its startup size. The
+correction runs once, before ordinary manual resizing. [KWin resize evidence](research/2026-12-12-kwin-fractional-resize.md).
 
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
 

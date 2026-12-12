@@ -10,6 +10,7 @@ impl App {
         let preferences = presentation::Preferences::load(&state).unwrap_or_default();
         let preview = camera_preview::State::new(&state);
         Self {
+            window_startup_pending: true,
             editor: EditorState::default(),
             page: Page::Devices,
             tab: DeviceTab::Overview,

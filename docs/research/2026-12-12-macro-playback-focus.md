@@ -18,4 +18,8 @@ still focused, Cancel start, and one revision-scoped request after switching
 focus. It used a private service fixture and made no physical input writes.
 The Rust macro tests also checked unknown focus, changed revisions or profile,
 window close and rejection of a stale revision by the actual service.
+The updated screenshot comes from the packaged preview on a private X11
+desktop. The flow verifies that Cancel start and Stop playback are both
+visible during the countdown, then observes one revision-scoped Run after
+the focus handoff.
 [Countdown screenshot](../images/macro-playback-focus/countdown.png).

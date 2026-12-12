@@ -99,6 +99,14 @@ the final tag against the same source commit. The packaging tests cover
 missing and annotated tags, tag changes, failed tag reads and incomplete
 checksums. [Release procedure](releases/README.md#optional-github-release-publishing-credential).
 
+## Preserve macros referenced by saved profiles
+
+The store checks saved profile assignments in the macro deletion transaction.
+A referenced macro and the profiles that use it remain available. The service
+reports a matching profile and leaves its running macro job alone when that
+job's deletion is denied. Portable profile imports still retain their macro
+references.
+
 ## Native device button mappings in Assignments
 
 The Assignments page reads the selected HID++ mouse or keyboard's button
@@ -125,6 +133,18 @@ The native onboard-profile and assignment fixtures now confirm that the UI
 observed the empty inventory before reconnecting the simulated mouse.
 This covers invalidation after a real connection change even when no
 poll lands during the fixture's initial wait.
+
+## Verify manual macro playback with Linux uinput
+
+The app and audio helper extracted from the public 0.24.0 AppImage ran in
+two disposable Linux guests. An unprivileged daemon recovered from a
+denied uinput open, sent the exact expected key events and released held
+Ctrl on Stop. A later macro reused the same input device, and shutdown
+removed it. Logilux 0.25.0 repeated the check on both CachyOS kernels under
+a restrictive umask and on Debian with evdev and uinput loaded as modules.
+An isolated Xorg client on the two CachyOS kernels received both key repeats
+and the held Ctrl release through the Logilux virtual input node.
+[Playback verification](research/2026-12-12-macro-uinput-acceptance.md).
 
 ## Macro recording and edited profile copies
 
@@ -161,6 +181,15 @@ files and that removing setup deleted the owned files. A fresh private
 PipeWire session used the installed component for measured stereo EQ
 and microphone processing without changing its devices or defaults.
 [Audio verification](research/2026-12-11-in-place-audio-processor.md)
+
+## Fit the startup window to the fractional Wayland scale
+
+The published build opened at about 1000 × 625 on a private KWin output
+scaled to 125%, below the 640-point minimum height. The candidate waits
+for logical monitor dimensions and fits the initial size to the available
+space. Real pointer gestures and title-bar actions passed on private KWin
+at 100% and 125%, plus Openbox and Weston resize regression checks.
+[Window resize evidence](research/2026-12-12-kwin-fractional-resize.md).
 
 ## Verify normal preview and Stop on a physical StreamCam
 

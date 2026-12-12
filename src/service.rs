@@ -1005,6 +1005,7 @@ impl Service {
             Request::SaveMacro { definition } => self.store.save_macro(&definition)?,
             Request::DeleteMacro { id } => {
                 if self.macro_id == Some(id) {
+                    self.store.require_unassigned_macro(id)?;
                     self.stop_macro()?;
                 }
                 self.store.delete_macro(id)?;
@@ -2659,6 +2660,50 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(error.to_string().contains("changed before playback"));
         assert!(service.macro_job.is_none());
         assert!(service.macro_output.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn refusing_deletion_of_assigned_macro_keeps_its_running_job() {
+        use crate::model::{Assignment, MacroDefinition, MacroStep, Profile};
+
+        let t = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        let mut definition = MacroDefinition::new("Saved macro");
+        definition.steps = vec![MacroStep::Delay(25)];
+        service.store.save_macro(&definition).unwrap();
+        let mut profile = Profile::new("Desktop").unwrap();
+        profile
+            .bindings
+            .insert(30, Assignment::Macro(definition.id));
+        let mut saved = service.store.save_profile(&profile, 0).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let job = std::thread::spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(crate::macros::ExecutionReport::default())
+        });
+        service.macro_job = Some((cancel.clone(), job));
+        service.macro_id = Some(definition.id);
+        assert!(matches!(
+            service.dispatch(Request::DeleteMacro { id: definition.id }),
+            Err(Error::Store(crate::store::StoreError::MacroAssigned(name))) if name == "Desktop"
+        ));
+        assert!(!cancel.load(Ordering::Relaxed));
+        assert!(service.macro_job.is_some());
+
+        saved.bindings.clear();
+        service.store.save_profile(&saved, saved.revision).unwrap();
+        service
+            .dispatch(Request::DeleteMacro { id: definition.id })
+            .unwrap();
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(service.macro_job.is_none());
+        assert!(service.store.macros().unwrap().is_empty());
     }
 
     #[test]

@@ -88,6 +88,55 @@ fn macro_survives_reopen_and_invalid_replacement_does_not() {
     assert!(s.macros().unwrap().is_empty());
 }
 #[test]
+fn assigned_macro_and_profile_survive_a_refused_deletion() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut definition = MacroDefinition::new("Jump");
+    definition.steps = vec![MacroStep::Delay(25)];
+    store.save_macro(&definition).unwrap();
+    let mut profile = Profile::new("Game").unwrap();
+    profile.schema_version = PROFILE_SCHEMA - 1;
+    profile
+        .bindings
+        .insert(30, Assignment::Macro(definition.id));
+    let profile = store
+        .import_profile(&serde_json::to_vec(&profile).unwrap())
+        .unwrap();
+    let macro_before = store.macros().unwrap();
+    assert!(matches!(
+        store.delete_macro(definition.id),
+        Err(StoreError::MacroAssigned(name)) if name == "Game"
+    ));
+    assert_eq!(store.macros().unwrap(), macro_before);
+    assert_eq!(store.profile(profile.id).unwrap(), profile);
+
+    let mut updated = profile;
+    updated.bindings.remove(&30);
+    let revision = updated.revision;
+    let saved = store.save_profile(&updated, revision).unwrap();
+    store.delete_macro(definition.id).unwrap();
+    assert!(store.macros().unwrap().is_empty());
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+}
+
+#[test]
+fn missing_imported_macro_reference_does_not_change_not_found() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Portable").unwrap();
+    let missing_macro = uuid::Uuid::new_v4();
+    profile
+        .bindings
+        .insert(30, Assignment::Macro(missing_macro));
+    let imported = store
+        .import_profile(&serde_json::to_vec(&profile).unwrap())
+        .unwrap();
+    assert!(matches!(
+        store.delete_macro(missing_macro),
+        Err(StoreError::NotFound)
+    ));
+    assert_eq!(store.profile(imported.id).unwrap(), imported);
+}
+
+#[test]
 fn rejects_future_database_without_downgrade() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("profiles.db");
