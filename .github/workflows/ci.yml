@@ -103,10 +103,12 @@ jobs:
         run: |
           python3 tests/save_integrity_ui.py
           LOGILUX_UI_OUT="$PWD/target/save-integrity-ui" python3 tests/native_ui.py < target/save-integrity-ui/commands.jsonl
-      - name: Exercise focused macro recording
+      - name: Exercise focused macro recording and playback
         run: |
           LOGILUX_UI_OUT="$PWD/target/macro-recording-x11" python3 tests/native_ui.py < tests/macro_recording_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/macro-recording-wayland" python3 tests/native_ui.py < tests/macro_recording_ui.jsonl
+          QA_MODE=macro_playback LOGILUX_UI_OUT="$PWD/target/macro-playback-x11" python3 tests/native_ui.py < tests/macro_playback_ui.jsonl
+          QA_MODE=macro_playback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/macro-playback-wayland" python3 tests/native_ui.py < tests/macro_playback_ui.jsonl
           LOGILUX_UI_OUT="$PWD/target/clipboard-shortcuts-x11" python3 tests/native_ui.py < tests/clipboard_shortcuts_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/clipboard-shortcuts-wayland" python3 tests/native_ui.py < tests/clipboard_shortcuts_ui.jsonl
       - name: Exercise character voice selection and explicit microphone restart

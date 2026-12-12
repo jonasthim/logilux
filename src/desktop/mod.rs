@@ -84,6 +84,7 @@ struct App {
     new_profile: String,
     macro_draft: Option<MacroDefinition>,
     macro_recording: Option<macro_recording::Recording>,
+    scheduled_macro: Option<macros::ScheduledMacro>,
     macro_dirty: bool,
     key_code: u16,
     assignment_draft: assignments::AssignmentDraft,
@@ -937,6 +938,11 @@ impl eframe::App for App {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // eframe also runs logic while minimized/occluded, without a UI pass.
         self.receive();
+        let (focused, closing) =
+            ctx.input(|input| (input.viewport().focused, input.viewport().close_requested()));
+        if let Some(delay) = self.advance_macro_run(std::time::Instant::now(), focused, closing) {
+            ctx.request_repaint_after(delay);
+        }
         self.check_macro_recording(ctx);
         if (self.assignment_key_capture.is_some() || self.captured_assignment_key.is_some())
             && !ctx.input(macro_recording::window_captures_keys)

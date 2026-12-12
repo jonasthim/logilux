@@ -170,6 +170,15 @@ draft. **Cancel recording**, **F12** and window focus loss discard the
 capture. Save and playback are disabled while recording.
 [Synthetic macro recording](images/focused-macro-recording/macro-recording.png)
 
+**Run saved macro** shows a three-second countdown to switch to the target app.
+**Cancel start** is available during the countdown. At the deadline the desktop
+sends the saved revision only if the Logilux window has lost keyboard focus.
+A changed revision, profile, or connection cancels the queued start. The
+service checks the saved revision before opening an input device.
+![Macro playback countdown](images/macro-playback-focus/countdown.png)
+
+[Macro countdown verification](research/2026-12-12-macro-playback-focus.md).
+
 ## Character voice control design
 
 Keep the supplied handoff's existing near-black/lime palette, Inter UI type and

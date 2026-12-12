@@ -1274,7 +1274,10 @@ impl Service {
                 self.device_registry.replace(&device, entries.clone());
                 return Ok(Response::HidppStates(entries));
             }
-            Request::RunMacro { id } => {
+            Request::RunMacro {
+                id,
+                expected_revision,
+            } => {
                 if self
                     .macro_job
                     .as_ref()
@@ -1291,17 +1294,13 @@ impl Service {
                     .into_iter()
                     .find(|m| m.id == id)
                     .ok_or(crate::store::StoreError::NotFound)?;
-                if matches!(definition.mode, crate::model::RepeatMode::WhileHeld) {
+                if expected_revision.is_some_and(|revision| definition.revision != revision) {
                     return Err(Error::Unavailable(
-                        "While-held playback needs a physical assignment trigger".into(),
+                        "The saved macro changed before playback. Review it and try again.".into(),
                     ));
                 }
-                if definition
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, crate::model::MacroStep::Text(_)))
-                {
-                    return Err(Error::Unavailable("Text playback needs a keyboard-layout adapter; key-code sequences are supported".into()));
+                if let Some(reason) = crate::macros::manual_playback_limit(&definition) {
+                    return Err(Error::Unavailable(reason.into()));
                 }
                 let cancel = Arc::new(AtomicBool::new(false));
                 let flag = cancel.clone();
@@ -2636,6 +2635,32 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(cancel.load(Ordering::Relaxed));
         assert!(service.macro_job.is_none());
     }
+    #[test]
+    fn stale_scheduled_macro_cannot_start_the_newer_revision() {
+        use crate::model::{MacroDefinition, MacroStep};
+
+        let t = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        let mut definition = MacroDefinition::new("Scheduled example");
+        definition.steps = vec![MacroStep::Delay(50)];
+        service.store.save_macro(&definition).unwrap();
+        definition.revision = 1;
+        definition.steps = vec![MacroStep::KeyDown(30), MacroStep::KeyUp(30)];
+        service.store.save_macro(&definition).unwrap();
+        let error = service
+            .dispatch(Request::RunMacro {
+                id: definition.id,
+                expected_revision: Some(1),
+            })
+            .unwrap_err();
+        assert!(error.to_string().contains("changed before playback"));
+        assert!(service.macro_job.is_none());
+        assert!(service.macro_output.lock().unwrap().is_none());
+    }
+
     #[test]
     fn finished_macro_failure_is_preserved_in_diagnostics() {
         let t = tempfile::Builder::new()
