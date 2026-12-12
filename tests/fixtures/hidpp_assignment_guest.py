@@ -31,9 +31,9 @@ def start(cleanup, argv, **kwargs):
     return process
 
 
-def hidraw():
+def hidraw(serial='logilux-hidraw-fixture'):
     for node in Path('/sys/class/hidraw').glob('hidraw*'):
-        if 'HID_UNIQ=logilux-hidraw-fixture' in (node / 'device/uevent').read_text().splitlines():
+        if f'HID_UNIQ={serial}' in (node / 'device/uevent').read_text().splitlines():
             path = Path('/dev') / node.name
             if path.exists():
                 return path
@@ -50,9 +50,11 @@ def wait_line(process, expected):
     assert process.stdout.readline().strip() == expected
 
 
-def start_emulator(cleanup, *args):
+def start_emulator(cleanup, *args, serial='logilux-hidraw-fixture'):
+    if serial != 'logilux-hidraw-fixture':
+        args = (*args, serial)
     emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture', *args])
-    path = until(hidraw, 'emulated hidraw device')
+    path = until(lambda: hidraw(serial), 'emulated hidraw device')
     os.chown(path, USER, USER)
     os.chmod(path, 0o600)
     return emulator, path
@@ -379,6 +381,66 @@ def test_receiver_macro_service():
         assert daemon.wait(timeout=4) == 0
 
 
+def test_busy_button_recovery():
+    with ExitStack() as cleanup:
+        _, busy_path = start_emulator(cleanup, '--macro-service', serial='recovery-first')
+        _, ready_path = start_emulator(cleanup, '--macro-service', serial='recovery-second')
+        paths = (busy_path, ready_path)
+        handles = []
+        for path in paths:
+            handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+            cleanup.callback(os.close, handle)
+            handles.append(handle)
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+        until(lambda: (STATE / 'service.sock').exists() and daemon.poll() is None,
+              'busy button recovery daemon')
+
+        def snapshot():
+            return request('Snapshot')['Ok']['Snapshot']
+
+        devices = {device['hid_path']: device['id'] for device in snapshot()['devices']}
+        first, second = [devices[str(path)] for path in paths]
+        assert first < second, 'the busy record must be attempted first'
+        macro = save(82, 'Once', [{'KeyDown': KEY_A}, {'KeyUp': KEY_A}])
+
+        def flags(device_id):
+            report = request('AssignmentReporting', {'device_id': device_id, 'control_id': 0x56,
+                                                      'connection_epoch': 1, 'change': None})
+            return report['Ok']['AssignmentReporting']['mapping']['reporting']['flags']
+
+        def leave_pending(device_id, handle, action):
+            assert 'armed' in cli('macros', 'arm', macro, device_id, '56')
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, action)).ljust(20, b'\0')
+            assert os.write(handle, frame) == len(frame)
+            assert 'Err' in request('CancelMacro')
+            assert snapshot().get('button_macro') is None and snapshot()['button_restore_pending']
+
+        leave_pending(first, handles[0], 5)
+        assert flags(first) == 0x101
+        leave_pending(second, handles[1], 7)
+        assert flags(second) == 0x101
+
+        fcntl.flock(handles[0], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            assert 'Err' in request('CancelMacro', timeout=7)
+            assert snapshot()['button_restore_pending']
+        finally:
+            fcntl.flock(handles[0], fcntl.LOCK_UN)
+
+        # The ready record must already be cleared. Arming and stopping it
+        # independently must still leave the first record pending.
+        assert flags(first) == 0x101 and flags(second) == 0x100
+        assert 'armed' in cli('macros', 'arm', macro, second, '56')
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags(first) == 0x101 and flags(second) == 0x100
+        assert 'Err' in request('CancelMacro')
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags(first) == 0x100
+        assert not snapshot()['button_restore_pending']
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+
+
 def main():
     macro_service = Path('/hidpp-macro-service').exists()
     if macro_service:
@@ -464,6 +526,8 @@ def main():
         test_macro_service()
         until(lambda: hidraw() is None, 'direct macro fixture removal')
         test_receiver_macro_service()
+        until(lambda: hidraw() is None, 'receiver fixture removal')
+        test_busy_button_recovery()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
@@ -473,7 +537,8 @@ def main():
                       'rust_diversion_restore': rust is not None,
                       'rust_replacement_refused': rust is not None,
                       'button_macro_service': macro_service,
-                      'receiver_macro_service': macro_service}))
+                      'receiver_macro_service': macro_service,
+                      'busy_button_recovery': macro_service}))
 
 
 if __name__ == '__main__':
