@@ -8,6 +8,14 @@
 {"action":"click_text","text":"Save profile"}
 {"action":"assert_profile_button_macros","value":{"195":"Push to mute"}}
 {"action":"capture","path":"profile-button-bindings.png"}
+{"action":"route","query":"profiles"}
+{"action":"assert_text","contains":["1 assignment"]}
+{"action":"click_text","text":"Arm saved button macros when active"}
+{"action":"assert_profile_activation","name":"Desktop","enabled":false,"button_macros":false}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_activation","name":"Desktop","enabled":false,"button_macros":true}
+{"action":"capture","path":"profile-button-activation.png"}
+{"action":"route","query":"g502 x assignments"}
 {"action":"click_text","text":"Remove button macro"}
 {"action":"click_text","text":"Discard"}
 {"action":"assert_text","contains":["Remove button macro"]}
@@ -15,5 +23,5 @@
 {"action":"click_text","text":"Remove button macro"}
 {"action":"click_text","text":"Save profile"}
 {"action":"assert_profile_button_macros","value":{}}
-{"action":"assert_ops","sequence":["AssignmentControls","SaveProfile","SaveProfile"],"counts":{"SaveProfile":2,"ArmButtonMacro":0,"AssignmentReporting":0,"CancelMacro":0}}
+{"action":"assert_ops","sequence":["AssignmentControls","SaveProfile","SaveProfile","SaveProfile"],"counts":{"SaveProfile":3,"ArmButtonMacro":0,"AssignmentReporting":0,"CancelMacro":0}}
 {"action":"quit"}

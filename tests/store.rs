@@ -376,6 +376,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     profile.follow_microphone = true;
     profile.follow_camera = true;
     profile.follow_wheel_range = true;
+    profile.follow_button_macros = true;
     profile.devices.insert(
         "headset".into(),
         DeviceSettings {
@@ -402,6 +403,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     assert_eq!(exported["follow_microphone"], true);
     assert_eq!(exported["follow_camera"], true);
     assert_eq!(exported["follow_wheel_range"], true);
+    assert_eq!(exported["follow_button_macros"], true);
     assert_eq!(exported["devices"]["wheel"]["wheel_range"], 540);
     assert_eq!(
         exported["devices"]["headset"]["playback_layout"],
@@ -420,6 +422,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
             && !copy.follow_microphone
             && !copy.follow_camera
             && !copy.follow_wheel_range
+            && !copy.follow_button_macros
     );
     assert_eq!(copy.devices["wheel"].wheel_range, Some(540));
     let mut import = Store::open(std::path::Path::new(":memory:")).unwrap();
@@ -431,6 +434,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     assert!(!imported.follow_microphone);
     assert!(!imported.follow_camera);
     assert!(!imported.follow_wheel_range);
+    assert!(!imported.follow_button_macros);
     assert_eq!(imported.devices, saved.devices);
 }
 

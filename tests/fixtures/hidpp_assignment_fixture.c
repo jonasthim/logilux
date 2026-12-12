@@ -35,6 +35,8 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
 static unsigned int activations;
 static unsigned int active_readbacks;
 static uint8_t diverted;
+static uint8_t alternate_diversion;
+static uint8_t held_buttons[2];
 static uint8_t onboard_mode = 1;
 static int macro_service;
 static int receiver_service;
@@ -56,6 +58,19 @@ static uint8_t *diversion_for(uint8_t endpoint) {
     return &receiver_diversion[endpoint];
 }
 
+static void report_direct_buttons(int fd) {
+    uint8_t report[20] = {0x11, 0xff, 7};
+    size_t index = 5;
+    if (held_buttons[0] && alternate_diversion) {
+        report[index] = 0x53;
+        index += 2;
+    }
+    if (held_buttons[1] && diverted) {
+        report[index] = 0x56;
+    }
+    send_report(fd, report, sizeof(report));
+}
+
 static void fixture_action(int fd, uint8_t action, uint8_t endpoint) {
     if (action == 2) {
         corrupt_restore_ack = 1;
@@ -66,10 +81,18 @@ static void fixture_action(int fd, uint8_t action, uint8_t endpoint) {
     } else if (receiver_service && action == 6) {
         receiver_diversion[2] = 0;
         sibling_available_for_arming = 1;
+    } else if (!receiver_service && (action == 8 || action == 9)) {
+        held_buttons[0] = action - 8;
+        if (alternate_diversion) {
+            report_direct_buttons(fd);
+        }
+    } else if (!receiver_service && action <= 1) {
+        held_buttons[1] = action;
+        if (diverted) {
+            report_direct_buttons(fd);
+        }
     } else if (action <= 1) {
-        if (!receiver_service) {
-            endpoint = 0xff;
-        } else if (endpoint != 1 && endpoint != 2) {
+        if (endpoint != 1 && endpoint != 2) {
             exit(1);
         }
         uint8_t pressed[20] = {0x11, endpoint, 7, 0, 0, action ? 0x56 : 0};
@@ -155,7 +178,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply_length = 20;
         reply[5] = request[5];
         reply[8] = request[5];
-        if (request[5] == 0x56) {
+        if (request[5] == 0x53 && macro_service && !receiver_service) {
+            reply[6] = alternate_diversion;
+        } else if (request[5] == 0x56) {
             reply[6] = *button_diverted;
             reply[8] = 0x53;
             reply[9] = 0x01;
@@ -165,7 +190,8 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             }
         }
     } else if (request[2] == 7 && function == 3 && length == 20 &&
-               request[4] == 0 && request[5] == 0x56 &&
+               request[4] == 0 && (request[5] == 0x56 ||
+                   (request[5] == 0x53 && macro_service && !receiver_service)) &&
                (request[6] == 0x02 || request[6] == 0x03) &&
                request[7] == 0 && request[8] == 0) {
         if (receiver_service &&
@@ -181,6 +207,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             reply[6] ^= 0x01;
             send_report(fd, reply, sizeof(reply));
             return;
+        }
+        if (request[5] == 0x53) {
+            button_diverted = &alternate_diversion;
         }
         *button_diverted = request[6] & 1;
         active_readbacks = 0;

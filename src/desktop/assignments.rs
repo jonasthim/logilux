@@ -86,8 +86,15 @@ impl ButtonMacroPicker {
         card()
             .show(ui, |ui| {
                 ui.label(title("Button macro", 14.));
-                if let Some(binding) = &snapshot.button_macro {
-                    if binding.device_id == *device_id {
+                let arm_ready = ready && snapshot.button_macros.is_empty();
+                if !snapshot.button_macros.is_empty() {
+                    let mut local = false;
+                    for binding in snapshot
+                        .button_macros
+                        .iter()
+                        .filter(|binding| binding.device_id == *device_id)
+                    {
+                        local = true;
                         let name = snapshot
                             .macros
                             .iter()
@@ -97,13 +104,21 @@ impl ButtonMacroPicker {
                             "{name} armed on control 0x{:04X}",
                             binding.control_id
                         ));
-                    } else {
-                        ui.label("A button macro is armed on another device.");
                     }
-                    return ui
-                        .add_enabled(ready, egui::Button::new("Restore button"))
-                        .clicked()
-                        .then_some(ButtonMacroAction::Stop);
+                    if !local {
+                        ui.label("Button macros are armed on other devices.");
+                    }
+                    let restore = if snapshot.button_macros.len() == 1 {
+                        "Restore button"
+                    } else {
+                        "Restore buttons"
+                    };
+                    if ui.add_enabled(ready, egui::Button::new(restore)).clicked() {
+                        return Some(ButtonMacroAction::Stop);
+                    }
+                    if !has_profile {
+                        return None;
+                    }
                 }
                 if snapshot.button_restore_pending {
                     ui.label("Button restoration pending");
@@ -188,12 +203,15 @@ impl ButtonMacroPicker {
                 };
                 ui.horizontal_wrapped(|ui| {
                     let read = ui
-                        .add_enabled(ready, egui::Button::new("Read trigger button"))
+                        .add_enabled(arm_ready, egui::Button::new("Read trigger button"))
                         .clicked();
                     let selected = macros().find(|m| self.macro_id == Some(m.id));
                     let arm = proof.zip(selected);
                     let start = ui
-                        .add_enabled(ready && arm.is_some(), widgets::primary("Arm button macro"))
+                        .add_enabled(
+                            arm_ready && arm.is_some(),
+                            widgets::primary("Arm button macro"),
+                        )
                         .clicked();
                     let stage = has_profile
                         && ui

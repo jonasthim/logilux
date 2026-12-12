@@ -26,6 +26,8 @@ pub struct Profile {
     pub follow_camera: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_wheel_range: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_button_macros: bool,
     pub persistent: bool,
     pub revision: u64,
     pub devices: BTreeMap<String, DeviceSettings>,
@@ -40,6 +42,7 @@ impl Profile {
         self.follow_microphone = false;
         self.follow_camera = false;
         self.follow_wheel_range = false;
+        self.follow_button_macros = false;
     }
 
     pub fn new(name: &str) -> Result<Self> {
@@ -54,6 +57,7 @@ impl Profile {
             follow_microphone: false,
             follow_camera: false,
             follow_wheel_range: false,
+            follow_button_macros: false,
             persistent: false,
             revision: 0,
             devices: BTreeMap::new(),

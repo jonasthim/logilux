@@ -7,6 +7,7 @@ use crate::{
     store::{Store, StoredButtonDiversion},
 };
 use std::{
+    collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{BufReader, Write},
     os::{
@@ -23,6 +24,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod profile_buttons;
 type MacroJob = (
     Arc<AtomicBool>,
     std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
@@ -49,7 +51,8 @@ pub struct Service {
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
-    button_macro: Option<crate::button_macro::ButtonMacro>,
+    button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
+    profile_buttons: profile_buttons::ProfileButtons,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
     macro_status: Option<String>,
@@ -206,7 +209,8 @@ impl Service {
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
             assignment_observation: None,
-            button_macro: None,
+            button_macros: BTreeMap::new(),
+            profile_buttons: Default::default(),
             macro_job: None,
             macro_id: None,
             macro_status: None,
@@ -246,7 +250,6 @@ impl Service {
             && !TERMINATE.load(Ordering::Relaxed)
             && !self.shutdown_requested
         {
-            self.poll_button_macro();
             let now = Instant::now();
             if now >= next_connection_scan {
                 next_connection_scan = now + Duration::from_secs(1);
@@ -258,6 +261,7 @@ impl Service {
                     eprintln!("Application device settings: {error}");
                 }
             }
+            self.poll_button_macro();
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Err(error) = self.handle_connection(stream) {
@@ -281,11 +285,18 @@ impl Service {
         &self,
         include: impl Fn(&crate::devices::assignment_controls::DiversionRecovery) -> bool,
     ) -> Result<()> {
+        self.restore_button_diversions_until(Instant::now() + Duration::from_secs(5), include)
+    }
+
+    fn restore_button_diversions_until(
+        &self,
+        deadline: Instant,
+        include: impl Fn(&crate::devices::assignment_controls::DiversionRecovery) -> bool,
+    ) -> Result<()> {
         let mut pending = self.store.button_diversions()?;
         pending.retain(|stored| include(&stored.recovery));
         let count = pending.len();
         let mut failure = None;
-        let deadline = Instant::now() + Duration::from_secs(5);
         for (index, stored) in pending.into_iter().enumerate() {
             let now = Instant::now();
             if now >= deadline {
@@ -331,7 +342,7 @@ impl Service {
         proof: Option<ButtonMacroProof>,
     ) -> Result<()> {
         self.reap_macro();
-        if self.button_macro.is_some() || self.macro_job.is_some() {
+        if !self.button_macros.is_empty() || self.macro_job.is_some() {
             return Err(Error::Unavailable(
                 "Stop the current macro before arming another".into(),
             ));
@@ -344,10 +355,7 @@ impl Service {
             return Err(crate::store::StoreError::Conflict.into());
         }
         Self::validate_playback_steps(&definition)?;
-        OpenOptions::new()
-            .write(true)
-            .open("/dev/uinput")
-            .map_err(|error| Error::Unavailable(format!("Cannot open /dev/uinput: {error}")))?;
+        Self::require_macro_output()?;
         let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
         let device = self.device_registry.resolve(&physical, device_id)?;
         let expected = proof
@@ -358,27 +366,68 @@ impl Service {
                     .approved_reporting(&connections, &device, control_id, proof.observation)
             })
             .transpose()?;
-        self.restore_button_diversions(|record| record.target() == (device_id, control_id))?;
-        let mut reservation = crate::devices::assignment_controls::TemporaryDiversion::prepare(
-            &self.sysfs,
-            &connections,
-            &device,
-            control_id,
-        )?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        self.restore_button_diversions_until(deadline, |record| {
+            record.target() == (device_id, control_id)
+        })?;
+        let mut reservation =
+            crate::devices::assignment_controls::TemporaryDiversion::prepare_until(
+                &self.sysfs,
+                &connections,
+                &device,
+                control_id,
+                deadline,
+            )?;
         if expected
             .as_ref()
             .is_some_and(|report| !reservation.matches_reporting(report))
         {
             return Err(crate::devices::assignment_controls::stale_mapping());
         }
-        let events =
-            crate::button_macro::ButtonMacro::observer(&self.sysfs, &connections, &device)?;
+        let events = crate::button_macro::ButtonMacro::observer(
+            &self.sysfs,
+            &connections,
+            &device,
+            deadline,
+        )?;
+        self.activate_button(&connections, &mut reservation, id, deadline, false)?;
+        self.button_macros.insert(
+            device.id.clone(),
+            crate::button_macro::ButtonMacro::start(
+                events,
+                self.sysfs.clone(),
+                device,
+                connections,
+                [(control_id, definition)].into(),
+            ),
+        );
+        self.profile_buttons.set_manual(true);
+        self.macro_status = Some("Button macro armed".into());
+        self.macro_error = None;
+        Ok(())
+    }
+
+    fn activate_button(
+        &mut self,
+        connections: &crate::devices::Connections,
+        reservation: &mut crate::devices::assignment_controls::TemporaryDiversion,
+        id: uuid::Uuid,
+        deadline: Instant,
+        profile_owned: bool,
+    ) -> Result<()> {
         let record = reservation.recovery(boot_id()?, id);
         let mut recorded = None;
-        if let Err(error) = reservation.activate_before(&self.sysfs, &connections, || {
-            recorded = Some(self.store.record_button_diversion(&record)?);
-            Ok(())
-        }) {
+        if let Err(error) =
+            reservation.activate_before_until(&self.sysfs, connections, deadline, || {
+                if profile_owned && !self.can_dispatch_button_press()? {
+                    return Err(Error::Unavailable(
+                        "The active button profile changed".into(),
+                    ));
+                }
+                recorded = Some(self.store.record_button_diversion(&record)?);
+                Ok(())
+            })
+        {
             if let Some(key) = recorded {
                 let restored = if reservation.needs_restore() {
                     self.restore_button_diversion(
@@ -386,7 +435,7 @@ impl Service {
                             key,
                             recovery: record,
                         },
-                        Instant::now() + Duration::from_secs(5),
+                        deadline,
                     )
                 } else {
                     self.store.clear_button_diversion(&key).map_err(Into::into)
@@ -397,84 +446,124 @@ impl Service {
             }
             return Err(error);
         }
-        self.button_macro = Some(crate::button_macro::ButtonMacro::start(
-            events,
-            self.sysfs.clone(),
-            device,
-            connections,
-            control_id,
-            definition,
-        ));
-        self.macro_status = Some("Button macro armed".into());
-        self.macro_error = None;
         Ok(())
     }
 
     fn stop_button_macro(&mut self) -> Result<()> {
-        let monitor = self.button_macro.take().map(|session| {
-            let target = (session.device.id.clone(), session.control_id);
-            (target, session.stop())
-        });
         let playback = self.stop_macro();
-        self.restore_button_diversions(|record| {
-            monitor.as_ref().is_none_or(|((device_id, control_id), _)| {
-                record.target() == (device_id.as_str(), *control_id)
-            })
-        })?;
-        if let Some((_, result)) = monitor {
-            result?;
+        if self.button_macros.is_empty() {
+            self.restore_button_diversions(|_| true)?;
+        } else {
+            self.stop_button_groups(|_| true)?;
         }
         playback
     }
 
+    fn stop_button_groups(
+        &mut self,
+        matches: impl Fn(&crate::button_macro::ButtonMacro) -> bool,
+    ) -> Result<()> {
+        let groups: Vec<_> = self
+            .button_macros
+            .values()
+            .filter(|group| matches(group))
+            .map(|group| group.device.id.clone())
+            .collect();
+        if groups.is_empty() {
+            return Ok(());
+        }
+        for id in &groups {
+            self.button_macros[id].request_stop();
+        }
+        let mut retired = BTreeMap::new();
+        let mut failure = None;
+        for id in groups {
+            let group = self
+                .button_macros
+                .remove(&id)
+                .expect("selected group exists");
+            let playing = self
+                .macro_job
+                .as_ref()
+                .is_some_and(|(cancel, _)| group.playback_control(cancel).is_some());
+            if playing && let Err(error) = self.stop_macro() {
+                failure.get_or_insert(error);
+            }
+            retired.insert(id, group.bindings.keys().copied().collect::<Vec<_>>());
+            if let Err(error) = group.stop() {
+                failure.get_or_insert(error);
+            }
+        }
+        if self.button_macros.is_empty() {
+            self.profile_buttons.set_manual(false);
+        }
+        self.restore_button_diversions(|record| {
+            let (device_id, control) = record.target();
+            retired
+                .get(device_id)
+                .is_some_and(|controls| controls.contains(&control))
+        })?;
+        failure.map_or(Ok(()), Err)
+    }
+
     fn poll_button_macro(&mut self) {
-        let Some(session) = self.button_macro.as_mut() else {
-            return;
-        };
-        if session.is_finished() {
-            if let Err(error) = self.stop_button_macro() {
+        if let Some(device_id) = self
+            .button_macros
+            .values()
+            .find(|group| group.is_finished())
+            .map(|group| group.device.id.clone())
+        {
+            if let Err(error) = self.stop_button_groups(|group| group.device.id == device_id) {
                 self.macro_error = Some(error.to_string());
             }
             self.macro_status = Some("Button macro stopped".into());
             return;
         }
-        if let Some(cancel) = session.next_press() {
-            if cancel.load(Ordering::Relaxed) {
-                return;
+        let next = self.button_macros.values_mut().find_map(|group| {
+            match group.next_verified_press(&self.sysfs) {
+                Ok(Some(press)) => Some(Ok((group.device.id.clone(), press))),
+                Ok(None) => None,
+                Err(error) => Some(Err((group.device.id.clone(), error))),
             }
-            match session.verify(&self.sysfs) {
-                Ok(()) => {}
-                Err(Error::HidBusy) => {
-                    session.defer_press(cancel);
-                    return;
-                }
-                Err(error) => {
-                    self.macro_error =
-                        Some(self.stop_button_macro().err().unwrap_or(error).to_string());
+        });
+        if let Some(next) = next {
+            let (id, press) = match next {
+                Ok(ready) => ready,
+                Err((id, error)) => {
+                    let result = self.stop_button_groups(|group| group.device.id == id);
+                    self.macro_error = Some(result.err().unwrap_or(error).to_string());
                     self.macro_status = Some("Button macro stopped".into());
                     return;
                 }
+            };
+            match self.can_dispatch_button_press() {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    self.macro_error = Some(error.to_string());
+                    return;
+                }
             }
-            if cancel.load(Ordering::Relaxed) {
-                return;
-            }
-            let definition = session.definition.clone();
+            let session = &self.button_macros[&id];
+            let definition = session.bindings[&press.control_id].clone();
+            let owns_playback = self.macro_job.as_ref().is_some_and(|(cancel, _)| {
+                session.playback_control(cancel) == Some(press.control_id)
+            });
             self.reap_macro();
-            if definition.mode == crate::model::RepeatMode::WhileHeld
-                && self
-                    .macro_job
-                    .as_ref()
-                    .is_some_and(|(previous, _)| previous.load(Ordering::Relaxed))
+            if self
+                .macro_job
+                .as_ref()
+                .is_some_and(|(previous, _)| previous.load(Ordering::Relaxed))
             {
                 let _ = self.stop_macro();
             }
             if self.macro_job.is_some() {
-                if definition.mode == crate::model::RepeatMode::Toggle {
+                if owns_playback && definition.mode == crate::model::RepeatMode::Toggle {
                     let _ = self.stop_macro();
                 }
-            } else if let Some(session) = &self.button_macro {
-                session.track(cancel.clone());
-                self.start_macro(definition, cancel);
+            } else if let Some(session) = self.button_macros.get(&id) {
+                session.track(press.clone());
+                self.start_macro(definition, press.cancel);
             }
         }
     }
@@ -494,6 +583,14 @@ impl Service {
                     .into(),
             ));
         }
+        Ok(())
+    }
+
+    fn require_macro_output() -> Result<()> {
+        OpenOptions::new()
+            .write(true)
+            .open("/dev/uinput")
+            .map_err(|error| Error::Unavailable(format!("Cannot open /dev/uinput: {error}")))?;
         Ok(())
     }
 
@@ -676,12 +773,14 @@ impl Service {
         let profiles = self.store.profiles()?;
         let cache_profiles = self.profile_devices.has_work()
             || self.profile_cameras.has_work()
+            || self.profile_buttons.has_owner()
             || profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
                     || profile.follow_microphone
                     || profile.follow_camera
                     || profile.follow_wheel_range
+                    || profile.follow_button_macros
             });
         let mut links = profiles
             .iter()
@@ -711,26 +810,24 @@ impl Service {
 
     fn update_application_profiles(&mut self, now: Instant) -> Result<()> {
         let profiles = &self.application_profiles;
-        if profiles.is_empty() && !self.profile_devices.has_work() {
+        if profiles.is_empty()
+            && !self.profile_devices.has_work()
+            && !self.profile_buttons.has_owner()
+        {
             self.reconcile_profile_playback(None, now);
             self.reconcile_profile_microphone(None, now);
             self.reconcile_profile_cameras(None, now);
             return Ok(());
         }
-        let foreground = if self.store.persistent_profile()?.is_none() {
-            self.application_focus.as_ref().and_then(|monitor| {
-                let (detection, id) = monitor.resolve(profiles);
-                (detection == ApplicationDetection::Ready)
-                    .then_some(id)
-                    .flatten()
-            })
-        } else {
-            None
-        };
+        let persistent = self.store.persistent_profile()?;
+        let foreground = self.foreground_application(persistent);
         self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
         self.reconcile_profile_playback(foreground, now);
         self.reconcile_profile_microphone(foreground, now);
         self.reconcile_profile_cameras(foreground, now);
+        if let Err(error) = self.reconcile_profile_buttons(persistent, foreground, now) {
+            self.macro_error = Some(error.to_string());
+        }
         if !self.profile_devices.has_work()
             && !self.profile_cameras.has_work()
             && !self.application_profiles.iter().any(|profile| {
@@ -739,11 +836,25 @@ impl Service {
                     || profile.follow_microphone
                     || profile.follow_camera
                     || profile.follow_wheel_range
+                    || profile.follow_button_macros
             })
         {
             self.application_profiles.clear();
         }
         Ok(())
+    }
+
+    fn foreground_application(&self, persistent: Option<uuid::Uuid>) -> Option<uuid::Uuid> {
+        if persistent.is_some() {
+            return None;
+        }
+        let (detection, id) = self
+            .application_focus
+            .as_ref()?
+            .resolve(&self.application_profiles);
+        (detection == ApplicationDetection::Ready)
+            .then_some(id)
+            .flatten()
     }
 
     fn reconcile_profile_cameras(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
@@ -1125,15 +1236,25 @@ impl Service {
             playback,
             diagnostics,
             macro_status: self.macro_status.clone(),
-            button_macro: self.button_macro.as_ref().map(|session| ArmedButtonMacro {
-                device_id: session.device.id.clone(),
-                control_id: session.control_id,
-                macro_id: session.definition.id,
-            }),
-            button_restore_pending: self.store.button_diversions()?.iter().any(|stored| {
-                self.button_macro.as_ref().is_none_or(|session| {
-                    stored.recovery.target() != (session.device.id.as_str(), session.control_id)
+            button_macros: self
+                .button_macros
+                .values()
+                .flat_map(|session| {
+                    session
+                        .bindings
+                        .iter()
+                        .map(|(&control_id, definition)| ArmedButtonMacro {
+                            device_id: session.device.id.clone(),
+                            control_id,
+                            macro_id: definition.id,
+                        })
                 })
+                .collect(),
+            button_restore_pending: self.store.button_diversions()?.iter().any(|stored| {
+                let (device_id, control_id) = stored.recovery.target();
+                self.button_macros
+                    .get(device_id)
+                    .is_none_or(|session| !session.bindings.contains_key(&control_id))
             }),
         })
     }
@@ -1153,7 +1274,7 @@ impl Service {
                 .playback_job
                 .as_ref()
                 .is_some_and(|job| !job.is_finished()),
-            macro_active: self.button_macro.is_some()
+            macro_active: !self.button_macros.is_empty()
                 || self
                     .macro_job
                     .as_ref()
@@ -1285,11 +1406,13 @@ impl Service {
             Request::SaveMacro { definition } => {
                 self.store.save_macro(&definition)?;
                 if self
-                    .button_macro
-                    .as_ref()
-                    .is_some_and(|session| session.definition.id == definition.id)
+                    .button_macros
+                    .values()
+                    .any(|group| group.contains_macro(definition.id))
                 {
-                    if let Err(error) = self.stop_button_macro() {
+                    if let Err(error) =
+                        self.stop_button_groups(|group| group.contains_macro(definition.id))
+                    {
                         self.macro_error = Some(error.to_string());
                     }
                     self.macro_status =
@@ -1298,9 +1421,9 @@ impl Service {
             }
             Request::DeleteMacro { id } => {
                 let armed = self
-                    .button_macro
-                    .as_ref()
-                    .is_some_and(|session| session.definition.id == id);
+                    .button_macros
+                    .values()
+                    .any(|group| group.contains_macro(id));
                 let restore_macro =
                     |record: &crate::devices::assignment_controls::DiversionRecovery| {
                         record.macro_id.is_none_or(|owner| owner == id)
@@ -1314,7 +1437,7 @@ impl Service {
                     self.store.require_unassigned_macro(id)?;
                 }
                 if armed {
-                    self.stop_button_macro()?;
+                    self.stop_button_groups(|group| group.contains_macro(id))?;
                 } else if self.macro_id == Some(id) {
                     self.stop_macro()?;
                 }
@@ -1605,7 +1728,7 @@ impl Service {
                 id,
                 expected_revision,
             } => {
-                if self.button_macro.is_some() {
+                if !self.button_macros.is_empty() {
                     return Err(Error::Unavailable(
                         "Stop the armed button macro before running a macro manually".into(),
                     ));
@@ -1817,6 +1940,7 @@ impl Service {
             }
 
             Request::CancelMacro => {
+                self.profile_buttons.pause();
                 self.stop_button_macro()?;
                 return Ok(Response::Message(
                     "Macro stopped; key cleanup completed".into(),

@@ -498,14 +498,24 @@ Arming starts a session
 without saving a binding to the profile.
 
 Macro playback requires access to `/dev/uinput`. Physical device acceptance,
-profile-driven button bindings, device-selected recording and text/layout
+device-selected recording and text/layout
 conversion remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
-Development builds with profile button editing use schema 9 and still read
-older profiles. Under **Button macro**, choose a control and a saved macro
+The development build uses schema 9 and IPC 22 and still reads older profiles.
+Under **Button macro**, choose a control and a saved macro
 and select **Add to profile draft**. Use **Save profile** to keep the change.
 Use **Remove button macro** to edit the draft or **Discard** to restore the
-saved values. Automatic activation of these saved bindings is in development.
+saved values. In **Profiles**, enable **Arm saved button macros when active**
+and save again. The active profile can arm several buttons across compatible
+devices. A persistent profile takes priority over the foreground app's linked
+profile. The selected profile supplies the desktop fallback.
+
+Changing the active profile stops its button playback and restores the
+previous button settings. **Stop macro** restores the armed buttons and pauses
+the current saved revision until the active profile or revision changes or the
+service restarts.
+Imported and duplicated profiles keep their saved button choices with
+automatic arming off. [Profile button macro verification](docs/research/2026-12-12-profile-button-macros.md).
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular

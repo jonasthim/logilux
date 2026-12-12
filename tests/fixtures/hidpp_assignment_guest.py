@@ -8,6 +8,7 @@ from pathlib import Path
 import select
 import subprocess
 import time
+import uuid
 
 from macro_uinput_guest import (
     APP, AS_USER, BUILD, PROTOCOL, STATE, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
@@ -125,9 +126,9 @@ def test_macro_service():
         assert 'Message' in request('ArmButtonMacro', {**command,
             'proof': {'observation': approval(), 'macro_revision': 1}})['Ok']
         snapshot = request('Snapshot')['Ok']['Snapshot']
-        assert snapshot['button_macro'] == {
+        assert snapshot['button_macros'] == [{
             'device_id': device_id, 'control_id': 0x56, 'macro_id': macro_id,
-        }, snapshot['button_macro']
+        }], snapshot['button_macros']
         assert request('ServiceInfo')['Ok']['ServiceInfo']['macro_active']
         assert flags() == 0x101
         press(True)
@@ -147,7 +148,7 @@ def test_macro_service():
         fixture_action(2)
         assert 'Err' in request('CancelMacro')
         snapshot = request('Snapshot')['Ok']['Snapshot']
-        assert snapshot.get('button_macro') is None and snapshot['button_restore_pending']
+        assert not snapshot.get('button_macros') and snapshot['button_restore_pending']
         assert flags() == 0x100
         assert 'key cleanup completed' in cli('macros', 'stop')
         assert not request('Snapshot')['Ok']['Snapshot']['button_restore_pending']
@@ -176,7 +177,7 @@ def test_macro_service():
         assert 'Ok' in request('DeleteMacro', {'id': removable})
         assert flags() == 0x100
         snapshot = request('Snapshot')['Ok']['Snapshot']
-        assert snapshot.get('button_macro') is None and not snapshot['button_restore_pending']
+        assert not snapshot.get('button_macros') and not snapshot['button_restore_pending']
         assert all(macro['id'] != removable for macro in snapshot['macros'])
         press(False)
 
@@ -342,7 +343,7 @@ def test_receiver_macro_service():
         assert flags(right) == 0x100
         sibling_macro = save(81, 'WhileHeld', [{'KeyDown': KEY_A}, {'Delay': 10000}])
         assert 'armed' in cli('macros', 'arm', sibling_macro, right['id'], '56')
-        assert snapshot()['button_macro']['device_id'] == right['id']
+        assert snapshot()['button_macros'][0]['device_id'] == right['id']
         assert snapshot()['button_restore_pending']
         assert flags(right) == 0x101 and flags(replacement) == 0x101
         send(1, 2)
@@ -350,7 +351,7 @@ def test_receiver_macro_service():
         # Deleting the first macro must not stop another macro or mutate
         # the replacement's flags while restoration of the first is blocked.
         assert 'Err' in request('DeleteMacro', {'id': macro_id})
-        assert snapshot()['button_macro']['macro_id'] == sibling_macro
+        assert snapshot()['button_macros'][0]['macro_id'] == sibling_macro
         assert not select.select([output], [], [], 0.1)[0]
         send(0, 2)
         assert read_events(output, 2) == pair(KEY_A, False)
@@ -360,7 +361,7 @@ def test_receiver_macro_service():
 
         send(5)
         assert 'Err' in request('CancelMacro')
-        assert snapshot().get('button_macro') is None and snapshot()['button_restore_pending']
+        assert not snapshot().get('button_macros') and snapshot()['button_restore_pending']
         assert flags(right) == 0x101
 
         # Restart tries both records in the same boot. Slot 1 is still a
@@ -370,9 +371,10 @@ def test_receiver_macro_service():
         until(lambda: not node.exists(), 'receiver macro keyboard removal')
         daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
 
-        def ready_after_restart():
+        def ready_after_restart(*, pending=True):
             try:
-                return snapshot()['button_restore_pending']
+                value = snapshot()
+                return not pending or value['button_restore_pending']
             except (ConnectionRefusedError, FileNotFoundError):
                 return False
 
@@ -390,6 +392,33 @@ def test_receiver_macro_service():
         assert flags(left) == 0x100 and flags(right) == 0x100
         assert not snapshot()['button_restore_pending']
         assert emulator.poll() is None, 'fixture rejected a write to the wrong unit'
+
+        # A saved slot identity must work on a fresh daemon before any
+        # consumer probes or populates its receiver endpoint registry.
+        profile = new_button_profile('Receiver bindings', {
+            left['id']: {'86': macro_id}, right['id']: {'86': sibling_macro},
+        })
+        save_button_profile(profile)
+        assert 'Ok' in request('SelectProfile', {'id': profile['id']})
+        expected = {left['id'], right['id']}
+
+        def armed_slots():
+            return {binding['device_id'] for binding in snapshot().get('button_macros', [])}
+
+        until(lambda: armed_slots() == expected, 'both saved receiver bindings')
+        daemon.kill()
+        daemon.wait(timeout=4)
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+        until(lambda: ready_after_restart(pending=False), 'receiver service after restart')
+        until(lambda: armed_slots() == expected, 'rearm both saved slot identities without a probe')
+        send(3)
+        until(lambda: armed_slots() == {right['id']}, 'sibling remains armed after a slot replacement')
+        assert flags(slots()[1]) == 0x101, 'replacement was changed'
+        send(4)
+        until(lambda: armed_slots() == expected, 'rearm the original slot after it returns')
+        assert 'Ok' in request('CancelMacro')
+        assert flags(left) == flags(right) == 0x100
+        assert 'Ok' in request('DeleteProfile', {'id': profile['id']})
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
@@ -426,7 +455,7 @@ def test_busy_button_recovery():
             frame = bytes((0x11, 0xff, 0x7e, 0x0c, action)).ljust(20, b'\0')
             assert os.write(handle, frame) == len(frame)
             assert 'Err' in request('CancelMacro')
-            assert snapshot().get('button_macro') is None and snapshot()['button_restore_pending']
+            assert not snapshot().get('button_macros') and snapshot()['button_restore_pending']
 
         leave_pending(first, handles[0], 5)
         assert flags(first) == 0x101
@@ -451,6 +480,110 @@ def test_busy_button_recovery():
         assert flags(first) == 0x100
         assert not snapshot()['button_restore_pending']
         assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+
+
+def new_button_profile(name, bindings=None):
+    return dict(id=str(uuid.uuid4()), schema_version=9, name=name, application=None,
+                persistent=False, revision=0, devices={}, bindings={},
+                follow_button_macros=bool(bindings), button_macros=bindings or {})
+
+
+def save_button_profile(profile):
+    result = request('SaveProfile', {'profile': profile, 'expected_revision': profile['revision']})
+    saved = next(row for row in result['Ok']['Snapshot']['profiles'] if row['id'] == profile['id'])
+    profile.update(saved)
+
+
+def test_profile_button_macros():
+    with ExitStack() as cleanup:
+        first_emulator, first_path = start_emulator(cleanup, '--macro-service', serial='profile-first')
+        _, second_path = start_emulator(cleanup, '--macro-service', serial='profile-second')
+        handles = []
+        for path in (first_path, second_path):
+            handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+            cleanup.callback(os.close, handle)
+            handles.append(handle)
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+        until(lambda: (STATE / 'service.sock').exists() and daemon.poll() is None,
+              'profile button macro daemon')
+
+        def snapshot():
+            return request('Snapshot')['Ok']['Snapshot']
+
+        def armed():
+            return {(entry['device_id'], entry['control_id'], entry['macro_id'])
+                    for entry in snapshot().get('button_macros', [])}
+
+        def press(index, down, control=0x56):
+            action = int(down) if control == 0x56 else 8 + int(down)
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, action)).ljust(20, b'\0')
+            assert os.write(handles[index], frame) == len(frame)
+
+        def flags(device_id, control=0x56):
+            reply = request('AssignmentReporting', {'device_id': device_id, 'control_id': control,
+                                                    'connection_epoch': 1, 'change': None})
+            return reply['Ok']['AssignmentReporting']['mapping']['reporting']['flags']
+
+        devices = {device['hid_path']: device['id'] for device in snapshot()['devices']}
+        first, second = [devices[str(path)] for path in (first_path, second_path)]
+        held = save(91, 'WhileHeld', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 10000}])
+        toggle = save(92, 'Toggle', [{'KeyDown': KEY_A}, {'Delay': 10000}])
+        active = new_button_profile('Saved button macros', {first: {'83': toggle, '86': held}, second: {'86': toggle}})
+        inactive = new_button_profile('No button macros')
+        save_button_profile(active)
+        save_button_profile(inactive)
+        assert not armed(), 'saving a background profile armed its buttons'
+        assert 'Ok' in request('SelectProfile', {'id': active['id']})
+        expected = {(first, 0x53, toggle), (first, 0x56, held), (second, 0x56, toggle)}
+        until(lambda: armed() == expected, 'both saved button macros')
+
+        press(1, True)
+        node = until(event_node, 'profile macro keyboard')
+        output = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+        cleanup.callback(os.close, output)
+        assert read_events(output, 2) == pair(KEY_A, True)
+        press(1, False)
+        press(0, True, 0x53)
+        press(0, False, 0x53)
+        assert not select.select([output], [], [], 0.3)[0], 'the same macro on another trigger stopped the toggle'
+        press(1, True)
+        assert read_events(output, 2) == pair(KEY_A, False)
+        press(1, False)
+        press(0, True, 0x53)
+        assert read_events(output, 2) == pair(KEY_A, True)
+        press(0, False, 0x53)
+        press(0, True, 0x53)
+        assert read_events(output, 2) == pair(KEY_A, False)
+        press(0, False, 0x53)
+        press(0, True)
+        assert read_events(output, 2) == pair(KEY_LEFTCTRL, True)
+
+        assert 'Ok' in request('SetPersistentProfile', {'id': inactive['id']})
+        assert read_events(output, 2) == pair(KEY_LEFTCTRL, False)
+        until(lambda: not armed() and flags(first) == flags(second) == 0x100 and flags(first, 0x53) == 0,
+              'restore both buttons after profile change')
+        press(0, False)
+        assert 'Ok' in request('SelectProfile', {'id': active['id']})
+        until(lambda: armed() == expected, 'return to the saved bindings')
+        assert 'Ok' in request('CancelMacro')
+        assert not armed() and flags(first) == flags(second) == 0x100 and flags(first, 0x53) == 0
+        time.sleep(0.65)
+        assert not armed(), 'explicit Stop rearmed the same profile revision'
+        active['follow_button_macros'] = False
+        save_button_profile(active)
+        time.sleep(0.35)
+        assert not armed(), 'an opted-out profile armed its bindings'
+        active['follow_button_macros'] = True
+        save_button_profile(active)
+        until(lambda: armed() == expected, 'saved opt-in rearms the buttons')
+        first_emulator.terminate()
+        first_emulator.wait(timeout=3)
+        until(lambda: armed() == {(second, 0x56, toggle)}, 'other device stays armed after disconnect')
+        press(1, True)
+        assert read_events(output, 2) == pair(KEY_A, True)
+        assert 'Message' in request('Shutdown')['Ok']
+        assert read_events(output, 2) == pair(KEY_A, False)
         assert daemon.wait(timeout=4) == 0
 
 
@@ -541,6 +674,7 @@ def main():
         test_receiver_macro_service()
         until(lambda: hidraw() is None, 'receiver fixture removal')
         test_busy_button_recovery()
+        test_profile_button_macros()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
@@ -551,7 +685,8 @@ def main():
                       'rust_replacement_refused': rust is not None,
                       'button_macro_service': macro_service,
                       'receiver_macro_service': macro_service,
-                      'busy_button_recovery': macro_service}))
+                      'busy_button_recovery': macro_service,
+                      'profile_button_macros': macro_service}))
 
 
 if __name__ == '__main__':

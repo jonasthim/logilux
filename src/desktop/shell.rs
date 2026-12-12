@@ -330,7 +330,7 @@ impl App {
                         }
                     },
                 );
-                let button_macro = self.editor.snapshot.button_macro.is_some();
+                let button_macro = !self.editor.snapshot.button_macros.is_empty();
                 let button_restore = self.editor.snapshot.button_restore_pending;
                 let region_width = if width >= 1100. {
                     390.

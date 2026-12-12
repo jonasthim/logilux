@@ -14,8 +14,13 @@ on different devices. A saved button reference protects its macro from
 deletion. Tests cover save, reopen, export, import, duplication and preservation
 of the previous revision when a binding is invalid. The Assignments editor
 stages and removes those bindings with the usual profile Save and Discard
-controls. Private X11 and Wayland tests verified the saved values and confirmed
-that these edits sent no arm or mapping requests. Profile activation remains open.
+controls. Private X11 and Wayland tests verified the saved values, the explicit
+opt-in and the profile summary. They also confirmed that draft edits sent no
+arm or mapping requests. The daemon follows the active saved profile, and
+its per-endpoint reader handles multiple buttons and releases independently.
+Guests verified switching profiles, pausing and rearming, multiple controls,
+and receiver recovery after a crash. Physical acceptance remains open.
+[Verification](research/2026-12-12-profile-button-macros.md).
 
 ## Prevent duplicate release drafts
 

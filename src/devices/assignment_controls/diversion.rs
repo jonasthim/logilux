@@ -1,7 +1,7 @@
 //! Own the temporary reporting bit without changing a control's native mapping.
 use super::{
     Connections, Device, Feature, Hidpp, REPROGRAMMABLE_CONTROLS, Reporting, SET_CONTROL_REPORTING,
-    Transport, known_endpoint, read_current, read_current_until, registry,
+    Transport, known_endpoint, read_current_until, registry,
 };
 use crate::devices::HidConnection;
 use crate::error::{Error, Result};
@@ -90,7 +90,23 @@ impl TemporaryDiversion {
         device: &Device,
         control_id: u16,
     ) -> Result<Self> {
-        if matches!(control_id, 0 | 0x50 | 0x51) || !known_endpoint(device) {
+        Self::prepare_until(
+            sysfs,
+            connections,
+            device,
+            control_id,
+            Instant::now() + Duration::from_secs(5),
+        )
+    }
+
+    pub(crate) fn prepare_until(
+        sysfs: &Path,
+        connections: &Connections,
+        device: &Device,
+        control_id: u16,
+        deadline: Instant,
+    ) -> Result<Self> {
+        if !crate::model::valid_macro_button(control_id) || !known_endpoint(device) {
             return Err(Error::Unavailable(
                 "Choose a non-primary button on an identified device".into(),
             ));
@@ -99,7 +115,7 @@ impl TemporaryDiversion {
             .observed_hid(device)
             .ok_or_else(connection_changed)?
             .clone();
-        let baseline = read_current(sysfs, connections, device, |client| {
+        let baseline = read_current_until(sysfs, connections, device, deadline, |client| {
             let feature = client.button_diversion_feature()?;
             if !client
                 .button_inventory(feature)?
@@ -133,7 +149,12 @@ impl TemporaryDiversion {
 
     /// Check the prepared state again before enabling temporary reporting.
     pub fn activate(&mut self, sysfs: &Path, connections: &Connections) -> Result<()> {
-        self.activate_before(sysfs, connections, || Ok(()))
+        self.activate_before_until(
+            sysfs,
+            connections,
+            Instant::now() + Duration::from_secs(5),
+            || Ok(()),
+        )
     }
 
     pub(crate) fn recovery(&self, boot_id: String, macro_id: uuid::Uuid) -> DiversionRecovery {
@@ -146,10 +167,11 @@ impl TemporaryDiversion {
         }
     }
 
-    pub(crate) fn activate_before(
+    pub(crate) fn activate_before_until(
         &mut self,
         sysfs: &Path,
         connections: &Connections,
+        deadline: Instant,
         record: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         if self.state != State::Prepared {
@@ -161,7 +183,7 @@ impl TemporaryDiversion {
         let device = &self.device;
         let baseline = &self.baseline;
         let state = &mut self.state;
-        read_current(sysfs, connections, device, |client| {
+        read_current_until(sysfs, connections, device, deadline, |client| {
             let feature = client.button_diversion_feature()?;
             if client.button_reporting(feature, baseline.control_id)? != *baseline {
                 return Err(Error::Unavailable(

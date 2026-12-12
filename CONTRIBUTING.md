@@ -434,7 +434,11 @@ QA_MODE=button_macro LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/butt
 
 Use `tests/profile_button_bindings_ui.jsonl` with the same fixture to check
 adding, saving, discarding and removing profile button macros on both desktops.
-It checks the saved profile and counts device commands.
+It checks the saved profile and opt-in and counts device commands. The
+`--hidpp-macro-service` guest also exercises selected and persistent
+profiles, live playback from multiple saved controls, Stop and receiver recovery
+after a crash. Read the candidate IPC version from `src/protocol.rs` and pass
+it to `tests/macro_uinput_acceptance.py --ipc`.
 
 ### HID++ profile application
 
