@@ -174,7 +174,9 @@ integration targets before timing checks, and executes generated-signal capture,
 playback, source and application/service cases without network or device mounts.
 This includes live microphone buffering at forced 1,024-, 2,048- and
 4,096-frame quanta and 5.1 and 7.1 surround playback at a forced
-2,048-frame quantum.
+2,048-frame quantum. The surround suite also forces a late direct helper
+and verifies the order of its cleanup and export startup before measuring
+both layouts through the real exported route.
 Failure receipts/server logs are retained with packaging diagnostics; a normal
 Cargo test run skips these explicitly opt-in cases and cannot replace this step.
 The same optimized helper and test binaries run a separate Arch service
