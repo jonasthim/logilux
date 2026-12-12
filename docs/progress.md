@@ -249,6 +249,16 @@ pipes. The focused service test passes both layouts with a forced
 or distorted directional audio.
 [Surround transport evidence](research/2026-12-11-spatial-playback-integration.md)
 
+## Preserve queued audio across live buffer changes
+
+The source regression played 256 frames, then produced silence for a
+257-frame request while the queue held 512 frames. Resetting priming on
+every change in requested size caused the gap. The candidate keeps priming
+through live size changes and re-primes on a real underrun or a return
+from idle. The regression verifies 768 samples in order through requests
+of 256, 257 and 255 frames.
+[Quantum acceptance](research/2026-12-11-native-microphone-quantum.md).
+
 ## Microphone effects through the existing input
 
 The service prefers the selected compatible PipeWire input when the native
