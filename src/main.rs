@@ -260,7 +260,10 @@ fn run() -> Result<()> {
             let request = if command == "macros" {
                 match action {
                     "list" => Request::Snapshot,
-                    "run" => Request::RunMacro { id: id()? },
+                    "run" => Request::RunMacro {
+                        id: id()?,
+                        expected_revision: None,
+                    },
                     "stop" => Request::CancelMacro,
                     _ => return Err(Error::Protocol("Unknown macros command".into())),
                 }

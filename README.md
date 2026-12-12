@@ -120,7 +120,9 @@ cargo build --release --locked --all-features
 ```
 
 The native egui window supports X11 and Wayland. Drag its edges or corners to
-resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
+resize it. The minimum is 940×640 points. Maximize and Restore are in the
+title bar. On a fractionally scaled display, the startup window fits its
+logical area. [KWin and other resize checks](docs/research/2026-12-12-kwin-fractional-resize.md).
 Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 Distribution packages, including the AUR recipe, install an optional
@@ -167,7 +169,9 @@ when the service is unavailable. It creates a fresh recovery-profile identity
 so Import can restore it beside the original. **Export saved** exports the
 stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
-normal validation and 1 MiB import limit.
+normal validation and 1 MiB import limit. Before deleting a macro, remove its
+assignments and save each profile that uses it. Logilux names a saved profile
+that still references the macro if deletion is blocked.
 
 Use **Save edited copy** to keep the current edits as a new “copy” profile while
 preserving the original saved profile. This is also a way to keep your work after
@@ -450,9 +454,19 @@ shortcut while the Logilux window has focus. Press **F11** or choose
 reaching the 60-second limit also discards it. Use **Save macro** to keep
 the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
 
+Choose **Run saved macro** and switch to the target app during the
+three-second countdown. Choose **Cancel start** to cancel during the countdown.
+If Logilux still has keyboard focus when the countdown ends, the start cancels.
+**Stop playback** stays available during the countdown. It stops any running
+macro and clears the queued start. The `logilux macros run UUID` command starts
+playback immediately and is intended for use when the target has focus.
+
+To delete a macro that a saved profile references, remove its assignments and
+save the affected profiles first.
+
 Macro playback requires access to `/dev/uinput`. Device-selected recording,
 hardware triggers, while-held playback and text/layout conversion remain open.
-Playback automation uses fake event sinks and physical acceptance remains open.
+Physical desktop acceptance remains open.
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
@@ -489,7 +503,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Logilux 0.25.0 uses database and profile schema 8 and IPC 21. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.26.0 uses database and profile schema 8 and IPC 21. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

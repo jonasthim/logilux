@@ -16,13 +16,22 @@ ID and publishes by that ID. A changed tag, an unexpected draft or another
 release appearing during upload stops publication before the edit.
 [GitHub release API](https://docs.github.com/en/rest/releases/releases#update-a-release).
 
-Manual builds skip the tag preflight, so both publication jobs check the
-results of their direct prerequisites explicitly. A skipped preflight can
-otherwise propagate through the job chain and prevent manual publication.
-[GitHub Actions dependencies](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs#defining-prerequisite-jobs).
+Preflight allows manual runs and pull-request previews to continue without a
+GitHub release lookup. An unpublished tag proceeds to the build. A deleted
+tag, an already-published tag or a failed lookup stops packaging. Publication
+depends on the build succeeding, and AUR publication also requires the GitHub
+publish job to succeed. The local preflight test exercised all six cases,
+using the live release list for published and unused tags.
+[GitHub Actions dependencies](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds).
 
 The packaging tests cover the existing stable release, abandoned draft,
 read failure, tag changes, competing publication and the exact draft ID.
+Before publishing, the script reads the draft's assets by ID and requires
+the names, upload states and SHA-256 digests of all nine files to match.
+The fixture rejects missing, extra, pending and mismatched assets. All nine
+API digests on the public 0.26.0 release matched the downloaded files.
+[Release asset API](https://docs.github.com/en/rest/releases/assets#list-release-assets)
+· [Logilux 0.26.0](https://github.com/jonasthim/logilux/releases/tag/v0.26.0).
 The script also exercised its read-only branches against the real 0.25.0
 records. The automated rerun skipped publication, the explicit duplicate
 request failed, and comparison verified both release IDs and all asset

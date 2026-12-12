@@ -10,6 +10,7 @@ impl App {
         let preferences = presentation::Preferences::load(&state).unwrap_or_default();
         let preview = camera_preview::State::new(&state);
         Self {
+            window_startup_pending: true,
             editor: EditorState::default(),
             page: Page::Devices,
             tab: DeviceTab::Overview,
@@ -22,6 +23,7 @@ impl App {
             new_profile: "Desktop".into(),
             macro_draft: None,
             macro_recording: None,
+            scheduled_macro: None,
             macro_dirty: false,
             key_code: 57,
             assignment_draft: Default::default(),

@@ -19,8 +19,9 @@ Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
    publish its validated AUR recipe manually; assets are not rebuilt or replaced.
 
 A manual run without Publish is a build preview.
-Manual runs skip the tag preflight. Publication uses the successful build result,
-and AUR publication also waits for the GitHub release job to succeed.
+Preflight lets manual runs and pull-request previews proceed without looking
+up a release. Publication requires a successful build, and the AUR job also
+requires successful GitHub publication.
 Pull requests affecting packaging build and install packages and exercise the
 GUI with synthetic devices and private IPC, without publication or AUR secrets.
 Each new preview replaces any earlier run for the same pull request. Tag builds
@@ -30,8 +31,9 @@ Any existing version tag must point to the exact source commit being built. The
 build, test and package checks must all pass first. A tag push skips the
 build if the tag already has a public release. The publisher checks the live
 tag, build receipt and existing GitHub releases again before creating a draft.
-It uploads all nine verified files and publishes the exact draft by its numeric
-release ID. It then verifies that same release ID and the resulting tag.
+It compares the names, upload states and SHA-256 digests of all nine uploaded
+files with the build artifact. The publisher then publishes the draft by its
+numeric release ID and verifies that release ID and the resulting tag.
 An explicit publish request for an existing release or draft stops before
 uploading. Inspect any abandoned draft before deciding whether to recover it
 or remove it. Preserve published tags and assets.

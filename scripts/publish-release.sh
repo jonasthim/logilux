@@ -83,6 +83,14 @@ if [[ "$created" == *$'\n'* || ! "$draft_id" =~ ^[0-9]+$ || "$is_draft" != true 
     "$current_url" != "$draft_url" || "$target" != "$SOURCE_SHA" ]]; then
     fail "Could not identify the unique draft just created for $tag"
 fi
+expected_assets=$(sha256sum -- "${payloads[@]}" SHA256SUMS |
+    awk '{print "sha256:" $1 "  uploaded  " $2}' | LC_ALL=C sort)
+uploaded_assets=$(gh api --paginate "repos/$GH_REPO/releases/$draft_id/assets" \
+    --jq '.[] | [(.digest // ""), .state, .name] | join("  ")' | LC_ALL=C sort) ||
+    fail "Could not read the uploaded assets for draft $draft_id"
+[[ "$uploaded_assets" == "$expected_assets" ]] ||
+    fail "Uploaded assets for draft $draft_id do not match the tested artifact"
+
 before_publish=$(remote_tag_commit)
 check_tag "$before_publish"
 if [[ -n "$observed" && -z "$before_publish" ]]; then

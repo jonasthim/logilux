@@ -55,8 +55,13 @@ if tool == 'git':
     if result is None:
         sys.exit(128)
     print(result, end='')
-elif arguments[:2] == ['api', '--paginate']:
-    index = sum(call[:3] == ['gh', 'api', '--paginate'] for call in calls)
+elif arguments[:3] == ['api', '--paginate', 'repos/fixtures/logilux/releases/123/assets']:
+    result = json.loads(os.environ['PUBLISH_FIXTURE_ASSETS'])
+    if result is None:
+        sys.exit(1)
+    print(result)
+elif arguments[:3] == ['api', '--paginate', 'repos/fixtures/logilux/releases']:
+    index = sum(call[:4] == ['gh', 'api', '--paginate', 'repos/fixtures/logilux/releases'] for call in calls)
     result = json.loads(os.environ['PUBLISH_FIXTURE_RELEASES'])[index]
     if result is None:
         sys.exit(1)
@@ -70,14 +75,15 @@ else:
 """
         lookup = ['lookup']
         create = ['lookup', 'create', 'lookup']
-        publish = [*create, 'publish']
+        assets = [*create, 'assets']
+        publish = [*assets, 'publish']
         for case, refs, releases, skip_published, expected_gh, error in (
             ('new tag', ['', '', current], ['', draft], False, publish, ''),
             ('existing annotated tag', [annotated] * 3, ['', draft], False, publish, ''),
             ('wrong tag', [moved], [], False, [], 'points to'),
-            ('tag moved before publishing', [current, moved], ['', draft], False, create, 'points to'),
-            ('tag disappeared before publishing', [current, ''], ['', draft], False, create, 'disappeared'),
-            ('lookup failed before publishing', [current, None], ['', draft], False, create, 'Could not read'),
+            ('tag moved before publishing', [current, moved], ['', draft], False, assets, 'points to'),
+            ('tag disappeared before publishing', [current, ''], ['', draft], False, assets, 'disappeared'),
+            ('lookup failed before publishing', [current, None], ['', draft], False, assets, 'Could not read'),
             ('tag mismatch after publishing', ['', '', moved], ['', draft], False, publish, 'could not be verified'),
             ('public release exists', [current], [published], False, lookup, 'already has a release'),
             ('automatic run after stable publication', [current], [published], True, lookup, ''),
@@ -89,6 +95,12 @@ else:
              False, create, 'Could not identify the unique draft'),
             ('created draft URL differs', [current], ['', draft.replace(draft_url, draft_url + '-other')],
              False, create, 'Could not identify the unique draft'),
+            ('uploaded asset digest differs', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('uploaded asset unexpectedly has no digest', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('unexpected extra asset', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('checksum manifest upload is missing', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('asset is pending upload', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('asset listing failed', [current], ['', draft], False, assets, 'Could not read the uploaded assets'),
             ('published a different API release', ['', ''], ['', draft], False, publish, 'Could not verify'),
             ('checksum missing entry', [], [], False, [], 'do not match SHA256SUMS'),
             ('wrong build receipt', [], [], False, [], 'built from a different source commit'),
@@ -109,6 +121,20 @@ else:
                     f'{hashlib.sha256((artifact / filename).read_bytes()).hexdigest()}  {filename}\n'
                     for filename in entries
                 ))
+                uploaded = [
+                    f'sha256:{hashlib.sha256((artifact / filename).read_bytes()).hexdigest()}  uploaded  {filename}'
+                    for filename in [*payloads, 'SHA256SUMS']
+                ]
+                if case == 'uploaded asset digest differs':
+                    uploaded[0] = f'sha256:{"0" * 64}  uploaded  {payloads[0]}'
+                if case == 'uploaded asset unexpectedly has no digest':
+                    uploaded[0] = f'  uploaded  {payloads[0]}'
+                if case == 'unexpected extra asset':
+                    uploaded.append(f'sha256:{"0" * 64}  uploaded  extra.zip')
+                if case == 'checksum manifest upload is missing':
+                    uploaded.pop()
+                if case == 'asset is pending upload':
+                    uploaded[0] = uploaded[0].replace('uploaded', 'starter')
                 trace = root / 'trace.jsonl'
                 trace.touch()
                 env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", GH_REPO='fixtures/logilux',
@@ -116,6 +142,9 @@ else:
                            SKIP_PUBLISHED=str(skip_published).lower(), PUBLISH_FIXTURE_TRACE=str(trace),
                            PUBLISH_FIXTURE_REFS=json.dumps(refs), PUBLISH_FIXTURE_RELEASES=json.dumps(releases),
                            PUBLISH_FIXTURE_DRAFT_URL=draft_url,
+                           PUBLISH_FIXTURE_ASSETS=json.dumps(
+                               None if case == 'asset listing failed' else '\n'.join(reversed(uploaded))
+                           ),
                            PUBLISH_FIXTURE_PATCH_REPLY=(publish_reply.replace('123', '789', 1)
                                                         if case == 'published a different API release' else publish_reply))
                 result = subprocess.run(['bash', ROOT / 'scripts/publish-release.sh', artifact],
@@ -125,6 +154,7 @@ else:
                 calls = [json.loads(line) for line in trace.read_text().splitlines()]
                 gh_calls = [line[1:] for line in calls if line[0] == 'gh']
                 observed = [
+                    'assets' if call[:3] == ['api', '--paginate', 'repos/fixtures/logilux/releases/123/assets'] else
                     'lookup' if call[:2] == ['api', '--paginate'] else
                     'publish' if call[:3] == ['api', '--method', 'PATCH'] else
                     call[1]
