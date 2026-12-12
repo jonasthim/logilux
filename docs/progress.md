@@ -110,6 +110,11 @@ changes prevent the worker from dispatching any queued remap.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
+The native onboard-profile and assignment fixtures now confirm that the UI
+observed the empty inventory before reconnecting the simulated mouse.
+This covers invalidation after a real connection change even when no
+poll lands during the fixture's initial wait.
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a
