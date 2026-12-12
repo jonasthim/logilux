@@ -217,7 +217,7 @@ impl App {
         };
         let changes_button_reporting = matches!(&request, Request::ArmButtonMacro { .. })
             || matches!(&request, Request::CancelMacro)
-                && (self.editor.snapshot.button_macro.is_some()
+                && (!self.editor.snapshot.button_macros.is_empty()
                     || self.editor.snapshot.button_restore_pending);
         if self.tx.send(request).is_ok() {
             if changes_button_reporting {
@@ -641,7 +641,7 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;
-                            if self.editor.snapshot.button_macro != snapshot.button_macro
+                            if self.editor.snapshot.button_macros != snapshot.button_macros
                                 || self.editor.snapshot.button_restore_pending
                                     != snapshot.button_restore_pending
                             {

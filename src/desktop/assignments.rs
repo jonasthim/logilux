@@ -52,6 +52,10 @@ enum ButtonMacroAction {
         macro_id: uuid::Uuid,
         proof: crate::protocol::ButtonMacroProof,
     },
+    Stage {
+        control_id: u16,
+        macro_id: uuid::Uuid,
+    },
     Stop,
 }
 
@@ -76,13 +80,21 @@ impl ButtonMacroPicker {
         reporting: &ReportingRead,
         snapshot: &crate::protocol::Snapshot,
         ready: bool,
+        has_profile: bool,
     ) -> Option<ButtonMacroAction> {
         let (device_id, epoch) = self.connection.as_ref()?;
         card()
             .show(ui, |ui| {
                 ui.label(title("Button macro", 14.));
-                if let Some(binding) = &snapshot.button_macro {
-                    if binding.device_id == *device_id {
+                let arm_ready = ready && snapshot.button_macros.is_empty();
+                if !snapshot.button_macros.is_empty() {
+                    let mut local = false;
+                    for binding in snapshot
+                        .button_macros
+                        .iter()
+                        .filter(|binding| binding.device_id == *device_id)
+                    {
+                        local = true;
                         let name = snapshot
                             .macros
                             .iter()
@@ -92,13 +104,21 @@ impl ButtonMacroPicker {
                             "{name} armed on control 0x{:04X}",
                             binding.control_id
                         ));
-                    } else {
-                        ui.label("A button macro is armed on another device.");
                     }
-                    return ui
-                        .add_enabled(ready, egui::Button::new("Restore button"))
-                        .clicked()
-                        .then_some(ButtonMacroAction::Stop);
+                    if !local {
+                        ui.label("Button macros are armed on other devices.");
+                    }
+                    let restore = if snapshot.button_macros.len() == 1 {
+                        "Restore button"
+                    } else {
+                        "Restore buttons"
+                    };
+                    if ui.add_enabled(ready, egui::Button::new(restore)).clicked() {
+                        return Some(ButtonMacroAction::Stop);
+                    }
+                    if !has_profile {
+                        return None;
+                    }
                 }
                 if snapshot.button_restore_pending {
                     ui.label("Button restoration pending");
@@ -183,12 +203,23 @@ impl ButtonMacroPicker {
                 };
                 ui.horizontal_wrapped(|ui| {
                     let read = ui
-                        .add_enabled(ready, egui::Button::new("Read trigger button"))
+                        .add_enabled(arm_ready, egui::Button::new("Read trigger button"))
                         .clicked();
-                    let arm = proof.zip(macros().find(|m| self.macro_id == Some(m.id)));
+                    let selected = macros().find(|m| self.macro_id == Some(m.id));
+                    let arm = proof.zip(selected);
                     let start = ui
-                        .add_enabled(ready && arm.is_some(), widgets::primary("Arm button macro"))
+                        .add_enabled(
+                            arm_ready && arm.is_some(),
+                            widgets::primary("Arm button macro"),
+                        )
                         .clicked();
+                    let stage = has_profile
+                        && ui
+                            .add_enabled(
+                                ready && selected.is_some(),
+                                egui::Button::new("Add to profile draft"),
+                            )
+                            .clicked();
                     if read {
                         Some(ButtonMacroAction::Read(control))
                     } else if start && let Some((observation, m)) = arm {
@@ -199,6 +230,11 @@ impl ButtonMacroPicker {
                                 observation,
                                 macro_revision: m.revision,
                             },
+                        })
+                    } else if stage {
+                        selected.map(|m| ButtonMacroAction::Stage {
+                            control_id: control,
+                            macro_id: m.id,
                         })
                     } else {
                         None
@@ -347,6 +383,7 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         device: &crate::devices::Device,
+        profile_draft: Option<(&mut Profile, &mut bool)>,
     ) {
         if !crate::devices::assignment_controls::supported_connection(device) {
             return;
@@ -388,6 +425,7 @@ impl App {
                         &self.assignment_reporting,
                         &self.editor.snapshot,
                         ready,
+                        profile_draft.is_some(),
                     );
                 }
                 egui::CollapsingHeader::new("Reported physical controls")
@@ -459,6 +497,20 @@ impl App {
             }
             Some(ButtonMacroAction::Stop) => {
                 self.send(Request::CancelMacro);
+                return;
+            }
+            Some(ButtonMacroAction::Stage {
+                control_id,
+                macro_id,
+            }) => {
+                if let Some((profile, changed)) = profile_draft {
+                    let previous = profile
+                        .button_macros
+                        .entry(device.id.clone())
+                        .or_default()
+                        .insert(control_id, macro_id);
+                    *changed |= previous != Some(macro_id);
+                }
                 return;
             }
             None => {}
@@ -578,7 +630,38 @@ impl App {
         changed: &mut bool,
     ) {
         ui.heading("Assignments");
-        self.assignment_controls(ui, device);
+        self.assignment_controls(ui, device, Some((profile, changed)));
+        if let Some(bindings) = profile.button_macros.get_mut(&device.id) {
+            let mut remove = None;
+            card().show(ui, |ui| {
+                ui.label(title("Profile button macros", 14.));
+                for (&control_id, &macro_id) in bindings.iter() {
+                    let name = self
+                        .editor
+                        .snapshot
+                        .macros
+                        .iter()
+                        .find(|m| m.id == macro_id)
+                        .map_or("Missing macro", |m| m.name.as_str());
+                    ui.push_id(control_id, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(mono(format!("Control 0x{control_id:04X}"), 12.));
+                            ui.label(name);
+                            if ui.small_button("Remove button macro").clicked() {
+                                remove = Some(control_id);
+                            }
+                        });
+                    });
+                }
+            });
+            if let Some(control_id) = remove {
+                bindings.remove(&control_id);
+                if bindings.is_empty() {
+                    profile.button_macros.remove(&device.id);
+                }
+                *changed = true;
+            }
+        }
         ui.add_space(16.);
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Saved bindings", 14.));

@@ -251,6 +251,19 @@ pub struct DeviceRegistry {
     entries: BTreeMap<String, ProbedDevice>,
 }
 impl DeviceRegistry {
+    pub(crate) fn observe_endpoint(&mut self, entry: ProbedDevice) {
+        if let Some(address) = &entry.device.hidpp
+            && address.parent_id.is_some()
+        {
+            self.entries.retain(|_, previous| {
+                previous.device.hidpp.as_ref().is_none_or(|previous| {
+                    previous.parent_id != address.parent_id || previous.index != address.index
+                })
+            });
+        }
+        self.entries.insert(entry.device.id.clone(), entry);
+    }
+
     pub fn replace(&mut self, parent: &Device, entries: Vec<ProbedDevice>) {
         self.entries.retain(|id, entry| {
             id != &parent.id

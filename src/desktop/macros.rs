@@ -16,7 +16,7 @@ impl App {
             && self.connected
             && self.pending == 0
             && self.macro_recording.is_none()
-            && self.editor.snapshot.button_macro.is_none()
+            && self.editor.snapshot.button_macros.is_empty()
             && crate::macros::manual_playback_limit(draft).is_none()
             && self
                 .editor
@@ -255,7 +255,7 @@ impl App {
                     millis.div_ceil(1000).max(1)
                 ),
             );
-        } else if self.editor.snapshot.button_macro.is_some() {
+        } else if !self.editor.snapshot.button_macros.is_empty() {
             ui.label(
                 RichText::new("Stop the armed button macro before running a macro manually.")
                     .color(MUTED),
