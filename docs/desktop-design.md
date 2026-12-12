@@ -97,10 +97,20 @@ reconnect, read again to copy a fresh backup.
 [Onboard memory with a synthetic mouse](images/onboard-profile-backup/onboard-profiles.png)
 
 A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
-verified result. It lists the onboard trigger slots and alternate action
-records for each saved profile.
+verified result. It lists the onboard trigger slots and the alternate action
+for each button. Common actions have a label with the original bytes in its
+tooltip. Other actions show their original bytes in the list.
 
 ![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
+
+**Edit alternate actions** adds a choice to each button in one onboard profile.
+Choose a supported click, media action, DPI Shift or **No action**. **Copy
+edited backup** exports the staged changes and **Copy backup JSON** exports the
+original read. **Discard G-SHIFT draft**, a new device read or reconnecting
+the selected mouse clears the draft. Connecting or disconnecting other
+devices preserves it.
+
+![Staged G-SHIFT alternate action in a synthetic onboard profile](images/onboard-g-shift-draft.png)
 
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 

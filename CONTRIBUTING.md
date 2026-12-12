@@ -544,6 +544,14 @@ Use `QA_SHIFT_LAYOUT=1` with `QA_MODE=onboard_profiles` and
 `tests/onboard_shift_ui.jsonl` to check stored G-SHIFT trigger slots, alternate
 records and the copied backup with synthetic sectors.
 
+Run the draft fixture on X11 and Wayland. The Wayland command uses format 7
+to check the alternate table at its newer sector offset.
+
+```bash
+QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
+QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 QA_SHIFT_FORMAT=7 LOGILUX_UI_BACKEND=wayland python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
+```
+
 
 Run the receiver microphone controls against the scripted ALSA interface and
 private desktop fixtures. The ABI test uses the installed Linux C headers.
