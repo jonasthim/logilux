@@ -2280,6 +2280,16 @@ behind superseded commits. Rust CI now runs for pull requests, pushes to
 cancels the older run for that same PR. Tag builds and dispatched package
 runs retain their publication behavior.
 
+## Focused capture for saved assignment fields
+
+The Assignments editor can capture physical input and output keys and
+modifier chords while its dialog has focus. Capture fills the current field.
+A separate action adds the binding to the draft, and the ordinary profile
+save persists it. The numeric editing path still covers Linux codes outside
+the desktop's key mapping.
+
+[Assignment key capture](research/2026-12-11-assignment-key-capture.md)
+
 ## Wait for the microphone input inventory to reach the desktop
 
 The microphone fixture had used the service's three-second polling interval
