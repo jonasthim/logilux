@@ -61,24 +61,6 @@ fn onboard_key_label(modifiers: u8, key: u8) -> Option<String> {
     Some(keys.join(" + "))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::onboard_action_label;
-
-    #[test]
-    fn onboard_shortcut_label_preserves_modifiers_and_hid_key() {
-        assert_eq!(
-            onboard_action_label([0x80, 2, 1, 4]).as_deref(),
-            Some("Ctrl + A")
-        );
-        assert_eq!(
-            onboard_action_label([0x81, 2, 6, 0x45]).as_deref(),
-            Some("Shift + Alt + F12")
-        );
-        assert_eq!(onboard_action_label([0x80, 2, 0x10, 4]), None);
-    }
-}
-
 pub(super) struct ConnectionRead<T>(Option<ConnectionResult<T>>);
 
 struct ConnectionResult<T> {
@@ -789,5 +771,23 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             widgets::badge(ui, Support::SavedOnly);
             ui.label("Read live settings to discover zone lighting support.");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::onboard_action_label;
+
+    #[test]
+    fn onboard_shortcut_label_preserves_modifiers_and_hid_key() {
+        assert_eq!(
+            onboard_action_label([0x80, 2, 1, 4]).as_deref(),
+            Some("Ctrl + A")
+        );
+        assert_eq!(
+            onboard_action_label([0x81, 2, 6, 0x45]).as_deref(),
+            Some("Shift + Alt + F12")
+        );
+        assert_eq!(onboard_action_label([0x80, 2, 0x10, 4]), None);
     }
 }
