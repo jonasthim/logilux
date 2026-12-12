@@ -13,7 +13,9 @@
 {"action":"assert_text","contains":["permission denied reading this device"],"absent":["Temporary software reporting"]}
 {"action":"fail","ops":[]}
 {"action":"devices","ids":[]}
+{"action":"assert_text","contains":["Device disconnected"],"timeout_seconds":8}
 {"action":"devices","ids":["qa-mouse"]}
+{"action":"assert_text","contains":["G502 X LIGHTSPEED"],"absent":["Device disconnected"],"timeout_seconds":8}
 {"action":"route","query":"g502 x assignments"}
 {"action":"assert_text","contains":["1 reprogrammable button reported"],"absent":["Mapped to control","Temporarily diverted"]}
 {"action":"assert_ops","sequence":["AssignmentControls","AssignmentReporting","AssignmentReporting","AssignmentControls","AssignmentControls"],"counts":{"AssignmentControls":3,"AssignmentReporting":2,"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}

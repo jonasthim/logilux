@@ -1,3 +1,12 @@
+## 0.24.0 publication and downloads
+
+The stable workflow passed the package checks. Its release-creation token
+received HTTP 403 twice, so the exact Actions artifact was published using
+maintainer access. All nine public downloads, the source tag and the package
+payloads matched their verification records. The public AppImage passed both
+BRIO and surround desktop flows on X11 and Weston Wayland.
+[Release verification](research/2026-12-12-0.24.0-release-acceptance.md).
+
 ## First desktop frame during a hidden startup
 
 Several hosted X11 runs reached the synthetic service but found the Logilux
@@ -68,6 +77,17 @@ multichannel export. An unsuccessful release stays visible as a playback
 error. The helper regression checks both outcomes.
 [Surround startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
 
+## Verify the release tag at publication
+
+During the 0.24.0 build, two merges updated Rust CI on the default branch.
+GitHub rejected publication of the older tested commit with the built-in
+Actions token. The publish step now accepts an optional repository-scoped
+credential with the workflow permission GitHub requires in this case.
+It also verifies the receipt and remote tag before publication, and tests
+the final tag against the same source commit. The packaging tests cover
+missing and annotated tags, tag changes, failed tag reads and incomplete
+checksums. [Release procedure](releases/README.md#optional-github-release-publishing-credential).
+
 ## Native device button mappings in Assignments
 
 The Assignments page reads the selected HID++ mouse or keyboard's button
@@ -90,13 +110,20 @@ changes prevent the worker from dispatching any queued remap.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
+The native onboard-profile and assignment fixtures now confirm that the UI
+observed the empty inventory before reconnecting the simulated mouse.
+This covers invalidation after a real connection change even when no
+poll lands during the fixture's initial wait.
+
 ## Verify manual macro playback with Linux uinput
 
 The app and audio helper extracted from the public 0.24.0 AppImage ran in
 two disposable Linux guests. An unprivileged daemon recovered from a
 denied uinput open, sent the exact expected key events and released held
 Ctrl on Stop. A later macro reused the same input device, and shutdown
-removed it. [Kernel playback verification](research/2026-12-12-macro-uinput-acceptance.md).
+removed it. Logilux 0.25.0 repeated the check on both CachyOS kernels under
+a restrictive umask and on Debian with evdev and uinput loaded as modules.
+[Kernel playback verification](research/2026-12-12-macro-uinput-acceptance.md).
 
 ## Macro recording and edited profile copies
 
