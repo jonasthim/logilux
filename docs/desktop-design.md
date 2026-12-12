@@ -435,6 +435,16 @@ pending restores.
 
 ![Armed button macro in the synthetic Assignments fixture](images/button-macro/armed.png)
 
+### Edit profile button macros in development builds
+
+Choose a control and compatible macro under **Button macro**, then select
+**Add to profile draft**. The device's **Profile button macros** card shows
+the draft assignments. Choose **Save profile** to persist them or **Discard**
+to restore the saved entries. **Remove button macro** stages a removal. The
+profile activation path is still in development.
+
+![Saved button macro on the synthetic G502 X profile](images/button-macro/profile-draft.png)
+
 ## Capture keys in saved assignments
 
 On **Gear → device → Assignments**, choose **Capture input** or **Capture

@@ -578,6 +578,12 @@ try:
   if action=='assert_profile_bindings':
    assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
    continue
+  if action=='assert_profile_button_macros':
+   macros={macro['name']:macro['id'] for macro in snapshot['macros']}
+   expected={control:macros[name] for control,name in command['value'].items()}
+   actual=snapshot['profiles'][0].get('button_macros',{}).get(mouse['id'],{})
+   assert actual==expected,(actual,expected)
+   continue
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
    assert actual==command['value'],actual

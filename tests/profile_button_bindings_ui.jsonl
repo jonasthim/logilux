@@ -1,0 +1,19 @@
+{"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["Button macro","Choose saved macro","Add to profile draft"]}
+{"action":"click_text","text":"Choose saved macro"}
+{"action":"click_text","text":"Push to mute"}
+{"action":"click_text","text":"Add to profile draft"}
+{"action":"assert_profile_button_macros","value":{}}
+{"action":"assert_text","contains":["Profile button macros","Remove button macro","Save profile"]}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_button_macros","value":{"195":"Push to mute"}}
+{"action":"capture","path":"profile-button-bindings.png"}
+{"action":"click_text","text":"Remove button macro"}
+{"action":"click_text","text":"Discard"}
+{"action":"assert_text","contains":["Remove button macro"]}
+{"action":"assert_profile_button_macros","value":{"195":"Push to mute"}}
+{"action":"click_text","text":"Remove button macro"}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_button_macros","value":{}}
+{"action":"assert_ops","sequence":["AssignmentControls","SaveProfile","SaveProfile"],"counts":{"SaveProfile":2,"ArmButtonMacro":0,"AssignmentReporting":0,"CancelMacro":0}}
+{"action":"quit"}

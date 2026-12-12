@@ -501,9 +501,11 @@ Macro playback requires access to `/dev/uinput`. Physical device acceptance,
 profile-driven button bindings, device-selected recording and text/layout
 conversion remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
-Development builds with profile-backed button storage use schema 9. They can
-read older profiles and store a saved macro ID for each device and HID++ control.
-Those bindings currently have no activation or desktop editing controls.
+Development builds with profile button editing use schema 9 and still read
+older profiles. Under **Button macro**, choose a control and a saved macro
+and select **Add to profile draft**. Use **Save profile** to keep the change.
+Use **Remove button macro** to edit the draft or **Discard** to restore the
+saved values. Automatic activation of these saved bindings is in development.
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
