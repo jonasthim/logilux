@@ -60,3 +60,11 @@ Rust checks cover the advertised geometry, both zero and nonzero low nibbles
 on triggers, unknown action preservation and omission for unsupported layouts.
 Synthetic desktop fixtures verify the visible summary and exact clipboard JSON
 on X11 and Wayland.
+
+The desktop labels common click, keyboard, media and DPI actions. It uses
+USB HID key positions for shortcuts, so displayed key names may differ from
+the characters typed in a different keyboard layout. Unrecognized actions
+remain visible as their original bytes. The exact four-byte records and
+profile sectors are retained in the JSON copied to the clipboard.
+[Button usage reference](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/special_keys.py)
+· [USB HID usage tables](https://www.usb.org/document-library/hid-usage-tables-15).

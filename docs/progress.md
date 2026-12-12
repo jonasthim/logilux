@@ -558,7 +558,10 @@ in a read-only query. Generated driver replies cover negotiation and cleanup.
 
 The verified onboard backup can report a saved G-SHIFT trigger and alternate
 action records in supported HID++ layouts. It keeps the original sector bytes
-and preserves unknown actions. [Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
+and preserves unknown actions. The desktop labels common shortcuts, clicks,
+media keys and DPI actions. The X11 and Wayland fixtures check known labels,
+raw bytes for an unrecognized action, and exact clipboard JSON.
+[Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
 
 ## Onboard profile backup
 
