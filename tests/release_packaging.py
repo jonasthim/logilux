@@ -20,6 +20,89 @@ SPEC.loader.exec_module(release)
 
 
 class Packaging(unittest.TestCase):
+    def test_publisher_matches_live_tag_and_artifacts_to_tested_commit(self):
+        source = 'a' * 40
+        unrelated = 'b' * 40
+        tag_ref = f'refs/tags/v{VERSION}'
+        current = f'{source}\t{tag_ref}\n'
+        moved = f'{unrelated}\t{tag_ref}\n'
+        annotated = f'{unrelated}\t{tag_ref}\n{source}\t{tag_ref}^{{}}\n'
+        payloads = [
+            'APPIMAGE_TOOLS.json', 'BUILD_INFO.txt', f'Logilux-{VERSION}-x86_64.AppImage',
+            'RELEASE_NOTES.md', f'logilux-{VERSION}-1.x86_64.rpm',
+            f'logilux-{VERSION}-linux-x86_64.tar.gz', f'logilux-bin-{VERSION}-aur.tar.gz',
+            f'logilux_{VERSION}_amd64.deb',
+        ]
+        mock = """#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+tool = Path(sys.argv[0]).name
+arguments = sys.argv[1:]
+trace = Path(os.environ['PUBLISH_FIXTURE_TRACE'])
+calls = [json.loads(line) for line in trace.read_text().splitlines()]
+with trace.open('a') as log:
+    print(json.dumps([tool, *arguments]), file=log)
+if tool == 'git':
+    result = json.loads(os.environ['PUBLISH_FIXTURE_REFS'])[sum(call[0]=='git' for call in calls)]
+    if result is None:
+        sys.exit(128)
+    print(result, end='')
+"""
+        for case, refs, manifest_ok, requested_commands, error in (
+            ('new tag', ['', '', current], True, ['create', 'edit'], ''),
+            ('existing annotated tag', [annotated] * 3, True, ['create', 'edit'], ''),
+            ('wrong tag', [moved], True, [], 'points to'),
+            ('tag moved before publishing', [current, moved], True, ['create'], 'points to'),
+            ('tag disappeared before publishing', [current, ''], True, ['create'], 'disappeared'),
+            ('lookup failed before publishing', [current, None], True, ['create'], 'Could not read'),
+            ('tag mismatch after publishing', ['', '', moved], True, ['create', 'edit'], 'could not be verified'),
+            ('checksum missing entry', [], False, [], 'do not match SHA256SUMS'),
+            ('wrong build receipt', [], True, [], 'built from a different source commit'),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                for tool in ('git', 'gh'):
+                    (root / tool).write_text(mock)
+                    (root / tool).chmod(0o755)
+                artifact = root / 'artifact'
+                artifact.mkdir()
+                receipt_sha = unrelated if case == 'wrong build receipt' else source
+                for filename in payloads:
+                    contents = f'Commit: {receipt_sha}\n' if filename == 'BUILD_INFO.txt' else filename
+                    (artifact / filename).write_text(contents)
+                entries = payloads if manifest_ok else payloads[:-1]
+                (artifact / 'SHA256SUMS').write_text(''.join(
+                    f'{hashlib.sha256((artifact / filename).read_bytes()).hexdigest()}  {filename}\n'
+                    for filename in entries
+                ))
+                trace = root / 'trace.jsonl'
+                trace.touch()
+                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", GH_REPO='fixtures/logilux',
+                           VERSION=VERSION, SOURCE_SHA=source, PRERELEASE=str(bool(refs and refs[0] == annotated)).lower(),
+                           PUBLISH_FIXTURE_TRACE=str(trace), PUBLISH_FIXTURE_REFS=json.dumps(refs))
+                result = subprocess.run(['bash', ROOT / 'scripts/publish-release.sh', artifact],
+                                        env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode == 0, not error, result.stderr)
+                self.assertIn(error, result.stderr)
+                calls = [json.loads(line) for line in trace.read_text().splitlines()]
+                gh = [line[2:] for line in calls if line[:2] == ['gh', 'release']]
+                self.assertEqual([line[0] for line in gh], requested_commands)
+                if requested_commands:
+                    create = gh[0]
+                    self.assertEqual(create[1:11], [f'v{VERSION}', *payloads, 'SHA256SUMS'])
+                    self.assertIn('--draft', create)
+                    self.assertEqual('--verify-tag' in create, bool(refs[0]))
+                    self.assertEqual('--prerelease' in create, case == 'existing annotated tag')
+                    if refs[0]:
+                        self.assertNotIn('--target', create)
+                    else:
+                        self.assertEqual(create[create.index('--target') + 1], source)
+                if requested_commands == ['create', 'edit']:
+                    self.assertEqual(gh[1], ['edit', f'v{VERSION}', '--draft=false'])
+
     def test_ubuntu_apt_retries_acquisition_without_repeating_installation(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

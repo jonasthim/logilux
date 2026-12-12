@@ -68,6 +68,17 @@ multichannel export. An unsuccessful release stays visible as a playback
 error. The helper regression checks both outcomes.
 [Surround startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
 
+## Verify the release tag at publication
+
+During the 0.24.0 build, two merges updated Rust CI on the default branch.
+GitHub rejected publication of the older tested commit with the built-in
+Actions token. The publish step now accepts an optional repository-scoped
+credential with the workflow permission GitHub requires in this case.
+It also verifies the receipt and remote tag before publication, and tests
+the final tag against the same source commit. The packaging tests cover
+missing and annotated tags, tag changes, failed tag reads and incomplete
+checksums. [Release procedure](releases/README.md#optional-github-release-publishing-credential).
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a

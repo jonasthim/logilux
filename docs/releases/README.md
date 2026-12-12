@@ -24,24 +24,41 @@ Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
-build/test/package/install steps must all pass first. The workflow creates a
-draft, uploads every asset, then publishes it. Existing releases are never
+build/test/package/install steps must all pass first. Publication checks the
+live tag and build receipt, creates a draft, uploads the nine verified files
+and checks the resulting tag after publication. Existing releases are never
 overwritten. If a failed upload leaves a draft, inspect and delete that draft
 before retrying. Do not move released tags or replace published assets.
 
+## Optional GitHub release publishing credential
+
+The publish step defaults to the Actions token. GitHub can reject release
+creation or publication when the tested commit's workflow files differ from
+the current default branch. This happened during the 0.24.0 build after two
+workflow changes merged. The built-in token cannot write workflows.
+[GitHub release API permissions](https://docs.github.com/en/rest/releases/releases#create-a-release).
+
+For automatic publication across those merges, set the repository secret
+`RELEASE_PUBLISH_TOKEN` to a fine-grained token limited to this repository
+with **Contents** and **Workflows** write access. Only the publish step
+receives that token. The tag and package provenance still identify the exact
+tested commit.
+
+## Build artifacts and checksums
+
 The `logilux-release` Actions artifact contains the same files as the release,
-plus an unpacked `aur/` directory. Artifacts expire after 14 days; published
+plus an unpacked `aur/` directory. Artifacts expire after 14 days. Published
 release assets remain available. BUILD_INFO.txt records the exact source SHA
 and Rust toolchain. APPIMAGE_TOOLS.json keeps the verified official appimagetool
-asset identity and labels the runtime as a Logilux build with source/patch/build
-inputs and its actual SHA256. The custom runtime has no official binary asset ID.
-Official appimagetool follows its continuous release; action dependencies are pinned to commit SHAs.
+asset identity and labels the runtime as a Logilux build with source, patch and
+build inputs and its actual SHA256. The custom runtime has no official binary asset ID.
+Official appimagetool follows its continuous release. Action dependencies are pinned to commit SHAs.
 
 Checksum assembly first enumerates and sorts the asset names, excluding any
 existing SHA256SUMS, then hashes that fixed Bash array and checks the result.
 Exactly eight payload files must exist before adding the ninth checksum asset.
 It does not discover inputs while opening the output manifest. Run Actionlint
-with ShellCheck when changing this workflow; do not suppress a failing check.
+with ShellCheck when changing this workflow.
 
 ## Optional AUR publication
 
