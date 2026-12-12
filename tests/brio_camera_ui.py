@@ -31,7 +31,7 @@ commands = [
     {'action': 'camera_fixture', 'controls': [fov]},
     {'action': 'click_text', 'text': 'Refresh controls'},
     {'action': 'assert_text', 'contains': ['Field of view', '78', 'FRAMING AND POWER']},
-    {'action': 'click_text', 'text': '78°', 'region': [980, 522, 70, 28]},
+    {'action': 'click_text', 'text': '78°'},
     {'action': 'assert_text', 'contains': ['65', '78', '90']},
     {'action': 'capture', 'path': 'brio-field-of-view.png'},
     {'action': 'click_text', 'text': '65°'},
