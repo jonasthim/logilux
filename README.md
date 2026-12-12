@@ -56,6 +56,9 @@ restoration reports the unresolved value and offers an explicit leave choice.
 The user confirms live slider changes and Discard restoration on a StreamCam
 with 0.13.0; this is a scoped physical-device report, not complete camera parity.
 [Report and footer correction](docs/research/2026-12-10-camera-footer-stability.md).
+Physical StreamCam sessions on 0.23.0 verified that Stop and a preview client
+disconnect release the camera and restore its original video format at 30 fps.
+[StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
 
 Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
 of ending on the first such buffer; see

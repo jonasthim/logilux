@@ -95,6 +95,16 @@ PipeWire session used the installed component for measured stereo EQ
 and microphone processing without changing its devices or defaults.
 [Audio verification](research/2026-12-11-in-place-audio-processor.md)
 
+## Verify normal preview and Stop on a physical StreamCam
+
+The released 0.23.0 app delivered preview frames in two isolated sessions on
+CachyOS. Each session switched from 640 × 480 YUYV to 1280 × 720 MJPEG at
+30 fps. Both Stop acknowledgements cleared the camera reservation, closed the
+device, and returned it to the original V4L2 format at 30 fps.
+Closing the preview client without Stop in a third physical session
+also released the camera and restored the original format.
+[StreamCam hardware verification](research/2026-12-11-streamcam-preview-hardware.md).
+
 ## Direct audio setup from the portable archive
 
 The ordinary portable installer now stages its Rust audio module and
