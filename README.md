@@ -464,9 +464,35 @@ playback immediately and is intended for use when the target has focus.
 To delete a macro that a saved profile references, remove its assignments and
 save the affected profiles first.
 
-Macro playback requires access to `/dev/uinput`. Device-selected recording,
-hardware triggers, while-held playback and text/layout conversion remain open.
-Physical desktop acceptance remains open.
+For a macro that repeats while its trigger is held, choose **While held** in
+the macro editor and save it.
+
+In the development build, open **Assignments → Button macro** on a supported
+device. Select a button that supports temporary software reporting and a saved
+key-based macro. Choose
+**Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
+title bar or **Restore button** in Assignments to stop and restore it. If
+restoration fails, choose **Retry restore** after resolving the device issue.
+
+The same session can be started and stopped from the CLI.
+
+```sh
+logilux macros arm MACRO_UUID DEVICE_ID CONTROL_HEX
+logilux macros stop
+```
+
+Find the macro and device IDs with `logilux macros list` and `logilux devices`.
+Use the hexadecimal control ID shown in **Assignments**. While armed, that
+button runs the saved macro in its selected repeat mode. Stop restores the
+button. The service records the original settings before arming and attempts
+restoration when it restarts on the same connection. It checks the mapping
+before restoring. Changing or deleting the saved macro disarms it. If
+restoration needs a retry, choose **Retry restore**. Arming starts a
+session without saving a binding to the profile.
+
+Macro playback requires access to `/dev/uinput`. Physical device acceptance,
+profile-driven button bindings, device-selected recording and text/layout
+conversion remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular

@@ -600,6 +600,8 @@ impl<T: Transport> Hidpp<T> {
         macro_rules! read {
             ($field:ident,$method:ident,$label:literal) => {
                 if !self.is_healthy() {
+                    // Close the failed session before acquiring a new command lock.
+                    drop(self);
                     match reopen() {
                         Ok(client) => self = client,
                         Err(e) => {

@@ -396,6 +396,35 @@ containing `usr/bin/weston` can replace `/`. Use `--xdg-shell-protocol` if the
 `xdg-shell.xml` file is outside the standard protocol data directory.
 [Kernel and desktop playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
 
+Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment
+reads through the guest kernel. The installed kernel needs generic HID,
+hidraw and UHID. The fixture emulates a G502 X inside the guest, checks two
+independent readers and exercises Logilux's public daemon request path.
+Build the Rust observer separately with
+`cargo build --locked --no-default-features --example hidpp_assignment_events`.
+Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on
+the same guest command to verify press and release transitions, cleanup on
+removal, and temporary diversion and restoration. Only the emulated mouse
+receives the configuration writes. The fixture also replaces that mouse with
+an identical model at the same hidraw path and verifies that restoration is
+refused on the replacement. For the daemon dispatch test, build the
+candidate `logilux` and `logilux-audio` executables and pass
+`--hidpp-assignment-read --hidpp-macro-service` with that binary.
+The test presses and releases an emulated device button, reads generated
+keys from the guest kernel and checks Stop, deletion while held, disconnect,
+a failed restore acknowledgement followed by retry, and post-crash restoration.
+The observer case also attempts two simultaneous reservations for one control.
+[Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
+
+The Assignments desktop fixture uses a private service and a generated
+button inventory. It verifies the revision-scoped arm request, the title-bar
+Stop action and retrying a failed restoration. Run it on both backends.
+
+```sh
+QA_MODE=button_macro LOGILUX_UI_OUT="$PWD/target/button-macro-x11" python3 tests/native_ui.py < tests/button_macro_ui.jsonl
+QA_MODE=button_macro LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/button-macro-wayland" python3 tests/native_ui.py < tests/button_macro_ui.jsonl
+```
+
 ### HID++ profile application
 
 The HID++ profile-application checks cover connection reuse, the complete

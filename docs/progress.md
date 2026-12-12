@@ -137,6 +137,33 @@ changes prevent the worker from dispatching any queued remap.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
+An isolated UHID guest now exercises the published service's assignment
+reads over kernel hidraw. The virtual button table answers two controls and
+interleaves four pressed-state notifications with the reporting reply. Two
+independent hidraw readers see the same packets and wake on removal.
+The same scenario passed on Debian 13 with modular HID and UHID. The new
+Rust observer verified five press and release transitions, including a press
+held across disconnect, on all three guest kernels. It released the held
+control for cleanup once. The diversion API then verified temporary
+enable and restore without changing the existing mapping or other flags.
+It recovered from a lost acknowledgement and left conflicting settings and
+replacement devices untouched. The candidate daemon now runs an explicitly
+armed saved macro from a button press. Three guest kernels verified all
+four repeat modes, key release on disconnect, Stop, and restoration after
+restarting a killed daemon. The Assignments desktop panel now reads and arms
+the selected button and saved macro. Native X11 and Wayland fixtures checked
+arming, the title-bar Stop control and restoration retry. The daemon rejected
+both stale macro revisions and fabricated button observations in all three
+guests. The same candidate serializes command sessions per hidraw interface
+while the passive reader keeps listening. The three guests verified that exactly
+one of two concurrent reservations could enable a button. Receiver probing
+releases a failed command session before reopening. They also verified
+triggers that support diversion, a malformed restore acknowledgement followed
+by retry, and deletion of an armed macro with a key held. Native fixtures confirm
+the old mapping disappears when Stop runs from a different page. Persistent
+profile bindings and physical device acceptance remain open.
+[Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
+
 The native onboard-profile and assignment fixtures now confirm that the UI
 observed the empty inventory before reconnecting the simulated mouse.
 This covers invalidation after a real connection change even when no

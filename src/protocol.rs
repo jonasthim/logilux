@@ -44,7 +44,24 @@ pub struct Snapshot {
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button_macro: Option<ArmedButtonMacro>,
+    #[serde(default)]
+    pub button_restore_pending: bool,
 }
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ArmedButtonMacro {
+    pub device_id: String,
+    pub control_id: u16,
+    pub macro_id: Uuid,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ButtonMacroProof {
+    pub observation: Uuid,
+    pub macro_revision: u64,
+}
+
 impl Snapshot {
     pub fn active_profile(&self) -> Option<Uuid> {
         self.persistent_profile
@@ -139,6 +156,13 @@ pub enum Request {
         id: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expected_revision: Option<u64>,
+    },
+    ArmButtonMacro {
+        id: Uuid,
+        device_id: String,
+        control_id: u16,
+        #[serde(default)]
+        proof: Option<ButtonMacroProof>,
     },
     CameraControls {
         device_id: String,

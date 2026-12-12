@@ -9,6 +9,8 @@
 {"action":"click_text","text":"Capture output"}
 {"action":"key","keys":["Escape"]}
 {"action":"click_text","text":"Save binding to draft"}
+{"action":"move","x":600,"y":550}
+{"action":"scroll","count":6}
 {"action":"click_text","text":"Capture input"}
 {"action":"key","keys":["b"]}
 {"action":"click_text","text":"Key"}

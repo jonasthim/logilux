@@ -407,6 +407,26 @@ defaults.
 
 ![Read-only assignment on a simulated HID++ control using raw wheel reports](images/assignment-raw-wheel.png)
 
+## Arm a saved macro from Assignments
+
+Choose **While held** in the macro editor for a sequence that stops when you
+release its trigger. Save it before arming in Assignments. Select an eligible
+control and a compatible saved macro under **Button macro**.
+The app enables **Arm button macro** after **Read trigger button** confirms the
+mapping for that connection. The service checks that the mapping and saved
+macro revision still match before it changes the button. The panel names the
+armed macro and button after the service confirms the session. Use **Restore
+button** in the panel or **Stop macro** in the title bar, including after
+leaving Assignments. If restoration fails, the panel offers **Retry restore**.
+Stopping or observing a changed session clears the displayed mapping. Read the
+button again to see the restored settings. Arming lasts for the current session.
+
+[While-held repeat mode in the synthetic macro editor](images/button-macro/while-held.png)
+
+[Read and arm a macro in the synthetic desktop fixture](images/button-macro/setup.png)
+
+![Armed button macro in the synthetic Assignments fixture](images/button-macro/armed.png)
+
 ## Capture keys in saved assignments
 
 On **Gear → device → Assignments**, choose **Capture input** or **Capture

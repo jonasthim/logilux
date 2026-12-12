@@ -6,7 +6,11 @@ use super::{
 };
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path, time::Instant};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HidppAddress {
@@ -194,8 +198,12 @@ fn open_endpoint(
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Err(Error::Timeout);
     }
+    // A hidraw interface can carry several receiver slots. HID++ replies
+    // are broadcast to open descriptors, so reserve the interface for the
+    // command session before sending any request.
+    let lock_deadline = deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(5));
     Hidpp::connect_bus(
-        Hidraw::open(path)?,
+        Hidraw::open_command(path, lock_deadline)?,
         index,
         reports,
         bluetooth && index == 255,

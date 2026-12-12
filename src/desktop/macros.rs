@@ -16,6 +16,7 @@ impl App {
             && self.connected
             && self.pending == 0
             && self.macro_recording.is_none()
+            && self.editor.snapshot.button_macro.is_none()
             && crate::macros::manual_playback_limit(draft).is_none()
             && self
                 .editor
@@ -254,6 +255,11 @@ impl App {
                     millis.div_ceil(1000).max(1)
                 ),
             );
+        } else if self.editor.snapshot.button_macro.is_some() {
+            ui.label(
+                RichText::new("Stop the armed button macro before running a macro manually.")
+                    .color(MUTED),
+            );
         } else if let Some(reason) = crate::macros::manual_playback_limit(&d) {
             ui.label(RichText::new(reason).color(MUTED));
         } else if let Some(s) = &self.editor.snapshot.macro_status {
@@ -269,7 +275,7 @@ impl App {
                 RepeatMode::Once => "No repeat",
                 RepeatMode::Count(_) => "Repeat count",
                 RepeatMode::Toggle => "Until stopped",
-                RepeatMode::WhileHeld => "While held (requires trigger)",
+                RepeatMode::WhileHeld => "While held",
             };
             egui::ComboBox::from_id_salt("macro_mode")
                 .selected_text(name)
@@ -282,6 +288,7 @@ impl App {
                         d.mode = RepeatMode::Count(3);
                     }
                     ui.selectable_value(&mut d.mode, RepeatMode::Toggle, "Until stopped");
+                    ui.selectable_value(&mut d.mode, RepeatMode::WhileHeld, "While held");
                 });
             if let RepeatMode::Count(c) = &mut d.mode {
                 ui.add(egui::DragValue::new(c).range(1..=1000).prefix("Cycles "));

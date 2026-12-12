@@ -38,6 +38,176 @@ impl ReportingRead {
         })
     }
 }
+#[derive(Default)]
+pub(super) struct ButtonMacroPicker {
+    connection: Option<(String, u64)>,
+    control: Option<u16>,
+    macro_id: Option<uuid::Uuid>,
+}
+
+enum ButtonMacroAction {
+    Read(u16),
+    Arm {
+        control_id: u16,
+        macro_id: uuid::Uuid,
+        proof: crate::protocol::ButtonMacroProof,
+    },
+    Stop,
+}
+
+impl ButtonMacroPicker {
+    fn select_device(&mut self, device_id: &str, epoch: u64) {
+        if self
+            .connection
+            .as_ref()
+            .is_none_or(|(id, previous)| id != device_id || *previous != epoch)
+        {
+            *self = Self {
+                connection: Some((device_id.into(), epoch)),
+                ..Default::default()
+            };
+        }
+    }
+
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        inventory: &Inventory,
+        reporting: &ReportingRead,
+        snapshot: &crate::protocol::Snapshot,
+        ready: bool,
+    ) -> Option<ButtonMacroAction> {
+        let (device_id, epoch) = self.connection.as_ref()?;
+        card()
+            .show(ui, |ui| {
+                ui.label(title("Button macro", 14.));
+                if let Some(binding) = &snapshot.button_macro {
+                    if binding.device_id == *device_id {
+                        let name = snapshot
+                            .macros
+                            .iter()
+                            .find(|m| m.id == binding.macro_id)
+                            .map_or("Saved macro", |m| m.name.as_str());
+                        ui.label(format!(
+                            "{name} armed on control 0x{:04X}",
+                            binding.control_id
+                        ));
+                    } else {
+                        ui.label("A button macro is armed on another device.");
+                    }
+                    return ui
+                        .add_enabled(ready, egui::Button::new("Restore button"))
+                        .clicked()
+                        .then_some(ButtonMacroAction::Stop);
+                }
+                if snapshot.button_restore_pending {
+                    ui.label("Button restoration pending");
+                    return ui
+                        .add_enabled(ready, egui::Button::new("Retry restore"))
+                        .clicked()
+                        .then_some(ButtonMacroAction::Stop);
+                }
+
+                let controls = || {
+                    inventory
+                        .controls
+                        .iter()
+                        .filter(|row| row.supports_macro_trigger())
+                };
+                let macros = || {
+                    snapshot
+                        .macros
+                        .iter()
+                        .filter(|m| crate::macros::supports_linux_playback(m))
+                };
+                if !controls().any(|row| self.control == Some(row.id)) {
+                    self.control = controls().next().map(|row| row.id);
+                }
+                if !macros().any(|m| self.macro_id == Some(m.id)) {
+                    self.macro_id = None;
+                }
+                let Some(control) = self.control else {
+                    ui.label("This device has no eligible macro buttons.");
+                    return None;
+                };
+                if macros().next().is_none() {
+                    ui.label("Save a key-based macro in Macros to use it here.");
+                    return None;
+                }
+                ui.add_enabled_ui(ready, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        egui::ComboBox::from_id_salt(("trigger_button", device_id))
+                            .selected_text(format!("Control 0x{control:04X}"))
+                            .show_ui(ui, |ui| {
+                                for row in controls() {
+                                    ui.selectable_value(
+                                        &mut self.control,
+                                        Some(row.id),
+                                        format!("Control 0x{:04X}", row.id),
+                                    );
+                                }
+                            });
+                        egui::ComboBox::from_id_salt(("trigger_macro", device_id))
+                            .selected_text(
+                                macros()
+                                    .find(|m| self.macro_id == Some(m.id))
+                                    .map_or("Choose saved macro", |m| m.name.as_str()),
+                            )
+                            .show_ui(ui, |ui| {
+                                for m in macros() {
+                                    ui.selectable_value(&mut self.macro_id, Some(m.id), &m.name);
+                                }
+                            });
+                    });
+                });
+                let control = self.control?;
+                let proof = if reporting.shows(device_id, *epoch, control) {
+                    match &reporting.result {
+                        Some(Ok(mapping)) if !mapping.reporting.is_diverted() => {
+                            Some(mapping.observation)
+                        }
+                        Some(Ok(_)) => {
+                            ui.label("This button is already sending its input to software.");
+                            None
+                        }
+                        Some(Err(message)) => {
+                            ui.colored_label(CAUTION, message);
+                            None
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                ui.horizontal_wrapped(|ui| {
+                    let read = ui
+                        .add_enabled(ready, egui::Button::new("Read trigger button"))
+                        .clicked();
+                    let arm = proof.zip(macros().find(|m| self.macro_id == Some(m.id)));
+                    let start = ui
+                        .add_enabled(ready && arm.is_some(), widgets::primary("Arm button macro"))
+                        .clicked();
+                    if read {
+                        Some(ButtonMacroAction::Read(control))
+                    } else if start && let Some((observation, m)) = arm {
+                        Some(ButtonMacroAction::Arm {
+                            control_id: control,
+                            macro_id: m.id,
+                            proof: crate::protocol::ButtonMacroProof {
+                                observation,
+                                macro_revision: m.revision,
+                            },
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .inner
+            })
+            .inner
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct AssignmentDraft {
     pub kind: usize,
@@ -187,6 +357,8 @@ impl App {
         let mut refresh = false;
         let mut inspect = None;
         let mut apply = None;
+        let mut button_action = None;
+        self.button_macro_picker.select_device(&device.id, epoch);
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Device buttons", 14.));
             refresh = ui
@@ -207,6 +379,15 @@ impl App {
                     "buttons"
                 };
                 ui.label(format!("{configurable} reprogrammable {noun} reported"));
+                if crate::devices::assignment_controls::known_endpoint(device) {
+                    button_action = self.button_macro_picker.show(
+                        ui,
+                        inventory,
+                        &self.assignment_reporting,
+                        &self.editor.snapshot,
+                        ready,
+                    );
+                }
                 egui::CollapsingHeader::new("Reported physical controls")
                     .id_salt(&device.id)
                     .show(ui, |ui| {
@@ -258,6 +439,27 @@ impl App {
             None => {
                 ui.label("Waiting for device buttons…");
             }
+        }
+        match button_action {
+            Some(ButtonMacroAction::Read(control_id)) => inspect = Some(control_id),
+            Some(ButtonMacroAction::Arm {
+                control_id,
+                macro_id,
+                proof,
+            }) => {
+                self.send(Request::ArmButtonMacro {
+                    id: macro_id,
+                    device_id: device.id.clone(),
+                    control_id,
+                    proof: Some(proof),
+                });
+                return;
+            }
+            Some(ButtonMacroAction::Stop) => {
+                self.send(Request::CancelMacro);
+                return;
+            }
+            None => {}
         }
         if refresh {
             self.assignment_reporting = ReportingRead::default();
@@ -380,12 +582,7 @@ impl App {
             ui.label(title("Saved bindings", 14.));
             widgets::badge(ui, presentation::Support::SavedOnly);
         });
-        ui.label(
-            RichText::new(
-                "Bindings use Linux key codes. Physical button triggers are not connected yet.",
-            )
-            .color(MUTED),
-        );
+        ui.label(RichText::new("These profile bindings use Linux key codes.").color(MUTED));
         egui::Grid::new("binding_table")
             .num_columns(3)
             .spacing([20., 12.])

@@ -14,6 +14,12 @@ use std::{
 };
 use uuid::Uuid;
 
+mod diversion;
+mod events;
+pub(crate) use diversion::DiversionRecovery;
+pub use diversion::TemporaryDiversion;
+pub use events::{ButtonEvent, ButtonEvents};
+
 const REPROGRAMMABLE_CONTROLS: u16 = 0x1b04;
 const GET_COUNT: u8 = 0;
 const GET_CONTROL_INFO: u8 = 1;
@@ -88,6 +94,26 @@ pub(crate) struct Observation {
     mapping: Mapping,
 }
 
+impl Observation {
+    pub(crate) fn approved_reporting(
+        self,
+        connections: &Connections,
+        device: &Device,
+        control_id: u16,
+        observation: Uuid,
+    ) -> Result<Reporting> {
+        if self.mapping.observation != observation
+            || self.device_id != device.id
+            || connections.observed_hid(device) != Some(&self.interface)
+            || device.hidpp.as_ref() != Some(&self.address)
+            || self.mapping.reporting.control_id != control_id
+        {
+            return Err(stale_mapping());
+        }
+        Ok(self.mapping.reporting)
+    }
+}
+
 impl Inventory {
     pub fn targets(&self, source_id: u16) -> impl Iterator<Item = &Control> {
         let source = self
@@ -121,6 +147,10 @@ impl Control {
 
     pub fn can_divert(&self) -> bool {
         self.flags & 0x20 != 0 && !self.is_virtual()
+    }
+
+    pub fn supports_macro_trigger(&self) -> bool {
+        !matches!(self.id, 0 | 0x50 | 0x51) && self.can_divert()
     }
 }
 
@@ -204,7 +234,7 @@ pub(crate) fn mapping(
     Ok(mapping)
 }
 
-fn stale_mapping() -> Error {
+pub(crate) fn stale_mapping() -> Error {
     Error::Unavailable("The button or its connection changed. Read the mapping again.".into())
 }
 
@@ -498,6 +528,37 @@ mod tests {
             flags: 0x100 | flags,
             mapped_to,
         }
+    }
+
+    #[test]
+    fn temporary_diversion_requires_an_exact_acknowledgement_and_readback() {
+        let baseline = report(0, Some(0x50));
+        let feature = Feature {
+            index: 7,
+            version: 2,
+        };
+        let payload = vec![0, 0xc3, 0x03, 0, 0];
+        let acknowledgement = (7, 3, payload.clone(), payload.clone());
+        let mut wrong_echo = acknowledgement.clone();
+        wrong_echo.3[2] ^= 0x01;
+        for steps in [
+            vec![wrong_echo],
+            vec![acknowledgement.clone(), current(0, 0x50)],
+            vec![acknowledgement.clone(), current(1, 0xc3)],
+        ] {
+            let mut connection = client(steps);
+            let error = connection
+                .set_temporary_diversion(feature, &baseline, true)
+                .unwrap_err();
+            assert!(error.to_string().contains("did not confirm"));
+            assert!(connection.transport.steps.is_empty());
+        }
+
+        let mut connection = client(vec![acknowledgement, current(1, 0x50)]);
+        connection
+            .set_temporary_diversion(feature, &baseline, true)
+            .unwrap();
+        assert!(connection.transport.steps.is_empty());
     }
 
     #[test]
