@@ -14,7 +14,8 @@ if args.case=='core':
   {'action':'wait','seconds':.8},
   {'action':'capture','path':'preview-wide-b.png'},
   {'action':'assert_preview_pixels','paths':['preview-wide-a.png','preview-wide-b.png']},
-  {'action':'click_text','text':'Stop preview'},
+  # Changing generated frames can change whole-window OCR segmentation.
+  {'action':'click_text','text':'Stop preview','region':[650,138,124,44]},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_text','contains':['Start preview','unsaved']},
   {'action':'resize','width':940,'height':640},

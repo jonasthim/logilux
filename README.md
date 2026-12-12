@@ -289,7 +289,8 @@ or recording app. When direct audio is unavailable, select **Logilux
 Microphone** in that app to hear the processed signal.
 
 Save, then use **Restart microphone** to hear edited settings on the current
-route. **Stop microphone** removes the effects or virtual source and keeps
+route. A background device read queues the restart until that read finishes.
+**Stop microphone** removes the effects or virtual source and keeps
 your default input. Reopening the window uses the active input. To switch
 to another compatible microphone, select it and choose Restart. Stop first
 when moving from direct processing to an input that needs the virtual route.
@@ -512,7 +513,6 @@ Macro playback requires access to `/dev/uinput`. Physical device acceptance,
 device-selected recording and text/layout
 conversion remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
-The development build uses schema 9 and IPC 22 and still reads older profiles.
 Under **Button macro**, choose a control and a saved macro
 and select **Add to profile draft**. Use **Save profile** to keep the change.
 Use **Remove button macro** to edit the draft or **Discard** to restore the
@@ -564,7 +564,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Logilux 0.27.0 uses database and profile schema 8 and IPC 21. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app also reads and imports older profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.28.0 uses database and profile schema 9 and IPC 22. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–8. Schema 9 protects saved device button bindings and automatic arming from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
