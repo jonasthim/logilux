@@ -409,6 +409,8 @@ selections continue to work. A running virtual route displays the guidance for
 selecting Logilux Headphones. When stereo EQ starts while the component is
 unavailable, the same Output section tells the user to reload the audio session
 after setup and restart EQ. This guidance clears on Stop.
+The virtual output stays selectable in apps while WirePlumber gives the
+regular output priority for automatic playback.
 
 Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
 verifies an already playing stream on the selected headset. Starting without

@@ -511,7 +511,7 @@ if [ -e "$LOGILUX_QA_ARMED" ]; then
     fi
   fi
 fi
-if [ "$1" = load-module ] && [ "$2" = module-pipe-sink ]; then
+if [ "$1" = load-module ] && [ "$2" = module-null-sink ]; then
   printf 'allocation attempted\n' >> "$LOGILUX_QA_ALLOCATION"
   if [ "$LOGILUX_QA_PREFLIGHT" = deadline ]; then sleep 60; fi
 fi
@@ -632,7 +632,7 @@ fn failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microp
         &wrapper,
         r#"#!/bin/sh
 if [ -e "$LOGILUX_FAULT_ACTIVE" ]; then
-  if [ "$1" = load-module ] && [ "$2" = module-pipe-sink ]; then
+  if [ "$1" = load-module ] && [ "$2" = module-null-sink ]; then
     "$LOGILUX_REAL_PACTL" "$@" || exit
     printf 'invalid-ack\n'; exit 0
   fi

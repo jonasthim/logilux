@@ -3,15 +3,11 @@ use super::export::{ExportPlan, InputLayout};
 use crate::error::{Error, Result};
 use std::{
     collections::HashSet,
-    ffi::CString,
     fs::{self, File, Metadata, OpenOptions},
     io,
     os::{
         fd::AsRawFd,
-        unix::{
-            ffi::OsStrExt,
-            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
-        },
+        unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
 };
@@ -181,7 +177,10 @@ impl RouteDirectory {
         }
         Ok(records)
     }
+    #[cfg(test)]
     pub(super) fn create(&self, layout: InputLayout) -> Result<(ExportRecord, File)> {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
         let id = uuid::Uuid::new_v4();
         let plan = ExportPlan::new(&self.root, id, layout)?;
         self.create_marker(id, &plan)?;

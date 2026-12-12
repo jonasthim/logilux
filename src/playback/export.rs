@@ -90,9 +90,6 @@ impl ExportPlan {
         Self::with_transport(root, id, layout, false)
     }
     pub(super) fn for_monitor(root: &Path, id: uuid::Uuid, layout: InputLayout) -> Result<Self> {
-        if layout == InputLayout::Stereo {
-            return Err(invalid("Playback monitor requires a surround layout"));
-        }
         Self::with_transport(root, id, layout, true)
     }
     fn with_transport(

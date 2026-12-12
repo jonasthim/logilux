@@ -75,6 +75,13 @@ the old exports. It checks automatic output selection before, during and
 after stereo, 5.1 and 7.1 playback through explicitly selected exports.
 [WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
 
+The stronger fixture reproduced a stereo failure on PipeWire 0.3.48.
+Its pipe sink does not apply the requested sink properties. Stereo now uses
+the same monitor transport as 5.1 and 7.1. The native helper keeps both stereo
+channels separate for EQ. Recovery still recognizes previously owned pipe
+sinks.
+[PipeWire 0.3.48 pipe sink](https://github.com/PipeWire/pipewire/blob/0.3.48/src/modules/module-protocol-pulse/modules/module-pipe-sink.c).
+
 ## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument
