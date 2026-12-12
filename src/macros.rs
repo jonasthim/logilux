@@ -6,6 +6,19 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+pub(crate) fn manual_playback_limit(definition: &MacroDefinition) -> Option<&'static str> {
+    if definition.mode == RepeatMode::WhileHeld {
+        return Some("While-held playback needs a physical assignment trigger");
+    }
+    definition
+        .steps
+        .iter()
+        .any(|step| matches!(step, MacroStep::Text(_)))
+        .then_some(
+            "Text playback needs a keyboard-layout adapter; key-code sequences are supported",
+        )
+}
+
 pub trait EventSink {
     fn key(&mut self, code: u16, pressed: bool) -> Result<()>;
     fn text(&mut self, _text: &str) -> Result<()> {

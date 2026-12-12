@@ -23,6 +23,7 @@ impl App {
             new_profile: "Desktop".into(),
             macro_draft: None,
             macro_recording: None,
+            scheduled_macro: None,
             macro_dirty: false,
             key_code: 57,
             assignment_draft: Default::default(),
