@@ -113,6 +113,7 @@ service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
 restart_reply_input=None
+voice_baseline=None
 preview=PreviewFixture(stop,errors)
 camera_live_mode="normal";camera_generation=1;camera_writes=0;camera_editing=[]
 def camera_connection():return f'fixture-connection-{camera_generation}'
@@ -156,7 +157,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
 def serve():
- global service_build,camera_writes,camera_editing,restart_reply_input
+ global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -299,7 +300,14 @@ def serve():
       c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
-     profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
+     profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
+     exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
+     snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
+     voice_settings=snapshot['voice'].get('settings')
+     if voice_settings is not None and voice_settings['profile_id']==profile['id']:
+      saved_voice=profile['devices'].get(voice_settings['device_id'],{}).get('voice')
+      voice_settings['update_pending']=saved_voice is not None and saved_voice!=voice_baseline
+     result={'Snapshot':snapshot}
     elif op=='ApplyButtonMappings':
      assert os.environ.get('QA_MODE')=='saved_button_mappings'
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
@@ -330,7 +338,10 @@ def serve():
     elif op=='RunMacro' and os.environ.get('QA_MODE')=='macro_playback':
      assert req['request']['data']=={'id':demo_macro['id'],'expected_revision':demo_macro['revision']}
      snapshot['macro_status']='Macro running';result={'Snapshot':snapshot}
-    elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
+    elif op=='StopMicrophone':
+     snapshot['voice'].update(phase='',settings=None)
+     voice_baseline=None
+     result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
      data=req['request']['data'];source=data['source']
      if isinstance(source,dict):
@@ -340,14 +351,16 @@ def serve():
      mode=os.environ.get('QA_MODE')
      in_place=mode=='in_place_microphone'
      saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
-     effects_bypassed=saved['devices'][data['device_id']]['voice']['bypass']
-     snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
-                              effects_bypassed=effects_bypassed,
-                              frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
-                              started_without_direct_policy=mode=='missing_microphone_policy')
      if op=='RestartMicrophone' and restart_reply_input is not None:
       snapshot['voice']['input']=restart_reply_input
       restart_reply_input=None
+     else:
+      voice_baseline=copy.deepcopy(saved['devices'][data['device_id']]['voice'])
+      snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
+                               effects_bypassed=voice_baseline['bypass'],
+                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
+                               started_without_direct_policy=mode=='missing_microphone_policy',
+                               settings=dict(profile_id=saved['id'],device_id=data['device_id'],update_pending=False))
      result={'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])

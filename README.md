@@ -300,7 +300,10 @@ or recording app. When direct audio is unavailable, select **Logilux
 Microphone** in that app to hear the processed signal.
 
 Save, then use **Restart microphone** to hear edited settings on the current
-route. A background device read queues the restart until that read finishes.
+route. Restart stays available if you reopen the app while the running profile
+and device have saved microphone changes. Saving another profile leaves the
+running session alone. A background device read queues the restart until that
+read finishes.
 If the service reports a different input, **Restart microphone** retries
 the originally requested input. You can also choose another input.
 **Stop microphone** removes the effects or virtual source and keeps

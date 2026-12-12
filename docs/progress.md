@@ -1,3 +1,17 @@
+## Keep pending microphone changes with the running session
+
+The service compares the microphone settings saved for the running profile
+and device with the session’s settings. A new desktop window receives the
+same pending status. An unrelated profile or device edit leaves the current
+session alone. Restart clears the pending status when the service reports
+that the session uses the saved settings.
+
+Private PipeWire checks passed with the virtual microphone and with direct
+AUX0 processing. The direct check used a new client and kept the same input
+and device list. X11 and Weston Wayland fixtures passed for profile
+switching, character presets, input selection and restart recovery.
+[Microphone while editing another profile](images/microphone-restart/other-profile-no-restart.png)
+
 ## Confirm microphone Start and Restart on the requested input
 
 The desktop now checks the reported input and active state before clearing

@@ -170,6 +170,8 @@ jobs:
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/restart-ui-wayland" python3 tests/native_ui.py < target/restart-ui/commands.jsonl
           python3 tests/microphone_input_ui.py
           LOGILUX_UI_OUT="$PWD/target/input-ui" python3 tests/native_ui.py < target/input-ui/commands.jsonl
+          LOGILUX_UI_OUT="$PWD/target/microphone-settings-x11" python3 tests/native_ui.py < tests/microphone_settings_state_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/microphone-settings-wayland" python3 tests/native_ui.py < tests/microphone_settings_state_ui.jsonl
       - name: Exercise automatic headset microphone selection
         run: |
           LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
