@@ -12,6 +12,20 @@ from unittest.mock import patch
 from native_session import NativeSession, managed_x11_window
 
 class FailedSession(unittest.TestCase):
+    def test_running_client_does_not_hide_window_manager_failure(self):
+        from unittest.mock import Mock
+
+        session = NativeSession(Path('.'), Path('.'), 'x11', desktop=True)
+        session.xvfb = Mock()
+        session.xvfb.poll.return_value = None
+        session.window_manager = Mock()
+        session.window_manager.poll.return_value = 1
+        app = Mock()
+        app.poll.return_value = None
+
+        with self.assertRaisesRegex(AssertionError, 'Private Openbox exited'):
+            session.ensure_alive(app)
+
     def test_managed_client_is_found_through_multiple_frame_levels_without_ewmh(self):
         from Xlib import X, Xatom, display
 
@@ -37,6 +51,14 @@ class FailedSession(unittest.TestCase):
                     self.assertEqual(found.id, window.id)
                     unrelated, _ = managed_x11_window(connection, root, os.getpid() + 1, 'Logilux')
                     self.assertIsNone(unrelated)
+                    window.delete_property(Xatom.WM_NAME)
+                    window.change_property(connection.intern_atom('_NET_WM_NAME'),
+                                           connection.intern_atom('UTF8_STRING'), 8, b'Logilux')
+                    connection.sync()
+                    self.assertIsNone(window.get_wm_name())
+                    found, _ = managed_x11_window(connection, root, os.getpid(), 'Logilux')
+                    self.assertIsNotNone(found)
+                    self.assertEqual(found.id, window.id)
             finally:
                 session.close()
 

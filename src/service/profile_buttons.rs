@@ -221,6 +221,7 @@ impl Service {
         macro_id: Uuid,
         deadline: Instant,
     ) -> Result<()> {
+        self.require_native_mapping_idle(device_id, control_id)?;
         let definition = self.saved_macro(macro_id)?;
         Self::validate_playback_steps(&definition)?;
         Self::require_macro_output()?;

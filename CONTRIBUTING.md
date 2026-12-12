@@ -425,6 +425,15 @@ Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment
 reads through the guest kernel. The installed kernel needs generic HID,
 hidraw and UHID. The fixture emulates a G502 X inside the guest, checks two
 independent readers and exercises Logilux's public daemon request path.
+With IPC 23 or newer it also checks that Save leaves the device unchanged,
+rejects a stale apply revision, applies the saved target and reads back the
+restored default through the same guest hidraw device.
+IPC 24 adds checks for active profile selection, preservation of a competing
+write, and restoration from a record left by a killed daemon. With
+`--hidpp-macro-service`, the guest also exercises two wireless native mappings
+on one receiver. Both saved identities are resolved with an empty registry.
+The sibling restores while a replacement occupies the first slot. After a
+daemon restart, the original unit restores when it returns to that slot.
 Build the Rust observer separately with
 `cargo build --locked --no-default-features --example hidpp_assignment_events`.
 Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on
@@ -448,6 +457,14 @@ the original unit. With two separate interfaces, a held command lock on the
 first pending button still allows the second to recover in the same retry.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
+The saved mapping desktop fixture checks that **Save profile** and **Remove
+mapping** leave the device alone and that explicit Apply uses the saved
+revision. It runs in desktop CI on both backends. For a local X11 run:
+
+```sh
+QA_MODE=saved_button_mappings LOGILUX_UI_OUT="$PWD/target/saved-button-mappings-x11" python3 tests/native_ui.py < tests/saved_button_mappings_ui.jsonl
+```
+
 The Assignments desktop fixture uses a private service and a generated
 button inventory. It verifies the revision-scoped arm request, the title-bar
 Stop action and retrying a failed restoration. Run it on both backends.
@@ -464,9 +481,15 @@ It checks the saved profile and opt-in and counts device commands. The
 profiles, live playback from multiple saved controls, Stop and receiver recovery
 after a crash. Read the candidate IPC version from `src/protocol.rs` and pass
 it to `tests/macro_uinput_acceptance.py --ipc`.
-Add `--hidpp-profile-x11` to that guest command to switch real X11 windows
-while the daemon reads emulated HID++ input. This also needs Xvfb, xkbcomp,
-X11 keyboard and misc font data, and the Xlib development headers on the host.
+Add `--hidpp-profile-x11` to open real X11 windows in a guest and exercise
+foreground and persistent-profile selection while the daemon reads emulated
+HID++ input. The host needs Xvfb, xkbcomp, X11 keyboard and misc font data,
+and Xlib development headers. Use `--hidpp-profile-kwin` instead to drive a
+private KWin Wayland session. The KWin fixture stages the Arch/CachyOS KWin,
+Qt 6, D-Bus and Mesa paths, plus Wayland development headers,
+`wayland-scanner` and the XDG Shell XML. If the XML is installed elsewhere,
+pass its path with `--xdg-shell-protocol`. Only the emulated mouse receives
+button writes.
 
 ### HID++ profile application
 
@@ -778,9 +801,10 @@ Unlike screenshot-layout resizing, these checks drag real edges/corners, enforce
 Wayland evidence includes four native xdg_toplevel resize requests and committed
 client geometry. The private desktop shell disables startup animation so input
 is ready before testing. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can select
-private runtimes; an extracted Weston can also set
-LOGILUX_WESTON_DESKTOP_CLIENT to its desktop-shell helper. No host install is
-performed by either test. Outputs live in target/native-resize-{x11,wayland}.
+private runtimes. An extracted Openbox launcher should include its `usr/share`
+in `XDG_DATA_DIRS` so it can load the Clearlooks theme. An extracted Weston can
+set `LOGILUX_WESTON_DESKTOP_CLIENT` to its desktop-shell helper. No host install
+is performed by either test. Outputs live in target/native-resize-{x11,wayland}.
 
 Device-access setup is part of installation. Native packages install Logilux's
 own udev/modules-load policy. In a source build, the GUI offers **Set up device

@@ -50,6 +50,7 @@ impl Inspection {
                     (info.voice_active, "microphone processing"),
                     (info.playback_active, "playback EQ"),
                     (info.macro_active, "macro playback"),
+                    (info.button_mapping_active, "automatic button mappings"),
                     (info.preview_active, "camera preview"),
                     (info.camera_control_active, "camera adjustment"),
                     (info.headset_mic_active, "headset microphone adjustment"),
@@ -628,6 +629,7 @@ mod tests {
                         camera_control_active: false,
                         headset_mic_active: false,
                         wheel_range_active: false,
+                        button_mapping_active: false,
                     })),
                 };
                 stream

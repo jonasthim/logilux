@@ -15,6 +15,8 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - **Gear → device → Assignments** automatically reads the buttons reported by a compatible HID++ mouse or keyboard. Expand **Reported physical controls**, then choose **Read current mapping**. If the device offers native targets for that button, select an action and choose **Apply button mapping**. Choose **Use default action** and apply to restore the factory mapping for that button. Native mappings are temporary device settings. The mapping is read-only while the button sends diverted movement or wheel reports to software. [Button mapping and current limits](docs/research/2026-12-11-assignment-controls.md)
+- To keep a native button mapping in a profile, choose an available action and select **Save mapping to draft**, then **Save profile**. The Profiles summary includes the mapping and its device. Choose **Apply saved button mappings** in the **Profile button mappings** card to send that saved revision to the connected device. Removing a stored mapping only edits the profile. To restore the device control, apply **Use default action**.
+- To switch native mappings automatically, open **Profiles**, turn on **Apply saved button mappings when active**, and save. Logilux restores the previous mapping when the profile releases that button on the same connection. It keeps changes made by another app. Automatic native mappings and automatic macros need separate buttons in the same profile.
 - Under **Gear → device → Assignments**, use **Capture input**, **Capture output** or **Capture chord** to enter a supported physical key without looking up its Linux code. Press Escape to cancel. Choose **Save binding to draft**, then save the profile.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
@@ -41,8 +43,9 @@ limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
-Published 0.13.1 uses IPC13; the desktop and background service must come from
-the same build. Profile and database schemas are unchanged.
+The desktop and background service use matching builds for profile writes.
+See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
+for the current protocol and saved-data versions.
 
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
 immediately. **Save profile** keeps previewed settings;
@@ -170,7 +173,7 @@ when the service is unavailable. It creates a fresh recovery-profile identity
 so Import can restore it beside the original. **Export saved** exports the
 stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
-normal validation and 1 MiB import limit. Before deleting a macro, remove its
+normal validation and the profile import limit of 1 MiB plus one byte for the two-digit schema version. Before deleting a macro, remove its
 assignments and save each profile that uses it. Logilux names a saved profile
 that still references the macro if deletion is blocked.
 
@@ -273,12 +276,13 @@ If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal
-cleanup, and save. Choose the input and press **Start microphone**. With the
-Logilux WirePlumber component loaded, compatible 48 kHz PipeWire inputs
-process EQ, signal cleanup and character voices on the microphone already
-selected in your apps. The Microphone page confirms when effects are active on
-that input. Audio effects change what other apps capture from the microphone.
+On the **Microphone** page, turn on **Processing**, choose your effects, and
+save. Choose the input and press **Start microphone**. With the Logilux
+WirePlumber component loaded, compatible 48 kHz PipeWire inputs process EQ,
+signal cleanup and character voices on the microphone already selected in
+your apps. The page shows **Bypassed** when the current session carries
+unprocessed audio. Save and restart to apply a changed processing setting.
+Audio effects change what other apps capture from the microphone.
 
 After installing Logilux in an existing desktop session, sign out and back in
 to load the direct-audio component. If your audio session stays running
@@ -563,7 +567,7 @@ Open the installed build for this handoff; a different AppImage or source build
 cannot take over another installation's unit.
 
 
-State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
+State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
 Logilux 0.28.0 uses database and profile schema 9 and IPC 22. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–8. Schema 9 protects saved device button bindings and automatic arming from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 

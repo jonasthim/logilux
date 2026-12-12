@@ -133,9 +133,13 @@ are running on the selected input. The virtual route identifies **Logilux
 Microphone** as the input to select in the other app and reports its capture
 level. If the WirePlumber component was missing when processing started, the
 page explains how to reload the audio session after installing Logilux and retry
-direct processing. **Stop microphone** ends either route from the same controls.
+direct processing. When a running session carries unprocessed audio, its
+status shows **Bypassed** until the worker applies updated processing
+settings. **Stop microphone** ends either route from the same controls.
 
 ![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+
+![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
 
@@ -426,6 +430,27 @@ defaults.
 ![Assignments page with a native mapping read back from a simulated HID++ device](images/assignment-native-remap.png)
 
 ![Read-only assignment on a simulated HID++ control using raw wheel reports](images/assignment-raw-wheel.png)
+
+With a profile open, choose an available action and select **Save mapping to
+draft**, then **Save profile**. The **Profile button mappings** card lists
+targets for the selected device. Profiles includes the device and counts its
+saved mappings. **Apply saved button mappings** becomes available after Save.
+It applies the saved revision and reports verified changes and errors together.
+**Remove mapping** edits the draft. To restore a hardware mapping, choose
+**Use default action** on the control row and apply it.
+
+![Saved profile button mappings on the synthetic G502 X](images/assignment-saved-native-map.png)
+
+![Profile summary with a single native mapping on a synthetic G502 X](images/profile-native-mapping-summary.png)
+
+In **Profiles**, **Apply saved button mappings when active** opts that profile
+into automatic native mappings. Save to enable it. Profile changes release
+prior mappings on the same device connection. A manual mapping or macro
+cannot take a button currently reserved by an automatic mapping. Automatic
+macros and native mappings can share a profile when they use different
+buttons.
+
+![Automatic button mapping option in the synthetic profile](images/automatic-button-mappings.png)
 
 ## Arm a saved macro from Assignments
 

@@ -8,7 +8,7 @@ import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,cs
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
 from native_text import find_text, find_sparse_text
-from native_session import NativeSession
+from native_session import NativeSession, managed_x11_window
 from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
@@ -106,7 +106,10 @@ if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
 assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
-if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','assignment_capture','button_macro'):
+if os.environ.get('QA_MODE')=='saved_button_mappings':
+ assignment_mapping['target']=0xc5
+ profile['devices'].clear()
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','saved_button_mappings','assignment_capture','button_macro'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]
  onboard_backup={
@@ -196,7 +199,7 @@ def serve():
     elif op=='AssignmentReporting':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0 and target['control_id']==0xc3
      change=target.get('change')
-     remap=os.environ.get('QA_MODE')=='assignment_remap'
+     remap=os.environ.get('QA_MODE') in ('assignment_remap','saved_button_mappings')
      trigger=os.environ.get('QA_MODE')=='button_macro'
      if change:
       assert remap and not assignment_mapping['flags'] and change['observation']==assignment_mapping['observation']
@@ -277,6 +280,16 @@ def serve():
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
+    elif op=='ApplyButtonMappings':
+     assert os.environ.get('QA_MODE')=='saved_button_mappings'
+     data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     assert data['device_id']==mouse['id'] and data['expected_revision']==saved['revision']
+     assert saved['button_mappings'][mouse['id']]=={'195':80}
+     assert not assignment_mapping['flags']
+     assignment_mapping['observation']=None
+     assignment_mapping['target']=0x50
+     assignment_mapping['writes'].append(0x50)
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':mouse['id'],'applied':['Button 0x00C3 mapped to 0x0050 (readback verified)'],'unavailable':[],'errors':[]}}}
     elif op=='ApplyDevice':
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
@@ -306,7 +319,10 @@ def serve():
       source=source['device_source']
      mode=os.environ.get('QA_MODE')
      in_place=mode=='in_place_microphone'
+     saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     effects_bypassed=saved['devices'][data['device_id']]['voice']['bypass']
      snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
+                              effects_bypassed=effects_bypassed,
                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                               started_without_direct_policy=mode=='missing_microphone_policy')
      result={'Snapshot':snapshot}
@@ -446,21 +462,26 @@ try:
    except Exception:continue
   return None
  session.wait_client(app,qa/'ui-fixture.log')
- deadline=time.monotonic()+15;w=None
+ deadline=time.monotonic()+15;w=None;observed={}
  while time.monotonic()<deadline:
   assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
-  visible=[window for window in xc.screen().root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
-  if backend=='wayland':w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
-  else:w=find_app_window(xc.screen().root)
+  session.ensure_alive(app)
+  screen_root=xc.screen().root
+  if backend=='wayland':
+   visible=[window for window in screen_root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
+   w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
+  else:
+   if session.desktop:w,observed=managed_x11_window(xc,screen_root,app.pid,'Logilux')
+   if w is None:w=find_app_window(screen_root)
   if w is not None and w.get_attributes().map_state==X.IsViewable:break
   w=None;time.sleep(.1)
- assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
+ assert w is not None,('Window did not appear within 15 seconds',observed,(qa/'ui-fixture.log').read_text()[-4000:])
  # In desktop Wayland mode this X window is the compositor, not the client.
  # Keep its 1600x1000 output so a normally positioned 1280x800 app fits inside it.
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -594,6 +615,10 @@ try:
   if action=='assert_profile_bindings':
    assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
    continue
+  if action=='assert_profile_button_mappings':
+   actual=snapshot['profiles'][0].get('button_mappings',{}).get(mouse['id'],{})
+   assert actual==command['value'],(actual,command['value'])
+   continue
   if action=='assert_profile_button_macros':
    macros={macro['name']:macro['id'] for macro in snapshot['macros']}
    expected={control:macros[name] for control,name in command['value'].items()}
@@ -611,6 +636,7 @@ try:
    if 'microphone' in command:assert profile.get('follow_microphone',False)==command['microphone'],profile
    if 'camera' in command:assert profile.get('follow_camera',False)==command['camera'],profile
    if 'button_macros' in command:assert profile.get('follow_button_macros',False)==command['button_macros'],profile
+   if 'button_mappings' in command:assert profile.get('follow_button_mappings',False)==command['button_mappings'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']

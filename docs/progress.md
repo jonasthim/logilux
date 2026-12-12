@@ -58,6 +58,15 @@ OCR missed the visible Stop preview button as the generated image changed.
 The fixture now reads that button from the preview header. It still verifies
 that the click releases the camera reservation.
 
+The Openbox preview fixture uses the same managed-window finder as resize
+acceptance. It can find an owned client through the window manager even when
+the legacy window name is missing, and records the observed clients on failure.
+It also reports a stopped window manager even when the application still
+renders. A local X11 trace showed the app sent the minimize request after
+Openbox exited because its extracted theme directory was outside the search path.
+With the theme path restored, the public 0.28.0 executable passed the
+18-command preview visibility fixture and released both reservations.
+
 ## Explain why a microphone session needs the virtual input
 
 The microphone helper distinguishes a missing WirePlumber component from an
@@ -208,6 +217,36 @@ A referenced macro and the profiles that use it remain available. The service
 reports a matching profile and leaves its running macro job alone when that
 job's deletion is denied. Portable profile imports still retain their macro
 references.
+
+## Follow the active profile's native button mappings
+
+The profile editor can opt into automatic HID++ button mappings. The daemon
+journals the current target and reporting flags before writing. Restoration
+checks the same connection and preserves a competing change. An active native
+mapping reserves its button against manual mapping and macro changes. Outside
+mapping changes stay in place across repeated daemon restarts. Private X11 and
+KWin guests verify focus changes and the persistent desktop override, with a
+native mapping and macro on separate buttons. The two-slot receiver guest
+verifies saved identities with an empty registry and independent restoration
+after a unit is replaced and the daemon restarts. The desktop opt-in fixture
+waits for the reported current mapping before selecting a replacement. X11
+and Wayland verify that opting in saves the setting without writing a button.
+[Verification and limits](research/2026-12-11-assignment-controls.md#automatic-native-button-mappings)
+
+## Save native button mappings with a profile
+
+Assignments can stage an advertised HID++ action or a default action for the
+selected device. Saving the profile persists the entries. Applying them is a
+separate action with a saved-revision check, a fresh device and control read,
+and per-control verification. An uncertain write stops the remaining batch
+and preserves earlier readback results. The draft accepts only an advertised
+target or an available default, and native mappings appear in Profiles summaries.
+Schema 10 stores native mappings and IPC 23 adds explicit application.
+X11 and Wayland fixtures cover staging, saving, applying, reading and removing
+the saved target. An emulated G502 X on CachyOS 7.3.8, Debian 6.12 and
+Ubuntu 5.15 kernels verifies saved revision rejection, native application and
+restoration through kernel hidraw.
+[Verification and limits](research/2026-12-11-assignment-controls.md)
 
 ## Native device button mappings in Assignments
 
@@ -2572,6 +2611,17 @@ save persists it. The numeric editing path still covers Linux codes outside
 the desktop's key mapping.
 
 [Assignment key capture](research/2026-12-11-assignment-key-capture.md)
+
+## Report when a live microphone is bypassed
+
+The service reports the bypass state of the applied microphone configuration.
+Both the direct route and the virtual microphone show **Bypassed** while
+carrying unprocessed audio. The stopped page explains how to turn on effects.
+The X11 and Wayland fixtures keep the live bypass status through draft edits
+and Save, then verify that one Restart applies the saved setting. Private
+PipeWire service tests cover bypass on both routes, direct restart on the
+existing input, and retention of the last applied state after a rejected
+restart. Physical speech verification remains open.
 
 ## Wait for the microphone input inventory to reach the desktop
 

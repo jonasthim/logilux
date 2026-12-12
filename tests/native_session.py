@@ -177,6 +177,8 @@ class NativeSession:
 
     def ensure_alive(self, app):
         assert self.xvfb.poll() is None, 'Private Xvfb exited'
+        if self.window_manager is not None:
+            assert self.window_manager.poll() is None, 'Private Openbox exited; inspect openbox.log'
         if self.compositor is not None:
             assert self.compositor.poll() is None, 'Private Weston exited'
         assert app.poll() is None, ('Application exited', app.returncode)
