@@ -14,7 +14,9 @@ HID interface against the discovery observation.
 The PRO X 2 LIGHTSPEED uses Centurion Device Information 0x0100. Read the
 USB receiver directly and the headset through its bridge. Return any
 successful component with a separate issue for the other. The operation has
-a three-second deadline and stops on a duplicate Centurion entity.
+a three-second deadline. Feature versions below 6 get one unindexed
+firmware query. Newer versions get a bounded series of indexed queries
+that stops on a duplicate entity.
 
 On the connected PRO X 2 (USB 046d:0af7), the independent direct getter
 returned `01 02 00 02 00` for each queried receiver index. The app returned
@@ -39,3 +41,20 @@ References
 Private X11 and Weston Wayland fixtures each completed 12 commands. Both
 verified an automatic firmware read, a failed refresh, successful retry and
 zero settings writes. The desktop image uses fixture data.
+
+## Powered PRO X 2 and version-specific requests
+
+The pinned G HUB 2026.8.1032159 agent has SHA-256
+`fee879d9c091fd0d585e68dbb1b044ec9c35d3805b7e82978eda33cfa4bac9fc`.
+The firmware getter at image-relative address `0x1dd95c0` sends function
+1 with an empty payload for Device Information versions below 6 and
+adds the entity selector at version 6. The version comparison and payload
+construction appear at `0x1dd97c0` through `0x1dd9823`.
+
+The physical PRO X 2 receiver and powered headset both advertised version 5
+of Device Information. The scoped comparison received `01 02 00 02 00`
+from each with an empty payload or explicit entity zero. The revised Rust
+CLI reported a single Bootloader 0.02 entry for each component with no issues.
+Generated tests assert one unindexed request at version 5 and distinct
+indexed requests with duplicate detection at version 6. Application
+firmware version, update delivery and recovery remain open.
