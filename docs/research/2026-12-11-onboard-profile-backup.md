@@ -12,8 +12,10 @@ and each slot's address, raw flag and sector bytes. A blank user directory,
 unsupported layout, checksum failure or interrupted read returns an error.
 Only the stored user directory and profile sectors are collected. Factory
 profiles and separate macro storage are outside the archive. The flag is
-preserved as raw data because its meaning varies across references. This is a
-read-only workflow. Restoring or editing onboard memory requires future work.
+preserved as raw data because its meaning varies across references. The device
+reader is read-only. Exporting a local draft is available for G-SHIFT layouts
+that the reader can decode. Restoring or applying a draft to device memory
+requires a separate write and readback workflow.
 
 The service checks the device connection before and after the operation.
 The desktop processes queued topology changes before accepting an onboard
@@ -68,3 +70,22 @@ remain visible as their original bytes. The exact four-byte records and
 profile sectors are retained in the JSON copied to the clipboard.
 [Button usage reference](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/special_keys.py)
 · [USB HID usage tables](https://www.usb.org/document-library/hid-usage-tables-15).
+
+## Stage alternate actions
+
+The editor uses the verified in-memory backup for one profile. It checks the
+sector length and checksum again, then compares the decoded G-SHIFT records
+with the raw bytes. The exported draft replaces only the chosen four-byte
+records and recalculates the sector checksum. The user directory, normal
+actions, triggers, other profiles and unedited bytes are preserved. A new read
+or a changed connection invalidates the draft. The original export remains
+available alongside the draft. The current action choices follow the pinned
+Solaar encoding for click, media, firmware function and no-action records.
+[Reference encoding](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py).
+
+Rust fixtures check byte preservation and refuse a stale or malformed sector,
+an unsupported layout, or a button slot outside the advertised table.
+The desktop fixture independently recalculates the checksum and compares the
+entire draft and original clipboard exports. Physical write acceptance is
+still open. A firmware commit uses a whole-sector transaction, even for one
+changed action. [Onboard write verification](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/docs/logitech-onboard-profiles.md#the-write-sequence-is-verified).

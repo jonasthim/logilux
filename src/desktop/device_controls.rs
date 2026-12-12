@@ -1,7 +1,41 @@
 use super::*;
+use crate::devices::onboard::{G_SHIFT_ACTIONS, GShiftAction};
 use presentation::{Feature, Support};
+use std::collections::BTreeMap;
 
 type ReadResult<T> = std::result::Result<T, String>;
+
+pub(super) struct GShiftDraft {
+    device_id: String,
+    epoch: u64,
+    slot: u8,
+    edits: BTreeMap<u8, GShiftAction>,
+}
+
+impl GShiftDraft {
+    fn edit_row(&mut self, ui: &mut egui::Ui, button: u8, current: [u8; 4]) {
+        let mut selected = self.edits.get(&button).copied();
+        let label = G_SHIFT_ACTIONS
+            .iter()
+            .find_map(|&(label, action)| (Some(action) == selected).then_some(label))
+            .unwrap_or("Keep stored action");
+        egui::ComboBox::from_id_salt(button)
+            .width(150.)
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut selected, None, "Keep stored action");
+                for &(label, action) in G_SHIFT_ACTIONS {
+                    if !action.matches_record(current) {
+                        ui.selectable_value(&mut selected, Some(action), label);
+                    }
+                }
+            });
+        match selected {
+            Some(action) => self.edits.insert(button, action),
+            None => self.edits.remove(&button),
+        };
+    }
+}
 
 fn onboard_action_label([behavior, kind, high, low]: [u8; 4]) -> Option<String> {
     let value = u16::from_be_bytes([high, low]);
@@ -387,6 +421,16 @@ impl App {
                 .add_enabled(ready, egui::Button::new("Read onboard profiles"))
                 .clicked();
         });
+        if read
+            || self
+                .onboard_shift_draft
+                .as_ref()
+                .is_some_and(|draft| draft.device_id != device.id || draft.epoch != epoch)
+            || !self.connected
+            || self.topology_pending
+        {
+            self.onboard_shift_draft = None;
+        }
         match self
             .onboard
             .result(&device.id, epoch)
@@ -418,7 +462,24 @@ impl App {
                             let Some(layer) = &profile.g_shift else {
                                 continue;
                             };
-                            ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
+                                if self.onboard_shift_draft.is_none()
+                                    && ui
+                                        .add_enabled(
+                                            ready && !read,
+                                            egui::Button::new("Edit alternate actions"),
+                                        )
+                                        .clicked()
+                                {
+                                    self.onboard_shift_draft = Some(GShiftDraft {
+                                        device_id: device.id.clone(),
+                                        epoch,
+                                        slot: profile.slot,
+                                        edits: BTreeMap::new(),
+                                    });
+                                }
+                            });
                             if layer.trigger_slots.is_empty() {
                                 ui.label("No G-SHIFT button assigned");
                             } else {
@@ -430,11 +491,21 @@ impl App {
                                     .join(", ");
                                 ui.label(format!("G-SHIFT trigger slots: {triggers}"));
                             }
+                            let mut draft = self
+                                .onboard_shift_draft
+                                .as_mut()
+                                .filter(|draft| draft.slot == profile.slot);
                             egui::Grid::new(("onboard_shift_actions", profile.slot))
                                 .min_col_width(0.)
                                 .min_row_height(0.)
                                 .spacing([12., 6.])
                                 .show(ui, |ui| {
+                                    if draft.is_some() {
+                                        for header in ["Button", "Stored action", "Draft action"] {
+                                            ui.label(RichText::new(header).small().color(MUTED));
+                                        }
+                                        ui.end_row();
+                                    }
                                     for (index, action) in
                                         layer.alternate_actions.iter().enumerate()
                                     {
@@ -446,9 +517,46 @@ impl App {
                                         } else {
                                             ui.monospace(&raw);
                                         }
+                                        if let Some(draft) = draft.as_deref_mut() {
+                                            draft.edit_row(ui, index as u8 + 1, *action);
+                                        }
                                         ui.end_row();
                                     }
                                 });
+                            if let Some(draft) = draft {
+                                let mut discard = false;
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui
+                                        .add_enabled(
+                                            ready && !draft.edits.is_empty(),
+                                            egui::Button::new("Copy edited backup"),
+                                        )
+                                        .clicked()
+                                    {
+                                        match backup
+                                            .edit_g_shift(draft.slot, &draft.edits)
+                                            .and_then(|updated| {
+                                                serde_json::to_string_pretty(&updated)
+                                                    .map_err(Into::into)
+                                            }) {
+                                            Ok(json) => {
+                                                ui.ctx().copy_text(json);
+                                                self.notice = Some((
+                                                    "Edited onboard backup copied".into(),
+                                                    false,
+                                                ));
+                                            }
+                                            Err(error) => {
+                                                self.notice = Some((error.to_string(), true))
+                                            }
+                                        }
+                                    }
+                                    discard = ui.button("Discard G-SHIFT draft").clicked();
+                                });
+                                if discard {
+                                    self.onboard_shift_draft = None;
+                                }
+                            }
                         }
                     });
                 }

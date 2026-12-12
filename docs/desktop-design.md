@@ -103,6 +103,13 @@ tooltip. Other actions show their original bytes in the list.
 
 ![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
 
+**Edit alternate actions** adds a choice to each button in one onboard profile.
+Choose a supported click, media action, DPI Shift or **No action**. **Copy
+edited backup** exports the staged changes and **Copy backup JSON** exports the
+original read. **Discard G-SHIFT draft** or a new device read clears the draft.
+
+![Staged G-SHIFT alternate action in a synthetic onboard profile](images/onboard-g-shift-draft.png)
+
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and

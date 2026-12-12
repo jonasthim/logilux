@@ -115,6 +115,7 @@ struct App {
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
+    onboard_shift_draft: Option<device_controls::GShiftDraft>,
     assignment_inventory:
         device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
     assignment_reporting: assignments::ReportingRead,

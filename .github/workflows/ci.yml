@@ -206,6 +206,8 @@ jobs:
         run: |
           QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 LOGILUX_UI_OUT="$PWD/target/onboard-shift-x11" python3 tests/native_ui.py < tests/onboard_shift_ui.jsonl
           QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-shift-wayland" python3 tests/native_ui.py < tests/onboard_shift_ui.jsonl
+          QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 LOGILUX_UI_OUT="$PWD/target/onboard-shift-draft-x11" python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
+          QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-shift-draft-wayland" python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
       - name: Exercise HID++ button reads and remapping on both desktops
         run: |
           QA_MODE=assignment_controls LOGILUX_UI_OUT="$PWD/target/assignment-controls-x11" python3 tests/native_ui.py < tests/assignment_controls_ui.jsonl

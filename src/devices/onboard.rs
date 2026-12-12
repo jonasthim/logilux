@@ -8,9 +8,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(any(feature = "desktop", test))]
+mod editing;
+#[cfg(feature = "desktop")]
+pub(crate) use editing::{G_SHIFT_ACTIONS, GShiftAction};
+
 const READ_SIZE: usize = 16;
 const DIRECTORY: u16 = 0;
 const READ_MEMORY: u8 = 5;
+const BUTTONS_OFFSET: usize = 0x20;
+const ALTERNATE_BUTTONS_OFFSET: usize = 0x60;
+const BUTTON_RECORD_SIZE: usize = 4;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Backup {
@@ -87,20 +95,7 @@ impl Geometry {
     }
 
     fn shifted_buttons(&self, raw: &[u8]) -> Option<ShiftedButtons> {
-        let count = usize::from(self.shifted_button_count?);
-        let (payload, _) = raw.split_last_chunk::<2>()?;
-        let (normal, _) = payload.get(32..32 + 4 * count)?.as_chunks::<4>();
-        let (alternate, _) = payload.get(96..96 + 4 * count)?.as_chunks::<4>();
-        let trigger_slots = normal
-            .iter()
-            .zip(1..)
-            .filter(|(action, _)| action[0] >> 4 == 0x09 && action[1] == 0x0b)
-            .map(|(_, slot)| slot)
-            .collect();
-        Some(ShiftedButtons {
-            trigger_slots,
-            alternate_actions: alternate.to_vec(),
-        })
+        shifted_buttons(raw, usize::from(self.shifted_button_count?))
     }
 
     fn entries(&self, raw: &[u8]) -> Result<Vec<(u16, u8)>> {
@@ -134,6 +129,27 @@ impl Geometry {
             "Onboard profile directory has no end marker".into(),
         ))
     }
+}
+
+fn shifted_buttons(raw: &[u8], count: usize) -> Option<ShiftedButtons> {
+    let (payload, _) = raw.split_last_chunk::<2>()?;
+    let table_size = count * BUTTON_RECORD_SIZE;
+    let (normal, _) = payload
+        .get(BUTTONS_OFFSET..BUTTONS_OFFSET + table_size)?
+        .as_chunks::<BUTTON_RECORD_SIZE>();
+    let (alternate, _) = payload
+        .get(ALTERNATE_BUTTONS_OFFSET..ALTERNATE_BUTTONS_OFFSET + table_size)?
+        .as_chunks::<BUTTON_RECORD_SIZE>();
+    let trigger_slots = normal
+        .iter()
+        .zip(1..)
+        .filter(|(action, _)| action[0] >> 4 == 0x09 && action[1] == 0x0b)
+        .map(|(_, slot)| slot)
+        .collect();
+    Some(ShiftedButtons {
+        trigger_slots,
+        alternate_actions: alternate.to_vec(),
+    })
 }
 
 fn no_profiles() -> Error {
@@ -271,6 +287,7 @@ fn encode_hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::devices::hidpp::ReportSupport;
+    use std::collections::BTreeMap;
 
     const GEOMETRY: [u8; 9] = [1, 7, 1, 5, 1, 8, 16, 0, 255];
     const DIRECTORY_HEAD: [u8; 12] = [0, 4, 0, 255, 0, 1, 1, 0, 255, 255, 0, 0];
@@ -290,6 +307,85 @@ mod tests {
             1 => (0..253).rev().chain([0x91, 0xc1]).collect(),
             _ => panic!("unexpected sector {address}"),
         }
+    }
+
+    fn shifting_backup() -> (Backup, Vec<u8>) {
+        let geometry = Geometry::parse(&[1, 4, 1, 5, 1, 3, 16, 0, 255, 2]).unwrap();
+        let mut original = sector(4);
+        original[36..40].copy_from_slice(&[0x91, 0x0b, 0xff, 0]);
+        original[96..100].copy_from_slice(&[0x80, 2, 1, 4]);
+        original[100..104].copy_from_slice(&[0x92, 0xee, 0xaa, 0xbb]);
+        let (payload, checksum) = original.split_last_chunk_mut::<2>().unwrap();
+        *checksum = crc(payload).to_be_bytes();
+        let backup = read_profiles(&geometry, "mouse", "046d:c094", |[a, b, hi, lo]| {
+            let address = u16::from_be_bytes([a, b]);
+            let offset = usize::from(u16::from_be_bytes([hi, lo]));
+            let contents = if address == 4 {
+                original.clone()
+            } else {
+                sector(address)
+            };
+            Ok(contents[offset..offset + READ_SIZE].to_vec())
+        })
+        .unwrap();
+        (backup, original)
+    }
+
+    #[test]
+    fn g_shift_draft_preserves_the_original_profile_and_opaque_bytes() {
+        let (backup, mut expected) = shifting_backup();
+        let original = backup.clone();
+        let no_action = editing::G_SHIFT_ACTIONS[0].1;
+        let edited = backup
+            .edit_g_shift(1, &BTreeMap::from([(1, no_action)]))
+            .unwrap();
+        assert_eq!(backup, original);
+        assert_eq!(edited.directory_hex, backup.directory_hex);
+        assert_eq!(edited.profiles[1], backup.profiles[1]);
+        let profile = &edited.profiles[0];
+        assert_eq!((profile.address, profile.flag), (4, 0));
+        let layer = profile.g_shift.as_ref().unwrap();
+        assert_eq!(layer.trigger_slots, [2]);
+        assert_eq!(layer.alternate_actions[1], [0x92, 0xee, 0xaa, 0xbb]);
+        expected[96..100].copy_from_slice(&[0x80, 0, 0xff, 0xff]);
+        let (payload, checksum) = expected.split_last_chunk_mut::<2>().unwrap();
+        *checksum = crc(payload).to_be_bytes();
+        assert_eq!(profile.data_hex, encode_hex(&expected));
+        assert!(check_crc(profile.address, &expected).is_ok());
+    }
+
+    #[test]
+    fn g_shift_draft_rejects_an_invalid_slot_or_inconsistent_baseline() {
+        let (backup, _) = shifting_backup();
+        let action = editing::G_SHIFT_ACTIONS[1].1;
+        assert!(action.matches_record([0x80, 0x01, 0x00, 0x01]));
+        for invalid_button in [0, 4] {
+            assert!(
+                backup
+                    .edit_g_shift(1, &BTreeMap::from([(invalid_button, action)]))
+                    .is_err()
+            );
+        }
+        let edit = BTreeMap::from([(1, action)]);
+        assert!(backup.edit_g_shift(3, &edit).is_err());
+        let mut unsupported = backup.clone();
+        unsupported.profile_format = 7;
+        assert!(unsupported.edit_g_shift(1, &edit).is_err());
+        let mut invalid_checksum = backup.clone();
+        invalid_checksum.profiles[0]
+            .data_hex
+            .replace_range(0..2, "fe");
+        assert!(invalid_checksum.edit_g_shift(1, &edit).is_err());
+        let mut mismatched_entry = backup.clone();
+        mismatched_entry.profiles[0].flag ^= 1;
+        assert!(mismatched_entry.edit_g_shift(1, &edit).is_err());
+        let mut inconsistent = backup;
+        inconsistent.profiles[0]
+            .g_shift
+            .as_mut()
+            .unwrap()
+            .alternate_actions[0] = [0; 4];
+        assert!(inconsistent.edit_g_shift(1, &edit).is_err());
     }
 
     #[derive(Default)]

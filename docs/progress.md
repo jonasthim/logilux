@@ -554,6 +554,11 @@ media keys and DPI actions. The X11 and Wayland fixtures check known labels,
 raw bytes for an unrecognized action, and exact clipboard JSON.
 [Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
 
+The same view can draft a replacement alternate action and copy an edited
+archive. The original export stays available. Generated sector and clipboard
+checks cover exact byte preservation and the recalculated checksum. Applying
+the draft to device memory and physical write acceptance remain open.
+
 ## Onboard profile backup
 
 The explicit Device-page read and CLI export collect the HID++ user directory

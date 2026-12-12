@@ -648,6 +648,16 @@ try:
   if action=='assert_clipboard_onboard':
    assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
    continue
+  if action=='assert_clipboard_shift_draft':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   index=command['button']-1;offset=0x60+4*index;record=bytes.fromhex(command['record'])
+   sector=bytearray.fromhex(profile['data_hex']);sector[offset:offset+4]=record
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big')
+   profile['data_hex']=sector.hex();profile['g_shift']['alternate_actions'][index]=list(record)
+   assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected action and checksum'
+   continue
   if action=='assert_headset_microphone':
    assert all(receiver_mic[key]==value for key,value in command.get('values',{}).items()),receiver_mic
    if 'gain_max' in command:assert receiver_mic['gain']<=command['gain_max'],receiver_mic
