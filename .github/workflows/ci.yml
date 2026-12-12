@@ -302,6 +302,7 @@ jobs:
             target/steam-library-ui-*/*.log
             target/steam-library-ui-*/*result.json
             target/profile-button-macros-*/*
+            target/onboard-shift-*/*
             target/apply-revision-ui-*/*
             target/playback-direct-surround-*/*.png
             target/playback-direct-surround-*/*.log
