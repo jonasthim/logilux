@@ -382,7 +382,8 @@ def serve():
       assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
       mode=os.environ.get('QA_MODE')
       in_place=(mode=='in_place_playback' and layout=='Stereo') or (mode=='in_place_surround' and layout!='Stereo')
-      snapshot['playback'].update(in_place=in_place,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'})
+      snapshot['playback'].update(in_place=in_place,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'},
+                                  started_without_direct_policy=mode=='missing_playback_policy' and layout=='Stereo')
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
       assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'

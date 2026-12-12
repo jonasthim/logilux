@@ -403,10 +403,12 @@ gains to copy the last device read.
 [Saved revision awaiting Update](images/v0.9.0/headphones-update-ready.png) ·
 [Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
 
-With the development WirePlumber policy active, stereo Playback EQ displays
+With the Logilux WirePlumber component loaded, stereo Playback EQ displays
 “EQ is active on your selected output.” The current system and app output
 selections continue to work. A running virtual route displays the guidance for
-selecting Logilux Headphones.
+selecting Logilux Headphones. When stereo EQ starts while the component is
+unavailable, the same Output section tells the user to reload the audio session
+after setup and restart EQ. This guidance clears on Stop.
 
 Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
 verifies an already playing stream on the selected headset. Starting without
@@ -420,6 +422,8 @@ advances the running profile revision before Stop. The export fixture covers
 the format change from 5.1 to 7.1 and the required restart.
 
 ![Synthetic stereo EQ running on the existing output](images/in-place-playback/headphones-in-place.png)
+
+![Synthetic stereo EQ using Logilux Headphones while the direct audio component is unavailable](images/in-place-playback/headphones-policy-missing.png)
 
 ![Synthetic 5.1 EQ running on the existing output](images/in-place-playback/headphones-surround-in-place.png)
 
