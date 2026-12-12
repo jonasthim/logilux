@@ -1,7 +1,4 @@
-use super::{
-    ALTERNATE_BUTTONS_OFFSET, BUTTON_RECORD_SIZE, Backup, DIRECTORY, check_crc, crc, encode_hex,
-    shifted_buttons,
-};
+use super::{BUTTON_RECORD_SIZE, Backup, ButtonTables, DIRECTORY, check_crc, crc, encode_hex};
 use crate::error::{Error, Result};
 use std::collections::BTreeMap;
 
@@ -39,12 +36,10 @@ impl Backup {
     ) -> Result<Self> {
         let invalid =
             || Error::Protocol("The G-SHIFT draft needs a fresh onboard profile read.".into());
-        if self.schema_version != 1
-            || self.memory_model != 1
-            || !matches!(self.profile_format, 1..=5)
-        {
+        if self.schema_version != 1 || self.memory_model != 1 {
             return Err(invalid());
         }
+        let tables = ButtonTables::for_profile_format(self.profile_format).ok_or_else(invalid)?;
         let mut edited = self.clone();
         let size = usize::from(self.sector_size);
         if !(16..=1024).contains(&size) {
@@ -64,21 +59,17 @@ impl Backup {
         let stored = sector.g_shift.as_ref().ok_or_else(invalid)?;
         let count = stored.alternate_actions.len();
         let [high, low] = sector.address.to_be_bytes();
-        if !(1..=16).contains(&count)
-            || matches!(sector.address, DIRECTORY | 0xffff)
-            || entry[..3] != [high, low, sector.flag]
-        {
+        if matches!(sector.address, DIRECTORY | 0xffff) || entry[..3] != [high, low, sector.flag] {
             return Err(invalid());
         }
         let mut bytes = decode_sector(&sector.data_hex, size).ok_or_else(invalid)?;
         check_crc(sector.address, &bytes)?;
-        if shifted_buttons(&bytes, count).as_ref() != Some(stored) {
+        if tables.shifted_buttons(&bytes, count).as_ref() != Some(stored) {
             return Err(invalid());
         }
 
         let (payload, checksum) = bytes.split_last_chunk_mut::<2>().ok_or_else(invalid)?;
-        let table = &mut payload
-            [ALTERNATE_BUTTONS_OFFSET..ALTERNATE_BUTTONS_OFFSET + count * BUTTON_RECORD_SIZE];
+        let table = &mut payload[tables.alternate..tables.alternate + count * BUTTON_RECORD_SIZE];
         let (records, _) = table.as_chunks_mut::<BUTTON_RECORD_SIZE>();
         for (&button, action) in edits {
             let record = button
@@ -92,7 +83,7 @@ impl Backup {
             *record = action.0;
         }
         *checksum = crc(payload).to_be_bytes();
-        sector.g_shift = shifted_buttons(&bytes, count);
+        sector.g_shift = tables.shifted_buttons(&bytes, count);
         sector.data_hex = encode_hex(&bytes);
         Ok(edited)
     }

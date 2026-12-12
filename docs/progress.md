@@ -555,9 +555,11 @@ raw bytes for an unrecognized action, and exact clipboard JSON.
 [Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
 
 The same view can draft a replacement alternate action and copy an edited
-archive. The original export stays available. Generated sector and clipboard
-checks cover exact byte preservation and the recalculated checksum. Applying
-the draft to device memory and physical write acceptance remain open.
+archive. The original export stays available. Both button table layouts are
+covered, including the format-7 geometry from a published Superlight 2 capture.
+Generated sector and clipboard checks cover exact byte preservation and the
+recalculated checksum. Applying the draft to device memory and physical
+write acceptance remain open.
 
 ## Onboard profile backup
 

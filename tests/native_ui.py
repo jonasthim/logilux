@@ -120,14 +120,16 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
  }
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
-  onboard_backup['profile_format']=5
+  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (5,7)
+  onboard_backup['profile_format']=profile_format
+  normal,alternate=(0x20,0x60) if profile_format==5 else (0x30,0x70)
   for profile in onboard_backup['profiles']:
    data=bytearray.fromhex(profile['data_hex'])
    triggers=[2] if profile['slot']==1 else []
    actions=[[0x80,2,1,4],[0x80,3,0,0xcd],[0x92,0xee,0xaa,0xbb]] if triggers else [[0x80,1,0,1],[0x80,0,0xff,0xff],[0x91,7,0xff,0]]
-   data[32:44]=bytes([0xff]*12)
-   if triggers:data[36:40]=bytes([0x90,0x0b,0,0])
-   data[96:108]=bytes(byte for action in actions for byte in action)
+   data[normal:normal+12]=bytes([0xff]*12)
+   if triggers:data[normal+4:normal+8]=bytes([0x90,0x0b,0,0])
+   data[alternate:alternate+12]=bytes(byte for action in actions for byte in action)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
@@ -652,7 +654,8 @@ try:
    from binascii import crc_hqx
    expected=copy.deepcopy(onboard_backup)
    profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
-   index=command['button']-1;offset=0x60+4*index;record=bytes.fromhex(command['record'])
+   index=command['button']-1;alternate=0x60 if expected['profile_format']==5 else 0x70
+   offset=alternate+4*index;record=bytes.fromhex(command['record'])
    sector=bytearray.fromhex(profile['data_hex']);sector[offset:offset+4]=record
    sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big')
    profile['data_hex']=sector.hex();profile['g_shift']['alternate_actions'][index]=list(record)
