@@ -345,11 +345,10 @@ def serve():
                               effects_bypassed=effects_bypassed,
                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                               started_without_direct_policy=mode=='missing_microphone_policy')
-     result={'Snapshot':snapshot}
      if op=='RestartMicrophone' and restart_reply_input is not None:
-      result={'Snapshot':copy.deepcopy(snapshot)}
-      result['Snapshot']['voice']['input']=restart_reply_input
+      snapshot['voice']['input']=restart_reply_input
       restart_reply_input=None
+     result={'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])

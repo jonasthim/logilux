@@ -108,6 +108,7 @@ struct App {
     camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
     microphone_selection: String,
+    microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
     presets_voice: bool,
     voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
@@ -571,18 +572,26 @@ impl App {
                     self.connected = true;
                     self.upgrade = None;
                     if let Some(
-                        Request::StartMicrophone { source, .. }
-                        | Request::RestartMicrophone { source, .. },
+                        Request::StartMicrophone {
+                            source, device_id, ..
+                        }
+                        | Request::RestartMicrophone {
+                            source, device_id, ..
+                        },
                     ) = &request
                         && let Response::Snapshot(snapshot) = &response
                     {
                         self.mic_start_pending = false;
                         let voice = &snapshot.voice;
+                        let wrong_input = voice.running() && voice.input != source.name();
+                        if wrong_input {
+                            self.microphone_retry_input = Some((device_id.clone(), source.clone()));
+                        }
                         let error = voice.error.as_deref().or_else(|| {
                             if !voice.running() {
                                 Some("Microphone processing did not stay active. Check its status.")
-                            } else if voice.input != source.name() {
-                                Some("The service reported a different microphone input. Choose the input and try again.")
+                            } else if wrong_input {
+                                Some("The service reported a different microphone input. Try again or choose another input.")
                             } else {
                                 None
                             }
@@ -591,9 +600,10 @@ impl App {
                             self.notice = Some((error.into(), true));
                         } else {
                             self.voice_saved_while_live = false;
-                            if matches!(request, Some(Request::RestartMicrophone { .. })) {
-                                self.notice = Some(("Microphone restarted".into(), false));
-                            }
+                            self.microphone_retry_input = None;
+                            self.notice =
+                                matches!(request, Some(Request::RestartMicrophone { .. }))
+                                    .then(|| ("Microphone restarted".into(), false));
                         }
                     }
                     if matches!(request, Some(Request::StopMicrophone))
@@ -602,6 +612,8 @@ impl App {
                         self.notice = Some(if let Some(error) = &snapshot.voice.error {
                             (error.clone(), true)
                         } else if matches!(snapshot.voice.phase.as_str(), "" | "Stopped") {
+                            self.voice_saved_while_live = false;
+                            self.microphone_retry_input = None;
                             ("Microphone stopped".into(), false)
                         } else {
                             (
@@ -624,9 +636,6 @@ impl App {
                     }
                     if matches!(request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
-                    }
-                    if matches!(request, Some(Request::StopMicrophone)) {
-                        self.voice_saved_while_live = false;
                     }
                     match response {
                         Response::ServiceInfo(_)

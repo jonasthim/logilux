@@ -46,6 +46,7 @@ impl App {
             camera_editing: Default::default(),
             headphone_mode: Default::default(),
             microphone_selection: String::new(),
+            microphone_retry_input: None,
             presets_voice: true,
             voice_panel: VoicePanel::Equalizer,
             voice_advanced: None,
@@ -1446,6 +1447,7 @@ mod tests {
             for previous_error in [false, true] {
                 let (mut a, _requests, events, _t) = app();
                 a.notice = Some(("Microphone restarted".into(), previous_error));
+                a.voice_saved_while_live = true;
                 let mut snapshot = a.editor.snapshot.clone();
                 snapshot.voice.phase = if cleanup_error.is_some() {
                     "Failed"
@@ -1463,6 +1465,7 @@ mod tests {
                 a.receive();
                 let expected = cleanup_error.as_deref().unwrap_or("Microphone stopped");
                 assert_eq!(a.notice, Some((expected.into(), cleanup_error.is_some())));
+                assert_eq!(a.voice_saved_while_live, cleanup_error.is_some());
             }
         }
     }
@@ -1560,6 +1563,32 @@ mod tests {
             assert!(!a.notice.as_ref().unwrap().1);
         }
     }
+    #[test]
+    fn automatic_restart_retries_the_requested_input_after_a_mismatch() {
+        let (mut app, requests, events, _state) = app();
+        app.microphone_selection.clear();
+        app.voice_saved_while_live = true;
+        app.restart_voice();
+        let restart = requests.recv().unwrap();
+        let mut wrong = app.editor.snapshot.clone();
+        let mut other = wrong.audio_sources[0].clone();
+        other.name = "other".into();
+        wrong.audio_sources.push(other);
+        wrong.voice.input = "other".into();
+        events
+            .send(worker::Event::Reply {
+                request: Some(restart),
+                result: Ok(Response::Snapshot(Box::new(wrong))),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.microphone_selection.is_empty());
+        assert_eq!(app.editor.snapshot.voice.input, "other");
+        app.restart_voice();
+        assert!(matches!(requests.recv().unwrap(),
+            Request::RestartMicrophone { source, .. } if source.name() == "synthetic"));
+    }
+
     #[test]
     fn global_stop_cancels_pending_restart() {
         let (mut a, requests, events, _t) = app();
@@ -1948,6 +1977,39 @@ mod tests {
         ));
         assert!(a.mic_start_pending);
     }
+    #[test]
+    fn confirmed_start_clears_the_previous_start_error() {
+        let (mut app, requests, events, _state) = app();
+        app.editor.snapshot.voice = Default::default();
+        let start = Request::StartMicrophone {
+            source: "synthetic".into(),
+            profile_id: app.editor.draft.as_ref().unwrap().id,
+            device_id: "headset".into(),
+        };
+        for phase in ["Failed", "Waiting for audio"] {
+            app.send(start.clone());
+            assert!(matches!(
+                requests.recv().unwrap(),
+                Request::StartMicrophone { .. }
+            ));
+            let mut snapshot = app.editor.snapshot.clone();
+            snapshot.voice.phase = phase.into();
+            snapshot.voice.input = "synthetic".into();
+            events
+                .send(worker::Event::Reply {
+                    request: Some(start.clone()),
+                    result: Ok(Response::Snapshot(Box::new(snapshot))),
+                })
+                .unwrap();
+            app.receive();
+            assert!(!app.mic_start_pending);
+            assert_eq!(
+                app.notice.as_ref().is_some_and(|(_, error)| *error),
+                phase == "Failed"
+            );
+        }
+    }
+
     #[test]
     fn review_canonical_root_child_and_empty_scans_are_accepted() {
         use crate::devices::{
