@@ -50,7 +50,13 @@ def main(helper, auxiliary):
                      f"file={fifo}", "rate=48000", "channels=1", f"channel_map={channel_map}",
                      "source_properties=priority.session=-200 media.class=Audio/Source")
     writer = '''import array, math, sys
-pcm = array.array("h", (int(8000 * math.sin(2 * math.pi * i / 128)) for i in range(128))).tobytes() * 96
+tones = [(50, 1200), (375, 7200), (12000, 1200)]
+samples = (
+    int(sum(amplitude * math.sin(math.tau * frequency * i / 48000)
+            for frequency, amplitude in tones))
+    for i in range(3840)
+)
+pcm = array.array("h", samples).tobytes() * 3
 with open(sys.argv[1], "wb", buffering=0) as stream:
     while True:
         stream.write(pcm)
@@ -61,6 +67,7 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                                 layout="AuxMono" if auxiliary else "Mono"),
                     graph=uuid.uuid4().hex, config=voice_config(6.))
         devices = endpoints()
+        defaults = tuple(command("pactl", f"get-default-{kind}") for kind in ("sink", "source"))
         assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 1 yes")
         with running_client([sys.executable, "-c", writer, str(fifo)]):
             with effect_lease(helper, "start-mic", spec):
@@ -91,18 +98,54 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                     updated = copy.deepcopy(spec)
                     updated["config"] = voice_config(0.)
                     assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
-                    flat = sample()
+                    flat_pcm = sample_pcm()
+                    flat = rms_amplitude(flat_pcm)
                     assert 0.90 < flat / baseline < 1.10, (baseline, flat)
-                    updated["config"]["character"] = "robot"
-                    assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
-                    robot_pcm = sample_pcm()
-                    carrier = tone_amplitude(baseline_pcm, 375)
+
+                    def capture_character(character):
+                        updated["config"]["character"] = character
+                        assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
+                        pcm = sample_pcm()
+                        assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
+                        assert endpoints() == devices
+                        assert tuple(command("pactl", f"get-default-{kind}")
+                                     for kind in ("sink", "source")) == defaults
+                        return pcm
+
+                    carrier = tone_amplitude(flat_pcm, 375)
+                    pitch_levels = {}
+                    for character, semitones in (("giant", -7), ("chipmunk", 7)):
+                        shifted_hz = 375 * 2 ** (semitones / 12)
+                        shifted_pcm = capture_character(character)
+                        shifted_level = tone_amplitude(shifted_pcm, shifted_hz) / carrier
+                        original_level = tone_amplitude(shifted_pcm, 375) / carrier
+                        assert tone_amplitude(flat_pcm, shifted_hz) < .10 * carrier
+                        assert shifted_level > .20 and shifted_level > 4 * original_level, (
+                            character, shifted_hz, shifted_level, original_level,
+                        )
+                        pitch_levels[character] = dict(hz=shifted_hz, shifted=shifted_level,
+                                                       original=original_level)
+
+                    robot_pcm = capture_character("robot")
                     for sideband_hz in (305, 445):
-                        unprocessed = tone_amplitude(baseline_pcm, sideband_hz) / carrier
+                        unprocessed = tone_amplitude(flat_pcm, sideband_hz) / carrier
                         processed = tone_amplitude(robot_pcm, sideband_hz) / carrier
                         assert unprocessed < .10 and .25 < processed < .50, (
                             sideband_hz, unprocessed, processed,
                         )
+
+                    radio_pcm = capture_character("radio")
+                    radio_levels = {frequency: tone_amplitude(radio_pcm, frequency)
+                                    / tone_amplitude(flat_pcm, frequency)
+                                    for frequency in (50, 375, 12000)}
+                    assert radio_levels[375] > .40, radio_levels
+                    for frequency in (50, 12000):
+                        assert radio_levels[frequency] < .25 * radio_levels[375], radio_levels
+
+                    off_pcm = capture_character("off")
+                    for frequency in (50, 375, 12000):
+                        restored_level = tone_amplitude(off_pcm, frequency) / tone_amplitude(flat_pcm, frequency)
+                        assert .90 < restored_level < 1.10, (frequency, restored_level)
                     wrong_identity = copy.deepcopy(spec)
                     wrong_identity["graph"] = uuid.uuid4().hex
                     rejected = subprocess.run([helper, "set-mic", json.dumps(wrong_identity)],
@@ -132,7 +175,8 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                 assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
                 assert endpoints() == devices
         print(json.dumps(dict(layout=channel_map, baseline=baseline, boosted=boosted, flat=flat, restored=restored,
-                              robot_sidebands_hz=[305, 445], retained_capture=first_stream, unchanged_devices=True)))
+                              pitch_levels=pitch_levels, robot_sidebands_hz=[305, 445], radio_levels=radio_levels,
+                              retained_capture=first_stream, unchanged_devices=True)))
     finally:
         command("pactl", "unload-module", module)
 
