@@ -20,4 +20,17 @@ also verified on Mono. The native Arch packaging workflow runs the same
 fixture on both layouts. Physical speech quality and capture in third-party
 apps remain open.
 
+## ALSA capture through PipeWire
+
+`arecord` captured the original source through the ALSA PipeWire PCM on both
+Mono and AUX0. All four effects and Off passed with the published 0.29.0
+helper and plugin. The existing recording stream stayed connected, and
+the device list and defaults stayed the same. A PipeWire loopback feeds the
+virtual source with 48 kHz tones pulled at the graph clock. This avoids
+timing gaps from a separately scheduled FIFO writer. The Arch package check
+repeats the AUX0 capture through the installed plugin and checks the measured
+PCM. Direct ALSA hardware capture bypasses PipeWire.
+The test uses generated audio and a standard ALSA recorder. Speech and Dilla
+acceptance remain open.
+
 [Logilux 0.29.0 release notes](../releases/v0.29.0.md)
