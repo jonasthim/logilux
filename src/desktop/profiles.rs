@@ -1,4 +1,14 @@
 use super::*;
+
+fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
+    profile
+        .devices
+        .keys()
+        .chain(profile.button_macros.keys())
+        .map(String::as_str)
+        .collect()
+}
+
 impl App {
     pub(super) fn profile_sidebar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("profile_list")
@@ -43,7 +53,7 @@ impl App {
                                 } else {
                                     ""
                                 },
-                                p.devices.len(),
+                                profile_devices(&p).len(),
                                 p.revision
                             );
                             if widgets::row(ui, text, chosen, 52.).clicked() {
@@ -223,18 +233,23 @@ impl App {
                     .on_hover_text("Switch to this game's saved steering range. Save a range for the same wheel in the desktop fallback profile.")
                     .changed();
             }
+            if p.follow_button_macros || !p.button_macros.is_empty() {
+                changed |= ui.checkbox(&mut p.follow_button_macros, "Arm saved button macros when active")
+                    .on_hover_text("Arm the buttons saved in Assignments. Changing the active profile restores those buttons.")
+                    .changed();
+            }
         });
         ui.add_space(16.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(label("SAVED IN THIS PROFILE"));
-            for id in p.devices.keys() {
+            for id in profile_devices(&p) {
                 let d = self
                     .editor
                     .snapshot
                     .devices
                     .iter()
-                    .find(|d| &d.id == id)
+                    .find(|d| d.id == id)
                     .cloned();
                 ui.horizontal_wrapped(|ui| {
                     ui.label(d.as_ref().map(|d| d.name.as_str()).unwrap_or(id));
@@ -248,8 +263,18 @@ impl App {
                 });
                 ui.separator();
             }
+            let assignments = p.bindings.len()
+                + p.button_macros
+                    .values()
+                    .map(|buttons| buttons.len())
+                    .sum::<usize>();
+            let noun = if assignments == 1 {
+                "assignment"
+            } else {
+                "assignments"
+            };
             ui.label(mono(
-                format!("{} assignments · revision {}", p.bindings.len(), p.revision),
+                format!("{assignments} {noun} · revision {}", p.revision),
                 11.5,
             ));
         });

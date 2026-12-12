@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,8 +44,8 @@ pub struct Snapshot {
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub button_macro: Option<ArmedButtonMacro>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub button_macros: Vec<ArmedButtonMacro>,
     #[serde(default)]
     pub button_restore_pending: bool,
 }

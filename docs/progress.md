@@ -7,6 +7,25 @@ matched the checksum manifest. The tag and build receipt identify the tested
 source. The AUR recipe is included with the downloads.
 [Release verification](research/2026-12-12-0.27.0-release-acceptance.md).
 
+## Store profile button bindings by device
+
+The profile store can retain different macro IDs for the same HID++ control
+on different devices. A saved button reference protects its macro from
+deletion. Tests cover save, reopen, export, import, duplication and preservation
+of the previous revision when a binding is invalid. The Assignments editor
+stages and removes those bindings with the usual profile Save and Discard
+controls. Private X11 and Wayland tests verified the saved values, the explicit
+opt-in and the profile summary. They also confirmed that draft edits sent no
+arm or mapping requests. The daemon follows the active saved profile, and
+its per-endpoint reader handles multiple buttons and releases independently.
+Guests verified switching profiles, pausing and rearming, multiple controls,
+and receiver recovery after a crash. The guest with private X11 switched
+between a linked executable and the desktop while the emulated button stayed
+connected. Review tightened Stop across profile saves, independent restore
+retries and arming other controls during a running toggle. Physical acceptance
+remains open.
+[Verification](research/2026-12-12-profile-button-macros.md).
+
 ## Prevent duplicate release drafts
 
 The tag created by the stable 0.25.0 publication started an older tag

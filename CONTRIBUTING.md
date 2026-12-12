@@ -432,6 +432,17 @@ QA_MODE=button_macro LOGILUX_UI_OUT="$PWD/target/button-macro-x11" python3 tests
 QA_MODE=button_macro LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/button-macro-wayland" python3 tests/native_ui.py < tests/button_macro_ui.jsonl
 ```
 
+Use `tests/profile_button_bindings_ui.jsonl` with the same fixture to check
+adding, saving, discarding and removing profile button macros on both desktops.
+It checks the saved profile and opt-in and counts device commands. The
+`--hidpp-macro-service` guest also exercises selected and persistent
+profiles, live playback from multiple saved controls, Stop and receiver recovery
+after a crash. Read the candidate IPC version from `src/protocol.rs` and pass
+it to `tests/macro_uinput_acceptance.py --ipc`.
+Add `--hidpp-profile-x11` to that guest command to switch real X11 windows
+while the daemon reads emulated HID++ input. This also needs Xvfb, xkbcomp,
+X11 keyboard and misc font data, and the Xlib development headers on the host.
+
 ### HID++ profile application
 
 The HID++ profile-application checks cover connection reuse, the complete

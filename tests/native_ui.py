@@ -132,7 +132,7 @@ def serve():
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
      if op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
-      snapshot['button_macro']=None
+      snapshot['button_macros']=[]
       snapshot['button_restore_pending']=True
       message='The device did not confirm the reporting change. Read it again before restoring.'
      else:
@@ -198,14 +198,14 @@ def serve():
      assert saved['mode']=='WhileHeld'
      assert target=={'id':saved['id'],'device_id':mouse['id'],'control_id':0xc3,
                      'proof':{'observation':assignment_mapping['observation'],'macro_revision':saved['revision']}}
-     assert not snapshot.get('button_macro') and not snapshot.get('button_restore_pending')
+     assert not snapshot.get('button_macros') and not snapshot.get('button_restore_pending')
      assignment_mapping['observation']=None
      assignment_mapping['flags']=1
-     snapshot['button_macro']={'device_id':mouse['id'],'macro_id':demo_macro['id'],'control_id':0xc3}
+     snapshot['button_macros']=[{'device_id':mouse['id'],'macro_id':demo_macro['id'],'control_id':0xc3}]
      result={'Message':'Fixture button macro armed'}
     elif op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
-     assert snapshot.get('button_macro') or snapshot.get('button_restore_pending')
-     snapshot['button_macro']=None
+     assert snapshot.get('button_macros') or snapshot.get('button_restore_pending')
+     snapshot['button_macros']=[]
      snapshot['button_restore_pending']=False
      assignment_mapping['flags']=0
      result={'Message':'Fixture button restored'}
@@ -578,6 +578,12 @@ try:
   if action=='assert_profile_bindings':
    assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
    continue
+  if action=='assert_profile_button_macros':
+   macros={macro['name']:macro['id'] for macro in snapshot['macros']}
+   expected={control:macros[name] for control,name in command['value'].items()}
+   actual=snapshot['profiles'][0].get('button_macros',{}).get(mouse['id'],{})
+   assert actual==expected,(actual,expected)
+   continue
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
    assert actual==command['value'],actual
@@ -588,6 +594,7 @@ try:
    if 'playback' in command:assert profile.get('follow_playback_eq',False)==command['playback'],profile
    if 'microphone' in command:assert profile.get('follow_microphone',False)==command['microphone'],profile
    if 'camera' in command:assert profile.get('follow_camera',False)==command['camera'],profile
+   if 'button_macros' in command:assert profile.get('follow_button_macros',False)==command['button_macros'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']

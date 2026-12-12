@@ -400,7 +400,7 @@ self.page=Page::Catalogue;
             }
             if self.tab == DeviceTab::Assignments {
                 ui.heading("Assignments");
-                self.assignment_controls(ui, &device);
+                self.assignment_controls(ui, &device, None);
             }
             ui.add_space(20.);
             ui.heading("Create a profile first");
