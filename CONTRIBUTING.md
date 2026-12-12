@@ -353,7 +353,7 @@ LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests
 The manual playback test uses QEMU/KVM with an installed x86_64 Linux kernel
 that supports uinput and evdev. Either can be built in or packaged as a
 module. The test needs readable kernel and module files, a system Python,
-`modinfo`, `cpio`, a C compiler with static libc and, for Zstandard modules,
+`modprobe`, `cpio`, a C compiler with static libc and, for Zstandard modules,
 `zstd`. The app and its sibling audio helper run from a temporary
 initramfs. The guest has no host input devices, disks or network attached.
 
@@ -369,7 +369,12 @@ python3 tests/macro_uinput_acceptance.py \
 ```
 
 For a source build, pass its executable and expected build and IPC versions.
-Use `--kernel-release` to boot another installed kernel. Set `TMPDIR` to a
+Use `--kernel-release` to boot another installed kernel. To test packages
+without installing them, extract the kernel and its matching modules into a
+private directory. Ensure its `lib/modules` points to the package's module
+tree, run `depmod -b "$guest_kernel_root" "$guest_kernel_release"`, and pass
+`--kernel-root "$guest_kernel_root" --kernel-release "$guest_kernel_release"`.
+Set `TMPDIR` to a
 writable directory with more space if `/tmp` is full or quota-limited. The
 fixture verifies raw key events, key release on Stop, permission recovery,
 reuse of the output and removal on shutdown.
@@ -384,7 +389,9 @@ Use `--weston-runtime /` in a separate run to test native Wayland delivery
 and automatic keyboard discovery. The host needs Weston with the DRM backend
 and kiosk shell, `seatd`, systemd udev, libinput data, `wayland-scanner`, XDG
 Shell protocol data and Wayland client development headers. The guest kernel
-needs `vkms` for its virtual KMS output. An extracted Weston package directory
+needs `vkms` for its virtual KMS output. The fixture stages and loads the
+selected kernel's module dependencies inside the guest in order.
+An extracted Weston package directory
 containing `usr/bin/weston` can replace `/`. Use `--xdg-shell-protocol` if the
 `xdg-shell.xml` file is outside the standard protocol data directory.
 [Kernel and desktop playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).

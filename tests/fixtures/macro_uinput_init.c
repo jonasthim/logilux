@@ -9,6 +9,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "guest_modules.h"
+
 static void finish(int code) {
     printf("LOGILUX_GUEST_EXIT=%d\n", code);
     fflush(stdout);
@@ -23,25 +25,22 @@ static void require(int success, const char *what) {
     }
 }
 
-static void load_module(const char *path, int optional) {
-    int module = open(path, O_RDONLY | O_CLOEXEC);
-    if (module < 0 && optional && errno == ENOENT) {
-        return;
+static void load_modules(void) {
+    for (const char *const *entry = guest_modules; *entry; entry++) {
+        const char *path = *entry;
+        int module = open(path, O_RDONLY | O_CLOEXEC);
+        require(module >= 0, path);
+        require(syscall(SYS_finit_module, module, "", 0) == 0, path);
+        close(module);
     }
-    require(module >= 0, path);
-    require(syscall(SYS_finit_module, module, "", 0) == 0, path);
-    close(module);
 }
 
 int main(void) {
     require(mount("proc", "/proc", "proc", 0, NULL) == 0, "mount proc");
     require(mount("sysfs", "/sys", "sysfs", 0, NULL) == 0, "mount sysfs");
     require(mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) == 0, "mount devtmpfs");
-    load_module("/vkms.ko", 1);
-    load_module("/evdev.ko", 1);
-    if (access("/dev/uinput", F_OK) != 0) {
-        load_module("/uinput.ko", 0);
-    }
+    load_modules();
+    require(access("/dev/uinput", F_OK) == 0, "missing guest /dev/uinput");
     pid_t child = fork();
     require(child >= 0, "fork guest test");
     if (child == 0) {

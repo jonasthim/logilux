@@ -33,17 +33,38 @@ def stage_libraries(root, binaries, *, package_root=Path('/'), env=None):
         shutil.copy2(source, destination)
 
 
-def stage_module(root, kernel_release, name):
-    module = subprocess.check_output(['modinfo', '-k', kernel_release, '-n', name], text=True).strip()
-    if module == '(builtin)':
-        return
-    with (root / f'{name}.ko').open('wb') as destination:
-        if module.endswith('.zst'):
-            subprocess.run(['zstd', '-dc', module], stdout=destination, check=True)
-        else:
-            read = {'.xz': lzma.open, '.gz': gzip.open}.get(Path(module).suffix, open)
-            with read(module, 'rb') as source:
-                shutil.copyfileobj(source, destination)
+def stage_modules(directory, root, kernel_root, kernel_release, names):
+    modules = {}
+    for name in names:
+        plan = subprocess.check_output(
+            ['modprobe', '--config', '/dev/null', '--ignore-install',
+             '--dirname', kernel_root, '--set-version', kernel_release, '--show-depends', name],
+            text=True,
+        )
+        for line in plan.splitlines():
+            action, _, target = line.partition(' ')
+            if action == 'builtin':
+                continue
+            if action != 'insmod' or not target.strip():
+                raise RuntimeError(f'Unexpected module dependency output for {name}: {line}')
+            source = Path(target.strip())
+            if source not in modules:
+                filename = f'{len(modules)}-{source.name.split(".ko", 1)[0]}.ko'
+                modules[source] = filename
+
+    for source, filename in modules.items():
+        with (root / filename).open('wb') as destination:
+            if source.suffix == '.zst':
+                subprocess.run(['zstd', '-dc', source], stdout=destination, check=True)
+            else:
+                read = {'.xz': lzma.open, '.gz': gzip.open}.get(source.suffix, open)
+                with read(source, 'rb') as binary:
+                    shutil.copyfileobj(binary, destination)
+
+    entries = ''.join(f'    {json.dumps("/" + filename)},\n' for filename in modules.values())
+    (directory / 'guest_modules.h').write_text(
+        f'static const char *const guest_modules[] = {{\n{entries}    NULL,\n}};\n'
+    )
 
 
 def stage_xorg(root, module_dir):
@@ -74,7 +95,7 @@ def stage_xorg(root, module_dir):
     return [*programs, client]
 
 
-def stage_weston(root, runtime, shell_protocol, kernel_release):
+def stage_weston(root, runtime, shell_protocol):
     runtime = runtime.resolve(strict=True)
     candidates = [runtime / 'usr/lib/weston/kiosk-shell.so',
                   *sorted(runtime.glob('usr/lib/*/weston/kiosk-shell.so'))]
@@ -116,7 +137,6 @@ def stage_weston(root, runtime, shell_protocol, kernel_release):
     if data.is_dir():
         shutil.copytree(data, root / 'usr/share/weston')
     shutil.copy2(FIXTURES / 'macro_uinput_wayland.py', root / 'macro_uinput_wayland.py')
-    stage_module(root, kernel_release, 'vkms')
 
     with tempfile.TemporaryDirectory(prefix='xdg-shell-') as name:
         generated = Path(name)
@@ -129,7 +149,7 @@ def stage_weston(root, runtime, shell_protocol, kernel_release):
     return [*programs, client]
 
 
-def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_modules,
+def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
                     weston_runtime, shell_protocol):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
@@ -161,11 +181,13 @@ def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_mod
             extensions.append(extension)
     desktop = stage_xorg(root, xorg_modules) if xorg_modules else []
     if weston_runtime:
-        desktop = stage_weston(root, weston_runtime, shell_protocol, kernel_release)
+        desktop = stage_weston(root, weston_runtime, shell_protocol)
     stage_libraries(root, [binary, helper, python, *extensions, *desktop])
-    for name in ('evdev', 'uinput'):
-        stage_module(root, kernel_release, name)
-    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+    modules = ['evdev', 'uinput']
+    if weston_runtime:
+        modules.append('vkms')
+    stage_modules(directory, root, kernel_root, kernel_release, modules)
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static', '-I', directory,
                     FIXTURES / 'macro_uinput_init.c', '-o', root / 'init'], check=True)
 
     names = b'.\0' + b''.join(os.fsencode(str(path.relative_to(root))) + b'\0'
@@ -185,6 +207,8 @@ def main():
     parser.add_argument('--version', required=True, help='Expected Logilux package version')
     parser.add_argument('--ipc', required=True, type=int, help='Expected Logilux IPC version')
     parser.add_argument('--kernel-release', default=os.uname().release, help='Installed Linux kernel release')
+    parser.add_argument('--kernel-root', type=Path, default=Path('/'),
+                        help='Root of an extracted kernel package with its module dependency index')
     desktop = parser.add_mutually_exclusive_group()
     desktop.add_argument('--xorg-module-dir', type=Path,
                          help='Also test a focused Xorg client using the dummy and evdev drivers in this directory')
@@ -194,8 +218,9 @@ def main():
                         default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
                         help='xdg-shell XML used with --weston-runtime')
     args = parser.parse_args()
-    kernels = (Path('/usr/lib/modules') / args.kernel_release / 'vmlinuz',
-               Path('/boot') / f'vmlinuz-{args.kernel_release}')
+    kernel_root = args.kernel_root.resolve(strict=True)
+    kernels = (kernel_root / 'usr/lib/modules' / args.kernel_release / 'vmlinuz',
+               kernel_root / 'boot' / f'vmlinuz-{args.kernel_release}')
     kernel = next((kernel for kernel in kernels if os.access(kernel, os.R_OK)), None)
     if kernel is None:
         parser.error(f'No readable kernel image for {args.kernel_release}')
@@ -208,8 +233,8 @@ def main():
         # still be readable to its unprivileged daemon under a strict host umask.
         host_umask = os.umask(0o022)
         try:
-            initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc,
-                                         args.xorg_module_dir, args.weston_runtime, args.xdg_shell_protocol)
+            initramfs = build_initramfs(Path(name), binary, kernel_root, args.kernel_release,
+                                         args.version, args.ipc, args.xorg_module_dir, args.weston_runtime, args.xdg_shell_protocol)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'
