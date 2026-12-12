@@ -61,6 +61,39 @@ impl Store {
         transaction.commit()?;
         Ok(Self { connection })
     }
+    pub(crate) fn button_diversion(
+        &self,
+    ) -> Result<Option<crate::devices::assignment_controls::DiversionRecovery>> {
+        use rusqlite::OptionalExtension;
+        let body: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT value FROM metadata WHERE key='button_diversion'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        body.map(|json| serde_json::from_str(&json).map_err(Into::into))
+            .transpose()
+    }
+
+    pub(crate) fn record_button_diversion(
+        &self,
+        recovery: &crate::devices::assignment_controls::DiversionRecovery,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES('button_diversion',?1)",
+            [serde_json::to_string(recovery)?],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_button_diversion(&self) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM metadata WHERE key='button_diversion'", [])?;
+        Ok(())
+    }
+
     pub fn profiles(&self) -> Result<Vec<Profile>> {
         let mut query = self
             .connection

@@ -49,6 +49,7 @@ pub struct Service {
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
+    button_macro: Option<crate::button_macro::ButtonMacro>,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
     macro_status: Option<String>,
@@ -205,6 +206,7 @@ impl Service {
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
             assignment_observation: None,
+            button_macro: None,
             macro_job: None,
             macro_id: None,
             macro_status: None,
@@ -232,6 +234,9 @@ impl Service {
         })
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
+        if let Err(error) = self.restore_button_diversion() {
+            self.macro_error = Some(error.to_string());
+        }
         if let Err(error) = self.refresh_application_focus() {
             eprintln!("Application profiles: {error}");
         }
@@ -241,6 +246,7 @@ impl Service {
             && !TERMINATE.load(Ordering::Relaxed)
             && !self.shutdown_requested
         {
+            self.poll_button_macro();
             let now = Instant::now();
             if now >= next_connection_scan {
                 next_connection_scan = now + Duration::from_secs(1);
@@ -271,6 +277,199 @@ impl Service {
         }
         Ok(())
     }
+    fn restore_button_diversion(&self) -> Result<()> {
+        let Some(record) = self.store.button_diversion()? else {
+            return Ok(());
+        };
+        // A previous boot's inode values cannot establish connection ownership.
+        if record.boot_id == boot_id()? {
+            if !record.original_interface_present(&self.sysfs)? {
+                self.store.clear_button_diversion()?;
+                return Err(Error::Unavailable(
+                    "The original button connection is gone. Check the button on the reconnected device before arming it again.".into(),
+                ));
+            }
+            let (_, connections) = crate::devices::discover_with_connections(&self.sysfs);
+            record.restore(&self.sysfs, &connections)?;
+        }
+        self.store.clear_button_diversion()?;
+        Ok(())
+    }
+
+    fn arm_button_macro(&mut self, id: uuid::Uuid, device_id: &str, control_id: u16) -> Result<()> {
+        self.reap_macro();
+        if self.button_macro.is_some() || self.macro_job.is_some() {
+            return Err(Error::Unavailable(
+                "Stop the current macro before arming another".into(),
+            ));
+        }
+        self.restore_button_diversion()?;
+        let definition = self.saved_macro(id)?;
+        Self::validate_playback_steps(&definition)?;
+        OpenOptions::new()
+            .write(true)
+            .open("/dev/uinput")
+            .map_err(|error| Error::Unavailable(format!("Cannot open /dev/uinput: {error}")))?;
+        let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        let device = self.device_registry.resolve(&physical, device_id)?;
+        let mut reservation = crate::devices::assignment_controls::TemporaryDiversion::prepare(
+            &self.sysfs,
+            &connections,
+            &device,
+            control_id,
+        )?;
+        let events =
+            crate::button_macro::ButtonMacro::observer(&self.sysfs, &connections, &device)?;
+        let record = reservation.recovery(boot_id()?);
+        let mut recorded = false;
+        if let Err(error) = reservation.activate_before(&self.sysfs, &connections, || {
+            self.store.record_button_diversion(&record)?;
+            recorded = true;
+            Ok(())
+        }) {
+            let recovery = if reservation.needs_restore() {
+                self.restore_button_diversion()
+            } else if recorded {
+                self.store.clear_button_diversion().map_err(Into::into)
+            } else {
+                Ok(())
+            };
+            if let Err(restore_error) = recovery {
+                self.macro_error = Some(restore_error.to_string());
+            }
+            return Err(error);
+        }
+        self.button_macro = Some(crate::button_macro::ButtonMacro::start(
+            events,
+            self.sysfs.clone(),
+            device,
+            connections,
+            control_id,
+            definition,
+        ));
+        self.macro_status = Some("Button macro armed".into());
+        self.macro_error = None;
+        Ok(())
+    }
+
+    fn stop_button_macro(&mut self) -> Result<()> {
+        let monitor = self.button_macro.take().map(|session| session.stop());
+        let playback = self.stop_macro();
+        let restore = self.restore_button_diversion();
+        restore?;
+        if let Some(result) = monitor {
+            result?;
+        }
+        playback
+    }
+
+    fn poll_button_macro(&mut self) {
+        let Some(session) = self.button_macro.as_ref() else {
+            return;
+        };
+        if session.is_finished() {
+            if let Err(error) = self.stop_button_macro() {
+                self.macro_error = Some(error.to_string());
+            }
+            self.macro_status = Some("Button macro stopped".into());
+            return;
+        }
+        if let Ok(cancel) = session.presses.try_recv() {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            if let Err(error) = session.verify(&self.sysfs) {
+                self.macro_error =
+                    Some(self.stop_button_macro().err().unwrap_or(error).to_string());
+                self.macro_status = Some("Button macro stopped".into());
+                return;
+            }
+            let definition = session.definition.clone();
+            self.reap_macro();
+            if definition.mode == crate::model::RepeatMode::WhileHeld
+                && self
+                    .macro_job
+                    .as_ref()
+                    .is_some_and(|(previous, _)| previous.load(Ordering::Relaxed))
+            {
+                let _ = self.stop_macro();
+            }
+            if self.macro_job.is_some() {
+                if definition.mode == crate::model::RepeatMode::Toggle {
+                    let _ = self.stop_macro();
+                }
+            } else if let Some(session) = &self.button_macro {
+                session.track(cancel.clone());
+                self.start_macro(definition, cancel);
+            }
+        }
+    }
+
+    fn saved_macro(&self, id: uuid::Uuid) -> Result<crate::model::MacroDefinition> {
+        self.store
+            .macros()?
+            .into_iter()
+            .find(|m| m.id == id)
+            .ok_or_else(|| crate::store::StoreError::NotFound.into())
+    }
+
+    fn validate_playback_steps(definition: &crate::model::MacroDefinition) -> Result<()> {
+        if definition
+            .steps
+            .iter()
+            .any(|s| matches!(s, crate::model::MacroStep::Text(_)))
+        {
+            return Err(Error::Unavailable(
+                "Text playback needs a keyboard-layout adapter; key-code sequences are supported"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn start_macro(&mut self, definition: crate::model::MacroDefinition, cancel: Arc<AtomicBool>) {
+        let id = definition.id;
+        let flag = cancel.clone();
+        let output = self.macro_output.clone();
+        let job = std::thread::spawn(move || {
+            // The worker owns the device while executing; errors/panics destroy it
+            // as a final release fallback. Only a successful cleanup returns it.
+            let existing = output
+                .lock()
+                .map_err(|_| Error::Protocol("Macro output lock failed".into()))?
+                .take();
+            let fresh = existing.is_none();
+            let mut sink = match existing {
+                Some(sink) => sink,
+                None => crate::input::LinuxInputSink::open(&(1..=767).collect::<Vec<_>>())?,
+            };
+            if fresh {
+                let ready = std::time::Instant::now() + Duration::from_secs(1);
+                while std::time::Instant::now() < ready && !flag.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            // A cancelled startup never makes an uninitialized handle reusable.
+            if fresh && flag.load(Ordering::Relaxed) {
+                return Ok(crate::macros::ExecutionReport {
+                    cancelled: true,
+                    ..Default::default()
+                });
+            }
+            let result = crate::macros::execute(&definition, &mut sink, &flag);
+            if result.is_ok() {
+                *output
+                    .lock()
+                    .map_err(|_| Error::Protocol("Macro output lock failed".into()))? = Some(sink);
+            }
+            result
+        });
+        self.macro_job = Some((cancel, job));
+        self.macro_id = Some(id);
+        self.macro_status = Some("Macro starting / running".into());
+        self.macro_error = None;
+    }
+
     fn finish_macro(
         &mut self,
         job: std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
@@ -874,10 +1073,11 @@ impl Service {
                 .playback_job
                 .as_ref()
                 .is_some_and(|job| !job.is_finished()),
-            macro_active: self
-                .macro_job
-                .as_ref()
-                .is_some_and(|(_, job)| !job.is_finished()),
+            macro_active: self.button_macro.is_some()
+                || self
+                    .macro_job
+                    .as_ref()
+                    .is_some_and(|(_, job)| !job.is_finished()),
         }
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
@@ -1002,7 +1202,20 @@ impl Service {
                         .map_err(|e| Error::Protocol(e.to_string()))?,
                 ));
             }
-            Request::SaveMacro { definition } => self.store.save_macro(&definition)?,
+            Request::SaveMacro { definition } => {
+                self.store.save_macro(&definition)?;
+                if self
+                    .button_macro
+                    .as_ref()
+                    .is_some_and(|session| session.definition.id == definition.id)
+                {
+                    if let Err(error) = self.stop_button_macro() {
+                        self.macro_error = Some(error.to_string());
+                    }
+                    self.macro_status =
+                        Some("Saved macro changed. Arm it again to use the new revision.".into());
+                }
+            }
             Request::DeleteMacro { id } => {
                 if self.macro_id == Some(id) {
                     self.stop_macro()?;
@@ -1274,7 +1487,22 @@ impl Service {
                 self.device_registry.replace(&device, entries.clone());
                 return Ok(Response::HidppStates(entries));
             }
+            Request::ArmButtonMacro {
+                id,
+                device_id,
+                control_id,
+            } => {
+                self.arm_button_macro(id, &device_id, control_id)?;
+                return Ok(Response::Message(
+                    "Button macro armed. Use Stop playback to restore the button.".into(),
+                ));
+            }
             Request::RunMacro { id } => {
+                if self.button_macro.is_some() {
+                    return Err(Error::Unavailable(
+                        "Stop the armed button macro before running a macro manually".into(),
+                    ));
+                }
                 if self
                     .macro_job
                     .as_ref()
@@ -1285,65 +1513,14 @@ impl Service {
                     ));
                 }
                 self.reap_macro();
-                let definition = self
-                    .store
-                    .macros()?
-                    .into_iter()
-                    .find(|m| m.id == id)
-                    .ok_or(crate::store::StoreError::NotFound)?;
+                let definition = self.saved_macro(id)?;
                 if matches!(definition.mode, crate::model::RepeatMode::WhileHeld) {
                     return Err(Error::Unavailable(
                         "While-held playback needs a physical assignment trigger".into(),
                     ));
                 }
-                if definition
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, crate::model::MacroStep::Text(_)))
-                {
-                    return Err(Error::Unavailable("Text playback needs a keyboard-layout adapter; key-code sequences are supported".into()));
-                }
-                let cancel = Arc::new(AtomicBool::new(false));
-                let flag = cancel.clone();
-                let output = self.macro_output.clone();
-                let job = std::thread::spawn(move || {
-                    // The worker owns the device while executing; errors/panics destroy it
-                    // as a final release fallback. Only a successful cleanup returns it.
-                    let existing = output
-                        .lock()
-                        .map_err(|_| Error::Protocol("Macro output lock failed".into()))?
-                        .take();
-                    let fresh = existing.is_none();
-                    let mut sink = match existing {
-                        Some(sink) => sink,
-                        None => crate::input::LinuxInputSink::open(&(1..=767).collect::<Vec<_>>())?,
-                    };
-                    if fresh {
-                        let ready = std::time::Instant::now() + Duration::from_secs(1);
-                        while std::time::Instant::now() < ready && !flag.load(Ordering::Relaxed) {
-                            std::thread::sleep(Duration::from_millis(5));
-                        }
-                    }
-                    // A cancelled startup never makes an uninitialized handle reusable.
-                    if fresh && flag.load(Ordering::Relaxed) {
-                        return Ok(crate::macros::ExecutionReport {
-                            cancelled: true,
-                            ..Default::default()
-                        });
-                    }
-                    let result = crate::macros::execute(&definition, &mut sink, &flag);
-                    if result.is_ok() {
-                        *output
-                            .lock()
-                            .map_err(|_| Error::Protocol("Macro output lock failed".into()))? =
-                            Some(sink);
-                    }
-                    result
-                });
-                self.macro_job = Some((cancel, job));
-                self.macro_id = Some(id);
-                self.macro_status = Some("Macro starting / running".into());
-                self.macro_error = None;
+                Self::validate_playback_steps(&definition)?;
+                self.start_macro(definition, Arc::new(AtomicBool::new(false)));
                 return Ok(Response::Message(
                     "Macro queued; playback status appears in the macro editor".into(),
                 ));
@@ -1531,7 +1708,7 @@ impl Service {
             }
 
             Request::CancelMacro => {
-                self.stop_macro()?;
+                self.stop_button_macro()?;
                 return Ok(Response::Message(
                     "Macro stopped; key cleanup completed".into(),
                 ));
@@ -1606,17 +1783,21 @@ impl Service {
         Ok(())
     }
 }
+fn boot_id() -> Result<String> {
+    let value = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let id = uuid::Uuid::parse_str(value.trim())
+        .map_err(|_| Error::Protocol("Invalid Linux boot identity".into()))?;
+    Ok(id.to_string())
+}
+
 impl Drop for Service {
     fn drop(&mut self) {
+        let _ = self.stop_button_macro();
         let _ = self.camera_controls.shutdown();
         // Keep the service lock until every preview owner is actually reaped.
         self.previews.shutdown();
         self.stop_playback();
         self.stop_voice();
-        if let Some((cancel, job)) = self.macro_job.take() {
-            cancel.store(true, Ordering::Relaxed);
-            let _ = job.join();
-        }
         let _ = fs::remove_file(self.state_dir.join("service.sock"));
     }
 }

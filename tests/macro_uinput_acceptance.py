@@ -150,7 +150,7 @@ def stage_weston(root, runtime, shell_protocol):
 
 
 def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
-                    weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary):
+                    weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary, hidpp_macro_service):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -184,6 +184,9 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         desktop = stage_weston(root, weston_runtime, shell_protocol)
     if hidpp_assignment_read:
         modules = ['hid_generic', 'uhid']
+        if hidpp_macro_service:
+            modules.extend(('evdev', 'uinput'))
+            (root / 'hidpp-macro-service').touch()
         shutil.copy2(FIXTURES / 'hidpp_assignment_guest.py', root / 'hidpp_assignment_guest.py')
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
                         FIXTURES / 'hidpp_assignment_fixture.c',
@@ -226,12 +229,16 @@ def main():
                          help='Verify Wayland discovery and delivery using Weston installed under this directory')
     mode.add_argument('--hidpp-assignment-read', action='store_true',
                       help='Verify assignment reads and an independent event reader through guest hidraw')
+    parser.add_argument('--hidpp-macro-service', action='store_true',
+                        help='Also verify button-triggered macros through the candidate daemon and uinput')
     parser.add_argument('--hidpp-events-binary', type=Path,
                         help='Also verify the Rust observer using the hidpp_assignment_events example')
     parser.add_argument('--xdg-shell-protocol', type=Path,
                         default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
                         help='xdg-shell XML used with --weston-runtime')
     args = parser.parse_args()
+    if args.hidpp_macro_service and not args.hidpp_assignment_read:
+        parser.error('--hidpp-macro-service requires --hidpp-assignment-read')
     if args.hidpp_events_binary and not args.hidpp_assignment_read:
         parser.error('--hidpp-events-binary requires --hidpp-assignment-read')
     if args.hidpp_events_binary:
@@ -254,7 +261,7 @@ def main():
             initramfs = build_initramfs(Path(name), binary, kernel_root, args.kernel_release,
                                          args.version, args.ipc, args.xorg_module_dir, args.weston_runtime,
                                          args.xdg_shell_protocol, args.hidpp_assignment_read,
-                                         args.hidpp_events_binary)
+                                         args.hidpp_events_binary, args.hidpp_macro_service)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'

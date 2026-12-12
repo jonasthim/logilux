@@ -407,7 +407,11 @@ the same guest command to verify press and release transitions, cleanup on
 removal, and temporary diversion and restoration. Only the emulated mouse
 receives the configuration writes. The fixture also replaces that mouse with
 an identical model at the same hidraw path and verifies that restoration is
-refused on the replacement.
+refused on the replacement. For the daemon dispatch test, build the
+candidate `logilux` and `logilux-audio` executables and pass
+`--hidpp-assignment-read --hidpp-macro-service` with that binary.
+The test presses and releases an emulated device button, reads generated
+keys from the guest kernel and checks Stop, disconnect, and post-crash restoration.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 ### HID++ profile application

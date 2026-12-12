@@ -29,6 +29,45 @@ pub struct TemporaryDiversion {
     state: State,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct DiversionRecovery {
+    device: Device,
+    connection: HidConnection,
+    baseline: Reporting,
+    pub(crate) boot_id: String,
+}
+
+impl DiversionRecovery {
+    pub(crate) fn original_interface_present(&self, sysfs: &Path) -> Result<bool> {
+        let path = self
+            .device
+            .hid_path
+            .as_deref()
+            .ok_or_else(connection_changed)?;
+        let name = path.file_name().ok_or_else(connection_changed)?;
+        let endpoint = sysfs.join("class/hidraw").join(name).join("device");
+        if let Some(current) = HidConnection::read(sysfs, &endpoint) {
+            return Ok(current == self.connection);
+        }
+        if !endpoint.try_exists()? {
+            return Ok(false);
+        }
+        Err(Error::Unavailable(
+            "Could not verify the button connection for restoration".into(),
+        ))
+    }
+
+    pub(crate) fn restore(self, sysfs: &Path, connections: &Connections) -> Result<()> {
+        TemporaryDiversion {
+            device: self.device,
+            connection: self.connection,
+            baseline: self.baseline,
+            state: State::PossiblyDiverted,
+        }
+        .restore(sysfs, connections)
+    }
+}
+
 impl TemporaryDiversion {
     /// Inspect capabilities and save the exact reporting state. No settings change.
     pub fn prepare(
@@ -78,6 +117,24 @@ impl TemporaryDiversion {
 
     /// Check the prepared state again before enabling temporary reporting.
     pub fn activate(&mut self, sysfs: &Path, connections: &Connections) -> Result<()> {
+        self.activate_before(sysfs, connections, || Ok(()))
+    }
+
+    pub(crate) fn recovery(&self, boot_id: String) -> DiversionRecovery {
+        DiversionRecovery {
+            device: self.device.clone(),
+            connection: self.connection.clone(),
+            baseline: self.baseline.clone(),
+            boot_id,
+        }
+    }
+
+    pub(crate) fn activate_before(
+        &mut self,
+        sysfs: &Path,
+        connections: &Connections,
+        record: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         if self.state != State::Prepared {
             return Err(Error::Unavailable(
                 "Prepare a new button reservation before enabling it".into(),
@@ -94,6 +151,8 @@ impl TemporaryDiversion {
                     "Button reporting changed before activation. Read the device again.".into(),
                 ));
             }
+            verify_before_write(sysfs, connections, device, client)?;
+            record()?;
             verify_before_write(sysfs, connections, device, client)?;
             *state = State::PossiblyDiverted;
             client.set_temporary_diversion(feature, baseline, true)

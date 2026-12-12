@@ -129,7 +129,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             // SAFETY: the handler only stores to a lock-free atomic flag.
@@ -261,6 +261,20 @@ fn run() -> Result<()> {
                 match action {
                     "list" => Request::Snapshot,
                     "run" => Request::RunMacro { id: id()? },
+                    "arm" if args.len() == 5 => Request::ArmButtonMacro {
+                        id: id()?,
+                        device_id: args[3].clone(),
+                        control_id: u16::from_str_radix(args[4].trim_start_matches("0x"), 16)
+                            .map_err(|_| {
+                                Error::Protocol("Enter the button control ID in hexadecimal".into())
+                            })?,
+                    },
+                    "arm" => {
+                        return Err(Error::Protocol(
+                            "Usage: logilux macros arm UUID DEVICE_ID CONTROL_HEX".into(),
+                        ));
+                    }
+
                     "stop" => Request::CancelMacro,
                     _ => return Err(Error::Protocol("Unknown macros command".into())),
                 }

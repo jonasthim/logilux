@@ -120,8 +120,11 @@ held across disconnect, on all three guest kernels. It released the held
 control for cleanup once. The diversion API then verified temporary
 enable and restore without changing the existing mapping or other flags.
 It recovered from a lost acknowledgement and left conflicting settings and
-replacement devices untouched. Saved assignments still need daemon
-ownership, crash recovery and dispatch before a button can launch an action.
+replacement devices untouched. The candidate daemon now runs an explicitly
+armed saved macro from a button press. Three guest kernels verified all
+four repeat modes, key release on disconnect, Stop, and restoration after
+restarting a killed daemon. Desktop setup, persistent profile bindings and
+physical device acceptance remain open.
 [Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The native onboard-profile and assignment fixtures now confirm that the UI
