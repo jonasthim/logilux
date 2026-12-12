@@ -1,3 +1,11 @@
+## Verify the published 0.25.0 packages
+
+GitHub Actions built the 0.25.0 packages and the maintainer published the
+verified files. All nine public downloads matched the staged release. The
+packaged app passed 192 desktop fixture commands across X11 and Weston
+Wayland, plus kernel-level macro playback on two CachyOS kernels.
+[Release verification](research/2026-12-12-0.25.0-release-acceptance.md).
+
 ## First desktop frame during a hidden startup
 
 Several hosted X11 runs reached the synthetic service but found the Logilux
