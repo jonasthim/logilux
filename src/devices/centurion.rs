@@ -140,11 +140,11 @@ fn decode_bridge_reply(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Res
 }
 fn read_firmware(
     component: Component,
-    index: Result<u8>,
-    mut read: impl FnMut(u8, u8) -> Result<Vec<u8>>,
+    feature: Result<Feature>,
+    mut read: impl FnMut(u8, &[u8]) -> Result<Vec<u8>>,
 ) -> Versions {
-    let feature = match index {
-        Ok(index) => index,
+    let feature = match feature {
+        Ok(feature) => feature,
         Err(error) => {
             return Versions {
                 component,
@@ -153,9 +153,12 @@ fn read_firmware(
             };
         }
     };
+    // Older Device Information versions expose one unindexed firmware entity.
+    let indexed = feature.version >= 6;
     let mut seen = Vec::new();
-    Versions::read(component, 8, |index| {
-        let mut data = read(feature, index)?;
+    Versions::read(component, if indexed { 8 } else { 1 }, |index| {
+        let selector = indexed.then_some(index);
+        let mut data = read(feature.index, selector.as_slice())?;
         let entity = parse_centurion(&data)?;
         data.truncate(5 + usize::from(data[4]));
         if seen.contains(&data) {
@@ -171,6 +174,14 @@ pub struct Feature {
     pub index: u8,
     pub version: u8,
 }
+
+fn parse_feature(data: &[u8]) -> Result<Option<Feature>> {
+    let &[index, _, version, ..] = data else {
+        return Err(protocol("Incomplete feature discovery reply"));
+    };
+    Ok((index != 0).then_some(Feature { index, version }))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HeadsetState {
     pub battery: u8,
@@ -259,32 +270,27 @@ impl<T: Transport> Centurion<T> {
         }
     }
     pub(super) fn receiver_versions(&mut self) -> Versions {
-        let index = Self::direct(&mut self.transport, 0, 0, &[1, 0], self.operation_deadline)
+        let feature = Self::direct(&mut self.transport, 0, 0, &[1, 0], self.operation_deadline)
             .and_then(|info| {
-                info.first()
-                    .copied()
-                    .filter(|index| *index != 0)
-                    .ok_or_else(|| {
-                        Error::Unavailable(
-                            "USB receiver firmware information is unavailable".into(),
-                        )
-                    })
+                parse_feature(&info)?.ok_or_else(|| {
+                    Error::Unavailable("USB receiver firmware information is unavailable".into())
+                })
             });
-        read_firmware(Component::Receiver, index, |feature, entity| {
+        read_firmware(Component::Receiver, feature, |feature, selector| {
             Self::direct(
                 &mut self.transport,
                 feature,
                 1,
-                &[entity],
+                selector,
                 self.operation_deadline,
             )
         })
     }
 
     pub(super) fn headset_versions(&mut self) -> Versions {
-        let index = self.feature(0x0100).map(|feature| feature.index);
-        read_firmware(Component::Headset, index, |feature, entity| {
-            self.request(feature, 1, &[entity])
+        let feature = self.feature(0x0100);
+        read_firmware(Component::Headset, feature, |feature, selector| {
+            self.request(feature, 1, selector)
         })
     }
 
@@ -342,18 +348,8 @@ impl<T: Transport> Centurion<T> {
     }
     pub fn feature(&mut self, id: u16) -> Result<Feature> {
         let data = self.request(0, 0, &id.to_be_bytes())?;
-        if data.len() < 3 {
-            return Err(protocol("Incomplete feature discovery reply"));
-        }
-        if data[0] == 0 {
-            return Err(Error::Unavailable(format!(
-                "Headset feature {id:04x} is not available"
-            )));
-        }
-        Ok(Feature {
-            index: data[0],
-            version: data[2],
-        })
+        parse_feature(&data)?
+            .ok_or_else(|| Error::Unavailable(format!("Headset feature {id:04x} is not available")))
     }
     fn sidetone_raw(&mut self) -> Result<(Feature, Vec<u8>, u16)> {
         let feature = self.feature(0x0604)?;
@@ -580,6 +576,42 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn firmware_version_five_uses_one_request_without_an_entity_index() {
+        let feature = parse_feature(&[2, 0, 5]).unwrap().unwrap();
+        let mut requests = Vec::new();
+        let versions = read_firmware(Component::Receiver, Ok(feature), |index, params| {
+            requests.push((index, params.to_vec()));
+            Ok(vec![1, 2, 0, 2, 0])
+        });
+        assert_eq!(requests, [(2, vec![])]);
+        assert_eq!(versions.entities[0].version, "0.02");
+        assert_eq!(versions.entities[0].label(), "Bootloader");
+        assert!(versions.issue.is_none());
+    }
+
+    #[test]
+    fn firmware_version_six_keeps_indexed_reads_and_stops_at_a_repeat() {
+        let feature = parse_feature(&[3, 0, 6]).unwrap().unwrap();
+        let mut selectors = Vec::new();
+        let versions = read_firmware(Component::Headset, Ok(feature), |index, params| {
+            assert_eq!(index, 3);
+            let &[selector] = params else {
+                panic!("Firmware request needs one entity index");
+            };
+            selectors.push(selector);
+            if selector == 0 {
+                Ok(vec![1, 2, 0, 2, 0, 0])
+            } else {
+                Ok(vec![0, 0, 3, 32, 0, 0])
+            }
+        });
+        assert_eq!(selectors, [0, 1, 2]);
+        assert_eq!(versions.entities.len(), 2);
+        assert_eq!(versions.entities[1].version, "3.32");
+        assert!(versions.issue.is_none());
+    }
 
     struct Receiver {
         requested_timeout: Duration,

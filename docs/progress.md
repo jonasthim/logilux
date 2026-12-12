@@ -58,6 +58,15 @@ OCR missed the visible Stop preview button as the generated image changed.
 The fixture now reads that button from the preview header. It still verifies
 that the click releases the camera reservation.
 
+The Openbox preview fixture uses the same managed-window finder as resize
+acceptance. It can find an owned client through the window manager even when
+the legacy window name is missing, and records the observed clients on failure.
+It also reports a stopped window manager even when the application still
+renders. A local X11 trace showed the app sent the minimize request after
+Openbox exited because its extracted theme directory was outside the search path.
+With the theme path restored, the public 0.28.0 executable passed the
+18-command preview visibility fixture and released both reservations.
+
 ## Explain why a microphone session needs the virtual input
 
 The microphone helper distinguishes a missing WirePlumber component from an
@@ -83,6 +92,14 @@ all nine uploaded assets against the build artifact before publishing the draft.
 A hosted preview hit GitHub's unauthenticated rate limit while fetching the
 official AppImage tool metadata. The metadata step now uses the read-only
 Actions credential, and the subsequent download still checks the official digest.
+
+## Verify firmware reads from the powered PRO X 2
+
+The PRO X 2 receiver and powered headset both report Bootloader 0.02 on
+Device Information version 5. The Rust query now sends one unindexed request
+on that version, matching the pinned G HUB request shape. Indexed requests
+on version 6 retain the duplicate response and deadline guards.
+[Firmware verification](research/2026-12-11-firmware-inventory.md#powered-pro-x-2-and-version-specific-requests).
 
 ## Give manual macro playback time to switch apps
 
@@ -551,6 +568,12 @@ Restoration accepts equivalent fractions and retains an interval that needs
 retry. The real StreamCam advertised different 720p rates for MJPEG and YUYV
 in a read-only query. Generated driver replies cover negotiation and cleanup.
 [Camera rate verification](research/2026-12-11-preview-frame-intervals.md)
+
+## Inspect stored G-SHIFT bindings
+
+The verified onboard backup can report a saved G-SHIFT trigger and alternate
+action records in supported HID++ layouts. It keeps the original sector bytes
+and preserves unknown actions. [Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
 
 ## Onboard profile backup
 
