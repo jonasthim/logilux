@@ -119,6 +119,7 @@ if os.environ.get('QA_MODE')=='application_focus':
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
+restart_reply_input=None
 preview=PreviewFixture(stop,errors)
 camera_live_mode="normal";camera_generation=1;camera_writes=0;camera_editing=[]
 def camera_connection():return f'fixture-connection-{camera_generation}'
@@ -162,7 +163,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
 def serve():
- global service_build,camera_writes,camera_editing
+ global service_build,camera_writes,camera_editing,restart_reply_input
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -352,6 +353,9 @@ def serve():
                               effects_bypassed=effects_bypassed,
                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                               started_without_direct_policy=mode=='missing_microphone_policy')
+     if op=='RestartMicrophone' and restart_reply_input is not None:
+      snapshot['voice']['input']=restart_reply_input
+      restart_reply_input=None
      result={'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
@@ -833,6 +837,7 @@ try:
    xc.sync()
   elif action=='route':
    key(['Control_L','k']);time.sleep(.25);type_text(command['query']);time.sleep(.25);key(['Return'])
+  elif action=='restart_reply_input':restart_reply_input=command['input']
   elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
   elif action=='hold':held_ops.clear();held_ops.update(command['ops']);release_reply.clear()
   elif action=='release':held_ops.clear();release_reply.set()

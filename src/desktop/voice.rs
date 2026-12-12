@@ -14,12 +14,21 @@ impl App {
     pub(super) fn microphone_restart_needed(&self) -> bool {
         self.voice_running()
             && (self.voice_saved_while_live
-                || (!self.microphone_selection.is_empty()
-                    && self.microphone_selection != self.editor.snapshot.voice.input))
+                || self
+                    .editor
+                    .selected_device
+                    .as_deref()
+                    .and_then(|device| self.microphone_input(device))
+                    .is_some_and(|input| input.name() != self.editor.snapshot.voice.input))
     }
     pub(super) fn microphone_input(&self, device_id: &str) -> Option<CaptureChoice> {
         if !self.microphone_selection.is_empty() {
             return Some(self.microphone_selection.clone().into());
+        }
+        if let Some((device, input)) = &self.microphone_retry_input
+            && device == device_id
+        {
+            return Some(input.clone());
         }
         let live = &self.editor.snapshot.voice.input;
         if self.voice_running() && !live.is_empty() {
@@ -264,32 +273,36 @@ impl App {
                     None if sources.is_empty() => "No microphone available",
                     None => "Choose a microphone input",
                 };
-                egui::ComboBox::from_id_salt("microphone_input")
-                    .width(208.)
-                    .selected_text(name)
-                    .show_ui(ui, |ui| {
-                        ui.set_max_width(320.);
-                        if ui
-                            .selectable_label(
-                                self.microphone_selection.is_empty(),
-                                "Automatic input",
-                            )
-                            .clicked()
-                        {
-                            self.microphone_selection.clear();
-                        }
-                        for source in &sources {
+                ui.add_enabled_ui(!self.mic_start_pending, |ui| {
+                    egui::ComboBox::from_id_salt("microphone_input")
+                        .width(208.)
+                        .selected_text(name)
+                        .show_ui(ui, |ui| {
+                            ui.set_max_width(320.);
                             if ui
                                 .selectable_label(
-                                    self.microphone_selection == source.name,
-                                    &source.description,
+                                    self.microphone_selection.is_empty(),
+                                    "Automatic input",
                                 )
                                 .clicked()
                             {
-                                self.microphone_selection = source.name.clone();
+                                self.microphone_selection.clear();
+                                self.microphone_retry_input = None;
                             }
-                        }
-                    });
+                            for source in &sources {
+                                if ui
+                                    .selectable_label(
+                                        self.microphone_selection == source.name,
+                                        &source.description,
+                                    )
+                                    .clicked()
+                                {
+                                    self.microphone_selection = source.name.clone();
+                                    self.microphone_retry_input = None;
+                                }
+                            }
+                        });
+                });
                 if running && !status.in_place {
                     widgets::meter(ui, status.peak);
                 }

@@ -8,6 +8,19 @@ different per-axis lists, a normal profile save and no hardware commands
 from editing.
 [DPI verification](research/device-families.md#advertised-dpi-steps)
 
+## Confirm microphone Start and Restart on the requested input
+
+The desktop now checks the reported input and active state before clearing
+saved microphone changes. A different input gives an explicit error and
+keeps Restart available. A failed or stopped worker cannot confirm a restart.
+A Rust regression reproduced the previous confirmation with a different
+input. The expanded 31-command fixture passed on X11 and Weston Wayland,
+including a rejected restart, wrong-input reply, successful retry and Stop
+while a restart was pending. The retry reaches the original source with
+Automatic input selected, and a successful Start clears an earlier Start
+error. The fixture used no physical microphone.
+[Restart screenshot](images/microphone-restart/restart-input-mismatch.png)
+
 ## Match the Lighting menu to the connected zones
 
 The Lighting page uses the same effect IDs as the RAM write path. After a
