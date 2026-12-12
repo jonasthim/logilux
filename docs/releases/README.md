@@ -26,7 +26,8 @@ Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
 build/test/package/install steps must all pass first. Publication checks the
 live tag and build receipt, creates a draft, uploads the nine verified files
-and checks the resulting tag after publication. Existing releases are never
+and checks the resulting tag after publication. The draft always names the
+tested source SHA, including when a matching tag already exists. Existing releases are never
 overwritten. If a failed upload leaves a draft, inspect and delete that draft
 before retrying. Do not move released tags or replace published assets.
 

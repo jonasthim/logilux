@@ -96,10 +96,7 @@ if tool == 'git':
                     self.assertIn('--draft', create)
                     self.assertEqual('--verify-tag' in create, bool(refs[0]))
                     self.assertEqual('--prerelease' in create, case == 'existing annotated tag')
-                    if refs[0]:
-                        self.assertNotIn('--target', create)
-                    else:
-                        self.assertEqual(create[create.index('--target') + 1], source)
+                    self.assertEqual(create[create.index('--target') + 1], source)
                 if requested_commands == ['create', 'edit']:
                     self.assertEqual(gh[1], ['edit', f'v{VERSION}', '--draft=false'])
 

@@ -53,11 +53,9 @@ check_tag() {
 
 observed=$(remote_tag_commit)
 check_tag "$observed"
-args=(--draft --title "Logilux $VERSION" --notes-file RELEASE_NOTES.md)
+args=(--target "$SOURCE_SHA" --draft --title "Logilux $VERSION" --notes-file RELEASE_NOTES.md)
 if [[ -n "$observed" ]]; then
     args+=(--verify-tag)
-else
-    args+=(--target "$SOURCE_SHA")
 fi
 if [[ "${PRERELEASE:-false}" == true ]]; then
     args+=(--prerelease)
