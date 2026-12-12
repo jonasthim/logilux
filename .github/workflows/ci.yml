@@ -107,7 +107,7 @@ jobs:
         run: |
           LOGILUX_UI_OUT="$PWD/target/macro-recording-x11" python3 tests/native_ui.py < tests/macro_recording_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/macro-recording-wayland" python3 tests/native_ui.py < tests/macro_recording_ui.jsonl
-          QA_MODE=macro_playback LOGILUX_UI_OUT="$PWD/target/macro-playback-x11" python3 tests/native_ui.py < tests/macro_playback_ui.jsonl
+          QA_MODE=macro_playback LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/macro-playback-x11" python3 tests/native_ui.py < tests/macro_playback_ui.jsonl
           QA_MODE=macro_playback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/macro-playback-wayland" python3 tests/native_ui.py < tests/macro_playback_ui.jsonl
           LOGILUX_UI_OUT="$PWD/target/clipboard-shortcuts-x11" python3 tests/native_ui.py < tests/clipboard_shortcuts_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/clipboard-shortcuts-wayland" python3 tests/native_ui.py < tests/clipboard_shortcuts_ui.jsonl

@@ -456,6 +456,10 @@ try:
    other=screen.root.create_window(0,0,120,80,0,screen.root_depth,X.InputOutput,X.CopyFromParent)
    other.set_wm_name('Logilux playback focus target')
    other.map();xc.sync()
+   deadline=time.monotonic()+1
+   while other.get_attributes().map_state!=X.IsViewable:
+    assert time.monotonic()<deadline,'Focus target did not map'
+    time.sleep(.025)
    other.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync()
    assert xc.get_input_focus().focus.id==other.id
    continue
