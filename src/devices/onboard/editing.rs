@@ -89,7 +89,7 @@ impl Backup {
     }
 }
 
-fn decode_sector(hex: &str, size: usize) -> Option<Vec<u8>> {
+pub(super) fn decode_sector(hex: &str, size: usize) -> Option<Vec<u8>> {
     if hex.len() != 2 * size || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
