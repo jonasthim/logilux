@@ -218,13 +218,16 @@ jobs:
           desktop-file-validate dist/release/Logilux.AppDir/logilux.desktop
           dpkg-deb --info dist/release/*.deb
           rpm -qip dist/release/*.rpm
+      - name: Fetch and verify AppImage tools
+        env:
+          LOGILUX_APPIMAGE_GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/fetch-appimage-tools.py
       - name: Build and verify AppImage
         env:
           VERSION: ${{ steps.version.outputs.version }}
           ARCH: x86_64
         run: |
           rsvg-convert -w 256 -h 256 packaging/logilux.svg -o dist/release/Logilux.AppDir/logilux.png
-          python3 scripts/fetch-appimage-tools.py
           APPIMAGE_EXTRACT_AND_RUN=1 target/appimage-tools/appimagetool \
             --runtime-file target/appimage-tools/runtime dist/release/Logilux.AppDir \
             "dist/release/Logilux-$VERSION-x86_64.AppImage"

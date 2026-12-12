@@ -134,7 +134,9 @@ def serve():
      if op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
       snapshot['button_macro']=None
       snapshot['button_restore_pending']=True
-     message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
+      message='The device did not confirm the reporting change. Read it again before restoring.'
+     else:
+      message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':message}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
     elif op=='ServiceInfo':

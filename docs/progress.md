@@ -10,6 +10,10 @@ the exact draft by its numeric release ID.
 Manual runs pass preflight without a release lookup. Publication verifies
 all nine uploaded assets against the build artifact before publishing the draft.
 
+A hosted preview hit GitHub's unauthenticated rate limit while fetching the
+official AppImage tool metadata. The metadata step now uses the read-only
+Actions credential, and the subsequent download still checks the official digest.
+
 ## Give manual macro playback time to switch apps
 
 Run saved macro now queues the visible saved revision for three seconds.
@@ -178,7 +182,15 @@ the old mapping disappears when Stop runs from a different page. Persistent
 profile bindings and physical device acceptance remain open. A two-slot
 receiver fixture checks releases during command contention, rejects a
 replacement even in the same slot, and restores when the original returns.
-Repeated deletion keeps the saved macro while restoration fails.
+Repeated deletion keeps the saved macro while restoration fails. The
+follow-up stores recovery per button, so a failed restore on one receiver
+slot leaves another slot usable. The guest verifies independent restores
+across a daemon restart and verifies that a locked HID interface still
+leaves time to restore a button on an independent interface. Assignments
+leaves the setup controls available while restoration is pending.
+Receiver scans now share one timeout across the receiver and its slots.
+Failed deletion stops the affected manual macro and keeps its saved
+definition until the pending button restore is verified.
 [Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The native onboard-profile and assignment fixtures now confirm that the UI

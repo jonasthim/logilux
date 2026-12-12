@@ -1,11 +1,14 @@
 //! Own the temporary reporting bit without changing a control's native mapping.
 use super::{
     Connections, Device, Feature, Hidpp, REPROGRAMMABLE_CONTROLS, Reporting, SET_CONTROL_REPORTING,
-    Transport, known_endpoint, read_current, registry,
+    Transport, known_endpoint, read_current, read_current_until, registry,
 };
 use crate::devices::HidConnection;
 use crate::error::{Error, Result};
-use std::path::Path;
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const TEMPORARY: u16 = 0x01;
 const UPDATE_TEMPORARY: u8 = 0x02;
@@ -40,6 +43,10 @@ pub(crate) struct DiversionRecovery {
 }
 
 impl DiversionRecovery {
+    pub(crate) fn target(&self) -> (&str, u16) {
+        (&self.device.id, self.baseline.control_id)
+    }
+
     pub(crate) fn original_interface_present(&self, sysfs: &Path) -> Result<bool> {
         let path = self
             .device
@@ -59,14 +66,19 @@ impl DiversionRecovery {
         ))
     }
 
-    pub(crate) fn restore(self, sysfs: &Path, connections: &Connections) -> Result<()> {
+    pub(crate) fn restore(
+        self,
+        sysfs: &Path,
+        connections: &Connections,
+        deadline: Instant,
+    ) -> Result<()> {
         TemporaryDiversion {
             device: self.device,
             connection: self.connection,
             baseline: self.baseline,
             state: State::PossiblyDiverted,
         }
-        .restore(sysfs, connections)
+        .restore_until(sysfs, connections, deadline)
     }
 }
 
@@ -170,13 +182,22 @@ impl TemporaryDiversion {
 
     /// Restore the original reporting state if the connection and settings still match.
     pub fn restore(&mut self, sysfs: &Path, connections: &Connections) -> Result<()> {
+        self.restore_until(sysfs, connections, Instant::now() + Duration::from_secs(5))
+    }
+
+    fn restore_until(
+        &mut self,
+        sysfs: &Path,
+        connections: &Connections,
+        deadline: Instant,
+    ) -> Result<()> {
         if !self.needs_restore() {
             self.state = State::Restored;
             return Ok(());
         }
         self.check_connection(connections)?;
         let baseline = &self.baseline;
-        read_current(sysfs, connections, &self.device, |client| {
+        read_current_until(sysfs, connections, &self.device, deadline, |client| {
             let feature = client.button_diversion_feature()?;
             let current = client.button_reporting(feature, baseline.control_id)?;
             if current == *baseline {

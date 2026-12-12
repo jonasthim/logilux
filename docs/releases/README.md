@@ -70,7 +70,11 @@ release assets remain available. BUILD_INFO.txt records the exact source SHA
 and Rust toolchain. APPIMAGE_TOOLS.json keeps the verified official appimagetool
 asset identity and labels the runtime as a Logilux build with source, patch and
 build inputs and its actual SHA256. The custom runtime has no official binary asset ID.
-Official appimagetool follows its continuous release. Action dependencies are pinned to commit SHAs.
+Official appimagetool follows its continuous release. The packaging job uses
+its read-only Actions token for the GitHub API metadata request. The asset
+download still checks the official SHA-256 digest and receives no token.
+For local builds, set `LOGILUX_APPIMAGE_GITHUB_TOKEN` if unauthenticated
+GitHub API requests are rate limited. Action dependencies are pinned to commit SHAs.
 
 Checksum assembly first enumerates and sorts the asset names, excluding any
 existing SHA256SUMS, then hashes that fixed Bash array and checks the result.

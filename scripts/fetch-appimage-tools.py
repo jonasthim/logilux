@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import urllib.request
@@ -10,11 +11,14 @@ import urllib.request
 out = Path('target/appimage-tools')
 out.mkdir(parents=True, exist_ok=True)
 records = []
+token = os.environ.pop('LOGILUX_APPIMAGE_GITHUB_TOKEN', '')
 for repo, asset, name in (
     ('AppImage/appimagetool', 'appimagetool-x86_64.AppImage', 'appimagetool'),
 ):
     request = urllib.request.Request(f'https://api.github.com/repos/{repo}/releases/tags/continuous',
                                      headers={'User-Agent': 'Logilux-release-builder'})
+    if token:
+        request.add_unredirected_header('Authorization', f'Bearer {token}')
     with urllib.request.urlopen(request, timeout=60) as response:
         release = json.load(response)
     selected = next(a for a in release['assets'] if a['name'] == asset)

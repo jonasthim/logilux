@@ -121,26 +121,22 @@ pub fn probe_with<T: Transport>(
     Ok(found)
 }
 pub fn probe(parent: &Device) -> Result<Vec<ProbedDevice>> {
-    probe_native(parent, None)
+    probe_until(parent, Instant::now() + Duration::from_secs(5))
 }
 
 pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<ProbedDevice>> {
-    let result = probe_native(parent, Some(deadline));
-    if Instant::now() >= deadline {
-        return Err(Error::Timeout);
-    }
-    result
-}
-
-fn probe_native(parent: &Device, deadline: Option<Instant>) -> Result<Vec<ProbedDevice>> {
     let path = parent
         .hid_path
         .as_deref()
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
     let bluetooth = parent.hidpp.as_ref().is_some_and(|a| a.bluetooth);
-    probe_with(parent, |index, reports| {
-        open_endpoint(path, index, reports, bluetooth, deadline, true)
-    })
+    let result = probe_with(parent, |index, reports| {
+        open_endpoint(path, index, reports, bluetooth, Some(deadline), true)
+    });
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    result
 }
 pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
     open_verified_native(device, None, true)

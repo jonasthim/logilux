@@ -41,6 +41,7 @@ static int receiver_service;
 static int corrupt_restore_ack;
 static unsigned int refused_restore_writes;
 static int receiver_slot_replaced;
+static int sibling_available_for_arming;
 /* Keep the sibling and replacement in distinguishable, already diverted states. */
 static uint8_t receiver_diversion[3] = {0, 0, 1};
 static uint8_t replacement_diversion = 1;
@@ -58,10 +59,13 @@ static uint8_t *diversion_for(uint8_t endpoint) {
 static void fixture_action(int fd, uint8_t action, uint8_t endpoint) {
     if (action == 2) {
         corrupt_restore_ack = 1;
-    } else if (action == 5) {
-        refused_restore_writes = 2;
+    } else if (action == 5 || action == 7) {
+        refused_restore_writes = action == 5 ? 2 : 1;
     } else if (receiver_service && (action == 3 || action == 4)) {
         receiver_slot_replaced = action == 3;
+    } else if (receiver_service && action == 6) {
+        receiver_diversion[2] = 0;
+        sibling_available_for_arming = 1;
     } else if (action <= 1) {
         if (!receiver_service) {
             endpoint = 0xff;
@@ -164,7 +168,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
                request[4] == 0 && request[5] == 0x56 &&
                (request[6] == 0x02 || request[6] == 0x03) &&
                request[7] == 0 && request[8] == 0) {
-        if (receiver_service && (endpoint != 1 || receiver_slot_replaced)) {
+        if (receiver_service &&
+            !((endpoint == 1 && !receiver_slot_replaced) ||
+              (endpoint == 2 && sibling_available_for_arming))) {
             fputs("Unexpected write to a sibling or replacement receiver slot\n", stderr);
             exit(1);
         }
@@ -198,7 +204,8 @@ static void answer(int fd, const uint8_t *request, size_t length) {
 
 int main(int argc, char **argv) {
     receiver_service = argc == 2 && strcmp(argv[1], "--macro-receiver") == 0;
-    macro_service = receiver_service || (argc == 2 && strcmp(argv[1], "--macro-service") == 0);
+    macro_service = receiver_service || (argc >= 2 && strcmp(argv[1], "--macro-service") == 0);
+    const char *serial = argc == 3 && macro_service ? argv[2] : "logilux-hidraw-fixture";
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");
@@ -206,7 +213,7 @@ int main(int argc, char **argv) {
     }
     struct uhid_event create = { .type = UHID_CREATE2 };
     memcpy(create.u.create2.name, "Logilux test G502 X", sizeof("Logilux test G502 X"));
-    memcpy(create.u.create2.uniq, "logilux-hidraw-fixture", sizeof("logilux-hidraw-fixture"));
+    snprintf((char *)create.u.create2.uniq, sizeof(create.u.create2.uniq), "%s", serial);
     create.u.create2.bus = BUS_VIRTUAL;
     create.u.create2.vendor = 0x046d;
     create.u.create2.product = 0xc099;

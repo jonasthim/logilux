@@ -31,9 +31,9 @@ def start(cleanup, argv, **kwargs):
     return process
 
 
-def hidraw():
+def hidraw(serial='logilux-hidraw-fixture'):
     for node in Path('/sys/class/hidraw').glob('hidraw*'):
-        if 'HID_UNIQ=logilux-hidraw-fixture' in (node / 'device/uevent').read_text().splitlines():
+        if f'HID_UNIQ={serial}' in (node / 'device/uevent').read_text().splitlines():
             path = Path('/dev') / node.name
             if path.exists():
                 return path
@@ -50,9 +50,11 @@ def wait_line(process, expected):
     assert process.stdout.readline().strip() == expected
 
 
-def start_emulator(cleanup, *args):
+def start_emulator(cleanup, *args, serial='logilux-hidraw-fixture'):
+    if serial != 'logilux-hidraw-fixture':
+        args = (*args, serial)
     emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture', *args])
-    path = until(hidraw, 'emulated hidraw device')
+    path = until(lambda: hidraw(serial), 'emulated hidraw device')
     os.chown(path, USER, USER)
     os.chmod(path, 0o600)
     return emulator, path
@@ -164,8 +166,14 @@ def test_macro_service():
         assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
         assert 'Macro queued' in cli('macros', 'run', removable)
         assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+        fixture_action(7)
+        assert 'Err' in request('DeleteMacro', {'id': removable})
+        assert read_events(fd, 2, timeout=1) == pair(KEY_LEFTCTRL, False)
+        snapshot = request('Snapshot')['Ok']['Snapshot']
+        assert snapshot['button_restore_pending']
+        assert any(macro['id'] == removable for macro in snapshot['macros'])
+        assert flags() == 0x101
         assert 'Ok' in request('DeleteMacro', {'id': removable})
-        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
         assert flags() == 0x100
         snapshot = request('Snapshot')['Ok']['Snapshot']
         assert snapshot.get('button_macro') is None and not snapshot['button_restore_pending']
@@ -251,6 +259,13 @@ def test_receiver_macro_service():
             rows = reply['Ok']['HidppStates']
             return {row['device']['hidpp']['index']: row['device'] for row in rows}
 
+        fcntl.flock(control, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            probe = request('ProbeDevice', {'device_id': parent['id']}, timeout=7)
+            assert probe['Err']['message'] == 'Operation timed out', probe
+        finally:
+            fcntl.flock(control, fcntl.LOCK_UN)
+
         original = slots()
         assert set(original) == {1, 2}
         left, right = original[1], original[2]
@@ -322,12 +337,119 @@ def test_receiver_macro_service():
         assert replacement['hid_path'] == left['hid_path']
         assert flags(replacement) == 0x101 and flags(right) == 0x101
 
+        # A stale unit in slot 1 must not block a verified button in slot 2.
+        send(6)
+        assert flags(right) == 0x100
+        sibling_macro = save(81, 'WhileHeld', [{'KeyDown': KEY_A}, {'Delay': 10000}])
+        assert 'armed' in cli('macros', 'arm', sibling_macro, right['id'], '56')
+        assert snapshot()['button_macro']['device_id'] == right['id']
+        assert snapshot()['button_restore_pending']
+        assert flags(right) == 0x101 and flags(replacement) == 0x101
+        send(1, 2)
+        assert read_events(output, 2) == pair(KEY_A, True)
+        # Deleting the first macro must not stop another macro or mutate
+        # the replacement's flags while restoration of the first is blocked.
+        assert 'Err' in request('DeleteMacro', {'id': macro_id})
+        assert snapshot()['button_macro']['macro_id'] == sibling_macro
+        assert not select.select([output], [], [], 0.1)[0]
+        send(0, 2)
+        assert read_events(output, 2) == pair(KEY_A, False)
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags(right) == 0x100 and snapshot()['button_restore_pending']
+        assert 'armed' in cli('macros', 'arm', sibling_macro, right['id'], '56')
+
+        send(5)
+        assert 'Err' in request('CancelMacro')
+        assert snapshot().get('button_macro') is None and snapshot()['button_restore_pending']
+        assert flags(right) == 0x101
+
+        # Restart tries both records in the same boot. Slot 1 is still a
+        # replacement, while the first retry of slot 2 is refused by the fixture.
+        daemon.kill()
+        daemon.wait(timeout=4)
+        until(lambda: not node.exists(), 'receiver macro keyboard removal')
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+
+        def ready_after_restart():
+            try:
+                return snapshot()['button_restore_pending']
+            except (ConnectionRefusedError, FileNotFoundError):
+                return False
+
+        until(ready_after_restart, 'both recovery records after service restart')
+        current = slots()
+        assert flags(current[1]) == 0x101 and flags(current[2]) == 0x101
+        # The second retry of slot 2 succeeds even though slot 1 still errors.
+        assert 'Err' in request('CancelMacro')
+        assert flags(current[2]) == 0x100 and flags(current[1]) == 0x101
+        assert snapshot()['button_restore_pending']
+
         send(4)
         assert slots()[1]['id'] == left['id']
         assert 'key cleanup completed' in cli('macros', 'stop')
-        assert flags(left) == 0x100 and flags(right) == 0x101
+        assert flags(left) == 0x100 and flags(right) == 0x100
         assert not snapshot()['button_restore_pending']
         assert emulator.poll() is None, 'fixture rejected a write to the wrong unit'
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+
+
+def test_busy_button_recovery():
+    with ExitStack() as cleanup:
+        _, busy_path = start_emulator(cleanup, '--macro-service', serial='recovery-first')
+        _, ready_path = start_emulator(cleanup, '--macro-service', serial='recovery-second')
+        paths = (busy_path, ready_path)
+        handles = []
+        for path in paths:
+            handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+            cleanup.callback(os.close, handle)
+            handles.append(handle)
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+        until(lambda: (STATE / 'service.sock').exists() and daemon.poll() is None,
+              'busy button recovery daemon')
+
+        def snapshot():
+            return request('Snapshot')['Ok']['Snapshot']
+
+        devices = {device['hid_path']: device['id'] for device in snapshot()['devices']}
+        first, second = [devices[str(path)] for path in paths]
+        assert first < second, 'the busy record must be attempted first'
+        macro = save(82, 'Once', [{'KeyDown': KEY_A}, {'KeyUp': KEY_A}])
+
+        def flags(device_id):
+            report = request('AssignmentReporting', {'device_id': device_id, 'control_id': 0x56,
+                                                      'connection_epoch': 1, 'change': None})
+            return report['Ok']['AssignmentReporting']['mapping']['reporting']['flags']
+
+        def leave_pending(device_id, handle, action):
+            assert 'armed' in cli('macros', 'arm', macro, device_id, '56')
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, action)).ljust(20, b'\0')
+            assert os.write(handle, frame) == len(frame)
+            assert 'Err' in request('CancelMacro')
+            assert snapshot().get('button_macro') is None and snapshot()['button_restore_pending']
+
+        leave_pending(first, handles[0], 5)
+        assert flags(first) == 0x101
+        leave_pending(second, handles[1], 7)
+        assert flags(second) == 0x101
+
+        fcntl.flock(handles[0], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            assert 'Err' in request('CancelMacro', timeout=7)
+            assert snapshot()['button_restore_pending']
+        finally:
+            fcntl.flock(handles[0], fcntl.LOCK_UN)
+
+        # The ready record must already be cleared. Arming and stopping it
+        # independently must still leave the first record pending.
+        assert flags(first) == 0x101 and flags(second) == 0x100
+        assert 'armed' in cli('macros', 'arm', macro, second, '56')
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags(first) == 0x101 and flags(second) == 0x100
+        assert 'Err' in request('CancelMacro')
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags(first) == 0x100
+        assert not snapshot()['button_restore_pending']
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
@@ -417,6 +539,8 @@ def main():
         test_macro_service()
         until(lambda: hidraw() is None, 'direct macro fixture removal')
         test_receiver_macro_service()
+        until(lambda: hidraw() is None, 'receiver fixture removal')
+        test_busy_button_recovery()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
@@ -426,7 +550,8 @@ def main():
                       'rust_diversion_restore': rust is not None,
                       'rust_replacement_refused': rust is not None,
                       'button_macro_service': macro_service,
-                      'receiver_macro_service': macro_service}))
+                      'receiver_macro_service': macro_service,
+                      'busy_button_recovery': macro_service}))
 
 
 if __name__ == '__main__':

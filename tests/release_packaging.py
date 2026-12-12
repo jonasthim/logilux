@@ -2,6 +2,7 @@
 """Exercise packaging contracts without installing anything on the host."""
 import importlib.util
 import hashlib
+import io
 import json
 from pathlib import Path
 import tarfile
@@ -10,7 +11,10 @@ import subprocess
 import os
 import shutil
 import re
+import runpy
 import unittest
+from unittest.mock import patch
+from urllib.request import HTTPRedirectHandler
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r'^version = "([0-9.]+)"', (ROOT / 'Cargo.toml').read_text(), re.M)[1]
@@ -20,6 +24,41 @@ SPEC.loader.exec_module(release)
 
 
 class Packaging(unittest.TestCase):
+    def test_appimage_token_is_only_used_for_github_api_metadata(self):
+        asset_url = 'https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage'
+        tool = b'fixture AppImage tool'
+        metadata = {'target_commitish': 'fixture', 'assets': [{
+            'name': 'appimagetool-x86_64.AppImage',
+            'digest': f'sha256:{hashlib.sha256(tool).hexdigest()}',
+            'browser_download_url': asset_url,
+            'id': 42,
+            'updated_at': '2026-12-12T00:00:00Z',
+        }]}
+        for token in ('', 'fixture-token'):
+            with self.subTest(authenticated=bool(token)), tempfile.TemporaryDirectory() as work:
+                root = Path.cwd()
+                try:
+                    os.chdir(work)
+                    checked = RuntimeError('tool was verified before starting the runtime build')
+                    with patch.dict(os.environ, {'LOGILUX_APPIMAGE_GITHUB_TOKEN': token}), \
+                         patch('urllib.request.urlopen', side_effect=[
+                             io.BytesIO(json.dumps(metadata).encode()), io.BytesIO(tool),
+                         ]) as fetch, patch('subprocess.run', side_effect=checked):
+                        with self.assertRaisesRegex(RuntimeError, str(checked)):
+                            runpy.run_path(str(ROOT / 'scripts/fetch-appimage-tools.py'))
+                    api_request = fetch.call_args_list[0].args[0]
+                    self.assertEqual(api_request.host, 'api.github.com')
+                    self.assertEqual(api_request.get_header('Authorization'),
+                                     f'Bearer {token}' if token else None)
+                    redirected = HTTPRedirectHandler().redirect_request(
+                        api_request, None, 302, 'Found', {}, asset_url,
+                    )
+                    self.assertFalse(redirected.has_header('Authorization'))
+                    self.assertEqual(fetch.call_args_list[1].args[0], asset_url)
+                    self.assertEqual(Path('target/appimage-tools/appimagetool').read_bytes(), tool)
+                finally:
+                    os.chdir(root)
+
     def test_publisher_matches_live_tag_and_artifacts_to_tested_commit(self):
         source = 'a' * 40
         unrelated = 'b' * 40
