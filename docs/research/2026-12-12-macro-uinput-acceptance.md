@@ -47,6 +47,28 @@ Ctrl up after **Stop**. The client received the events through Xorg's device
 input path. The host received no key events. A guest `udevadm input_id` check
 classified the virtual node as both keyboard and mouse.
 
-Automatic input discovery on desktop seats, Wayland client delivery, physical
-desktop acceptance, text playback and device-triggered assignments remain
-open. [Repeat the test](../../CONTRIBUTING.md#kernel-level-macro-playback).
+## Native Wayland input discovery and playback
+
+Weston 15.0.1 used its DRM backend, seatd, libinput, and a VKMS output in
+separate CachyOS 7.3.8 and 6.18.67 LTS guests. The focused native Wayland
+client mapped its own window before the Logilux output existed. Starting
+playback created the virtual device. Udev classified it, then libinput added
+it to the compositor's seat without any application-specific input rule.
+The client received the two `a` presses and releases from the first macro
+run, then Ctrl down and Ctrl up after **Stop**. Weston saw the input device
+removed when the daemon shut down. Each test used the published 0.25.0 app
+and a private software display. No host peripherals were attached.
+
+The fixture also passed on Ubuntu 24.04's 6.8.0-155 kernel and Ubuntu
+22.04's 5.15.0-208 kernel. On 5.15, the builder staged eight modules ahead
+of VKMS, including DRM and the KMS helper. Weston discovered the keyboard,
+the focused client received all six key events, and the fixture removed the
+output at shutdown. In a separate Debian 13 guest on 6.12.117, the builder
+loaded modular evdev and uinput and passed both raw playback and focused
+Xorg delivery. These runs used the published 0.25.0 build and an umask of 077.
+[Linux module dependency discovery](https://man7.org/linux/man-pages/man8/modprobe.8.html).
+
+This confirms the running Weston's automatic discovery path in the guests.
+Other compositor seats, physical desktop acceptance, text playback and
+device-triggered assignments remain open.
+[Repeat the test](../../CONTRIBUTING.md#kernel-level-macro-playback).

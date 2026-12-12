@@ -133,6 +133,12 @@ removed it. Logilux 0.25.0 repeated the check on both CachyOS kernels under
 a restrictive umask and on Debian with evdev and uinput loaded as modules.
 An isolated Xorg client on the two CachyOS kernels received both key repeats
 and the held Ctrl release through the Logilux virtual input node.
+Weston in the same two kernel guests automatically discovered the device
+during the first macro and delivered both repeats and the Ctrl release to
+a focused native Wayland client. It removed the device at daemon shutdown.
+The fixture stages the kernel's module dependencies in order. Ubuntu 22.04
+passed the Wayland scenario with modular DRM, and Debian 13 passed raw and
+Xorg playback with modular evdev and uinput.
 [Playback verification](research/2026-12-12-macro-uinput-acceptance.md).
 
 ## Macro recording and edited profile copies

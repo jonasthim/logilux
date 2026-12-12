@@ -159,71 +159,80 @@ def verify_xorg(node_path, repeated, held):
     return {'events': 6, 'input_properties': classification}
 
 
-UID_DIR.mkdir(parents=True, mode=0o700)
-STATE.mkdir(mode=0o700)
-for path in [UID_DIR, STATE, Path('/dev/uinput')]:
-    os.chown(path, USER, USER)
-Path('/dev/uinput').chmod(0o600)
-assert event_node() is None
-with subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER) as daemon:
-    try:
-        until(lambda: (STATE/'service.sock').exists(), 'service socket')
-        info = request('ServiceInfo')['Ok']['ServiceInfo']
-        assert (info['build_version'], info['protocol_version']) == (BUILD, PROTOCOL), info
-        proc_status = Path(f'/proc/{daemon.pid}/status').read_text().splitlines()
-        uid = next(line.split()[2] for line in proc_status if line.startswith('Uid:'))
-        assert int(uid) == USER
-        repeated = save(1, {'Count': 2}, [{'KeyDown': KEY_A}, {'Delay': 30}, {'KeyUp': KEY_A}])
-        held = save(2, 'Toggle', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 15000}, {'KeyUp': KEY_LEFTCTRL}])
-        text = save(3, 'Once', [{'Text': 'sample'}])
-        rejected = request('RunMacro', {'id': text})
-        assert 'keyboard-layout adapter' in rejected['Err']['message'] and event_node() is None, rejected
+def prepare_user():
+    UID_DIR.mkdir(parents=True, mode=0o700)
+    STATE.mkdir(mode=0o700)
+    for path in [UID_DIR, STATE, Path('/dev/uinput')]:
+        os.chown(path, USER, USER)
+    Path('/dev/uinput').chmod(0o600)
 
-        # A session without permission must fail before creating an input device.
-        Path('/dev/uinput').chmod(0o400)
-        cli('macros', 'run', repeated)
-        completed('Macro failed')
-        diagnostics = request('Snapshot')['Ok']['Snapshot']['diagnostics']
-        assert any('Cannot open /dev/uinput' in message and 'Permission denied' in message
-                   for message in diagnostics), diagnostics
-        assert event_node() is None
-        Path('/dev/uinput').chmod(0o600)
 
-        cli('macros', 'run', repeated)
-        node_path = until(event_node, 'new uinput node')
-        fd = os.open(node_path, os.O_RDONLY | os.O_NONBLOCK)
+def main():
+    prepare_user()
+    assert event_node() is None
+    with subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER) as daemon:
         try:
-            expected_repeat = (pair(KEY_A, True) + pair(KEY_A, False)) * 2
-            assert read_events(fd, 8) == expected_repeat
-            repeat_status = completed('2 cycles · 4 events')
-            cli('macros', 'run', held)
-            assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
-            duplicate = request('RunMacro', {'id': repeated})
-            assert 'A macro is running' in duplicate['Err']['message'], duplicate
-            start_stop = time.monotonic()
-            assert 'key cleanup completed' in cli('macros', 'stop')
-            assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
-            stop_ms = round((time.monotonic() - start_stop) * 1000)
-            stop_status = completed('Macro stopped')
-            assert '0 cycles · 2 events' in stop_status, stop_status
+            until(lambda: (STATE/'service.sock').exists(), 'service socket')
+            info = request('ServiceInfo')['Ok']['ServiceInfo']
+            assert (info['build_version'], info['protocol_version']) == (BUILD, PROTOCOL), info
+            proc_status = Path(f'/proc/{daemon.pid}/status').read_text().splitlines()
+            uid = next(line.split()[2] for line in proc_status if line.startswith('Uid:'))
+            assert int(uid) == USER
+            repeated = save(1, {'Count': 2}, [{'KeyDown': KEY_A}, {'Delay': 30}, {'KeyUp': KEY_A}])
+            held = save(2, 'Toggle', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 15000}, {'KeyUp': KEY_LEFTCTRL}])
+            text = save(3, 'Once', [{'Text': 'sample'}])
+            rejected = request('RunMacro', {'id': text})
+            assert 'keyboard-layout adapter' in rejected['Err']['message'] and event_node() is None, rejected
+
+            # A session without permission must fail before creating an input device.
+            Path('/dev/uinput').chmod(0o400)
             cli('macros', 'run', repeated)
-            assert event_node() == node_path
-            assert read_events(fd, 8) == expected_repeat
-            assert not select.select([fd], [], [], 0.1)[0], 'Unexpected input reports following completion'
-        finally:
-            os.close(fd)
-        xorg = verify_xorg(node_path, repeated, held) if Path('/usr/bin/logilux-xorg-capture').is_file() else None
-        assert 'Message' in request('Shutdown')['Ok']
-        assert daemon.wait(timeout=4) == 0
-        until(lambda: not node_path.exists(), 'virtual input device removal')
-        print(json.dumps(dict(build=BUILD, protocol=PROTOCOL, kernel=os.uname().release, daemon_uid=USER,
-                              repeated=repeat_status, stopped=stop_status, stop_ms=stop_ms,
-                              matched_key_events=10, synchronization_packets=10, device_reused=True,
-                              recovered_uinput_permission=True, shutdown_removed_device=True, xorg=xorg)))
-    finally:
-        if daemon.poll() is None:
-            daemon.terminate()
+            completed('Macro failed')
+            diagnostics = request('Snapshot')['Ok']['Snapshot']['diagnostics']
+            assert any('Cannot open /dev/uinput' in message and 'Permission denied' in message
+                       for message in diagnostics), diagnostics
+            assert event_node() is None
+            Path('/dev/uinput').chmod(0o600)
+
+            cli('macros', 'run', repeated)
+            node_path = until(event_node, 'new uinput node')
+            fd = os.open(node_path, os.O_RDONLY | os.O_NONBLOCK)
             try:
-                daemon.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                daemon.kill()
+                expected_repeat = (pair(KEY_A, True) + pair(KEY_A, False)) * 2
+                assert read_events(fd, 8) == expected_repeat
+                repeat_status = completed('2 cycles · 4 events')
+                cli('macros', 'run', held)
+                assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+                duplicate = request('RunMacro', {'id': repeated})
+                assert 'A macro is running' in duplicate['Err']['message'], duplicate
+                start_stop = time.monotonic()
+                assert 'key cleanup completed' in cli('macros', 'stop')
+                assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
+                stop_ms = round((time.monotonic() - start_stop) * 1000)
+                stop_status = completed('Macro stopped')
+                assert '0 cycles · 2 events' in stop_status, stop_status
+                cli('macros', 'run', repeated)
+                assert event_node() == node_path
+                assert read_events(fd, 8) == expected_repeat
+                assert not select.select([fd], [], [], 0.1)[0], 'Unexpected input reports following completion'
+            finally:
+                os.close(fd)
+            xorg = verify_xorg(node_path, repeated, held) if Path('/usr/bin/logilux-xorg-capture').is_file() else None
+            assert 'Message' in request('Shutdown')['Ok']
+            assert daemon.wait(timeout=4) == 0
+            until(lambda: not node_path.exists(), 'virtual input device removal')
+            print(json.dumps(dict(build=BUILD, protocol=PROTOCOL, kernel=os.uname().release, daemon_uid=USER,
+                                  repeated=repeat_status, stopped=stop_status, stop_ms=stop_ms,
+                                  matched_key_events=10, synchronization_packets=10, device_reused=True,
+                                  recovered_uinput_permission=True, shutdown_removed_device=True, xorg=xorg)))
+        finally:
+            if daemon.poll() is None:
+                daemon.terminate()
+                try:
+                    daemon.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    daemon.kill()
+
+
+if __name__ == '__main__':
+    main()
