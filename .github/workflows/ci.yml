@@ -216,6 +216,10 @@ jobs:
           python3 tests/automatic_read_ui.py
           QA_MODE=automatic LOGILUX_UI_OUT="$PWD/target/automatic-read-ui-x11" python3 tests/native_ui.py < target/automatic-read-ui/commands.jsonl
           QA_MODE=automatic LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/automatic-read-ui-wayland" python3 tests/native_ui.py < target/automatic-read-ui/commands.jsonl
+      - name: Exercise lighting effects shared across detected zones
+        run: |
+          QA_MODE=lighting_effects LOGILUX_UI_OUT="$PWD/target/lighting-effects-x11" python3 tests/native_ui.py < tests/lighting_effects_ui.jsonl
+          QA_MODE=lighting_effects LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/lighting-effects-wayland" python3 tests/native_ui.py < tests/lighting_effects_ui.jsonl
       - name: Exercise firmware version reads and refresh recovery
         run: |
           LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl

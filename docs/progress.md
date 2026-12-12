@@ -1,3 +1,12 @@
+## Match the Lighting menu to the connected zones
+
+The Lighting page uses the same effect IDs as the RAM write path. After a
+read, it offers only supported effects shared by every returned zone. The
+editor retains unavailable saved effects with an explanation and keeps
+unrelated settings when the effect changes. The compact layout keeps the
+zone count and the active controls visible.
+[Lighting verification](research/device-families.md#lighting-effect-availability)
+
 ## Verify the LIGHTSPEED pairing read layout
 
 Static inspection of the Windows pairing feature confirms the slot argument

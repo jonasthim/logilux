@@ -281,6 +281,13 @@ pub struct Lighting {
     pub brightness: u8,
     pub period_ms: u32,
 }
+impl Lighting {
+    pub(crate) fn dimmed_color(&self) -> [u8; 3] {
+        let brightness = u16::from(self.brightness.min(100));
+        self.color
+            .map(|channel| ((u16::from(channel) * brightness + 50) / 100) as u8)
+    }
+}
 impl Default for Lighting {
     fn default() -> Self {
         Self {
