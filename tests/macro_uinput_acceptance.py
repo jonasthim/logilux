@@ -45,7 +45,35 @@ def stage_module(root, kernel_release, name):
                 shutil.copyfileobj(source, destination)
 
 
-def build_initramfs(directory, binary, kernel_release, build, protocol):
+def stage_xorg(root, module_dir):
+    server = next((path for path in map(Path, ('/usr/lib/Xorg', '/usr/lib/xorg/Xorg',
+                                              '/usr/lib/xorg-server/Xorg'))
+                   if path.is_file() and os.access(path, os.X_OK)), None)
+    if server is None:
+        raise RuntimeError('Install the Xorg server executable for desktop acceptance')
+    programs = {
+        server: 'usr/lib/Xorg',
+        Path('/usr/bin/xkbcomp'): 'usr/bin/xkbcomp',
+        Path(shutil.which('udevadm') or '/usr/bin/udevadm'): 'usr/bin/udevadm',
+        Path('/bin/sh'): 'bin/sh',
+    }
+    for module in ('drivers/dummy_drv.so', 'input/evdev_drv.so'):
+        programs[module_dir / module] = f'usr/lib/xorg/modules/{module}'
+    for source, name in programs.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    for name in ('run', 'var/lib/xkb', 'usr/share/X11', 'etc/X11'):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    shutil.copytree('/usr/share/X11/xkb', root / 'usr/share/X11/xkb')
+    shutil.copy2(FIXTURES / 'macro_uinput_xorg.conf', root / 'etc/X11/xorg.conf')
+    client = root / 'usr/bin/logilux-xorg-capture'
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2',
+                    FIXTURES / 'macro_uinput_xorg_client.c', '-o', client, '-lX11'], check=True)
+    return [*programs, client]
+
+
+def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_modules):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -74,7 +102,8 @@ def build_initramfs(directory, binary, kernel_release, build, protocol):
         for extension in stdlib.glob(f'lib-dynload/{name}.*.so'):
             shutil.copy2(extension, dynamic / extension.name)
             extensions.append(extension)
-    stage_libraries(root, [binary, helper, python, *extensions])
+    desktop = stage_xorg(root, xorg_modules) if xorg_modules else []
+    stage_libraries(root, [binary, helper, python, *extensions, *desktop])
     for name in ('evdev', 'uinput'):
         stage_module(root, kernel_release, name)
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
@@ -97,6 +126,8 @@ def main():
     parser.add_argument('--version', required=True, help='Expected Logilux package version')
     parser.add_argument('--ipc', required=True, type=int, help='Expected Logilux IPC version')
     parser.add_argument('--kernel-release', default=os.uname().release, help='Installed Linux kernel release')
+    parser.add_argument('--xorg-module-dir', type=Path,
+                        help='Also test a focused Xorg client using the dummy and evdev drivers in this directory')
     args = parser.parse_args()
     kernels = (Path('/usr/lib/modules') / args.kernel_release / 'vmlinuz',
                Path('/boot') / f'vmlinuz-{args.kernel_release}')
@@ -112,7 +143,8 @@ def main():
         # still be readable to its unprivileged daemon under a strict host umask.
         host_umask = os.umask(0o022)
         try:
-            initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc)
+            initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc,
+                                         args.xorg_module_dir)
         finally:
             os.umask(host_umask)
         result = subprocess.run(

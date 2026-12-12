@@ -372,7 +372,14 @@ For a source build, pass its executable and expected build and IPC versions.
 Use `--kernel-release` to boot another installed kernel. Set `TMPDIR` to a
 writable directory with more space if `/tmp` is full or quota-limited. The
 fixture verifies raw key events, key release on Stop, permission recovery,
-reuse of the output and removal on shutdown. [Kernel playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
+reuse of the output and removal on shutdown.
+
+Add `--xorg-module-dir /usr/lib/xorg/modules` to repeat the run with a
+focused X11 client inside the guest. The directory needs the Xorg dummy
+video and evdev input drivers. The host also needs Xorg, `xkbcomp`, XKeyboard
+Config data, `udevadm` and Xlib development headers. The guest Xorg server
+has a software display and opens the test's virtual input device explicitly.
+[Kernel and Xorg playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
 
 ### HID++ profile application
 

@@ -123,7 +123,9 @@ denied uinput open, sent the exact expected key events and released held
 Ctrl on Stop. A later macro reused the same input device, and shutdown
 removed it. Logilux 0.25.0 repeated the check on both CachyOS kernels under
 a restrictive umask and on Debian with evdev and uinput loaded as modules.
-[Kernel playback verification](research/2026-12-12-macro-uinput-acceptance.md).
+An isolated Xorg client on the two CachyOS kernels received both key repeats
+and the held Ctrl release through the Logilux virtual input node.
+[Playback verification](research/2026-12-12-macro-uinput-acceptance.md).
 
 ## Macro recording and edited profile copies
 
