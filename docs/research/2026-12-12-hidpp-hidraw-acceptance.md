@@ -129,6 +129,8 @@ A pending restore blocks another attempt on that same control until its
 state can be verified. Other eligible controls can still be armed. Stopping
 an active macro restores its own control. Retrying without an active macro
 attempts pending controls independently within one command deadline.
+Each attempt gets a share of the remaining time. An interface with a held
+command lock cannot use the entire deadline ahead of other records.
 
 On CachyOS 7.3.8, CachyOS LTS 6.18.67 and Debian 13 6.12.117, the fixture
 armed and stopped a button in slot 2 while slot 1 held a pending restore.
@@ -139,6 +141,11 @@ returned, Logilux restored it and cleared the remaining record. The
 replacement's reporting flags stayed intact. The X11 and Wayland fixtures
 also verified that Assignments still shows the arming controls during a
 pending restore.
+
+The guest fixture also holds the command lock on the first of two pending
+records on independent interfaces while retrying. It checks that the second
+button returns to its original flags during the same retry and that the
+first record remains pending until its own verified restore.
 
 Profile-driven activation and physical device and receiver acceptance remain
 open, including firmware behavior across unplug and power cycles.

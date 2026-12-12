@@ -417,7 +417,8 @@ The observer case also attempts two simultaneous reservations for one control.
 The daemon dispatch run uses a second fixture with two receiver slots. It holds
 the command lock during releases, replaces the armed unit in the same slot,
 and verifies independent restore records across restart before bringing back
-the original unit.
+the original unit. With two separate interfaces, a held command lock on the
+first pending button still allows the second to recover in the same retry.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The Assignments desktop fixture uses a private service and a generated

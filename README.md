@@ -491,7 +491,8 @@ before restoring. Changing or deleting the saved macro disarms it. If
 restoration needs a retry, choose **Retry restore**. A receiver must report
 the same paired unit before Logilux can restore its settings. While that
 restore is pending, you can arm an eligible button on another device.
-Stopping a macro restores its own button. Arming starts a session
+Stopping a macro restores its own button. A busy interface leaves time for
+other pending buttons during a retry. Arming starts a session
 without saving a binding to the profile.
 
 Macro playback requires access to `/dev/uinput`. Physical device acceptance,

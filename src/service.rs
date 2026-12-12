@@ -281,17 +281,21 @@ impl Service {
         &self,
         include: impl Fn(&crate::devices::assignment_controls::DiversionRecovery) -> bool,
     ) -> Result<()> {
+        let mut pending = self.store.button_diversions()?;
+        pending.retain(|stored| include(&stored.recovery));
+        let count = pending.len();
         let mut failure = None;
         let deadline = Instant::now() + Duration::from_secs(5);
-        for stored in self.store.button_diversions()? {
-            if !include(&stored.recovery) {
-                continue;
-            }
-            if Instant::now() >= deadline {
+        for (index, stored) in pending.into_iter().enumerate() {
+            let now = Instant::now();
+            if now >= deadline {
                 failure.get_or_insert(Error::Timeout);
                 break;
             }
-            if let Err(error) = self.restore_button_diversion(stored, deadline) {
+            // Share the remaining time so a busy interface leaves time for other buttons.
+            let remaining = u32::try_from(count - index).unwrap_or(u32::MAX);
+            let record_deadline = now + (deadline - now) / remaining;
+            if let Err(error) = self.restore_button_diversion(stored, record_deadline) {
                 failure.get_or_insert(error);
             }
         }
