@@ -32,6 +32,10 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
     send_uhid(fd, &event);
 }
 
+static unsigned int activations;
+static unsigned int active_readbacks;
+static uint8_t diverted;
+
 static void answer(int fd, const uint8_t *request, size_t length) {
     if (length != 7 && length != 20) {
         fputs("Unexpected HID++ request length\n", stderr);
@@ -78,6 +82,28 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply_length = 20;
         reply[5] = request[5];
         reply[8] = request[5];
+        if (request[5] == 0x56) {
+            reply[6] = diverted;
+            reply[8] = 0x53;
+            reply[9] = 0x01;
+            if (activations == 3 && diverted && active_readbacks++ > 0) {
+                /* Simulate a competing client changing the native mapping. */
+                reply[8] = 0x56;
+            }
+        }
+    } else if (request[2] == 7 && function == 3 && length == 20 &&
+               request[4] == 0 && request[5] == 0x56 &&
+               (request[6] == 0x02 || request[6] == 0x03) &&
+               request[7] == 0 && request[8] == 0) {
+        diverted = request[6] & 1;
+        active_readbacks = 0;
+        if (diverted && ++activations == 2) {
+            /* Accept the write and lose only its acknowledgement. */
+            return;
+        }
+        reply[0] = 0x11;
+        reply_length = 20;
+        memcpy(reply + 4, request + 4, 5);
     } else {
         fprintf(stderr, "Unexpected HID++ feature %u function %u\n", request[2], function);
         exit(1);

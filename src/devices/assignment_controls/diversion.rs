@@ -1,0 +1,209 @@
+//! Own the temporary reporting bit without changing a control's native mapping.
+use super::{
+    Connections, Device, Feature, Hidpp, REPROGRAMMABLE_CONTROLS, Reporting, SET_CONTROL_REPORTING,
+    Transport, known_endpoint, read_current, registry,
+};
+use crate::devices::HidConnection;
+use crate::error::{Error, Result};
+use std::path::Path;
+
+const TEMPORARY: u16 = 0x01;
+const UPDATE_TEMPORARY: u8 = 0x02;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Prepared,
+    PossiblyDiverted,
+    Restored,
+}
+
+/// A single-use reservation for one control on an observed HID++ connection.
+///
+/// Keep the reservation until restoration succeeds. The update may reach the
+/// device even if its acknowledgement is lost. No hardware writes run on drop.
+#[must_use]
+pub struct TemporaryDiversion {
+    device: Device,
+    connection: HidConnection,
+    baseline: Reporting,
+    state: State,
+}
+
+impl TemporaryDiversion {
+    /// Inspect capabilities and save the exact reporting state. No settings change.
+    pub fn prepare(
+        sysfs: &Path,
+        connections: &Connections,
+        device: &Device,
+        control_id: u16,
+    ) -> Result<Self> {
+        if matches!(control_id, 0 | 0x50 | 0x51) || !known_endpoint(device) {
+            return Err(Error::Unavailable(
+                "Choose a non-primary button on an identified device".into(),
+            ));
+        }
+        let connection = connections
+            .observed_hid(device)
+            .ok_or_else(connection_changed)?
+            .clone();
+        let baseline = read_current(sysfs, connections, device, |client| {
+            let feature = client.button_diversion_feature()?;
+            if !client
+                .button_inventory(feature)?
+                .controls
+                .iter()
+                .any(|control| {
+                    control.id == control_id && control.can_divert() && control.can_reprogram()
+                })
+            {
+                return Err(Error::Unavailable(
+                    "The device does not allow this button to be assigned to software".into(),
+                ));
+            }
+            let reporting = client.button_reporting(feature, control_id)?;
+            if reporting.is_diverted() {
+                return Err(Error::Unavailable(
+                    "The button is already sending its input to software".into(),
+                ));
+            }
+            Ok(reporting)
+        })?;
+        Ok(Self {
+            device: device.clone(),
+            connection,
+            baseline,
+            state: State::Prepared,
+        })
+    }
+
+    /// Check the prepared state again before enabling temporary reporting.
+    pub fn activate(&mut self, sysfs: &Path, connections: &Connections) -> Result<()> {
+        if self.state != State::Prepared {
+            return Err(Error::Unavailable(
+                "Prepare a new button reservation before enabling it".into(),
+            ));
+        }
+        self.check_connection(connections)?;
+        let device = &self.device;
+        let baseline = &self.baseline;
+        let state = &mut self.state;
+        read_current(sysfs, connections, device, |client| {
+            let feature = client.button_diversion_feature()?;
+            if client.button_reporting(feature, baseline.control_id)? != *baseline {
+                return Err(Error::Unavailable(
+                    "Button reporting changed before activation. Read the device again.".into(),
+                ));
+            }
+            verify_before_write(sysfs, connections, device, client)?;
+            *state = State::PossiblyDiverted;
+            client.set_temporary_diversion(feature, baseline, true)
+        })
+    }
+
+    pub fn needs_restore(&self) -> bool {
+        self.state == State::PossiblyDiverted
+    }
+
+    /// Restore the original reporting state if the connection and settings still match.
+    pub fn restore(&mut self, sysfs: &Path, connections: &Connections) -> Result<()> {
+        if !self.needs_restore() {
+            self.state = State::Restored;
+            return Ok(());
+        }
+        self.check_connection(connections)?;
+        let baseline = &self.baseline;
+        read_current(sysfs, connections, &self.device, |client| {
+            let feature = client.button_diversion_feature()?;
+            let current = client.button_reporting(feature, baseline.control_id)?;
+            if current == *baseline {
+                return Ok(());
+            }
+            if current != diverted(baseline) {
+                return Err(Error::Unavailable(
+                    "Button settings changed after activation. Review the current mapping before restoring.".into(),
+                ));
+            }
+            verify_before_write(sysfs, connections, &self.device, client)?;
+            client.set_temporary_diversion(feature, baseline, false)
+        })?;
+        self.state = State::Restored;
+        Ok(())
+    }
+
+    fn check_connection(&self, connections: &Connections) -> Result<()> {
+        if connections.observed_hid(&self.device) != Some(&self.connection) {
+            return Err(connection_changed());
+        }
+        Ok(())
+    }
+}
+
+fn connection_changed() -> Error {
+    Error::Unavailable("The connection for this button reservation changed".into())
+}
+
+fn verify_before_write<T: Transport>(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    client: &mut Hidpp<T>,
+) -> Result<()> {
+    registry::verify_identity(
+        client,
+        device.hidpp.as_ref().ok_or_else(connection_changed)?,
+    )?;
+    connections
+        .owns_hid(sysfs, device)
+        .then_some(())
+        .ok_or_else(connection_changed)
+}
+
+fn diverted(baseline: &Reporting) -> Reporting {
+    Reporting {
+        flags: baseline.flags | TEMPORARY,
+        ..baseline.clone()
+    }
+}
+
+impl<T: Transport> Hidpp<T> {
+    fn button_diversion_feature(&mut self) -> Result<Feature> {
+        self.feature(REPROGRAMMABLE_CONTROLS)?
+            .ok_or_else(|| Error::Unavailable("The device did not advertise a button table".into()))
+    }
+
+    fn set_temporary_diversion(
+        &mut self,
+        feature: Feature,
+        baseline: &Reporting,
+        enabled: bool,
+    ) -> Result<()> {
+        let [high, low] = baseline.control_id.to_be_bytes();
+        let flags = UPDATE_TEMPORARY | u8::from(enabled);
+        // Only dvalid is set. A zero remap leaves the current target in place.
+        let payload = [high, low, flags, 0, 0];
+        let uncertain = || {
+            Error::Unavailable(
+                "The device did not confirm the reporting change. Read it again before restoring."
+                    .into(),
+            )
+        };
+        let reply = self
+            .request(feature.index, SET_CONTROL_REPORTING, &payload)
+            .map_err(|_| uncertain())?;
+        if reply.get(..payload.len()) != Some(payload.as_slice()) {
+            return Err(uncertain());
+        }
+        let current = self
+            .button_reporting(feature, baseline.control_id)
+            .map_err(|_| uncertain())?;
+        let expected = if enabled {
+            diverted(baseline)
+        } else {
+            baseline.clone()
+        };
+        if current != expected {
+            return Err(uncertain());
+        }
+        Ok(())
+    }
+}

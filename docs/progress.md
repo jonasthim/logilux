@@ -117,8 +117,11 @@ independent hidraw readers see the same packets and wake on removal.
 The same scenario passed on Debian 13 with modular HID and UHID. The new
 Rust observer verified five press and release transitions, including a press
 held across disconnect, on all three guest kernels. It released the held
-control for cleanup once. Saved assignments still need the diversion
-lifecycle and dispatch before a device button can launch an action.
+control for cleanup once. The diversion API then verified temporary
+enable and restore without changing the existing mapping or other flags.
+It recovered from a lost acknowledgement and left conflicting settings and
+replacement devices untouched. Saved assignments still need daemon
+ownership, crash recovery and dispatch before a button can launch an action.
 [Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The native onboard-profile and assignment fixtures now confirm that the UI

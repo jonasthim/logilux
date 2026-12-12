@@ -403,8 +403,11 @@ independent readers and exercises Logilux's public daemon request path.
 Build the Rust observer separately with
 `cargo build --locked --no-default-features --example hidpp_assignment_events`.
 Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on
-the same guest command to verify the observer's press and release transitions
-and its behavior on removal.
+the same guest command to verify press and release transitions, cleanup on
+removal, and temporary diversion and restoration. Only the emulated mouse
+receives the configuration writes. The fixture also replaces that mouse with
+an identical model at the same hidraw path and verifies that restoration is
+refused on the replacement.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 ### HID++ profile application

@@ -44,9 +44,27 @@ The fixture used ordinary UHID notifications and made no configuration
 changes. It ran the existing assignment commands separately on the actual
 published daemon.
 
-The desktop and daemon do not yet route these events to saved assignments.
-Before enabling that path, the service must acquire and restore temporary
-diversion using verified reads, associate each observer with an exact
-connection and receiver identity, and release the corresponding input
-action on release, removal or shutdown.
+## Temporary reporting
+
+The Rust diversion API reserves one advertised button on a recorded
+connection. It reads the original reporting flags and remap target, verifies
+them again before writing, and changes only the temporary reporting bit.
+Primary clicks and controls already reporting to software are rejected. The
+reservation retains its baseline after an unacknowledged write so it can
+reopen the same verified connection and restore the old state. Restoration
+checks the full reporting state and leaves conflicting settings alone.
+[HID++ temporary reporting](https://lekensteyn.nl/files/logitech/x1b04_specialkeysmsebuttons.html).
+
+On all three guest kernels, the Rust fixture preserved the existing remap
+and extended reporting flags through enable, readback and restore. It also
+restored after the emulator applied a write with no acknowledgement, blocked
+a stale second reservation, and refused to restore after a competing remap.
+A separate unplug and replug test reused the same hidraw node name for an
+identical virtual mouse. The old reservation rejected the replacement and
+left its reporting unchanged. Only the simulated device was configured.
+
+The desktop and daemon still need to own this reservation over the lifetime
+of a saved assignment. That includes recovery after a daemon crash, receiver
+topology checks and release of any injected action when the button or device
+goes away.
 [Repeat the guest verification](../../CONTRIBUTING.md#kernel-level-macro-playback).

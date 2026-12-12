@@ -14,7 +14,9 @@ use std::{
 };
 use uuid::Uuid;
 
+mod diversion;
 mod events;
+pub use diversion::TemporaryDiversion;
 pub use events::{ButtonEvent, ButtonEvents};
 
 const REPROGRAMMABLE_CONTROLS: u16 = 0x1b04;
