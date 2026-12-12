@@ -14,6 +14,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - When a USB ID belongs to several catalogue models, the **Device** page shows **Model unconfirmed** until Logilux can identify the model. The PRO Racing Wheel and RS50 base can be distinguished using their documented USB product names, including the Xbox RS50 in PC mode. **Open catalogue** on the device overview searches for the shared USB ID.
 - Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
+- Under **Gear → device → Assignments**, use **Capture input**, **Capture output** or **Capture chord** to enter a supported physical key without looking up its Linux code. Press Escape to cancel. Choose **Save binding to draft**, then save the profile.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off.
@@ -56,6 +57,9 @@ restoration reports the unresolved value and offers an explicit leave choice.
 The user confirms live slider changes and Discard restoration on a StreamCam
 with 0.13.0; this is a scoped physical-device report, not complete camera parity.
 [Report and footer correction](docs/research/2026-12-10-camera-footer-stability.md).
+Physical StreamCam sessions on 0.23.0 verified that Stop and a preview client
+disconnect release the camera and restore its original video format at 30 fps.
+[StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
 
 Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
 of ending on the first such buffer; see
@@ -486,7 +490,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Logilux 0.23.0 uses database and profile schema 8 and IPC 20. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.24.0 uses database and profile schema 8 and IPC 20. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -495,7 +499,7 @@ logilux doctor
 logilux probe
 logilux firmware DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
-logilux camera
+logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
 logilux profiles duplicate UUID "Game copy"
@@ -511,6 +515,10 @@ logilux stop
 
 For a device connected through a receiver, run `logilux probe RECEIVER_ID`
 and use the paired device's returned ID for `logilux onboard-profiles`.
+
+Use the camera ID from `logilux devices` to read that camera's controls.
+You can omit the ID when a single camera is detected. The camera command
+opens the selected device read-only and runs without the background service.
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 

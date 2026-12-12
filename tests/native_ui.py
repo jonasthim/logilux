@@ -83,6 +83,7 @@ if os.environ.get('QA_MODE')=='camera_profile':
  linked.update(id=str(uuid.uuid4()), name='Example Call', application='/usr/bin/example-call', follow_camera=True)
  linked['devices'][camera['id']]['camera']={'9963776':175}
  snapshot.update(profiles=[profile,linked],foreground_profile=linked['id'],application_detection='ready')
+if os.environ.get('QA_MODE')=='assignment_capture':snapshot['devices']=[mouse,camera]
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
 if os.environ.get('QA_MODE')=='application_focus':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
@@ -509,6 +510,9 @@ try:
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
+   continue
+  if action=='assert_profile_bindings':
+   assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
    continue
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']

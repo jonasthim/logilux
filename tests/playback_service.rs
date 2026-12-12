@@ -10,6 +10,7 @@ use logilux::{
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -28,6 +29,10 @@ struct RunningService {
 }
 impl RunningService {
     fn start() -> Self {
+        Self::start_with_helper(Path::new(env!("CARGO_BIN_EXE_logilux-audio")))
+    }
+
+    fn start_with_helper(helper: &Path) -> Self {
         let state = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
@@ -37,15 +42,12 @@ impl RunningService {
         let server = match &platform {
             Some(platform) => Service::bind_with_platform(
                 state.path(),
-                env!("CARGO_BIN_EXE_logilux-audio"),
+                helper,
                 env!("CARGO_BIN_EXE_logilux"),
                 platform.sysfs(),
             )
             .unwrap(),
-            None => {
-                Service::bind_with_audio_helper(state.path(), env!("CARGO_BIN_EXE_logilux-audio"))
-                    .unwrap()
-            }
+            None => Service::bind_with_audio_helper(state.path(), helper).unwrap(),
         };
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -816,7 +818,7 @@ fn embedded_audio_service_entry() {
 #[test]
 #[ignore = "requires tests/private_audio.py; owned synthetic output only"]
 fn saved_surround_formats_render_directional_pcm_and_require_restart() {
-    verify_surround_formats(false);
+    verify_surround_formats(SurroundStart::Export);
 }
 
 #[test]
@@ -826,10 +828,22 @@ fn saved_surround_formats_use_existing_multichannel_streams_and_update_live() {
         std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
         Ok("1")
     );
-    verify_surround_formats(true);
+    verify_surround_formats(SurroundStart::Direct);
 }
 
-fn verify_surround_formats(direct: bool) {
+#[test]
+#[ignore = "requires tests/private_audio.py; owned synthetic output only"]
+fn saved_surround_formats_fall_back_after_the_late_helper_releases() {
+    verify_surround_formats(SurroundStart::LateHelper);
+}
+
+enum SurroundStart {
+    Export,
+    Direct,
+    LateHelper,
+}
+
+fn verify_surround_formats(mode: SurroundStart) {
     use logilux::model::PlaybackLayout;
     use std::{
         process::{Child, Command, Stdio},
@@ -861,10 +875,49 @@ fn verify_surround_formats(direct: bool) {
 
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
+    let direct = matches!(mode, SurroundStart::Direct);
+    let late_helper = matches!(mode, SurroundStart::LateHelper).then(|| {
+        let directory = tempfile::tempdir().unwrap();
+        let helper = directory.path().join("helper");
+        std::os::unix::fs::symlink(
+            env!("CARGO_BIN_EXE_logilux-audio"),
+            directory.path().join("real-helper"),
+        )
+        .unwrap();
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+set -eu
+folder=${0%/*}
+case "$1" in
+    status-surround)
+        printf 'inactive\n'
+        exit 0
+        ;;
+    start-surround)
+        printf 'started\n' >> "$folder/order"
+        cat >/dev/null
+        printf 'released\n' >> "$folder/order"
+        exit 0
+        ;;
+    playback)
+        printf 'export\n' >> "$folder/order"
+        ;;
+esac
+exec "$folder/real-helper" "$@"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        directory
+    });
     // Both surround periods exceed an 8 KiB pipe even at 1024 frames.
     let _quantum = ForcedQuantum;
     assert!(ForcedQuantum::set("2048").success());
-    let server = RunningService::start();
+    let server = match &late_helper {
+        Some(directory) => RunningService::start_with_helper(&directory.path().join("helper")),
+        None => RunningService::start(),
+    };
     let client = server.client();
     let outputs = || {
         let mut names: Vec<_> = logilux::audio::sinks()
@@ -907,8 +960,19 @@ fn verify_surround_formats(direct: bool) {
         settings.playback_layout = layout;
         profile.devices.insert(DEVICE_ID.into(), settings.clone());
         profile = save(&client, profile);
+        let helper_order = late_helper.as_ref().map(|directory| {
+            let path = directory.path().join("order");
+            fs::File::create(&path).unwrap();
+            path
+        });
         let export = (!direct)
             .then(|| playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap()));
+        if let Some(path) = helper_order {
+            assert_eq!(
+                fs::read_to_string(path).unwrap(),
+                "started\nreleased\nexport\n"
+            );
+        }
         let destination = export
             .as_ref()
             .map_or_else(|| server.output(), |active| active.output.as_str());
