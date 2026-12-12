@@ -280,11 +280,13 @@ selected in your apps. The Microphone page confirms when effects are active on
 that input. Audio effects change what other apps capture from the microphone.
 
 After installing Logilux in an existing desktop session, sign out and back in
-to load the direct-audio component. If Logilux was using its virtual route,
-choose **Stop microphone**, then **Start microphone** to check for direct
-audio again. Select your usual microphone in the calling or recording app.
-When direct audio is unavailable, select **Logilux Microphone** in that app
-to hear the processed signal.
+to load the direct-audio component. If your audio session stays running
+after sign-out, close calls and recordings and run
+`systemctl --user restart wireplumber.service` to reload it. If Logilux was
+using its virtual route, choose **Stop microphone**, then **Start microphone**
+to check for direct audio again. Select your usual microphone in the calling
+or recording app. When direct audio is unavailable, select **Logilux
+Microphone** in that app to hear the processed signal.
 
 Save, then use **Restart microphone** to hear edited settings on the current
 route. **Stop microphone** removes the effects or virtual source and keeps
