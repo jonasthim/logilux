@@ -169,7 +169,9 @@ when the service is unavailable. It creates a fresh recovery-profile identity
 so Import can restore it beside the original. **Export saved** exports the
 stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
-normal validation and 1 MiB import limit.
+normal validation and 1 MiB import limit. Before deleting a macro, remove its
+assignments and save each profile that uses it. Logilux names a saved profile
+that still references the macro if deletion is blocked.
 
 Use **Save edited copy** to keep the current edits as a new “copy” profile while
 preserving the original saved profile. This is also a way to keep your work after
@@ -452,9 +454,16 @@ shortcut while the Logilux window has focus. Press **F11** or choose
 reaching the 60-second limit also discards it. Use **Save macro** to keep
 the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
 
+Choose **Run saved macro** and switch to the target app during the
+three-second countdown. Choose **Cancel start** to cancel during the countdown.
+If Logilux still has keyboard focus when the countdown ends, the start cancels.
+**Stop playback** stays available during the countdown. It stops any running
+macro and clears the queued start. The `logilux macros run UUID` command starts
+playback immediately and is intended for use when the target has focus.
+
 Macro playback requires access to `/dev/uinput`. Device-selected recording,
 hardware triggers, while-held playback and text/layout conversion remain open.
-Playback automation uses fake event sinks and physical acceptance remains open.
+Physical desktop acceptance remains open.
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular

@@ -1,4 +1,4 @@
-use crate::model::{MacroDefinition, PROFILE_SCHEMA, Profile};
+use crate::model::{Assignment, MacroDefinition, PROFILE_SCHEMA, Profile};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -6,6 +6,10 @@ use uuid::Uuid;
 pub enum StoreError {
     #[error("Item was changed elsewhere; reload before saving")]
     Conflict,
+    #[error(
+        "This macro is assigned in profile {0:?}. Remove the assignment and save the profile before deleting the macro."
+    )]
+    MacroAssigned(String),
     #[error("Item not found")]
     NotFound,
     #[error("Invalid data: {0}")]
@@ -62,16 +66,7 @@ impl Store {
         Ok(Self { connection })
     }
     pub fn profiles(&self) -> Result<Vec<Profile>> {
-        let mut query = self
-            .connection
-            .prepare("SELECT body FROM profiles ORDER BY name COLLATE NOCASE, id")?;
-        let bodies = query
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        bodies
-            .into_iter()
-            .map(|body| decode_profile(&body))
-            .collect()
+        read_profiles(&self.connection)
     }
     pub fn profile(&self, id: Uuid) -> Result<Profile> {
         use rusqlite::OptionalExtension;
@@ -276,14 +271,43 @@ impl Store {
             })
             .collect()
     }
+    pub(crate) fn require_unassigned_macro(&self, id: Uuid) -> Result<()> {
+        require_unassigned_macro(&self.connection, id)
+    }
     pub fn delete_macro(&mut self, id: Uuid) -> Result<()> {
-        if self
+        let transaction = self
             .connection
-            .execute("DELETE FROM macros WHERE id=?1", [id.to_string()])?
-            != 1
-        {
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if transaction.execute("DELETE FROM macros WHERE id=?1", [id.to_string()])? != 1 {
             return Err(StoreError::NotFound);
         }
+        require_unassigned_macro(&transaction, id)?;
+        transaction.commit()?;
         Ok(())
     }
+}
+
+fn read_profiles(connection: &rusqlite::Connection) -> Result<Vec<Profile>> {
+    let mut query =
+        connection.prepare("SELECT body FROM profiles ORDER BY name COLLATE NOCASE, id")?;
+    let bodies = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    bodies
+        .into_iter()
+        .map(|body| decode_profile(&body))
+        .collect()
+}
+
+fn require_unassigned_macro(connection: &rusqlite::Connection, id: Uuid) -> Result<()> {
+    for profile in read_profiles(connection)? {
+        if profile
+            .bindings
+            .values()
+            .any(|binding| *binding == Assignment::Macro(id))
+        {
+            return Err(StoreError::MacroAssigned(profile.name));
+        }
+    }
+    Ok(())
 }

@@ -1,0 +1,16 @@
+{"action":"route","query":"push to mute"}
+{"action":"assert_text","contains":["Run saved macro","Stop playback"]}
+{"action":"click_text","text":"Run saved macro"}
+{"action":"capture","path":"macro-playback-countdown.png"}
+{"action":"assert_capture_text","path":"macro-playback-countdown.png","contains":["Cancel start","Stop playback","Switch to the target app"]}
+{"action":"assert_text","contains":["Macro start canceled"],"timeout_seconds":6}
+{"action":"assert_ops","sequence":[],"counts":{"RunMacro":0}}
+{"action":"click_text","text":"Run saved macro"}
+{"action":"click_text","text":"Cancel start"}
+{"action":"wait","seconds":3.4}
+{"action":"assert_ops","sequence":[],"counts":{"RunMacro":0}}
+{"action":"click_text","text":"Run saved macro"}
+{"action":"focus_other"}
+{"action":"wait","seconds":3.4}
+{"action":"assert_ops","sequence":["RunMacro"],"counts":{"RunMacro":1},"requests":[{"op":"RunMacro","count":1}]}
+{"action":"quit"}

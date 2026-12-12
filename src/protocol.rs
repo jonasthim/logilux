@@ -137,6 +137,8 @@ pub enum Request {
     },
     RunMacro {
         id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_revision: Option<u64>,
     },
     CameraControls {
         device_id: String,

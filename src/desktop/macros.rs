@@ -1,5 +1,84 @@
 use super::*;
+use std::time::{Duration, Instant};
+
+const MACRO_START_DELAY: Duration = Duration::from_secs(3);
+
+pub(super) struct ScheduledMacro {
+    id: uuid::Uuid,
+    revision: u64,
+    profile: Option<uuid::Uuid>,
+    start_at: Instant,
+}
+
 impl App {
+    fn can_schedule_macro(&self, draft: &MacroDefinition) -> bool {
+        !self.macro_dirty
+            && self.connected
+            && self.pending == 0
+            && self.macro_recording.is_none()
+            && crate::macros::manual_playback_limit(draft).is_none()
+            && self
+                .editor
+                .snapshot
+                .macros
+                .iter()
+                .any(|saved| saved.id == draft.id && saved.revision == draft.revision)
+    }
+
+    fn schedule_macro(&mut self, draft: &MacroDefinition, now: Instant) {
+        if self.scheduled_macro.is_none() && self.can_schedule_macro(draft) {
+            self.scheduled_macro = Some(ScheduledMacro {
+                id: draft.id,
+                revision: draft.revision,
+                profile: self.editor.snapshot.selected,
+                start_at: now + MACRO_START_DELAY,
+            });
+        }
+    }
+
+    pub(super) fn advance_macro_run(
+        &mut self,
+        now: Instant,
+        focused: Option<bool>,
+        closing: bool,
+    ) -> Option<Duration> {
+        let scheduled = self.scheduled_macro.take()?;
+        if closing {
+            return None;
+        }
+        if self.page != Page::Macros
+            || self.editor.snapshot.selected != scheduled.profile
+            || !self.macro_draft.as_ref().is_some_and(|draft| {
+                draft.id == scheduled.id
+                    && draft.revision == scheduled.revision
+                    && self.can_schedule_macro(draft)
+            })
+        {
+            self.notice = Some((
+                "Macro start canceled. Review the saved macro before running it.".into(),
+                true,
+            ));
+            return None;
+        }
+        if now < scheduled.start_at {
+            let remaining = scheduled.start_at - now;
+            self.scheduled_macro = Some(scheduled);
+            return Some(remaining.min(Duration::from_secs(1)));
+        }
+        if focused == Some(false) {
+            self.send(Request::RunMacro {
+                id: scheduled.id,
+                expected_revision: Some(scheduled.revision),
+            });
+        } else {
+            self.notice = Some((
+                "Macro start canceled. Switch to the target app before the countdown ends.".into(),
+                true,
+            ));
+        }
+        None
+    }
+
     pub(super) fn macro_sidebar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("macro_list")
             .exact_size(300.)
@@ -141,23 +220,43 @@ impl App {
             {
                 self.start_macro_recording(ui.ctx());
             }
+            if self.scheduled_macro.is_some() && ui.button("Cancel start").clicked() {
+                self.scheduled_macro = None;
+            }
             if ui.button("Stop playback").clicked() {
+                self.scheduled_macro = None;
                 self.send(Request::CancelMacro);
             }
             if ui
                 .add_enabled(
-                    !self.macro_dirty && self.editor.snapshot.macros.iter().any(|m| m.id == d.id),
+                    self.scheduled_macro.is_none() && self.can_schedule_macro(&d),
                     egui::Button::new("Run saved macro"),
                 )
+                .on_hover_text("Switch to the target app during the three-second countdown.")
                 .clicked()
             {
-                self.send(Request::RunMacro { id: d.id });
+                self.schedule_macro(&d, Instant::now());
+                ui.ctx().request_repaint();
             }
             if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
                 self.delete_macro = Some(d.id);
             }
         });
-        if let Some(s) = &self.editor.snapshot.macro_status {
+        if let Some(scheduled) = &self.scheduled_macro {
+            let millis = scheduled
+                .start_at
+                .saturating_duration_since(Instant::now())
+                .as_millis();
+            ui.colored_label(
+                CAUTION,
+                format!(
+                    "Switch to the target app. Starting in {} s.",
+                    millis.div_ceil(1000).max(1)
+                ),
+            );
+        } else if let Some(reason) = crate::macros::manual_playback_limit(&d) {
+            ui.label(RichText::new(reason).color(MUTED));
+        } else if let Some(s) = &self.editor.snapshot.macro_status {
             ui.label(RichText::new(s).color(MUTED));
         }
         ui.add_space(12.);
@@ -258,5 +357,123 @@ impl App {
             self.macro_dirty = true;
         }
         self.macro_draft = Some(d);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn playback_app() -> (
+        tempfile::TempDir,
+        App,
+        std::sync::mpsc::Receiver<Request>,
+        MacroDefinition,
+    ) {
+        let state = tempfile::tempdir().unwrap();
+        let (sender, requests) = std::sync::mpsc::channel();
+        let (_, events) = std::sync::mpsc::channel();
+        let mut app = App::new(state.path().into(), sender, events);
+        let mut definition = MacroDefinition::new("Saved macro");
+        definition.revision = 3;
+        definition.steps = vec![MacroStep::KeyDown(30), MacroStep::KeyUp(30)];
+        app.page = Page::Macros;
+        app.connected = true;
+        app.macro_draft = Some(definition.clone());
+        app.editor.snapshot.macros.push(definition.clone());
+        (state, app, requests, definition)
+    }
+
+    #[test]
+    fn countdown_waits_and_sends_only_one_run_with_the_saved_revision() {
+        let (_state, mut app, requests, definition) = playback_app();
+        let start = Instant::now();
+        app.schedule_macro(&definition, start);
+        assert_eq!(
+            app.advance_macro_run(start, Some(true), false),
+            Some(Duration::from_secs(1))
+        );
+        assert!(
+            app.advance_macro_run(start + Duration::from_secs(2), Some(false), false)
+                .is_some()
+        );
+        assert!(requests.try_recv().is_err());
+        assert_eq!(
+            app.advance_macro_run(start + MACRO_START_DELAY, Some(false), false),
+            None
+        );
+        assert!(
+            matches!(requests.try_recv().unwrap(), Request::RunMacro { id, expected_revision: Some(3) } if id == definition.id)
+        );
+        app.advance_macro_run(start + MACRO_START_DELAY, Some(false), false);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn automatic_device_reads_resume_after_the_macro_countdown() {
+        let (_state, mut app, requests, definition) = playback_app();
+        let device = crate::devices::Device {
+            id: "qa-camera".into(),
+            model_id: "streamcam".into(),
+            name: "Synthetic StreamCam".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:0893".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        app.editor.snapshot.devices.push(device.clone());
+        app.readings.observe(
+            &Response::Snapshot(Box::new(app.editor.snapshot.clone())),
+            std::time::SystemTime::now(),
+        );
+        let ctx = egui::Context::default();
+        let start = Instant::now();
+        app.schedule_macro(&definition, start);
+        app.automatic_reads(&ctx);
+        assert!(requests.try_recv().is_err());
+        assert_eq!(
+            app.advance_macro_run(start, Some(true), false),
+            Some(Duration::from_secs(1))
+        );
+
+        app.advance_macro_run(start + MACRO_START_DELAY, Some(true), false);
+        app.automatic_reads(&ctx);
+        assert!(matches!(
+            requests.try_recv().unwrap(),
+            Request::AutomaticReadDevice { device_id, .. } if device_id == device.id
+        ));
+    }
+
+    #[test]
+    fn focused_or_unknown_window_cannot_start_macro_playback() {
+        for focus in [Some(true), None] {
+            let (_state, mut app, requests, definition) = playback_app();
+            let start = Instant::now();
+            app.schedule_macro(&definition, start);
+            app.advance_macro_run(start + MACRO_START_DELAY, focus, false);
+            assert!(requests.try_recv().is_err());
+            assert!(app.scheduled_macro.is_none());
+            assert!(app.notice.unwrap().0.contains("Switch to the target app"));
+        }
+    }
+
+    #[test]
+    fn changed_revision_profile_or_closed_window_cancels_the_countdown() {
+        for change in 0..3 {
+            let (_state, mut app, requests, definition) = playback_app();
+            let start = Instant::now();
+            app.schedule_macro(&definition, start);
+            match change {
+                0 => app.editor.snapshot.macros[0].revision += 1,
+                1 => app.editor.snapshot.selected = Some(uuid::Uuid::new_v4()),
+                _ => {}
+            }
+            app.advance_macro_run(start + MACRO_START_DELAY, Some(false), change == 2);
+            assert!(requests.try_recv().is_err());
+            assert!(app.scheduled_macro.is_none());
+        }
     }
 }

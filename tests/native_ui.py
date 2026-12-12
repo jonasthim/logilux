@@ -257,6 +257,9 @@ def serve():
      assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)
      assert imported['id'] not in [p['id'] for p in snapshot['profiles']]
      expected_imports.pop(0);snapshot['profiles'].append(imported);result={'Snapshot':snapshot}
+    elif op=='RunMacro' and os.environ.get('QA_MODE')=='macro_playback':
+     assert req['request']['data']=={'id':demo_macro['id'],'expected_revision':demo_macro['revision']}
+     snapshot['macro_status']='Macro running';result={'Snapshot':snapshot}
     elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
      data=req['request']['data'];source=data['source']
@@ -446,6 +449,19 @@ try:
     valid=all(stats[k]==v for k,v in command.get('counts',{}).items()) and all(stats[k]>=v for k,v in command.get('minimum',{}).items())
     if valid:break
     assert time.monotonic()<until,(command,stats);time.sleep(.02)
+   continue
+  if action=='focus_other':
+   assert os.environ.get('QA_MODE')=='macro_playback'
+   screen=xc.screen()
+   other=screen.root.create_window(0,0,120,80,0,screen.root_depth,X.InputOutput,X.CopyFromParent)
+   other.set_wm_name('Logilux playback focus target')
+   other.map();xc.sync()
+   deadline=time.monotonic()+1
+   while other.get_attributes().map_state!=X.IsViewable:
+    assert time.monotonic()<deadline,'Focus target did not map'
+    time.sleep(.025)
+   other.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync()
+   assert xc.get_input_focus().focus.id==other.id
    continue
   if action=='wait':time.sleep(command['seconds']);continue
   if action=='chrome':
