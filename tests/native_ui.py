@@ -36,6 +36,16 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
 receiver_mic={'connection':[7,42,29710],'raw_gain':74,'gain':100,'muted':False}
 controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
+if os.environ.get('QA_CAMERA_PROCESSING')=='1':
+ camera['name']='Camera fixture'
+ brightness=next(c for c in controls if c['id']==9963776)
+ controls=[
+  brightness,
+  dict(id=0x009a0915,name='Wide dynamic range',kind=2,minimum=0,maximum=1,step=1,default=0,current=0,flags=0,menu={}),
+  dict(id=0x009a0916,name='Image stabilization',kind=2,minimum=0,maximum=1,step=1,default=0,current=0,flags=0,menu={}),
+  dict(id=0x009a0924,name='HDR sensor mode',kind=3,minimum=0,maximum=3,step=1,default=0,current=0,flags=0,
+       menu={0:'Sensor default',3:'Multi-exposure'}),
+ ]
 if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
  exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
