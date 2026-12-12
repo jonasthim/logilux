@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Boot a RAM-only Linux guest to exercise Logilux against a real uinput kernel."""
+
+import argparse
+import gzip
+import json
+import lzma
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import sysconfig
+import tempfile
+
+
+FIXTURES = Path(__file__).resolve().parent / 'fixtures'
+
+
+def stage_libraries(root, binaries):
+    libraries = set()
+    for binary in binaries:
+        output = subprocess.check_output(['ldd', binary], text=True)
+        if 'not found' in output:
+            raise RuntimeError(f'Missing guest runtime dependency for {binary}\n{output}')
+        libraries.update(re.findall(r'(?:^|\s)(/\S+)', output))
+    for name in sorted(libraries):
+        source = Path(name)
+        destination = root / source.relative_to('/')
+        destination.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copy2(source, destination)
+
+
+def stage_module(root, kernel_release, name):
+    module = subprocess.check_output(['modinfo', '-k', kernel_release, '-n', name], text=True).strip()
+    if module == '(builtin)':
+        return
+    with (root / f'{name}.ko').open('wb') as destination:
+        if module.endswith('.zst'):
+            subprocess.run(['zstd', '-dc', module], stdout=destination, check=True)
+        else:
+            read = {'.xz': lzma.open, '.gz': gzip.open}.get(Path(module).suffix, open)
+            with read(module, 'rb') as source:
+                shutil.copyfileobj(source, destination)
+
+
+def build_initramfs(directory, binary, kernel_release, build, protocol):
+    root = directory / 'root'
+    for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    (root / 'etc/passwd').write_text('root:x:0:0:root:/root:/bin/false\nqa:x:1000:1000:temporary user:/home/qa:/bin/false\n')
+    (root / 'etc/group').write_text('root:x:0:\nqa:x:1000:\n')
+    (root / 'fixture.json').write_text(json.dumps((build, protocol)))
+
+    python = Path(sys.executable)
+    helper = binary.with_name('logilux-audio')
+    for source, name in [(binary, 'logilux'), (helper, 'logilux-audio'), (python, 'python3')]:
+        staged = root / 'usr/bin' / name
+        shutil.copy2(source, staged)
+        staged.chmod(0o755)
+    shutil.copy2(FIXTURES / 'macro_uinput_guest.py', root / 'macro-uinput.py')
+
+    stdlib = Path(sysconfig.get_paths()['stdlib'])
+    guest_stdlib = root / stdlib.relative_to('/')
+    shutil.copytree(stdlib, guest_stdlib, ignore=shutil.ignore_patterns(
+        '__pycache__', 'test', 'tests', 'site-packages', 'config-*', 'ensurepip',
+        'tkinter', 'idlelib', 'turtledemo', 'turtle.py', 'lib-dynload',
+    ))
+    dynamic = guest_stdlib / 'lib-dynload'
+    dynamic.mkdir()
+    extensions = []
+    for name in ('_socket', '_struct', '_posixsubprocess', 'select', '_json', 'math', 'fcntl'):
+        for extension in stdlib.glob(f'lib-dynload/{name}.*.so'):
+            shutil.copy2(extension, dynamic / extension.name)
+            extensions.append(extension)
+    stage_libraries(root, [binary, helper, python, *extensions])
+    for name in ('evdev', 'uinput'):
+        stage_module(root, kernel_release, name)
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+                    FIXTURES / 'macro_uinput_init.c', '-o', root / 'init'], check=True)
+
+    names = b'.\0' + b''.join(os.fsencode(str(path.relative_to(root))) + b'\0'
+                              for path in sorted(root.rglob('*')))
+    archive = subprocess.check_output(['cpio', '--null', '--create', '--format=newc',
+                                       '--owner=0:0', '--quiet'], cwd=root, input=names)
+    shutil.rmtree(root)
+    initramfs = directory / 'initramfs.cpio.gz'
+    with gzip.open(initramfs, 'wb', compresslevel=1) as stream:
+        stream.write(archive)
+    return initramfs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--binary', required=True, type=Path, help='Built Logilux executable beside its audio helper')
+    parser.add_argument('--version', required=True, help='Expected Logilux package version')
+    parser.add_argument('--ipc', required=True, type=int, help='Expected Logilux IPC version')
+    parser.add_argument('--kernel-release', default=os.uname().release, help='Installed Linux kernel release')
+    args = parser.parse_args()
+    kernels = (Path('/usr/lib/modules') / args.kernel_release / 'vmlinuz',
+               Path('/boot') / f'vmlinuz-{args.kernel_release}')
+    kernel = next((kernel for kernel in kernels if os.access(kernel, os.R_OK)), None)
+    if kernel is None:
+        parser.error(f'No readable kernel image for {args.kernel_release}')
+    if not os.access('/dev/kvm', os.R_OK | os.W_OK):
+        parser.error('This isolated test requires access to /dev/kvm')
+    binary = args.binary.resolve(strict=True)
+
+    with tempfile.TemporaryDirectory(prefix='logilux-uinput-guest-') as name:
+        # The outer scratch directory is private. The staged guest paths must
+        # still be readable to its unprivileged daemon under a strict host umask.
+        host_umask = os.umask(0o022)
+        try:
+            initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc)
+        finally:
+            os.umask(host_umask)
+        result = subprocess.run(
+            ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2',
+             '-m', '768', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
+             '-nic', 'none', '-no-reboot', '-kernel', kernel, '-initrd', initramfs,
+             '-append', 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=60,
+        )
+        print(result.stdout, end='')
+        if result.returncode or 'LOGILUX_GUEST_EXIT=0' not in result.stdout.splitlines():
+            return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

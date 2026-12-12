@@ -115,6 +115,16 @@ observed the empty inventory before reconnecting the simulated mouse.
 This covers invalidation after a real connection change even when no
 poll lands during the fixture's initial wait.
 
+## Verify manual macro playback with Linux uinput
+
+The app and audio helper extracted from the public 0.24.0 AppImage ran in
+two disposable Linux guests. An unprivileged daemon recovered from a
+denied uinput open, sent the exact expected key events and released held
+Ctrl on Stop. A later macro reused the same input device, and shutdown
+removed it. Logilux 0.25.0 repeated the check on both CachyOS kernels under
+a restrictive umask and on Debian with evdev and uinput loaded as modules.
+[Kernel playback verification](research/2026-12-12-macro-uinput-acceptance.md).
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a
