@@ -610,6 +610,17 @@ another device preserves staged edits and a reconnect of the edited mouse
 clears them. Applying the draft to device memory and physical write acceptance
 remain open.
 
+## Verify the G-SHIFT flash transaction in an emulator
+
+A wired format-7 fixture applies a staged alternate action to one disabled
+profile and verifies the complete sector. A second explicit edit restores
+the original bytes. Generated replies cover refusing stale data, skipping
+an unchanged write and detecting missing acknowledgements and incorrect
+readback. The same Rust test verifies edit and restore over guest hidraw
+on CachyOS, Debian and Ubuntu. Physical acceptance and an in-app write
+action remain open.
+[Transaction evidence](research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
 ## Onboard profile backup
 
 The explicit Device-page read and CLI export collect the HID++ user directory

@@ -396,6 +396,31 @@ containing `usr/bin/weston` can replace `/`. Use `--xdg-shell-protocol` if the
 `xdg-shell.xml` file is outside the standard protocol data directory.
 [Kernel and desktop playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
 
+### Kernel-level G-SHIFT write replay
+
+The format-7 fixture uses the same disposable QEMU guest as the macro test.
+An emulated wired mouse exposes a hidraw node in the guest. The fixture
+checks its unique test identity before sending commands. The Rust test runs
+as an ordinary guest user and verifies the edit and restore byte for byte.
+
+From the checkout, set `app` to an extracted 0.28.0 AppImage binary beside
+its audio helper. Build the test and strip debug symbols from a separate
+copy to limit the size of the initramfs.
+
+```sh
+qa_dir=$(mktemp -d)
+cargo test --locked --no-default-features --lib --no-run --message-format json \
+  > "$qa_dir/build.jsonl"
+test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "logilux" and .executable != null) | .executable' "$qa_dir/build.jsonl")
+objcopy --strip-debug "$test_binary" "$qa_dir/onboard-shift-write-test"
+python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.28.0 --ipc 22 \
+  --onboard-shift-write-binary "$qa_dir/onboard-shift-write-test"
+```
+
+[Flash transaction evidence](docs/research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
+### Kernel-level HID++ assignments
+
 Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment
 reads through the guest kernel. The installed kernel needs generic HID,
 hidraw and UHID. The fixture emulates a G502 X inside the guest, checks two
