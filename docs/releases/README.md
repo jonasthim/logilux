@@ -43,6 +43,24 @@ Exactly eight payload files must exist before adding the ninth checksum asset.
 It does not discover inputs while opening the output manifest. Run Actionlint
 with ShellCheck when changing this workflow; do not suppress a failing check.
 
+## Recover publication from a verified build
+
+When package validation succeeds and the publish job fails, retry the failed
+job on the same run. If GitHub still rejects publication, a maintainer with
+release write access can publish that run's verified artifact.
+
+1. Download `logilux-release` from the stable run. Match the commit in
+   BUILD_INFO.txt to the run's source SHA and confirm it is on main. Verify
+   all eight payloads with `sha256sum --strict --check SHA256SUMS`.
+2. Use the same version, source commit and RELEASE_NOTES.md to create a
+   draft. Upload the eight manifest entries and SHA256SUMS. Check that the
+   draft reports the expected source, notes and all nine file digests.
+3. Publish the draft as stable. Verify the public tag and downloads against
+   the original build. If the newly created tag starts another packaging run,
+   cancel that duplicate after the public release appears.
+
+[Logilux 0.24.0 recovery and verification](../research/2026-12-12-0.24.0-release-acceptance.md).
+
 ## Optional AUR publication
 
 Create an AUR account and register a dedicated SSH public key there. Add:
