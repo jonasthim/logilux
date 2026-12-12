@@ -56,6 +56,9 @@ The event reader releases the lock after resolving its feature index and
 continues to receive unsolicited reports on its own descriptor. The receiver
 probe replaces a failed session after dropping its old descriptor. A
 regression fixture requires the old session to close before reopening.
+The daemon also closes the write session before refreshing software mode.
+The guest checks the probed mode after switching to software and back to
+onboard control through the normal daemon request.
 The reservation
 retains its baseline after an unacknowledged write so it can
 reopen the same verified connection and restore the old state. Restoration

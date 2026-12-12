@@ -259,6 +259,10 @@ def main():
         assert reply['Ok']['AssignmentReporting']['mapping']['reporting'] == {
             'control_id': 0x53, 'flags': 0, 'mapped_to': None,
         }, reply
+        for enabled, expected_mode in [(True, 2), (False, 1)]:
+            reply = request('SetHostControl', {'device_id': device['id'], 'enabled': enabled})
+            states = reply['Ok']['HidppStates']
+            assert len(states) == 1 and states[0]['state']['onboard_mode'] == expected_mode, reply
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 

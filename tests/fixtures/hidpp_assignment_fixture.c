@@ -35,6 +35,7 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
 static unsigned int activations;
 static unsigned int active_readbacks;
 static uint8_t diverted;
+static uint8_t onboard_mode = 1;
 static int macro_service;
 static int corrupt_restore_ack;
 
@@ -64,7 +65,13 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         if (request[4] == 0x1b && request[5] == 0x04) {
             reply[4] = 7;
             reply[6] = 2;
+        } else if (request[4] == 0x81 && request[5] == 0x00) {
+            reply[4] = 8;
         }
+    } else if (request[2] == 8 && function == 1 && (request[4] == 1 || request[4] == 2)) {
+        onboard_mode = request[4];
+    } else if (request[2] == 8 && function == 2) {
+        reply[4] = onboard_mode;
     } else if (request[2] == 7 && function == 0) {
         reply[4] = 2;
     } else if (request[2] == 7 && function == 1 && request[4] < 2) {

@@ -1518,8 +1518,10 @@ impl Service {
             Request::SetHostControl { device_id, enabled } => {
                 let physical = crate::devices::discover(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let mut client = crate::devices::registry::open_verified(&device)?;
-                client.set_host_mode(enabled)?;
+                {
+                    let mut client = crate::devices::registry::open_verified(&device)?;
+                    client.set_host_mode(enabled)?;
+                }
                 let entries = crate::devices::registry::probe(&device)?;
                 self.device_registry.replace(&device, entries.clone());
                 return Ok(Response::HidppStates(entries));

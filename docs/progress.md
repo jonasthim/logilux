@@ -157,7 +157,9 @@ both stale macro revisions and fabricated button observations in all three
 guests. The same candidate serializes command sessions per hidraw interface
 while the passive reader keeps listening. The three guests verified that exactly
 one of two concurrent reservations could enable a button. Receiver probing
-releases a failed command session before reopening. They also verified
+releases a failed command session before reopening. The guests also exercise
+software and onboard mode changes through the daemon and verify the resulting
+probe. They also verified
 triggers that support diversion, a malformed restore acknowledgement followed
 by retry, and deletion of an armed macro with a key held. Native fixtures confirm
 the old mapping disappears when Stop runs from a different page. Persistent
