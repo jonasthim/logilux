@@ -1,6 +1,18 @@
 use super::*;
 use crate::camera::CameraControl;
+
+const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
+const IMAGE_STABILIZATION: u32 = 0x009a0916;
+const HDR_SENSOR_MODE: u32 = 0x009a0924;
+const PROCESSING_GROUP: usize = 4;
+
 fn group(c: &CameraControl) -> usize {
+    if matches!(
+        c.id,
+        WIDE_DYNAMIC_RANGE | IMAGE_STABILIZATION | HDR_SENSOR_MODE
+    ) {
+        return PROCESSING_GROUP;
+    }
     let n = c.name.to_lowercase();
     if n.contains("exposure") || n == "gain" {
         1
@@ -261,53 +273,45 @@ impl App {
                 "EXPOSURE",
                 "WHITE BALANCE AND FOCUS",
                 "FRAMING AND POWER",
+                "IMAGE PROCESSING",
             ];
             let wide = ui.available_width() > 760.;
-            if wide {
-                ui.columns(2, |cols| {
-                    for (column, groups) in [[0, 3], [1, 2]].iter().enumerate() {
-                        for g in groups {
-                            card().show(&mut cols[column], |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.label(label(names[*g]));
-                                for c in controls.iter().filter(|c| group(c) == *g) {
-                                    if control(
-                                        ui,
-                                        c,
-                                        s,
-                                        context
-                                            .as_ref()
-                                            .is_some_and(|ctx| self.camera_live.touched(ctx, c.id)),
-                                    ) {
-                                        changed = true;
-                                        edits.push((c.id, s.camera[&c.id]));
-                                    }
-                                }
-                            });
-                            cols[column].add_space(12.);
+            let mut show_group = |ui: &mut egui::Ui, index| {
+                let mut matching = controls.iter().filter(|c| group(c) == index).peekable();
+                if matching.peek().is_none() {
+                    return;
+                }
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(label(names[index]));
+                    for c in matching {
+                        if control(
+                            ui,
+                            c,
+                            s,
+                            context
+                                .as_ref()
+                                .is_some_and(|ctx| self.camera_live.touched(ctx, c.id)),
+                        ) {
+                            changed = true;
+                            edits.push((c.id, s.camera[&c.id]));
                         }
                     }
                 });
+                ui.add_space(12.);
+            };
+            if wide {
+                ui.columns(2, |columns| {
+                    for index in [0, 3, PROCESSING_GROUP] {
+                        show_group(&mut columns[0], index);
+                    }
+                    for index in [1, 2] {
+                        show_group(&mut columns[1], index);
+                    }
+                });
             } else {
-                for (g, name) in names.iter().enumerate() {
-                    card().show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(label(*name));
-                        for c in controls.iter().filter(|c| group(c) == g) {
-                            if control(
-                                ui,
-                                c,
-                                s,
-                                context
-                                    .as_ref()
-                                    .is_some_and(|ctx| self.camera_live.touched(ctx, c.id)),
-                            ) {
-                                changed = true;
-                                edits.push((c.id, s.camera[&c.id]));
-                            }
-                        }
-                    });
-                    ui.add_space(12.);
+                for index in 0..names.len() {
+                    show_group(ui, index);
                 }
             }
         });

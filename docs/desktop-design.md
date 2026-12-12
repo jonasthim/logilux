@@ -293,6 +293,13 @@ camera provides no default.
 
 [BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
 
+**Image processing** appears when the driver reports wide dynamic range,
+image stabilization or a sensor HDR mode. The switches and menu use the
+camera's reported values and the same live readback and Discard flow as the
+rest of Image. The HDR menu uses options provided by the driver.
+
+![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
+
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
 128px letterboxed stage above an independent control scroll pane. Start/Stop,

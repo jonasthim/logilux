@@ -136,10 +136,6 @@ impl State {
                 .small()
                 .color(MUTED),
         );
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("HDR and stabilization").small().color(FAINT));
-            widgets::badge(ui, presentation::Support::NotBuilt);
-        });
     }
     pub fn show(
         &mut self,
