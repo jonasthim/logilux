@@ -26,6 +26,13 @@ The fixture also checks cleanup and a WirePlumber restart. The README
 explains when to reload the audio session and how to switch off the
 virtual route after installing direct audio.
 
+The published 0.29.0 audio helper and plugin passed the expanded package
+fixture on Mono and AUX0. A single recording stream measured both pitch
+shifts, the Robot sidebands and the Radio passband. Off returned the signal
+to the same levels as the original capture with cleanup enabled. The devices
+and defaults remained stable throughout the changes.
+[Direct route verification](research/2026-12-12-direct-character-voices.md)
+
 ## Keep microphone Restart available during device polling
 
 The microphone source-switch workflow exposed a lost click during periodic

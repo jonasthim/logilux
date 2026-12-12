@@ -284,6 +284,7 @@ signal cleanup and character voices on the microphone already selected in
 your apps. The page shows **Bypassed** when the current session carries
 unprocessed audio. Save and restart to apply a changed processing setting.
 Audio effects change what other apps capture from the microphone.
+[Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md)
 
 After installing Logilux in an existing desktop session, sign out and back in
 to load the direct-audio component. If your audio session stays running
