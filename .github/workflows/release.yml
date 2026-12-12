@@ -272,28 +272,25 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    concurrency: release-publish-v${{ needs.build.outputs.version }}
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.build.outputs.version }}
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: logilux-release
           path: release
       - name: Publish verified assets with authored notes
         env:
+          GH_TOKEN: ${{ secrets.RELEASE_PUBLISH_TOKEN || github.token }}
           PRERELEASE: ${{ github.event_name == 'push' || inputs.prerelease }}
-        run: |
-          cd release
-          sha256sum --check SHA256SUMS
-          # create fails if this release already exists: no published assets are overwritten.
-          args=(--target "$SOURCE_SHA" --draft --title "Logilux $VERSION" --notes-file RELEASE_NOTES.md)
-          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
-          mapfile -t assets < <(find . -maxdepth 1 -type f | sort)
-          gh release create "v$VERSION" "${assets[@]}" "${args[@]}"
-          gh release edit "v$VERSION" --draft=false
+        run: bash scripts/publish-release.sh release
 
   aur:
     needs: [build, publish]
