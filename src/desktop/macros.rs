@@ -426,7 +426,7 @@ mod tests {
         };
         app.editor.snapshot.devices.push(device.clone());
         app.readings.observe(
-            &Response::Snapshot(app.editor.snapshot.clone()),
+            &Response::Snapshot(Box::new(app.editor.snapshot.clone())),
             std::time::SystemTime::now(),
         );
         let ctx = egui::Context::default();
