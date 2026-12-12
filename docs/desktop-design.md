@@ -47,9 +47,10 @@ zone-lighting controls remain available even though they were absent from the ol
 After a DPI read, the Sensitivity slider follows the mouse’s supported steps.
 The number field accepts those same values. A saved stage the mouse cannot
 apply stays visible with a button to use the closest advertised value. Adding
-a stage uses a value from the reported list. The editor keeps independent
-stage values in the profile, and Apply sends the selected stage to the mouse.
-[Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png)
+a stage uses a value from the reported list. On two-axis mice, the slider,
+value field, replacement and **Use current DPI** require a value supported on
+both axes. Apply sends the selected saved stage to the mouse.
+[Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png) · [Two-axis mouse fixture](images/advertised-dpi/dpi-dual-axis.png)
 
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays

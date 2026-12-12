@@ -58,6 +58,8 @@ if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
  dpi_state={'dpi':{'current':400,'default':400,'values':[400,750,1200,3000],'sensor_count':1,'extended':False,'y_values':[]}}
+ if os.environ.get('QA_DPI_DUAL_AXIS')=='1':
+  dpi_state['dpi'].update(current=750,values=[400,750,1200,3000,4200],extended=True,y_current=400,y_values=[400,1200,4200])
  snapshot.update(devices=[mouse])
 if os.environ.get('QA_MODE')=='lighting_effects':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}

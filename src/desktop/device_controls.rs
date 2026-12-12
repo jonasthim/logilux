@@ -698,8 +698,13 @@ impl App {
             let dpi_values = dpi_reading.map(|dpi| {
                 let first = dpi.values.partition_point(|value| *value < 50);
                 let end = dpi.values.partition_point(|value| *value <= 44000);
-                &dpi.values[first..end]
+                dpi.values[first..end]
+                    .iter()
+                    .copied()
+                    .filter(|value| dpi.supports_y_value(*value))
+                    .collect::<Vec<_>>()
             });
+            let dpi_values = dpi_values.as_deref();
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {

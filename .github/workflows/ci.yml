@@ -224,6 +224,8 @@ jobs:
         run: |
           QA_MODE=dpi_steps LOGILUX_UI_OUT="$PWD/target/dpi-steps-x11" python3 tests/native_ui.py < tests/dpi_steps_ui.jsonl
           QA_MODE=dpi_steps LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/dpi-steps-wayland" python3 tests/native_ui.py < tests/dpi_steps_ui.jsonl
+          QA_MODE=dpi_steps QA_DPI_DUAL_AXIS=1 LOGILUX_UI_OUT="$PWD/target/dpi-dual-axis-x11" python3 tests/native_ui.py < tests/dpi_dual_axis_ui.jsonl
+          QA_MODE=dpi_steps QA_DPI_DUAL_AXIS=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/dpi-dual-axis-wayland" python3 tests/native_ui.py < tests/dpi_dual_axis_ui.jsonl
       - name: Exercise firmware version reads and refresh recovery
         run: |
           LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl

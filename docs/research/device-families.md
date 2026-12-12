@@ -73,7 +73,11 @@ the service checks the selected stage against the device before writing.
 The desktop fixture passed on X11 and Weston Wayland with four uneven steps.
 It verified preservation of the saved 777 DPI stage, explicit replacement
 with 750 DPI, adding an advertised stage, rejecting typed 999 DPI and saving
-typed 1200 DPI. No hardware commands were issued by the editor. Physical DPI
+typed 1200 DPI. A two-axis fixture advertised 750 DPI for X alone and
+400, 1200 and 4200 DPI for both axes. **Use current DPI** could not copy the
+750 DPI X reading. The fixture chose 400 DPI to replace the saved 777 DPI
+stage and 4200 DPI for the added stage. Both fixtures passed on X11 and
+Weston Wayland. The editor issued no hardware commands. Physical DPI
 verification remains open.
 
 ### Lighting effect availability
