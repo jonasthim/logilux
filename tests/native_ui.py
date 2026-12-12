@@ -54,6 +54,11 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
+if os.environ.get('QA_MODE')=='dpi_steps':
+ mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
+ dpi_state={'dpi':{'current':400,'default':400,'values':[400,750,1200,3000],'sensor_count':1,'extended':False,'y_values':[]}}
+ snapshot.update(devices=[mouse])
 if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
@@ -183,6 +188,7 @@ def serve():
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
       state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else {}
+      if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
@@ -491,7 +497,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected','dpi_steps':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -654,6 +660,10 @@ try:
    assert actual['blue_voice']==settings['voice']['blue_voice'],actual
    assert actual['bypass'] is False and actual['eq']==[0.]*10
    assert actual['gate_db']==-48. and actual['threshold_db']==-18. and actual['ratio']==3.
+   continue
+  if action=='assert_dpi_stages':
+   actual=snapshot['profiles'][0]['devices'][mouse['id']]
+   assert actual['dpi']==command['values'] and actual['active_dpi']==command['active'],actual
    continue
   if action=='assert_playback_eq':
    actual=snapshot['profiles'][0]['devices']['qa-headset']

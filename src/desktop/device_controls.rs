@@ -694,20 +694,27 @@ impl App {
         ui.add_space(12.);
         let live = self.readings.hidpp.get(&d.id);
         if mouse {
+            let dpi_reading = live.and_then(|state| state.dpi.as_ref());
+            let dpi_values = dpi_reading.map(|dpi| {
+                let first = dpi.values.partition_point(|value| *value < 50);
+                let end = dpi.values.partition_point(|value| *value <= 44000);
+                &dpi.values[first..end]
+            });
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     ui.label(title("DPI stages", 14.));
-                    ui.label(
-                        RichText::new("Up to five · 50 to 44,000")
-                            .small()
-                            .color(MUTED),
-                    );
+                    ui.label(RichText::new("Up to five").small().color(MUTED));
                     if ui
-                        .add_enabled(s.dpi.len() < 5, egui::Button::new("+ Add stage"))
+                        .add_enabled(
+                            s.dpi.len() < 5 && dpi_values.is_none_or(|values| !values.is_empty()),
+                            egui::Button::new("+ Add stage"),
+                        )
                         .clicked()
                     {
-                        s.dpi.push(3200);
+                        s.dpi.push(
+                            dpi_values.map_or(3200, |values| widgets::nearest_dpi(values, 3200)),
+                        );
                         *changed = true;
                     }
                     if ui
@@ -719,7 +726,7 @@ impl App {
                         *changed = true;
                     }
                 });
-                if let Some(dpi) = live.and_then(|l| l.dpi.as_ref()) {
+                if let Some(dpi) = dpi_reading {
                     ui.label(mono(
                         format!(
                             "LAST READ · {} DPI · {}",
@@ -728,15 +735,16 @@ impl App {
                         ),
                         11.5,
                     ));
-                    if ui.button("Use current DPI").clicked() {
+                    if ui
+                        .add_enabled(
+                            dpi_values
+                                .is_some_and(|values| values.binary_search(&dpi.current).is_ok()),
+                            egui::Button::new("Use current DPI"),
+                        )
+                        .clicked()
+                    {
                         s.dpi[s.active_dpi] = dpi.current;
                         *changed = true;
-                    }
-                    if !dpi.values.contains(&s.dpi[s.active_dpi]) {
-                        ui.colored_label(
-                            CAUTION,
-                            "Selected DPI is outside this device’s advertised values.",
-                        );
                     }
                 } else {
                     ui.label(
@@ -759,7 +767,16 @@ impl App {
                             }
                             ui.spacing_mut().slider_width =
                                 (ui.available_width() - 100.).clamp(120., 360.);
-                            *changed |= widgets::value_slider(ui, dpi, 50..=44000, " DPI", true);
+                            match dpi_values {
+                                Some([]) => {
+                                    ui.label(format!("{dpi} DPI unavailable"));
+                                }
+                                Some(values) => *changed |= widgets::dpi_slider(ui, dpi, values),
+                                None => {
+                                    *changed |=
+                                        widgets::value_slider(ui, dpi, 50..=44000, " DPI", true)
+                                }
+                            }
                             if s.active_dpi == i {
                                 ui.colored_label(ACCENT, "Active");
                             }
