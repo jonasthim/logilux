@@ -1,3 +1,15 @@
+## Prevent duplicate release drafts
+
+The tag created by the stable 0.25.0 publication started an older tag
+workflow. It uploaded a duplicate prerelease draft even though the public
+release already existed. Tag workflows now check for a public release
+before packaging. The publisher also checks before uploading and publishes
+the exact draft by its numeric release ID.
+[Incident and verification](research/2026-12-12-duplicate-release-prevention.md).
+
+Manual runs pass preflight without a release lookup. Publication verifies
+all nine uploaded assets against the build artifact before publishing the draft.
+
 ## Give manual macro playback time to switch apps
 
 Run saved macro now queues the visible saved revision for three seconds.
@@ -284,6 +296,16 @@ pipes. The focused service test passes both layouts with a forced
 22.04, Ubuntu 26.04 and Arch. The earlier FIFO version reproduced missing
 or distorted directional audio.
 [Surround transport evidence](research/2026-12-11-spatial-playback-integration.md)
+
+## Preserve queued audio across live buffer changes
+
+The source regression played 256 frames, then produced silence for a
+257-frame request while the queue held 512 frames. Resetting priming on
+every change in requested size caused the gap. The candidate keeps priming
+through live size changes and re-primes on a real underrun or a return
+from idle. The regression verifies 768 samples in order through requests
+of 256, 257 and 255 frames.
+[Quantum acceptance](research/2026-12-11-native-microphone-quantum.md).
 
 ## Microphone effects through the existing input
 
