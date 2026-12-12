@@ -379,7 +379,15 @@ focused X11 client inside the guest. The directory needs the Xorg dummy
 video and evdev input drivers. The host also needs Xorg, `xkbcomp`, XKeyboard
 Config data, `udevadm` and Xlib development headers. The guest Xorg server
 has a software display and opens the test's virtual input device explicitly.
-[Kernel and Xorg playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
+
+Use `--weston-runtime /` in a separate run to test native Wayland delivery
+and automatic keyboard discovery. The host needs Weston with the DRM backend
+and kiosk shell, `seatd`, systemd udev, libinput data, `wayland-scanner`, XDG
+Shell protocol data and Wayland client development headers. The guest kernel
+needs `vkms` for its virtual KMS output. An extracted Weston package directory
+containing `usr/bin/weston` can replace `/`. Use `--xdg-shell-protocol` if the
+`xdg-shell.xml` file is outside the standard protocol data directory.
+[Kernel and desktop playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
 
 ### HID++ profile application
 

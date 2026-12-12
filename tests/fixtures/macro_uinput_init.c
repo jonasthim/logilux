@@ -37,6 +37,7 @@ int main(void) {
     require(mount("proc", "/proc", "proc", 0, NULL) == 0, "mount proc");
     require(mount("sysfs", "/sys", "sysfs", 0, NULL) == 0, "mount sysfs");
     require(mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) == 0, "mount devtmpfs");
+    load_module("/vkms.ko", 1);
     load_module("/evdev.ko", 1);
     if (access("/dev/uinput", F_OK) != 0) {
         load_module("/uinput.ko", 0);
@@ -44,7 +45,9 @@ int main(void) {
     pid_t child = fork();
     require(child >= 0, "fork guest test");
     if (child == 0) {
-        execl("/usr/bin/python3", "python3", "-u", "/macro-uinput.py", NULL);
+        const char *test = access("/macro_uinput_wayland.py", F_OK) == 0
+            ? "/macro_uinput_wayland.py" : "/macro_uinput_guest.py";
+        execl("/usr/bin/python3", "python3", "-u", test, NULL);
         perror("exec guest test");
         _exit(101);
     }

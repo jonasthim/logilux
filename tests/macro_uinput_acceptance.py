@@ -18,16 +18,17 @@ import tempfile
 FIXTURES = Path(__file__).resolve().parent / 'fixtures'
 
 
-def stage_libraries(root, binaries):
+def stage_libraries(root, binaries, *, package_root=Path('/'), env=None):
     libraries = set()
     for binary in binaries:
-        output = subprocess.check_output(['ldd', binary], text=True)
+        output = subprocess.check_output(['ldd', binary], text=True, env=env)
         if 'not found' in output:
             raise RuntimeError(f'Missing guest runtime dependency for {binary}\n{output}')
         libraries.update(re.findall(r'(?:^|\s)(/\S+)', output))
     for name in sorted(libraries):
         source = Path(name)
-        destination = root / source.relative_to('/')
+        source_root = package_root if source.is_relative_to(package_root) else Path('/')
+        destination = root / source.relative_to(source_root)
         destination.parent.mkdir(exist_ok=True, parents=True)
         shutil.copy2(source, destination)
 
@@ -73,7 +74,63 @@ def stage_xorg(root, module_dir):
     return [*programs, client]
 
 
-def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_modules):
+def stage_weston(root, runtime, shell_protocol, kernel_release):
+    runtime = runtime.resolve(strict=True)
+    candidates = [runtime / 'usr/lib/weston/kiosk-shell.so',
+                  *sorted(runtime.glob('usr/lib/*/weston/kiosk-shell.so'))]
+    shell = next((path for path in candidates if path.is_file()), None)
+    if shell is None:
+        raise RuntimeError(f'No Weston kiosk shell in {runtime}')
+    lib_dir = shell.parent.parent
+    backends = list(lib_dir.glob('libweston-*/drm-backend.so'))
+    if len(backends) != 1:
+        raise RuntimeError(f'Expected one Weston DRM backend in {lib_dir}')
+    backend = backends[0]
+    weston_files = [runtime / 'usr/bin/weston', backend, shell]
+    for source in weston_files:
+        destination = root / source.relative_to(runtime)
+        destination.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copy2(source, destination)
+    search_dirs = (lib_dir, shell.parent)
+    host_library_path = ':'.join(map(str, search_dirs))
+    stage_libraries(root, weston_files, package_root=runtime,
+                    env={**os.environ, 'LD_LIBRARY_PATH': host_library_path})
+    guest_libs = ':'.join('/' + str(path.relative_to(runtime)) for path in search_dirs)
+    modules = ';'.join(f'{path.name}=/{path.relative_to(runtime)}' for path in (backend, shell))
+    (root / 'weston-environment.json').write_text(json.dumps({
+        'LD_LIBRARY_PATH': guest_libs, 'LIBSEAT_BACKEND': 'seatd',
+        'WESTON_MODULE_MAP': modules, 'WESTON_DATA_DIR': '/usr/share/weston',
+    }))
+
+    programs = [Path(name) for name in ('/usr/bin/udevadm', '/usr/lib/systemd/systemd-udevd', '/usr/bin/seatd')]
+    rules = [Path('/usr/lib/udev/rules.d') / name for name in ('60-input-id.rules', '71-seat.rules')]
+    for source in programs + rules:
+        destination = root / source.relative_to('/')
+        destination.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copy2(source, destination)
+    for path in ('run', 'usr/share/X11'):
+        (root / path).mkdir(parents=True, exist_ok=True)
+    shutil.copytree('/usr/share/X11/xkb', root / 'usr/share/X11/xkb')
+    shutil.copytree('/usr/share/libinput', root / 'usr/share/libinput')
+    data = runtime / 'usr/share/weston'
+    if data.is_dir():
+        shutil.copytree(data, root / 'usr/share/weston')
+    shutil.copy2(FIXTURES / 'macro_uinput_wayland.py', root / 'macro_uinput_wayland.py')
+    stage_module(root, kernel_release, 'vkms')
+
+    with tempfile.TemporaryDirectory(prefix='xdg-shell-') as name:
+        generated = Path(name)
+        for kind, filename in (('client-header', 'xdg-shell.h'), ('private-code', 'xdg-shell.c')):
+            subprocess.run(['wayland-scanner', kind, shell_protocol, generated / filename], check=True)
+        client = root / 'usr/bin/logilux-wayland-capture'
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-I', generated,
+                        FIXTURES / 'macro_uinput_wayland_client.c', generated / 'xdg-shell.c',
+                        '-o', client, '-lwayland-client'], check=True)
+    return [*programs, client]
+
+
+def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_modules,
+                    weston_runtime, shell_protocol):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -87,7 +144,7 @@ def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_mod
         staged = root / 'usr/bin' / name
         shutil.copy2(source, staged)
         staged.chmod(0o755)
-    shutil.copy2(FIXTURES / 'macro_uinput_guest.py', root / 'macro-uinput.py')
+    shutil.copy2(FIXTURES / 'macro_uinput_guest.py', root / 'macro_uinput_guest.py')
 
     stdlib = Path(sysconfig.get_paths()['stdlib'])
     guest_stdlib = root / stdlib.relative_to('/')
@@ -103,6 +160,8 @@ def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_mod
             shutil.copy2(extension, dynamic / extension.name)
             extensions.append(extension)
     desktop = stage_xorg(root, xorg_modules) if xorg_modules else []
+    if weston_runtime:
+        desktop = stage_weston(root, weston_runtime, shell_protocol, kernel_release)
     stage_libraries(root, [binary, helper, python, *extensions, *desktop])
     for name in ('evdev', 'uinput'):
         stage_module(root, kernel_release, name)
@@ -126,8 +185,14 @@ def main():
     parser.add_argument('--version', required=True, help='Expected Logilux package version')
     parser.add_argument('--ipc', required=True, type=int, help='Expected Logilux IPC version')
     parser.add_argument('--kernel-release', default=os.uname().release, help='Installed Linux kernel release')
-    parser.add_argument('--xorg-module-dir', type=Path,
-                        help='Also test a focused Xorg client using the dummy and evdev drivers in this directory')
+    desktop = parser.add_mutually_exclusive_group()
+    desktop.add_argument('--xorg-module-dir', type=Path,
+                         help='Also test a focused Xorg client using the dummy and evdev drivers in this directory')
+    desktop.add_argument('--weston-runtime', type=Path,
+                         help='Verify Wayland discovery and delivery using Weston installed under this directory')
+    parser.add_argument('--xdg-shell-protocol', type=Path,
+                        default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
+                        help='xdg-shell XML used with --weston-runtime')
     args = parser.parse_args()
     kernels = (Path('/usr/lib/modules') / args.kernel_release / 'vmlinuz',
                Path('/boot') / f'vmlinuz-{args.kernel_release}')
@@ -144,14 +209,17 @@ def main():
         host_umask = os.umask(0o022)
         try:
             initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc,
-                                         args.xorg_module_dir)
+                                         args.xorg_module_dir, args.weston_runtime, args.xdg_shell_protocol)
         finally:
             os.umask(host_umask)
+        kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'
+        if args.weston_runtime:
+            kernel_args += ' i8042.nokbd i8042.noaux'
         result = subprocess.run(
             ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2',
              '-m', '768', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
              '-nic', 'none', '-no-reboot', '-kernel', kernel, '-initrd', initramfs,
-             '-append', 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'],
+             '-append', kernel_args],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, timeout=60,
         )
