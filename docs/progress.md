@@ -185,6 +185,16 @@ Openbox exited because its extracted theme directory was outside the search path
 With the theme path restored, the public 0.28.0 executable passed the
 18-command preview visibility fixture and released both reservations.
 
+## Keep the normal default when the virtual microphone starts
+
+WirePlumber selected the optional Logilux Microphone over an existing input
+with lower session priority in a private graph. The native export now uses
+a low priority so applications can opt in by name while automatic routing
+keeps the original source. The regression observes default-source selection
+during fallback and after Stop. The existing capture fixture opens the
+virtual input explicitly and verifies the recorded PCM.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
+
 ## Explain why a microphone session needs the virtual input
 
 The microphone helper distinguishes a missing WirePlumber component from an

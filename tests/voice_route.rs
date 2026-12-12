@@ -261,6 +261,8 @@ fn verify_microphone_service_route(direct: bool) {
         };
         snapshot.voice
     };
+    // WirePlumber 0.4 can prefer the monitor over the low-priority source.
+    let default_before = (!direct).then(|| pactl(&["get-default-source"]));
     let active = status(
         client
             .request(Request::StartMicrophone {
@@ -302,14 +304,24 @@ fn verify_microphone_service_route(direct: bool) {
             .unwrap(),
     );
     assert!(reopened.settings.unwrap().update_pending);
-    if !direct {
+    if let Some(default_before) = default_before {
         assert!(active.output.starts_with("logilux_microphone_"));
         assert!(source_names().contains(&active.output));
+        let policy_update = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < policy_update {
+            assert_eq!(
+                pactl(&["get-default-source"]),
+                default_before,
+                "the optional Logilux input must not win automatic default selection"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
         let stopped = status(client.request(Request::StopMicrophone).unwrap());
         assert_eq!(stopped.phase, "Stopped");
         assert!(stopped.error.is_none());
         assert!(stopped.settings.is_none());
         assert_eq!(source_names(), before);
+        assert_eq!(pactl(&["get-default-source"]), default_before);
         return;
     }
     assert_eq!(active.phase, "Processing");

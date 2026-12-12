@@ -298,7 +298,9 @@ after sign-out, close calls and recordings and run
 using its virtual route, choose **Stop microphone**, then **Start microphone**
 to check for direct audio again. Select your usual microphone in the calling
 or recording app. When direct audio is unavailable, select **Logilux
-Microphone** in that app to hear the processed signal.
+Microphone** in that app to hear the processed signal. The fallback input has
+low automatic routing priority so an available regular microphone stays the
+default under ordinary WirePlumber settings.
 
 Save, then use **Restart microphone** to hear edited settings on the current
 route. Restart stays available if you reopen the app while the running profile

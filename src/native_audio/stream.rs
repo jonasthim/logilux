@@ -244,7 +244,8 @@ impl Native {
                 ("node.description", "Logilux Microphone".into()),
                 ("device.description", "Logilux Microphone".into()),
                 ("node.virtual", "true".into()),
-                ("priority.session", "0".into()),
+                // Keep the opt-in export below real inputs in automatic routing.
+                ("priority.session", "-10000".into()),
                 ("node.always-process", "true".into()),
                 ("node.pause-on-idle", "false".into()),
                 ("node.want-driver", "true".into()),
