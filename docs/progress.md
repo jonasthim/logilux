@@ -8,6 +8,12 @@ The fixture also checks cleanup and a WirePlumber restart. The README
 explains when to reload the audio session and how to switch off the
 virtual route after installing direct audio.
 
+## Keep microphone Restart available during device polling
+
+The microphone source-switch workflow exposed a lost click during periodic
+read-only device refresh. Restart now queues behind that read while preserving
+the pending save and duplicate-start guards.
+
 ## 0.27.0 publication and downloads
 
 The stable release adds session-scoped button macros and independent
@@ -35,6 +41,16 @@ connected. Review tightened Stop across profile saves, independent restore
 retries and arming other controls during a running toggle. Physical acceptance
 remains open.
 [Verification](research/2026-12-12-profile-button-macros.md).
+
+## Explain why a microphone session needs the virtual input
+
+The microphone helper distinguishes a missing WirePlumber component from an
+input that cannot use direct processing. When the component was missing at
+Start, the virtual microphone remains usable and the Microphone page explains
+how to reload the audio session after installing Logilux and retry. Private
+audio tests verified Start and Stop with and without the component. Synthetic
+desktop tests cover showing and clearing the message and preserving the
+direct-processing guidance.
 
 ## Prevent duplicate release drafts
 
