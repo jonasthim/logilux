@@ -60,6 +60,26 @@ until replaced and produce an unavailable result on Apply. Discovery and opening
 a profile leave the hardware unchanged. Apply can partially succeed. Results
 distinguish each setting, errors and unavailable features.
 
+### Advertised DPI steps
+
+After a device read, Sensitivity uses the sorted DPI values from the HID++
+response within the supported profile range. The slider follows those discrete
+steps and the value field only accepts a member of the same list. A saved value
+outside the current list remains in the profile until changed. The replacement
+button offers the closest supported value, choosing the lower value for a tie.
+Before a successful read, the editor accepts the regular profile range and
+the service checks the selected stage against the device before writing.
+
+The desktop fixture passed on X11 and Weston Wayland with four uneven steps.
+It verified preservation of the saved 777 DPI stage, explicit replacement
+with 750 DPI, adding an advertised stage, rejecting typed 999 DPI and saving
+typed 1200 DPI. A two-axis fixture advertised 750 DPI for X alone and
+400, 1200 and 4200 DPI for both axes. **Use current DPI** could not copy the
+750 DPI X reading. The fixture chose 400 DPI to replace the saved 777 DPI
+stage and 4200 DPI for the added stage. Both fixtures passed on X11 and
+Weston Wayland. The editor issued no hardware commands. Physical DPI
+verification remains open.
+
 ### Lighting effect availability
 
 Both the Lighting menu and the hardware encoder use the same HID++ effect IDs.
