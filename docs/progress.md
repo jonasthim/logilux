@@ -1,3 +1,11 @@
+## Store profile button bindings by device
+
+The profile store can retain different macro IDs for the same HID++ control
+on different devices. A saved button reference protects its macro from
+deletion. Tests cover save, reopen, export, import, duplication and preservation
+of the previous revision when a binding is invalid. The profile editor and
+activation flow still need to consume the new bindings.
+
 ## Prevent duplicate release drafts
 
 The tag created by the stable 0.25.0 publication started an older tag

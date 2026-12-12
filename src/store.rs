@@ -1,6 +1,6 @@
 use crate::{
     devices::assignment_controls::DiversionRecovery,
-    model::{Assignment, MacroDefinition, PROFILE_SCHEMA, Profile},
+    model::{MacroDefinition, PROFILE_SCHEMA, Profile},
 };
 use std::path::Path;
 use uuid::Uuid;
@@ -343,11 +343,7 @@ fn read_profiles(connection: &rusqlite::Connection) -> Result<Vec<Profile>> {
 
 fn require_unassigned_macro(connection: &rusqlite::Connection, id: Uuid) -> Result<()> {
     for profile in read_profiles(connection)? {
-        if profile
-            .bindings
-            .values()
-            .any(|binding| *binding == Assignment::Macro(id))
-        {
+        if profile.references_macro(id) {
             return Err(StoreError::MacroAssigned(profile.name));
         }
     }

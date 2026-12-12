@@ -119,6 +119,79 @@ fn assigned_macro_and_profile_survive_a_refused_deletion() {
 }
 
 #[test]
+fn button_macros_keep_separate_devices_and_protect_saved_definitions() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("profiles.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut first = MacroDefinition::new("First trigger");
+    first.steps = vec![MacroStep::Delay(25)];
+    let mut second = MacroDefinition::new("Second trigger");
+    second.steps = first.steps.clone();
+    store.save_macro(&first).unwrap();
+    store.save_macro(&second).unwrap();
+    let mut profile = Profile::new("Desktop").unwrap();
+    profile.bindings.insert(30, Assignment::Key(31));
+    profile
+        .button_macros
+        .insert("mouse-one".into(), [(0x56, first.id)].into());
+    profile
+        .button_macros
+        .insert("mouse-two".into(), [(0x56, second.id)].into());
+    let saved = store.save_profile(&profile, 0).unwrap();
+    drop(store);
+
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+    let exported = store.export_profile(saved.id).unwrap();
+    let mut destination = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let imported = destination.import_profile(&exported).unwrap();
+    let copy = destination.duplicate_profile(imported.id, "Copy").unwrap();
+    assert_eq!(copy.bindings, profile.bindings);
+    assert_eq!(copy.button_macros, profile.button_macros);
+    assert_ne!(copy.id, imported.id);
+
+    assert!(matches!(
+        store.delete_macro(first.id),
+        Err(StoreError::MacroAssigned(name)) if name == "Desktop"
+    ));
+    let mut updated = saved;
+    updated.button_macros.remove("mouse-one");
+    let saved = store.save_profile(&updated, updated.revision).unwrap();
+    store.delete_macro(first.id).unwrap();
+    assert!(matches!(
+        store.delete_macro(second.id),
+        Err(StoreError::MacroAssigned(_))
+    ));
+    assert_eq!(
+        store.profile(saved.id).unwrap().button_macros,
+        saved.button_macros
+    );
+    assert_eq!(store.macros().unwrap()[0].id, second.id);
+}
+
+#[test]
+fn invalid_button_macro_identity_does_not_replace_a_saved_profile() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let profile = Profile::new("Desktop").unwrap();
+    let saved = store.save_profile(&profile, 0).unwrap();
+    let macro_id = uuid::Uuid::new_v4();
+    for (device_id, control, owner) in [
+        ("", 0x56, macro_id),
+        ("mouse", 0x00, macro_id),
+        ("mouse", 0x50, macro_id),
+        ("mouse", 0x51, macro_id),
+        ("mouse", 0x56, uuid::Uuid::nil()),
+    ] {
+        let mut edited = saved.clone();
+        edited
+            .button_macros
+            .insert(device_id.into(), [(control, owner)].into());
+        assert!(store.save_profile(&edited, edited.revision).is_err());
+        assert_eq!(store.profile(saved.id).unwrap(), saved);
+    }
+}
+
+#[test]
 fn missing_imported_macro_reference_does_not_change_not_found() {
     let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let mut profile = Profile::new("Portable").unwrap();
@@ -321,8 +394,8 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     let exported: serde_json::Value =
         serde_json::from_slice(&store.export_profile(saved.id).unwrap()).unwrap();
     assert_eq!(
-        exported["schema_version"], 8,
-        "existing releases accept up to schema 7"
+        exported["schema_version"], PROFILE_SCHEMA,
+        "exports use the current schema"
     );
     assert_eq!(exported["apply_on_activation"], true);
     assert_eq!(exported["follow_playback_eq"], true);
@@ -338,10 +411,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     let version: u32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(
-        version, 8,
-        "existing releases open up to a schema 7 database"
-    );
+    assert_eq!(version, PROFILE_SCHEMA);
     assert!(store.profile(saved.id).unwrap().apply_on_activation);
     let copy = store.duplicate_profile(saved.id, "Copy").unwrap();
     assert!(

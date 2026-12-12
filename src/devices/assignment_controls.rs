@@ -150,7 +150,7 @@ impl Control {
     }
 
     pub fn supports_macro_trigger(&self) -> bool {
-        !matches!(self.id, 0 | 0x50 | 0x51) && self.can_divert()
+        crate::model::valid_macro_button(self.id) && self.can_divert()
     }
 }
 
