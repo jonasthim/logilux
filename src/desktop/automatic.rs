@@ -108,6 +108,10 @@ impl AutomaticReads {
         }
         true
     }
+    pub fn in_flight(&self) -> bool {
+        self.flight.is_some()
+    }
+
     pub fn owns(&self, ticket: &Ticket) -> bool {
         self.flight.as_ref() == Some(ticket)
     }
