@@ -1,3 +1,15 @@
+## Prevent duplicate release drafts
+
+The tag created by the stable 0.25.0 publication started an older tag
+workflow. It uploaded a duplicate prerelease draft even though the public
+release already existed. Tag workflows now check for a public release
+before packaging. The publisher also checks before uploading and publishes
+the exact draft by its numeric release ID.
+[Incident and verification](research/2026-12-12-duplicate-release-prevention.md).
+
+Manual runs pass preflight without a release lookup. Publication verifies
+all nine uploaded assets against the build artifact before publishing the draft.
+
 ## Give manual macro playback time to switch apps
 
 Run saved macro now queues the visible saved revision for three seconds.
