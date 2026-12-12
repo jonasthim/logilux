@@ -197,17 +197,29 @@ pub(crate) fn read(sysfs: &Path, connections: &Connections, device: &Device) -> 
         })?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
-    let (mut backup, feature) = read_hidpp(&mut client, &device.model_id, &device.usb_id)?;
-    registry::verify_identity(&mut client, address)?;
-    // Keep the verified backup if the optional selection read is unavailable.
-    if let Ok(selected) = current_profile(&mut client, feature) {
-        registry::verify_identity(&mut client, address)?;
-        backup.selected_slot = backup.slot_at_address(selected);
-    }
+    let backup = read_verified(&mut client, &device.model_id, &device.usb_id, |client| {
+        registry::verify_identity(client, address)
+    })?;
     if !connections.owns_hid(sysfs, device) {
         return Err(Error::Unavailable(
             "Device connection changed during the onboard profile read".into(),
         ));
+    }
+    Ok(backup)
+}
+
+fn read_verified<T: Transport>(
+    client: &mut Hidpp<T>,
+    model_id: &str,
+    usb_id: &str,
+    mut verify_identity: impl FnMut(&mut Hidpp<T>) -> Result<()>,
+) -> Result<Backup> {
+    let (mut backup, feature) = read_hidpp(client, model_id, usb_id)?;
+    verify_identity(client)?;
+    // Keep the verified backup if the optional selection read is unavailable.
+    if let Ok(selected) = current_profile(client, feature) {
+        verify_identity(client)?;
+        backup.selected_slot = backup.slot_at_address(selected);
     }
     Ok(backup)
 }
@@ -458,7 +470,7 @@ mod tests {
     struct Wire {
         reads: Vec<(u16, u16)>,
         reply: Option<Vec<u8>>,
-        selected: u16,
+        selected: Option<u16>,
     }
 
     impl Transport for Wire {
@@ -475,7 +487,11 @@ mod tests {
                 [0x1e, 0x0c] => GEOMETRY.to_vec(),
                 [0x1e, 0x4c] => {
                     assert!(data[4..].iter().all(|&byte| byte == 0));
-                    self.selected.to_be_bytes().to_vec()
+                    let Some(address) = self.selected else {
+                        self.reply = None;
+                        return Ok(());
+                    };
+                    address.to_be_bytes().to_vec()
                 }
                 [0x1e, 0x5c] => {
                     assert_eq!(data.len(), 20);
@@ -580,14 +596,7 @@ mod tests {
             },
         )
         .unwrap();
-        let (backup, feature) = read_hidpp(&mut client, "fixture", "046d:1234").unwrap();
-        assert_eq!(backup.selected_slot, None);
-        for (address, slot) in [(4, Some(1)), (1, Some(2)), (0x0101, None), (0, None)] {
-            client.transport.selected = address;
-            let selected = current_profile(&mut client, feature).unwrap();
-            assert_eq!(selected, address);
-            assert_eq!(backup.slot_at_address(selected), slot);
-        }
+        let (backup, _) = read_hidpp(&mut client, "fixture", "046d:1234").unwrap();
         assert_eq!(
             client.transport.reads,
             [0, 4, 1, 0]
@@ -617,6 +626,49 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn verified_backup_records_matching_selection_and_keeps_sectors_without_one() {
+        for (selected, expected_slot) in [
+            (Some(4), Some(1)),
+            (Some(1), Some(2)),
+            (Some(0x0101), None),
+            (Some(0), None),
+            (None, None),
+        ] {
+            let mut client = Hidpp::connect(
+                Wire {
+                    selected,
+                    ..Wire::default()
+                },
+                255,
+                ReportSupport {
+                    short: true,
+                    long: true,
+                    very_long: false,
+                },
+            )
+            .unwrap();
+            let mut checks = 0;
+            let backup = read_verified(&mut client, "fixture", "046d:1234", |_| {
+                checks += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(checks, if selected.is_some() { 2 } else { 1 });
+            assert_eq!(backup.selected_slot, expected_slot);
+            assert_eq!(backup.directory_hex, encode_hex(&directory()));
+            assert_eq!(backup.profiles.len(), 2);
+            for profile in &backup.profiles {
+                assert_eq!(profile.data_hex, encode_hex(&sector(profile.address)));
+            }
+            let json = serde_json::to_value(&backup).unwrap();
+            assert_eq!(
+                json.get("selected_slot"),
+                expected_slot.map(serde_json::Value::from).as_ref()
+            );
+        }
     }
 
     #[test]

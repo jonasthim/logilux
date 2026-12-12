@@ -143,7 +143,10 @@ or the address is outside the user directory, the verified backup still works
 and omits the field. The Device page shows the captured selection until the
 next read or connection change. The read sends no profile write or mode change.
 
-Generated HID++ replies cover addresses in the user and factory banks and an
-unknown address. The desktop fixture verifies the captured label, clipboard
-export and its removal after reconnect.
+The transport fixture exercises the complete backup read with addresses in
+the user and factory banks, an unknown address and an unanswered selection
+request. It checks the raw directory and sectors in each case and verifies
+that the JSON omits `selected_slot` for an unanswered or unmatched selection.
+The desktop fixture verifies the captured label, clipboard export and its
+removal after reconnect.
 [Solaar's selected onboard profile read](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/settings_templates.py#L563-L569).
