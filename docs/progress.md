@@ -1,3 +1,12 @@
+## Verify the LIGHTSPEED pairing read layout
+
+Static inspection of the Windows pairing feature confirms the slot argument
+for all three read operations, the device name boundary and byte order in
+the numeric fields. The lock-change decoder identifies three event fields.
+The note records the dispatch and parser addresses so the Linux reader can
+be checked against the same executable. Physical receiver validation remains
+open. [Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md)
+
 ## Verify character voices on the regular microphone
 
 The 0.27.0 audio helper passed the isolated microphone fixture on both
