@@ -105,8 +105,10 @@ pub(crate) fn read(
             .hidpp
             .as_ref()
             .ok_or_else(|| Error::Unavailable("HID++ endpoint is missing".into()))?;
-        let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
-        let versions = hidpp_versions(&mut client)?;
+        let versions = {
+            let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
+            hidpp_versions(&mut client)?
+        };
         if address.parent_id.is_some() {
             registry::open_current_verified(sysfs, connections, device, deadline)?;
         }

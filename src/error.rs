@@ -23,6 +23,8 @@ pub enum Error {
     Upgrade(Box<crate::client::upgrade::UpgradeNotice>),
     #[error("{0}")]
     Unavailable(String),
+    #[error("Another HID++ command is using this interface")]
+    HidBusy,
     #[error("Operation timed out")]
     Timeout,
 }

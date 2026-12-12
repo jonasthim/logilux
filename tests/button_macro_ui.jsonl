@@ -1,0 +1,31 @@
+{"action":"route","query":"push to mute"}
+{"action":"click_text","text":"No repeat"}
+{"action":"click_text","text":"While held"}
+{"action":"assert_text","contains":["Unsaved macro edits","Arm while-held macros"]}
+{"action":"click_text","text":"Save macro"}
+{"action":"assert_macros","names":["Push to mute"],"saved":{"name":"Push to mute","mode":"WhileHeld","revision":2}}
+{"action":"capture","path":"while-held.png"}
+{"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["Button macro","Choose saved macro"]}
+{"action":"click_text","text":"Choose saved macro"}
+{"action":"click_text","text":"Push to mute"}
+{"action":"click_text","text":"Read trigger button","region":[342,343,148,34]}
+{"action":"capture","path":"button-macro-setup.png"}
+{"action":"click_text","text":"Arm button macro","accent":true}
+{"action":"assert_text","contains":["armed on control","Restore button","Stop macro"]}
+{"action":"capture","path":"button-macro-armed.png"}
+{"action":"click_text","text":"Reported physical controls"}
+{"action":"click_text","text":"Read current mapping"}
+{"action":"assert_text","contains":["Temporarily diverted"]}
+{"action":"route","query":"g502 x overview"}
+{"action":"assert_text","contains":["Stop macro"],"absent":["armed on control"]}
+{"action":"fail","ops":["CancelMacro"]}
+{"action":"click_text","text":"Stop macro"}
+{"action":"assert_text","contains":["Restore button"],"absent":["Stop macro"]}
+{"action":"fail","ops":[]}
+{"action":"click_text","text":"Restore button"}
+{"action":"assert_text","contains":["Fixture button restored"],"absent":["Stop macro","Restore button"]}
+{"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["Read current mapping"],"absent":["Temporarily diverted"]}
+{"action":"assert_ops","sequence":["SaveMacro","AssignmentControls","AssignmentReporting","ArmButtonMacro","AssignmentReporting","CancelMacro","CancelMacro"],"counts":{"SaveMacro":1,"AssignmentControls":1,"AssignmentReporting":2,"ArmButtonMacro":1,"CancelMacro":2,"SaveProfile":0,"ApplyDevice":0,"RunMacro":0}}
+{"action":"quit"}

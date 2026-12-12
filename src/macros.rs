@@ -8,7 +8,7 @@ use std::{
 };
 pub(crate) fn manual_playback_limit(definition: &MacroDefinition) -> Option<&'static str> {
     if definition.mode == RepeatMode::WhileHeld {
-        return Some("While-held playback needs a physical assignment trigger");
+        return Some("Arm while-held macros from the device’s Assignments page");
     }
     definition
         .steps
@@ -33,6 +33,13 @@ pub struct ExecutionReport {
     pub events_sent: u32,
     pub cancelled: bool,
 }
+pub(crate) fn supports_linux_playback(definition: &MacroDefinition) -> bool {
+    definition
+        .steps
+        .iter()
+        .all(|step| !matches!(step, MacroStep::Text(_)))
+}
+
 pub fn execute(
     definition: &MacroDefinition,
     sink: &mut impl EventSink,

@@ -6,7 +6,11 @@ use super::{
 };
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path, time::Instant};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HidppAddress {
@@ -135,11 +139,11 @@ fn probe_native(parent: &Device, deadline: Option<Instant>) -> Result<Vec<Probed
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
     let bluetooth = parent.hidpp.as_ref().is_some_and(|a| a.bluetooth);
     probe_with(parent, |index, reports| {
-        open_endpoint(path, index, reports, bluetooth, deadline)
+        open_endpoint(path, index, reports, bluetooth, deadline, true)
     })
 }
 pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
-    open_verified_native(device, None)
+    open_verified_native(device, None, true)
 }
 
 pub(crate) fn open_current_verified(
@@ -147,6 +151,25 @@ pub(crate) fn open_current_verified(
     connections: &Connections,
     device: &Device,
     deadline: Instant,
+) -> Result<Hidpp<Hidraw>> {
+    open_current_verified_with_wait(sysfs, connections, device, deadline, true)
+}
+
+pub(crate) fn try_open_current_verified(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    deadline: Instant,
+) -> Result<Hidpp<Hidraw>> {
+    open_current_verified_with_wait(sysfs, connections, device, deadline, false)
+}
+
+fn open_current_verified_with_wait(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    deadline: Instant,
+    wait: bool,
 ) -> Result<Hidpp<Hidraw>> {
     let check_connection = || {
         connections
@@ -159,12 +182,16 @@ pub(crate) fn open_current_verified(
             })
     };
     check_connection()?;
-    let client = open_verified_native(device, Some(deadline))?;
+    let client = open_verified_native(device, Some(deadline), wait)?;
     check_connection()?;
     Ok(client)
 }
 
-fn open_verified_native(device: &Device, deadline: Option<Instant>) -> Result<Hidpp<Hidraw>> {
+fn open_verified_native(
+    device: &Device,
+    deadline: Option<Instant>,
+    wait: bool,
+) -> Result<Hidpp<Hidraw>> {
     let address = device
         .hidpp
         .as_ref()
@@ -179,6 +206,7 @@ fn open_verified_native(device: &Device, deadline: Option<Instant>) -> Result<Hi
         address.reports,
         address.bluetooth,
         deadline,
+        wait,
     )?;
     verify_identity(&mut client, address)?;
     Ok(client)
@@ -190,12 +218,17 @@ fn open_endpoint(
     reports: ReportSupport,
     bluetooth: bool,
     deadline: Option<Instant>,
+    wait: bool,
 ) -> Result<Hidpp<Hidraw>> {
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Err(Error::Timeout);
     }
+    // A hidraw interface can carry several receiver slots. HID++ replies
+    // are broadcast to open descriptors, so reserve the interface for the
+    // command session before sending any request.
+    let lock_deadline = deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(5));
     Hidpp::connect_bus(
-        Hidraw::open(path)?,
+        Hidraw::open_command(path, lock_deadline, wait)?,
         index,
         reports,
         bluetooth && index == 255,

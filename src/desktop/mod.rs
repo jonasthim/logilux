@@ -118,6 +118,7 @@ struct App {
     assignment_inventory:
         device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
     assignment_reporting: assignments::ReportingRead,
+    button_macro_picker: assignments::ButtonMacroPicker,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
@@ -214,7 +215,14 @@ impl App {
         } else {
             None
         };
+        let changes_button_reporting = matches!(&request, Request::ArmButtonMacro { .. })
+            || matches!(&request, Request::CancelMacro)
+                && (self.editor.snapshot.button_macro.is_some()
+                    || self.editor.snapshot.button_restore_pending);
         if self.tx.send(request).is_ok() {
+            if changes_button_reporting {
+                self.assignment_reporting = Default::default();
+            }
             if let Some((profile, device)) = camera_apply {
                 self.camera_live.apply_started(profile, &device);
             }
@@ -495,6 +503,17 @@ impl App {
                         self.connected = false;
                     }
                     self.upgrade = error.upgrade;
+                    if matches!(
+                        request,
+                        Some(
+                            Request::ArmButtonMacro { .. }
+                                | Request::CancelMacro
+                                | Request::DeleteMacro { .. }
+                        )
+                    ) && self.upgrade.is_none()
+                    {
+                        self.send(Request::Snapshot);
+                    }
                     // The upgrade screen already explains the old service and its work.
                     if self.upgrade.is_none() && (automatic.is_none() || !error.reachable) {
                         self.notice = Some((error.message, true));
@@ -622,6 +641,12 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;
+                            if self.editor.snapshot.button_macro != snapshot.button_macro
+                                || self.editor.snapshot.button_restore_pending
+                                    != snapshot.button_restore_pending
+                            {
+                                self.assignment_reporting = Default::default();
+                            }
                             if let Some(Request::SaveProfile { profile, .. }) = &request {
                                 let before = self
                                     .editor
