@@ -77,6 +77,15 @@ and transport failures produce errors without partial JSON or changes to the
 saved app state.
 [Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md)
 
+## Read LIGHTSPEED pairing receiver information
+
+The CLI now reads the capability and information records from USB receivers
+that advertise HID++ 0x1894. The Windows reference established the
+seven-byte information boundary. Three Linux kernel guests verified both
+reads and rejection of a short reply through hidraw as an ordinary user.
+Slot enumeration, physical receiver acceptance and pairing changes remain
+open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
+
 ## Verify character voices on the regular microphone
 
 The 0.27.0 audio helper passed the isolated microphone fixture on both

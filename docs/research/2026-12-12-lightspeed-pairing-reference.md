@@ -22,13 +22,21 @@ operations.
 | Function | Operation | Entry RVA | Observed boundary |
 |---|---|---|---|
 | 0 | Read capabilities | `0x1f3e2f0` | Empty request. Reply has at least one payload byte. |
-| 1 | Read receiver information | `0x1f3e520` | Request has no payload |
+| 1 | Read receiver information | `0x1f3e520` | Empty request. Reply has at least seven payload bytes. |
 | 2 | Open the pairing window | `0x1f3e750` | Separate completion parser |
 | 3 | Close the pairing window | `0x1f3ea80` | Separate completion path |
 | 4 | Remove a pairing | `0x1f3ed50` | Separate completion parser |
 | 5 | Read the paired device name | `0x1f3efb0` | One-byte slot request. Reply has at least 16 payload bytes with matching slot in byte 0. |
 | 6 | Read paired device information | `0x1f3f210` | One-byte slot request. Reply has at least 13 payload bytes with matching slot in byte 0. |
 | 7 | Read extended pairing information | `0x1f3f470` | One-byte slot request. Reply has at least 10 payload bytes with matching slot in byte 0. |
+
+Runtime type names identify the reply continuations for both empty requests.
+The capability continuation jumps from `0x1f46c64` to `0x1f45890` and checks
+for at least one byte at `0x1f4595d`. The receiver information continuation
+jumps from `0x1f46ca4` to `0x1f45d30`. The check at `0x1f45df5` requires
+seven bytes. The parser combines bytes 0 and 1 as a big-endian word, copies
+byte 2, and combines bytes 3 through 6 as a big-endian 32-bit value. Field
+meanings and any use as a slot count need corroboration with receiver reports.
 
 Functions 5, 6 and 7 store the slot in a one-byte buffer immediately
 before dispatch at `0x1f3f065`, `0x1f3f2c5` and `0x1f3f525`. The reply
@@ -60,6 +68,13 @@ reports for a write-capable workflow.
 · [Solaar receiver register implementation](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L331-L347)
 · [Solaar LIGHTSPEED receiver class](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L545-L554).
 
+`logilux pairing-receiver RECEIVER_ID` reads functions 0 and 1 from the
+selected feature. JSON includes the feature version, the first capability byte
+and the seven-byte receiver information record. It preserves the wire byte
+order. A missing feature or short reply returns an error before JSON is
+written. The command keeps unknown fields numeric and does not infer a slot
+count, receiver compatibility or pairing state from them.
+
 `logilux pairing-slot RECEIVER_ID SLOT` uses the selected receiver's observed
 USB HID++ interface and checks that the connection still matches at the end
 of the read. The CLI sends functions 5, 6 and 7 only after feature discovery.
@@ -77,3 +92,10 @@ different slot in the reply and a rejected HID++ request both produced
 errors without partial JSON. The fixture observed the three expected slot
 reads for the successful request. No running service or profile database
 was needed.
+
+The receiver information fixture passed through the same guest hidraw path
+on those kernels. It checked the two empty requests, the capability byte,
+the seven-byte record and rejection of a three-byte reply. The slot command
+still read functions 5, 6 and 7. Both commands ran as the guest’s ordinary
+user. The local PRO X 2 headset receiver was outside this HID++ interface
+path, so it supplied no physical 0x1894 reply.
