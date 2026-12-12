@@ -23,6 +23,13 @@ The microphone source-switch workflow exposed a lost click during periodic
 read-only device refresh. Restart now queues behind that read while preserving
 the pending save and duplicate-start guards.
 
+## Identify the running service in CLI diagnostics
+
+`logilux doctor` reports the service build, protocol, compatibility and idle
+state. It uses read-only service inspection. CLI tests cover missing and stale
+sockets, a protocol mismatch, and an older active service whose work remains
+in progress.
+
 ## 0.27.0 publication and downloads
 
 The stable release adds session-scoped button macros and independent

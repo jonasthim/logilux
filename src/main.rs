@@ -3,8 +3,9 @@ use logilux::{
     client::{Client, ensure_service},
     devices::Device,
     error::{Error, Result},
-    protocol::{Request, Response},
+    protocol::{BUILD_VERSION, Request, Response, VERSION},
 };
+use serde_json::json;
 use std::{
     path::PathBuf,
     sync::{
@@ -225,13 +226,40 @@ fn run() -> Result<()> {
             }
         }
         "doctor" => {
-            let audio = logilux::audio::sinks();
-            println!(
-                "{}",
-                serde_json::to_string_pretty(
-                    &serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"state_directory":state,"service_socket_present":state.join("service.sock").exists(),"uinput_present":std::path::Path::new("/dev/uinput").exists(),"devices":logilux::devices::discover(std::path::Path::new("/sys")),"audio":match audio{Ok(s)=>serde_json::json!({"outputs":s}),Err(e)=>serde_json::json!({"error":e.to_string()})}})
-                )?
-            );
+            let service = match Client::new(&state).request(Request::ServiceInfo) {
+                Ok(Response::ServiceInfo(info)) => json!({
+                    "status": "running",
+                    "version": info.build_version,
+                    "protocol_version": info.protocol_version,
+                    "matches_cli": info.build_version == BUILD_VERSION && info.protocol_version == VERSION,
+                    "idle": info.idle(),
+                }),
+                Err(Error::Io(error))
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    ) =>
+                {
+                    json!({"status": "stopped"})
+                }
+                Ok(_) => json!({"status": "unavailable", "error": "Unexpected service response"}),
+                Err(error) => json!({"status": "unavailable", "error": error.to_string()}),
+            };
+            let audio = match logilux::audio::sinks() {
+                Ok(outputs) => json!({"outputs": outputs}),
+                Err(error) => json!({"error": error.to_string()}),
+            };
+            let report = json!({
+                "version": BUILD_VERSION,
+                "protocol_version": VERSION,
+                "state_directory": state,
+                "service_socket_present": state.join("service.sock").exists(),
+                "service": service,
+                "uinput_present": std::path::Path::new("/dev/uinput").exists(),
+                "devices": logilux::devices::discover(std::path::Path::new("/sys")),
+                "audio": audio,
+            });
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         "stop" => match Client::new(&state).request(Request::Shutdown) {
             Ok(Response::Message(message)) => println!("{message}"),
