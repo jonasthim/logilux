@@ -42,6 +42,8 @@ pub struct VoiceStatus {
     #[serde(default)]
     pub in_place: bool,
     #[serde(default)]
+    pub effects_bypassed: bool,
+    #[serde(default)]
     pub started_without_direct_policy: bool,
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -542,6 +544,7 @@ fn replace_capture(
         status.error = None;
         status.frames = 0;
         status.peak = 0.;
+        status.effects_bypassed = processor.effects_bypassed();
         status.followed_profile = None;
         previous
     });
@@ -664,6 +667,7 @@ impl VoiceJob {
             phase: "Waiting for audio".into(),
             input: input.source,
             output,
+            effects_bypassed: processor.effects_bypassed(),
             started_without_direct_policy,
             ..Default::default()
         }));

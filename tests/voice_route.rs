@@ -240,9 +240,9 @@ fn verify_microphone_service_route(direct: bool) {
     }
     let device_id = "synthetic";
     let mut original = Profile::new("Original microphone").unwrap();
-    original
-        .devices
-        .insert(device_id.into(), DeviceSettings::default());
+    let mut bypassed = DeviceSettings::default();
+    bypassed.voice.bypass = true;
+    original.devices.insert(device_id.into(), bypassed);
     let mut edited = Profile::new("Edited microphone").unwrap();
     let mut settings = DeviceSettings::default();
     settings.voice.character = logilux::dsp::character::CharacterVoice::Robot;
@@ -271,6 +271,7 @@ fn verify_microphone_service_route(direct: bool) {
             .unwrap(),
     );
     assert_eq!(active.in_place, direct);
+    assert!(active.effects_bypassed);
     assert_eq!(active.started_without_direct_policy, !direct);
     if !direct {
         assert!(active.output.starts_with("logilux_microphone_"));
@@ -296,6 +297,7 @@ fn verify_microphone_service_route(direct: bool) {
     );
     assert_eq!(updated.phase, "Processing");
     assert!(updated.in_place);
+    assert!(!updated.effects_bypassed);
     assert_eq!(updated.output, source);
     assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
     assert_eq!(source_names(), before);
@@ -303,15 +305,14 @@ fn verify_microphone_service_route(direct: bool) {
         client
             .request(Request::RestartMicrophone {
                 source: "missing-microphone".into(),
-                profile_id: edited.id,
+                profile_id: original.id,
                 device_id: device_id.into(),
             })
             .is_err()
     );
-    assert_eq!(
-        status(client.request(Request::Snapshot).unwrap()).output,
-        source
-    );
+    let current = status(client.request(Request::Snapshot).unwrap());
+    assert_eq!(current.output, source);
+    assert!(!current.effects_bypassed);
     let stopped = status(
         client
             .request(Request::DeleteProfile { id: edited.id })

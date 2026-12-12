@@ -2571,6 +2571,17 @@ the desktop's key mapping.
 
 [Assignment key capture](research/2026-12-11-assignment-key-capture.md)
 
+## Report when a live microphone is bypassed
+
+The service reports the bypass state of the applied microphone configuration.
+Both the direct route and the virtual microphone show **Bypassed** while
+carrying unprocessed audio. The stopped page explains how to turn on effects.
+The X11 and Wayland fixtures keep the live bypass status through draft edits
+and Save, then verify that one Restart applies the saved setting. Private
+PipeWire service tests cover bypass on both routes, direct restart on the
+existing input, and retention of the last applied state after a rejected
+restart. Physical speech verification remains open.
+
 ## Wait for the microphone input inventory to reach the desktop
 
 The microphone fixture had used the service's three-second polling interval
