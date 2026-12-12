@@ -554,6 +554,7 @@ mod tests {
     struct Wire {
         steps: VecDeque<Step>,
         reply: Option<Vec<u8>>,
+        lose_last_reply: bool,
     }
 
     impl Transport for Wire {
@@ -571,8 +572,8 @@ mod tests {
                 expected[0] = 17;
             }
             assert_eq!(data, expected);
-            if response.is_empty() {
-                return Err(Error::Timeout);
+            if self.lose_last_reply && self.steps.is_empty() {
+                return Ok(());
             }
             let mut reply = vec![17, 255, feature, expected[3]];
             reply.extend_from_slice(&response);
@@ -591,6 +592,7 @@ mod tests {
             Wire {
                 steps: steps.into(),
                 reply: None,
+                lose_last_reply: false,
             },
             255,
             crate::devices::hidpp::ReportSupport {
@@ -734,6 +736,7 @@ mod tests {
             (7, 3, vec![0, 0xc3, 0, 0, 0x50], vec![]),
         ]);
         let mut connection = client(steps);
+        connection.transport.lose_last_reply = true;
         let report = connection
             .apply_button_mappings(
                 "mouse",
