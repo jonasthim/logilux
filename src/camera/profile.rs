@@ -180,6 +180,11 @@ impl Controller {
         self.flight.is_some() || !self.held.is_empty() || self.recovering.is_some()
     }
 
+    #[cfg(test)]
+    pub fn operation_pending(&self) -> bool {
+        self.flight.is_some() || self.prepared.is_some() || self.recovering.is_some()
+    }
+
     pub fn busy(&self, device: &str) -> bool {
         self.held.contains_key(device)
             || self

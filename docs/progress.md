@@ -68,6 +68,28 @@ multichannel export. An unsuccessful release stays visible as a playback
 error. The helper regression checks both outcomes.
 [Surround startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
 
+## Native device button mappings in Assignments
+
+The Assignments page reads the selected HID++ mouse or keyboard's button
+table. Physical controls are displayed separately from optional native
+functions, with the original control ID and advertised capabilities.
+The selected row can read its remap target and active diversion flags. It
+can also apply a temporary, device-advertised native target or restore the
+default after an explicit click. The write requires verified device identity,
+unchanged reporting state and exact readback. Generated HID++ replies cover
+both operations, stale reads and a conflicting readback. X11 and Weston
+Wayland fixtures confirm apply and restore. Saved assignments retain their
+existing key codes. Physical testing remains open. The foreground camera
+regression test now waits for the controller to consume the worker reply
+before asserting restoration status.
+
+Generated HID++ replies now cover forced raw movement and raw wheel
+reporting. The native remap path leaves controls using either mode alone,
+and the desktop explains why the current mapping is read-only. Pending device
+changes prevent the worker from dispatching any queued remap.
+
+[Button mapping](research/2026-12-11-assignment-controls.md)
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a

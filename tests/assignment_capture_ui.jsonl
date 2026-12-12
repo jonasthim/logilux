@@ -1,4 +1,5 @@
 {"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["Device buttons","1 reprogrammable button reported","Capture input"]}
 {"action":"click_text","text":"Capture input"}
 {"action":"assert_text","contains":["Press the input key"]}
 {"action":"key","keys":["a"]}
@@ -20,5 +21,5 @@
 {"action":"click_text","text":"Save binding to draft"}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_profile_bindings","value":{"30":{"Key":32},"48":{"Chord":[29,31]}}}
-{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}
+{"action":"assert_ops","sequence":["AssignmentControls","SaveProfile"],"counts":{"AssignmentControls":1,"AssignmentReporting":0,"SaveProfile":1,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}
 {"action":"quit"}
