@@ -6,7 +6,12 @@ fn group(c: &CameraControl) -> usize {
         1
     } else if n.contains("white") || n.contains("focus") || n.contains("temperature") {
         2
-    } else if n.contains("zoom") || n.contains("power") || n.contains("pan") || n.contains("tilt") {
+    } else if n.contains("zoom")
+        || n.contains("power")
+        || n.contains("pan")
+        || n.contains("tilt")
+        || n == "field of view"
+    {
         3
     } else {
         0
@@ -23,7 +28,7 @@ pub(super) fn display_value(c: &CameraControl, settings: &DeviceSettings, edited
 fn default_edits(controls: &[CameraControl]) -> Vec<(u32, i32)> {
     let mut edits: Vec<_> = controls
         .iter()
-        .filter(|c| c.writable())
+        .filter(|c| c.validate_value(c.default).is_ok())
         .map(|c| (c.id, c.default))
         .collect();
     edits.sort_by_key(|(id, _)| matches!(*id, 0x0098090c | 0x009a0901 | 0x009a090c));
@@ -348,7 +353,13 @@ mod tests {
         let manual = 0x009a0902;
         let mut blocked = c(3, 10);
         blocked.flags = 0x10;
-        let edits = default_edits(&[c(auto, 1), c(manual, 10), blocked]);
+        let mut unknown_default = c(4, 78);
+        unknown_default.kind = 3;
+        unknown_default.minimum = 65;
+        unknown_default.maximum = 90;
+        unknown_default.default = -1;
+        unknown_default.menu.insert(78, "78°".into());
+        let edits = default_edits(&[c(auto, 1), c(manual, 10), blocked, unknown_default]);
         assert_eq!(edits, vec![(manual, 30), (auto, 30)]);
     }
 }

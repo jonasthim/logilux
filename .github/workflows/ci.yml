@@ -1,6 +1,14 @@
 name: Rust CI
 
-"on": [push, pull_request]
+"on":
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: rust-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -154,6 +162,10 @@ jobs:
         run: |
           QA_MODE=onboard_profiles LOGILUX_UI_OUT="$PWD/target/onboard-x11" python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
           QA_MODE=onboard_profiles LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-wayland" python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
+      - name: Exercise focused assignment key capture
+        run: |
+          QA_MODE=assignment_capture LOGILUX_UI_OUT="$PWD/target/assignment-capture-x11" python3 tests/native_ui.py < tests/assignment_capture_ui.jsonl
+          QA_MODE=assignment_capture LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/assignment-capture-wayland" python3 tests/native_ui.py < tests/assignment_capture_ui.jsonl
       - name: Exercise receiver microphone gain and mute
         run: |
           LOGILUX_UI_OUT="$PWD/target/headset-mic-x11" python3 tests/native_ui.py < tests/headset_mic_ui.jsonl

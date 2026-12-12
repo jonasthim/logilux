@@ -246,6 +246,16 @@ integration. The current camera controller is described below.
 
 ## Camera preview (0.10.0 development)
 
+For a BRIO that reports the field-of-view extension, **Image → Framing and
+power** shows a menu with 65°, 78°, and 90°. The app uses the current camera
+angle on first read. Choosing an angle uses live adjustment and readback.
+Discard restores the previous angle. Use defaults skips the setting if the
+camera provides no default.
+
+![Field-of-view menu on a synthetic BRIO camera](images/brio-field-of-view/angle-menu.png)
+
+[BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
+
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
 128px letterboxed stage above an independent control scroll pane. Start/Stop,
@@ -357,6 +367,22 @@ of firmware installation is shown on its own row.
 
 [Synthetic PRO X 2 firmware view](images/firmware-inventory/receiver.png).
 
+## Capture keys in saved assignments
+
+On **Gear → device → Assignments**, choose **Capture input** or **Capture
+output** and press a key while the capture dialog has focus. For a chord,
+choose **Capture chord**, hold Ctrl, Shift or Alt, then press a key. Press
+Escape or choose **Cancel** to keep the prior field value. Leaving the window
+also cancels capture, even if focus quickly returns. Use the number row and
+left-side modifiers in the capture dialog. Enter keypad and right-side modifier
+codes in the numeric fields. Click **Save binding to draft** before saving the
+profile. While capturing Ctrl+S or Ctrl+K, the shortcut stays suppressed until
+you release its key.
+
+![Chord capture on a synthetic assignment profile](images/assignment-key-capture.png)
+
+[Verification and limits](research/2026-12-11-assignment-key-capture.md)
+
 ## Automatic controls (0.8.4)
 
 Connected supported camera, PRO X2 and HID++ devices read automatically, selected
@@ -389,6 +415,11 @@ contain exactly four native resize requests and committed client dimensions.
 This is reference-compositor acceptance, not a KWin/GNOME hardware claim.
 
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
+
+At startup Logilux requests one paint even if eframe considers the window
+hidden. Eframe can then show the main window after rendering its first frame.
+The request is consumed once, so minimizing the window later still suspends
+painting normally.
 
 Device access setup appears in Gear when Logilux's own policy is missing or
 outdated, and always remains inspectable in Settings. **Set up device access**

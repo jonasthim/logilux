@@ -1,0 +1,24 @@
+{"action":"route","query":"g502 x assignments"}
+{"action":"click_text","text":"Capture input"}
+{"action":"assert_text","contains":["Press the input key"]}
+{"action":"key","keys":["a"]}
+{"action":"click_text","text":"Capture output"}
+{"action":"assert_text","contains":["Press the output key"]}
+{"action":"key","keys":["d"]}
+{"action":"click_text","text":"Capture output"}
+{"action":"key","keys":["Escape"]}
+{"action":"click_text","text":"Save binding to draft"}
+{"action":"click_text","text":"Capture input"}
+{"action":"key","keys":["b"]}
+{"action":"click_text","text":"Key"}
+{"action":"click_text","text":"Chord"}
+{"action":"click_text","text":"Capture chord"}
+{"action":"assert_text","contains":["Hold Ctrl, Shift or Alt","left-side modifiers","keypad keys and right-side modifiers"]}
+{"action":"capture","path":"assignment-key-capture.png"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_ops","sequence":[],"counts":{"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}
+{"action":"click_text","text":"Save binding to draft"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_profile_bindings","value":{"30":{"Key":32},"48":{"Chord":[29,31]}}}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}
+{"action":"quit"}

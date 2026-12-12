@@ -121,3 +121,30 @@ uses the existing **Logilux Headphones** output.
 cargo build --locked --release -p logilux-pipewire-dsp
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/service-direct-surround --wireplumber-eq-leases -- cargo --config profile.test.package.logilux.opt-level=3 test --locked --no-default-features --test playback_service saved_surround_formats -- --ignored --test-threads=1
 ```
+
+### Recovering from a late surround helper
+
+The service gives the direct surround helper a bounded trial before it starts
+the multichannel export. If the helper has started but misses the readiness
+deadline, the service closes the helper's input and waits for verified lease
+release within the same overall startup deadline. A release failure stays
+visible as an error. Cancellation and invalid replies keep their existing
+error paths.
+
+`cargo test --locked --lib a_late_surround_helper_only_allows_fallback_after_clean_release`
+uses an owned helper that waits for the service to close input without
+acknowledging readiness. The original implementation failed to close it
+gracefully. The regression checks successful release and a nonzero release
+exit. It checks the helper and service boundary with synthetic data.
+
+Both `saved_surround_formats` service tests also passed with generated audio
+in a private PipeWire and WirePlumber session. The tests covered the direct
+and exported 5.1 and 7.1 paths with the published 0.23.0 LADSPA module.
+
+The private service suite also simulates a direct helper that starts and
+withholds its readiness acknowledgement. The replacement helper records the
+order of startup, clean exit on input closure and export startup. The
+export then runs the real audio helper. Both 5.1 and 7.1 cases measure
+directional PCM at the selected synthetic headset sink, reject a live
+format change and verify that Stop restores the original output inventory.
+The release workflow runs this case in the generated-audio suite.

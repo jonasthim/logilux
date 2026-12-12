@@ -115,7 +115,7 @@ impl Recording {
     }
 }
 
-fn modifier_codes(modifiers: Modifiers) -> impl Iterator<Item = u16> {
+pub(super) fn modifier_codes(modifiers: Modifiers) -> impl Iterator<Item = u16> {
     [
         (29, modifiers.ctrl),
         (42, modifiers.shift),
@@ -126,7 +126,7 @@ fn modifier_codes(modifiers: Modifiers) -> impl Iterator<Item = u16> {
 }
 
 // Linux input-event-codes.h. egui folds the numeric keypad and modifier sides.
-fn linux_key(key: Key) -> Option<u16> {
+pub(super) fn linux_key(key: Key) -> Option<u16> {
     use Key::*;
     Some(match key {
         Escape => 1,
@@ -222,7 +222,17 @@ fn linux_key(key: Key) -> Option<u16> {
     })
 }
 
-fn keyboard_event(event: &Event) -> bool {
+pub(super) fn window_captures_keys(input: &eframe::egui::InputState) -> bool {
+    input.focused
+        && input.viewport().minimized != Some(true)
+        && !input.viewport().close_requested()
+        && !input
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::WindowFocused(false)))
+}
+
+pub(super) fn keyboard_event(event: &Event) -> bool {
     matches!(
         event,
         Event::Key { .. }
@@ -379,15 +389,7 @@ impl App {
                 .macro_draft
                 .as_ref()
                 .is_none_or(|draft| !recording.matches(draft))
-            || !ctx.input(|input| {
-                input.focused
-                    && input.viewport().minimized != Some(true)
-                    && !input.viewport().close_requested()
-                    && !input
-                        .events
-                        .iter()
-                        .any(|event| matches!(event, Event::WindowFocused(false)))
-            })
+            || !ctx.input(window_captures_keys)
         {
             self.cancel_macro_recording();
         } else {
