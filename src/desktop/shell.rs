@@ -52,6 +52,7 @@ impl App {
             readings: Default::default(),
             firmware: Default::default(),
             onboard: Default::default(),
+            onboard_shift_draft: None,
             assignment_inventory: Default::default(),
             assignment_reporting: Default::default(),
             button_macro_picker: Default::default(),

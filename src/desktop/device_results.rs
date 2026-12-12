@@ -117,11 +117,18 @@ pub(super) fn validate_device_response(
             Response::HidppStates(entries),
         ) => endpoints_match(device_id, entries),
         (
-            Some(Request::ApplyDevice {
-                device_id,
-                profile_id,
-                expected_revision,
-            }),
+            Some(
+                Request::ApplyDevice {
+                    device_id,
+                    profile_id,
+                    expected_revision,
+                }
+                | Request::ApplyButtonMappings {
+                    device_id,
+                    profile_id,
+                    expected_revision,
+                },
+            ),
             Response::Applied(applied),
         ) => {
             device_id == &applied.report.device_id
@@ -134,6 +141,7 @@ pub(super) fn validate_device_response(
                 | Request::ProbeDevice { .. }
                 | Request::SetHostControl { .. }
                 | Request::ApplyDevice { .. }
+                | Request::ApplyButtonMappings { .. }
                 | Request::SetCameraControl(_),
             ),
             _,

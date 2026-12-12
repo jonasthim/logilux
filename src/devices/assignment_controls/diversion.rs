@@ -48,22 +48,7 @@ impl DiversionRecovery {
     }
 
     pub(crate) fn original_interface_present(&self, sysfs: &Path) -> Result<bool> {
-        let path = self
-            .device
-            .hid_path
-            .as_deref()
-            .ok_or_else(connection_changed)?;
-        let name = path.file_name().ok_or_else(connection_changed)?;
-        let endpoint = sysfs.join("class/hidraw").join(name).join("device");
-        if let Some(current) = HidConnection::read(sysfs, &endpoint) {
-            return Ok(current == self.connection);
-        }
-        if !endpoint.try_exists()? {
-            return Ok(false);
-        }
-        Err(Error::Unavailable(
-            "Could not verify the button connection for restoration".into(),
-        ))
+        original_button_interface_present(sysfs, &self.device, &self.connection)
     }
 
     pub(crate) fn restore(
@@ -249,7 +234,26 @@ fn connection_changed() -> Error {
     Error::Unavailable("The connection for this button reservation changed".into())
 }
 
-fn verify_before_write<T: Transport>(
+pub(super) fn original_button_interface_present(
+    sysfs: &Path,
+    device: &Device,
+    connection: &HidConnection,
+) -> Result<bool> {
+    let path = device.hid_path.as_deref().ok_or_else(connection_changed)?;
+    let name = path.file_name().ok_or_else(connection_changed)?;
+    let endpoint = sysfs.join("class/hidraw").join(name).join("device");
+    if let Some(current) = HidConnection::read(sysfs, &endpoint) {
+        return Ok(current == *connection);
+    }
+    if !endpoint.try_exists()? {
+        return Ok(false);
+    }
+    Err(Error::Unavailable(
+        "Could not verify the button connection for restoration".into(),
+    ))
+}
+
+pub(super) fn verify_before_write<T: Transport>(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,

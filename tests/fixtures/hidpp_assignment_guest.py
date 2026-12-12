@@ -600,27 +600,68 @@ def test_profile_button_macros():
         assert daemon.wait(timeout=4) == 0
 
 
+def start_x11_focus(cleanup):
+    server = start(cleanup, ['/usr/bin/Xvfb', ':77', '-screen', '0', '640x480x24',
+                             '-ac', '-nolisten', 'tcp', '-fp', '/usr/share/fonts/misc'])
+
+    def listening():
+        assert server.poll() is None, server.returncode
+        return Path('/tmp/.X11-unix/X77').is_socket()
+
+    until(listening, 'private Xvfb socket')
+    return dict(AS_USER, env=dict(AS_USER['env'], DISPLAY=':77')), b'READY\n'
+
+
+def start_kwin_focus(cleanup):
+    runtime = Path('/run/hidpp-kwin')
+    runtime.mkdir(mode=0o700)
+    os.chown(runtime, USER, USER)
+    Path('/dev/shm').mkdir(mode=0o1777, exist_ok=True)
+    Path('/dev/shm').chmod(0o1777)
+    env = dict(AS_USER['env'], XDG_RUNTIME_DIR=str(runtime), XDG_SESSION_TYPE='wayland',
+               WAYLAND_DISPLAY='hidpp-kwin', QT_QPA_PLATFORM='wayland', LIBGL_ALWAYS_SOFTWARE='1',
+               QT_FORCE_STDERR_LOGGING='1', XDG_DATA_DIRS='/usr/share',
+               XKB_CONFIG_ROOT='/usr/share/X11/xkb')
+    session = dict(AS_USER, env=env)
+    bus = start(cleanup, ['/usr/bin/dbus-daemon', '--session', '--nofork', '--print-address=1',
+                          f'--address=unix:path={runtime / "bus"}'],
+                stdout=subprocess.PIPE, **session)
+    assert select.select([bus.stdout], [], [], 4)[0]
+    address = bus.stdout.readline().decode().strip()
+    assert address.startswith('unix:'), address
+    env['DBUS_SESSION_BUS_ADDRESS'] = address
+    config = Path('/home/qa/.config')
+    config.mkdir()
+    os.chown(config, USER, USER)
+    (config / 'kwinrc').write_text('[Windows]\nFocusStealingPreventionLevel=0\n')
+    server = start(cleanup, ['/usr/bin/kwin_wayland', '--virtual', '--no-lockscreen',
+                             '--no-global-shortcuts', '--no-kactivities', '--socket', env['WAYLAND_DISPLAY']],
+                   **session)
+
+    def listening():
+        assert server.poll() is None, server.returncode
+        return ((runtime / env['WAYLAND_DISPLAY']).is_socket()
+                and subprocess.run(['/usr/bin/qdbus6', 'org.kde.KWin', '/Scripting'],
+                                   **session, capture_output=True).returncode == 0)
+
+    until(listening, 'private KWin socket and focus scripting API')
+    return session, b'WINDOW\n'
+
+
 def test_application_focus_with_hidpp():
     with ExitStack() as cleanup:
         _, path = start_emulator(cleanup, '--macro-service', serial='foreground-linked')
         handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         cleanup.callback(os.close, handle)
         Path('/tmp').chmod(0o1777)
-        server = start(cleanup, ['/usr/bin/Xvfb', ':77', '-screen', '0', '640x480x24',
-                                 '-ac', '-nolisten', 'tcp', '-fp', '/usr/share/fonts/misc'])
-
-        def listening():
-            assert server.poll() is None, server.returncode
-            return Path('/tmp/.X11-unix/X77').is_socket()
-
-        until(listening, 'private Xvfb socket')
-        session = dict(AS_USER, env=dict(AS_USER['env'], DISPLAY=':77'))
+        kwin = Path('/hidpp-kwin-profile').exists()
+        session, ready = start_kwin_focus(cleanup) if kwin else start_x11_focus(cleanup)
 
         def show(name):
             app = start(cleanup, [f'/usr/bin/hidpp-focus-{name}'], **session,
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             assert select.select([app.stdout], [], [], 4)[0]
-            assert app.stdout.readline() == b'READY\n'
+            assert app.stdout.readline() == ready, app.poll()
             return app
 
         show('other')
@@ -634,6 +675,14 @@ def test_application_focus_with_hidpp():
             bindings = snapshot().get('button_macros', [])
             return len(bindings) == 1 and bindings[0]['macro_id'] == expected_id
 
+        def mapping_is(target):
+            reply = request('AssignmentReporting', {
+                'device_id': device['id'], 'connection_epoch': 1, 'control_id': 0x53,
+                'change': None,
+            })
+            reporting = reply['Ok']['AssignmentReporting']['mapping']['reporting']
+            return reporting == {'control_id': 0x53, 'flags': 0, 'mapped_to': target}
+
         def press(down):
             frame = bytes((0x11, 0xff, 0x7e, 0x0c, int(down))).ljust(20, b'\0')
             assert os.write(handle, frame) == len(frame)
@@ -644,33 +693,277 @@ def test_application_focus_with_hidpp():
         desktop = new_button_profile('Foreground test desktop', {device['id']: {'86': held}})
         game = new_button_profile('Foreground test application', {device['id']: {'86': tap}})
         game['application'] = '/usr/bin/hidpp-focus-game'
+        if PROTOCOL >= 24:
+            game['schema_version'] = 11
+            game['follow_button_mappings'] = True
+            game['button_mappings'] = {device['id']: {'83': 0x56}}
         save_button_profile(desktop)
         save_button_profile(game)
         assert 'Ok' in request('SelectProfile', {'id': desktop['id']})
-        until(lambda: snapshot()['application_detection'] == 'ready', 'local X11 foreground detection')
+        until(lambda: snapshot()['application_detection'] == 'ready', 'local foreground detection')
         until(lambda: armed(held), 'desktop binding before app focus')
+        if PROTOCOL >= 24:
+            assert mapping_is(None)
         press(True)
         node = until(event_node, 'foreground macro output')
         output = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
         cleanup.callback(os.close, output)
         assert read_events(output, 2) == pair(KEY_LEFTCTRL, True)
         show('game')
-        until(lambda: snapshot().get('foreground_profile') == game['id'], 'saved app matched by X11')
+        until(lambda: snapshot().get('foreground_profile') == game['id'], 'saved app matched by the desktop session')
         assert read_events(output, 2) == pair(KEY_LEFTCTRL, False)
         until(lambda: armed(tap), 'foreground binding on the same HID button')
+        if PROTOCOL >= 24:
+            until(lambda: mapping_is(0x56), 'foreground native action on the other button')
         press(False)
         press(True)
         assert read_events(output, 4) == pair(KEY_A, True) + pair(KEY_A, False)
         press(False)
+        if PROTOCOL >= 24:
+            assert 'Ok' in request('SetPersistentProfile', {'id': desktop['id']})
+            until(lambda: mapping_is(None), 'persistent override restores the native action')
+            until(lambda: armed(held), 'persistent override restores the desktop macro')
+            assert 'Ok' in request('SetPersistentProfile', {'id': None})
+            until(lambda: mapping_is(0x56), 'foreground mapping returns after clearing the override')
+            until(lambda: armed(tap), 'foreground macro returns after clearing the override')
         show('other')
         until(lambda: armed(held), 'desktop binding returns on unrelated foreground')
+        if PROTOCOL >= 24:
+            until(lambda: mapping_is(None), 'native action restores on unrelated foreground')
         assert 'Ok' in request('CancelMacro')
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+
+
+def test_saved_native_mapping(args):
+    control = 0x53
+    map_to = 0x56
+    profile = new_button_profile('Saved native mapping')
+    profile['schema_version'] = 10
+    profile['button_mappings'] = {args['device_id']: {str(control): map_to}}
+    save_button_profile(profile)
+
+    def reporting():
+        reply = request('AssignmentReporting', {**args, 'control_id': control, 'change': None})
+        return reply['Ok']['AssignmentReporting']['mapping']['reporting']
+
+    command = {'device_id': args['device_id'], 'profile_id': profile['id'],
+               'expected_revision': profile['revision']}
+    default = {'control_id': control, 'flags': 0, 'mapped_to': None}
+    assert reporting() == default, 'Saving the profile must leave the device alone'
+    stale = request('ApplyButtonMappings', {**command, 'expected_revision': 0})
+    assert stale['Err']['message'] == 'Item was changed elsewhere; reload before saving', stale
+    assert reporting() == default
+
+    def apply():
+        result = request('ApplyButtonMappings', {**command, 'expected_revision': profile['revision']})
+        applied = result['Ok']['Applied']
+        assert applied['profile_id'] == profile['id'] and applied['revision'] == profile['revision']
+        assert applied['report'] == {'device_id': args['device_id'],
+                                     'applied': ['Button 0x0053 (readback verified)'],
+                                     'unavailable': [], 'errors': []}, result
+
+    apply()
+    assert reporting() == {**default, 'mapped_to': map_to}
+    profile['button_mappings'][args['device_id']][str(control)] = control
+    save_button_profile(profile)
+    assert reporting() == {**default, 'mapped_to': map_to}
+    apply()
+    assert reporting() == default
+
+
+def test_follow_native_mapping(args, cleanup, daemon, fixture):
+    control, native_target = 0x53, 0x56
+    device = args['device_id']
+    default = {'control_id': control, 'flags': 0, 'mapped_to': None}
+    remapped = {**default, 'mapped_to': native_target}
+    desk = new_button_profile('Native mapping fallback')
+    game = new_button_profile('Native mapping active')
+    desk['schema_version'] = game['schema_version'] = 11
+    desk['button_mappings'] = {device: {str(control): control}}
+    game['button_mappings'] = {device: {str(control): native_target}}
+    game['follow_button_mappings'] = True
+    save_button_profile(desk)
+    save_button_profile(game)
+
+    def select_profile(profile):
+        assert 'Ok' in request('SelectProfile', {'id': profile['id']})
+
+    def reporting():
+        return request('AssignmentReporting', {**args, 'control_id': control,
+                       'change': None})['Ok']['AssignmentReporting']['mapping']['reporting']
+
+    def active():
+        return request('ServiceInfo')['Ok']['ServiceInfo']['button_mapping_active']
+
+    def manual_apply():
+        return request('ApplyButtonMappings', {'profile_id': desk['id'], 'device_id': device,
+                       'expected_revision': desk['revision']})
+
+    def change_analytics(enabled):
+        frame = bytes((0x11, 0xff, 0x7d, 0x0c, int(enabled))).ljust(20, b'\0')
+        assert os.write(fixture, frame) == len(frame)
+
+    assert reporting() == default
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'automatic native mapping')
+    assert 'An active profile owns this button mapping' in manual_apply()['Err']['message']
+    assert 'Err' in request('ShutdownIfIdle')
+
+    select_profile(desk)
+    until(lambda: reporting() == default and not active(), 'automatic default restoration')
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'automatic reapply')
+    change_analytics(True)
+    until(lambda: reporting() == {**remapped, 'flags': 0x100}, 'outside analytics change')
+    select_profile(desk)
+    until(lambda: not active(), 'drop reservation after outside change')
+    assert reporting() == {**remapped, 'flags': 0x100}
+    assert 'current mapping was kept' in str(request('Snapshot')['Ok']['Snapshot']['diagnostics'])
+    change_analytics(False)
+    until(lambda: reporting() == remapped, 'restore fixture flags')
+    assert 'Applied' in manual_apply()['Ok']
+    assert reporting() == default
+
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'saved recovery before daemon exit')
+    def restart(daemon):
+        daemon.kill()
+        assert daemon.wait(timeout=4) < 0
+        replacement = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+
+        def replacement_ready():
+            try:
+                return replacement.poll() is None and 'Ok' in request('ServiceInfo')
+            except OSError:
+                return False
+
+        until(replacement_ready, 'restarted mapping daemon')
+        return replacement
+
+    daemon = restart(daemon)
+    select_profile(desk)
+    until(lambda: reporting() == default and not active(), 'restore mapping from the previous daemon')
+
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'mapping active before competing write')
+    # A separate client restores just the original target before the daemon dies.
+    frame = bytes((0x11, 0xff, 7, 0x3c, 0, control, 0, 0, control)).ljust(20, b'\0')
+    assert os.write(fixture, frame) == len(frame)
+    until(lambda: reporting() == default, 'competing target-only reset')
+
+    for _ in range(2):
+        daemon = restart(daemon)
+        until(lambda: not active(), 'release interrupted ownership')
+        time.sleep(0.9)
+        assert reporting() == default and not active(), 'Daemon restart replaced an outside mapping'
+        assert 'Automatic updates are paused' in str(request('Snapshot')['Ok']['Snapshot']['diagnostics'])
+
+    select_profile(desk)
+    until(lambda: 'Automatic updates are paused' not in str(request('Snapshot')['Ok']['Snapshot']['diagnostics']),
+          'leaving the profile releases the suppressed mapping')
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'activation after leaving the suppressed profile')
+    select_profile(desk)
+    until(lambda: reporting() == default and not active(), 'new activation restores its baseline')
+    return daemon
+
+
+def test_receiver_native_mappings():
+    with ExitStack() as cleanup:
+        emulator, path = start_emulator(cleanup, '--macro-receiver')
+        handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        cleanup.callback(os.close, handle)
+
+        def start_daemon():
+            daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+
+            def ready():
+                try:
+                    return daemon.poll() is None and 'Ok' in request('ServiceInfo')
+                except OSError:
+                    return False
+
+            until(ready, 'native receiver mapping daemon')
+            return daemon
+
+        def switch(profile):
+            assert 'Ok' in request('SelectProfile', {'id': profile['id']})
+
+        def replace_slot(replaced):
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, 3 if replaced else 4, 1)).ljust(20, b'\0')
+            assert os.write(handle, frame) == len(frame)
+
+        def slots():
+            reply = request('ProbeDevice', {'device_id': parent['id']})
+            return {row['device']['hidpp']['index']: row['device'] for row in reply['Ok']['HidppStates']}
+
+        def target_is(device, target):
+            result = request('AssignmentReporting', {
+                'device_id': device['id'], 'control_id': 0x53, 'connection_epoch': 1, 'change': None,
+            })
+            if 'Err' in result:
+                return False
+            return result['Ok']['AssignmentReporting']['mapping']['reporting'] == {
+                'control_id': 0x53, 'flags': 0, 'mapped_to': target,
+            }
+
+        def holds_mapping():
+            return request('ServiceInfo')['Ok']['ServiceInfo']['button_mapping_active']
+
+        daemon = start_daemon()
+        devices = request('Snapshot')['Ok']['Snapshot']['devices']
+        parent = next(device for device in devices if device['hid_path'] == str(path))
+        observed = slots()
+        first, sibling = observed[1], observed[2]
+        assert first['id'] != sibling['id'] and first['hid_path'] == sibling['hid_path']
+        assert target_is(first, None) and target_is(sibling, None)
+        desk = new_button_profile('Receiver fallback')
+        active = new_button_profile('Receiver automatic mapping')
+        active['schema_version'] = 11
+        active['follow_button_mappings'] = True
+        active['button_mappings'] = {device['id']: {'83': 0x56} for device in (first, sibling)}
+        save_button_profile(desk)
+        save_button_profile(active)
+        switch(active)
+
+        # Start with the saved profile and an empty endpoint registry.
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+        daemon = start_daemon()
+        until(lambda: all(target_is(device, 0x56) for device in (first, sibling)),
+              'saved native targets on both receiver slots', timeout=6)
+        assert holds_mapping()
+
+        replace_slot(True)
+        replacement = slots()[1]
+        assert replacement['id'] != first['id'] and replacement['hid_path'] == first['hid_path']
+        switch(desk)
+        until(lambda: target_is(sibling, None), 'independent sibling restoration')
+        assert target_is(replacement, 0x56) and holds_mapping()
+        assert 'Err' in request('ShutdownIfIdle')
+
+        daemon.kill()
+        assert daemon.wait(timeout=4) < 0
+        daemon = start_daemon()
+        assert holds_mapping()
+        current = slots()
+        assert target_is(current[1], 0x56) and target_is(current[2], None)
+        assert current[1]['id'] == replacement['id']
+
+        replace_slot(False)
+        until(lambda: not holds_mapping(), 'original unit restores without a new device probe', timeout=5)
+        assert slots()[1]['id'] == first['id']
+        assert target_is(first, None) and target_is(sibling, None)
+        assert emulator.poll() is None
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
 
 def main():
     macro_service = Path('/hidpp-macro-service').exists()
+    focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
+    kwin_guest = Path('/hidpp-kwin-profile').exists()
     if macro_service:
         prepare_uinput()
     else:
@@ -708,6 +1001,10 @@ def main():
         assert reply['Ok']['AssignmentReporting']['mapping']['reporting'] == {
             'control_id': 0x53, 'flags': 0, 'mapped_to': None,
         }, reply
+        if PROTOCOL >= 23:
+            test_saved_native_mapping(args)
+        if PROTOCOL >= 24:
+            daemon = test_follow_native_mapping(args, cleanup, daemon, control)
         for enabled, expected_mode in [(True, 2), (False, 1)]:
             reply = request('SetHostControl', {'device_id': device['id'], 'enabled': enabled})
             states = reply['Ok']['HidppStates']
@@ -755,13 +1052,20 @@ def main():
         until(lambda: hidraw() is None, 'direct macro fixture removal')
         test_receiver_macro_service()
         until(lambda: hidraw() is None, 'receiver fixture removal')
+        if PROTOCOL >= 24:
+            test_receiver_native_mappings()
+            until(lambda: hidraw() is None, 'native receiver fixture removal')
         test_busy_button_recovery()
         test_profile_button_macros()
-        if Path('/usr/bin/hidpp-focus-game').exists():
+        if focus_guest:
             test_application_focus_with_hidpp()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
+                      'saved_native_mapping': PROTOCOL >= 23,
+                      'profile_native_mapping': PROTOCOL >= 24,
+                      'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,
+                      'profile_native_kwin': PROTOCOL >= 24 and focus_guest and kwin_guest,
                       'interleaved_events': len(pressed), 'disconnect_cleanup': True,
                       'rust_button_events': len(pressed) + 1 if rust is not None else None,
                       'rust_held_cleanup': rust is not None,
@@ -769,9 +1073,11 @@ def main():
                       'rust_replacement_refused': rust is not None,
                       'button_macro_service': macro_service,
                       'receiver_macro_service': macro_service,
+                      'receiver_native_mappings': macro_service and PROTOCOL >= 24,
                       'busy_button_recovery': macro_service,
                       'profile_button_macros': macro_service,
-                      'profile_button_x11': Path('/usr/bin/hidpp-focus-game').exists()}))
+                      'profile_button_x11': focus_guest and not kwin_guest,
+                      'profile_button_kwin': focus_guest and kwin_guest}))
 
 
 if __name__ == '__main__':

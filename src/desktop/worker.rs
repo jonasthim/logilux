@@ -296,6 +296,7 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::OnboardProfiles { .. }
                     | Request::AssignmentControls { .. }
                     | Request::AssignmentReporting { .. }
+                    | Request::ApplyButtonMappings { .. }
                     | Request::HeadsetMic { .. }
                     | Request::CameraControls { .. }
                     | Request::AutomaticReadDevice { .. }
@@ -314,6 +315,7 @@ fn run_worker<M: DeviceMonitor>(
                         change: Some(_),
                         ..
                     }
+                    | Request::ApplyButtonMappings { .. }
                     | Request::HeadsetMic {
                         change: Some(_),
                         ..

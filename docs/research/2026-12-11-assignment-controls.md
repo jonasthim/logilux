@@ -45,10 +45,8 @@ fresh read. This command changes a temporary firmware mapping and leaves
 the saved profile intact.
 [Logitech remapping command](https://lekensteyn.nl/files/logitech/x1b04_specialkeysmsebuttons.html)
 
-Device-specific Linux event mapping, trigger delivery, G-SHIFT, profile-based
-native mapping and physical verification remain open.
-
-The new request uses IPC 21. The profile format stays unchanged.
+The original immediate mapping request used IPC 21 without changing the
+profile format. See the saved mappings section below for the newer path.
 
 Generated HID++ replies exercise supported and missing features, version 0
 and version 2 descriptor fields, optional native functions, duplicate IDs
@@ -77,3 +75,66 @@ transport tests and strict library Clippy. Both desktop flows use simulated
 devices.
 [Mapping read screenshot](../images/assignment-device-buttons.png) ·
 [Applied mapping screenshot](../images/assignment-native-remap.png).
+
+## Saved native button mappings
+
+**Save mapping to draft** records an advertised target or the default action
+for this device. Saving or removing that entry edits the profile. **Apply saved
+button mappings** checks the saved revision and resolves the original logical
+HID++ endpoint. It reads the active control table, validates each target, checks
+diversion and other software reporting, and reads back each write. An already
+matching target needs no write. Uncertain transport or identity failures stop
+further writes in the batch. A failed final identity check appears alongside
+any earlier verified mappings and uncertain writes. The profile summary counts
+native mappings and lists their devices, including devices with only mappings.
+
+Profile schema 10 adds device-scoped native targets. The profile JSON limit
+includes the extra byte used by the two-digit schema number, so existing backups
+at the old limit still import and re-export. IPC 23 adds the explicit
+application request. On X11 and Wayland, a synthetic desktop device verifies
+that a current device target outside the advertised list cannot be staged.
+Draft and profile edits send no write, and Apply sends the current saved
+revision. A synthetic HID++ transport verifies that a lost second acknowledgement
+preserves the first button's readback and both errors. Disposable CachyOS 7.3.8,
+Debian 6.12 and Ubuntu 5.15
+kernel guests exercise the real daemon over Unix IPC and kernel hidraw.
+The emulated mouse confirms that Save and a stale revision leave its control
+alone, then reads back the valid target and the default restoration.
+See below for automatic profile application. G-SHIFT and physical mapping
+writes remain open.
+
+## Automatic native button mappings
+
+Profile schema 11 stores the **Apply saved button mappings when active**
+option. IPC 24 exposes active native changes during service upgrade checks.
+The active profile uses the persistent override, foreground match, or selected
+fallback in that order. Imports and copies retain mappings and require a new
+opt-in. A profile cannot automatically arm a macro and set a native action
+on the same control.
+
+The service verifies a candidate action and the existing mapping, journals the
+original target and reporting flags before writing, and checks the firmware
+readback. On a profile change, service exit or restart it can restore a matching
+control on the original connection in the same boot. It verifies connection
+identity before its final reporting read. An outside mapping stays in place
+across further daemon restarts while the same target and connection remain
+selected. Returning to the original target also counts as an outside change
+when the service can only observe the final state. A disappearing connection
+will never receive a restoration write through a reused hidraw path.
+
+The synthetic desktop flow covers opt-in and Save on X11 and Wayland. The guest
+fixture checks profile selection, competing changes and daemon restart using
+Linux hidraw and an emulated G502 X on CachyOS 7.3.8 and Debian 6.12. Private
+X11 and KWin guests exercise the linked window, a persistent desktop override,
+clearing that override, and choosing an unrelated window. They verify the
+native action on one button while a macro runs on another.
+
+The two-slot receiver guest loads a saved profile in a new daemon with an
+empty endpoint registry. It verifies each unit's new target. Both units
+share the same hidraw path. When a replacement appears in the first slot
+with the same value as the outgoing profile, the service restores only the
+sibling. The fixture refuses any write to the replacement. The first
+unit's recovery record survives a daemon restart and restores when the
+original identity returns to its slot, without a manual probe. The sequence
+passed on CachyOS 7.3.8 and Debian 6.12 guest kernels with emulated devices.
+Physical devices and other Wayland compositors remain open.

@@ -103,6 +103,15 @@ tooltip. Other actions show their original bytes in the list.
 
 ![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
 
+**Edit alternate actions** adds a choice to each button in one onboard profile.
+Choose a supported click, media action, DPI Shift or **No action**. **Copy
+edited backup** exports the staged changes and **Copy backup JSON** exports the
+original read. **Discard G-SHIFT draft**, a new device read or reconnecting
+the selected mouse clears the draft. Connecting or disconnecting other
+devices preserves it.
+
+![Staged G-SHIFT alternate action in a synthetic onboard profile](images/onboard-g-shift-draft.png)
+
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and
@@ -417,6 +426,27 @@ defaults.
 ![Assignments page with a native mapping read back from a simulated HID++ device](images/assignment-native-remap.png)
 
 ![Read-only assignment on a simulated HID++ control using raw wheel reports](images/assignment-raw-wheel.png)
+
+With a profile open, choose an available action and select **Save mapping to
+draft**, then **Save profile**. The **Profile button mappings** card lists
+targets for the selected device. Profiles includes the device and counts its
+saved mappings. **Apply saved button mappings** becomes available after Save.
+It applies the saved revision and reports verified changes and errors together.
+**Remove mapping** edits the draft. To restore a hardware mapping, choose
+**Use default action** on the control row and apply it.
+
+![Saved profile button mappings on the synthetic G502 X](images/assignment-saved-native-map.png)
+
+![Profile summary with a single native mapping on a synthetic G502 X](images/profile-native-mapping-summary.png)
+
+In **Profiles**, **Apply saved button mappings when active** opts that profile
+into automatic native mappings. Save to enable it. Profile changes release
+prior mappings on the same device connection. A manual mapping or macro
+cannot take a button currently reserved by an automatic mapping. Automatic
+macros and native mappings can share a profile when they use different
+buttons.
+
+![Automatic button mapping option in the synthetic profile](images/automatic-button-mappings.png)
 
 ## Arm a saved macro from Assignments
 

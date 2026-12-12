@@ -115,6 +115,7 @@ struct App {
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
+    onboard_shift_draft: Option<device_controls::GShiftDraft>,
     assignment_inventory:
         device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
     assignment_reporting: assignments::ReportingRead,
@@ -501,6 +502,7 @@ impl App {
                     }
                     if request.is_none() || !error.reachable {
                         self.connected = false;
+                        self.onboard_shift_draft = None;
                     }
                     self.upgrade = error.upgrade;
                     if matches!(
@@ -900,6 +902,13 @@ impl App {
                     }
                 }
             }
+        }
+        if self
+            .onboard_shift_draft
+            .as_ref()
+            .is_some_and(|draft| !draft.is_current(&self.readings))
+        {
+            self.onboard_shift_draft = None;
         }
     }
     fn automatic_reads(&mut self, ctx: &egui::Context) {

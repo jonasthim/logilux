@@ -1,6 +1,6 @@
 use crate::{
-    devices::assignment_controls::DiversionRecovery,
-    model::{MacroDefinition, PROFILE_SCHEMA, Profile},
+    devices::assignment_controls::{DiversionRecovery, MappingRecovery},
+    model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
 use std::path::Path;
 use uuid::Uuid;
@@ -47,6 +47,17 @@ fn decode_profile(body: &str) -> Result<Profile> {
 pub(crate) struct StoredButtonDiversion {
     pub key: String,
     pub recovery: DiversionRecovery,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub(crate) enum MappingJournal {
+    Suppressed { recovery: MappingRecovery },
+    Pending(MappingRecovery),
+}
+
+fn mapping_recovery_key(device: &str, control: u16) -> String {
+    format!("profile_button_mapping:{device}:{control:04x}")
 }
 
 pub struct Store {
@@ -107,6 +118,51 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn mapping_journal(&self) -> Result<Vec<MappingJournal>> {
+        let mut query = self.connection.prepare(
+            "SELECT value FROM metadata WHERE key GLOB 'profile_button_mapping:*' ORDER BY key",
+        )?;
+        query
+            .query_map([], |row| row.get::<_, String>(0))?
+            .map(|body| Ok(serde_json::from_str(&body?)?))
+            .collect()
+    }
+
+    pub(crate) fn record_mapping_recovery(&self, recovery: &MappingRecovery) -> Result<()> {
+        let (device, control) = recovery.control();
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+            rusqlite::params![
+                mapping_recovery_key(device, control),
+                serde_json::to_string(recovery)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn suppress_mapping_recovery(&self, recovery: &MappingRecovery) -> Result<()> {
+        let (device, control) = recovery.control();
+        let suppressed = MappingJournal::Suppressed {
+            recovery: recovery.clone(),
+        };
+        self.connection.execute(
+            "UPDATE metadata SET value=?2 WHERE key=?1",
+            rusqlite::params![
+                mapping_recovery_key(device, control),
+                serde_json::to_string(&suppressed)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_mapping_recovery(&self, device: &str, control: u16) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM metadata WHERE key=?1",
+            [mapping_recovery_key(device, control)],
+        )?;
+        Ok(())
+    }
+
     pub fn profiles(&self) -> Result<Vec<Profile>> {
         read_profiles(&self.connection)
     }
@@ -131,7 +187,7 @@ impl Store {
         saved.schema_version = PROFILE_SCHEMA;
         saved.revision = expected_revision + 1;
         let body = serde_json::to_string(&saved)?;
-        if body.len() > 1048576 {
+        if body.len() > MAX_PROFILE_JSON {
             return Err(StoreError::Invalid("Profile exceeds 1 MiB".into()));
         }
         let transaction = self
@@ -254,7 +310,7 @@ impl Store {
         Ok(serde_json::to_vec(&self.profile(id)?)?)
     }
     pub fn import_profile(&mut self, bytes: &[u8]) -> Result<Profile> {
-        if bytes.len() > 1048576 {
+        if bytes.len() > MAX_PROFILE_JSON {
             return Err(StoreError::Invalid("Import exceeds 1 MiB".into()));
         }
         let mut profile: Profile = serde_json::from_slice(bytes)?;

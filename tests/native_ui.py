@@ -106,7 +106,10 @@ if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
 assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
-if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','assignment_capture','button_macro'):
+if os.environ.get('QA_MODE')=='saved_button_mappings':
+ assignment_mapping['target']=0xc5
+ profile['devices'].clear()
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','saved_button_mappings','assignment_capture','button_macro'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]
  onboard_backup={
@@ -120,14 +123,16 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
  }
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
-  onboard_backup['profile_format']=5
+  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (5,7)
+  onboard_backup['profile_format']=profile_format
+  normal,alternate=(0x20,0x60) if profile_format==5 else (0x30,0x70)
   for profile in onboard_backup['profiles']:
    data=bytearray.fromhex(profile['data_hex'])
    triggers=[2] if profile['slot']==1 else []
    actions=[[0x80,2,1,4],[0x80,3,0,0xcd],[0x92,0xee,0xaa,0xbb]] if triggers else [[0x80,1,0,1],[0x80,0,0xff,0xff],[0x91,7,0xff,0]]
-   data[32:44]=bytes([0xff]*12)
-   if triggers:data[36:40]=bytes([0x90,0x0b,0,0])
-   data[96:108]=bytes(byte for action in actions for byte in action)
+   data[normal:normal+12]=bytes([0xff]*12)
+   if triggers:data[normal+4:normal+8]=bytes([0x90,0x0b,0,0])
+   data[alternate:alternate+12]=bytes(byte for action in actions for byte in action)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
@@ -194,7 +199,7 @@ def serve():
     elif op=='AssignmentReporting':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0 and target['control_id']==0xc3
      change=target.get('change')
-     remap=os.environ.get('QA_MODE')=='assignment_remap'
+     remap=os.environ.get('QA_MODE') in ('assignment_remap','saved_button_mappings')
      trigger=os.environ.get('QA_MODE')=='button_macro'
      if change:
       assert remap and not assignment_mapping['flags'] and change['observation']==assignment_mapping['observation']
@@ -275,6 +280,16 @@ def serve():
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
+    elif op=='ApplyButtonMappings':
+     assert os.environ.get('QA_MODE')=='saved_button_mappings'
+     data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     assert data['device_id']==mouse['id'] and data['expected_revision']==saved['revision']
+     assert saved['button_mappings'][mouse['id']]=={'195':80}
+     assert not assignment_mapping['flags']
+     assignment_mapping['observation']=None
+     assignment_mapping['target']=0x50
+     assignment_mapping['writes'].append(0x50)
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':mouse['id'],'applied':['Button 0x00C3 mapped to 0x0050 (readback verified)'],'unavailable':[],'errors':[]}}}
     elif op=='ApplyDevice':
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
@@ -463,7 +478,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -597,6 +612,10 @@ try:
   if action=='assert_profile_bindings':
    assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
    continue
+  if action=='assert_profile_button_mappings':
+   actual=snapshot['profiles'][0].get('button_mappings',{}).get(mouse['id'],{})
+   assert actual==command['value'],(actual,command['value'])
+   continue
   if action=='assert_profile_button_macros':
    macros={macro['name']:macro['id'] for macro in snapshot['macros']}
    expected={control:macros[name] for control,name in command['value'].items()}
@@ -614,6 +633,7 @@ try:
    if 'microphone' in command:assert profile.get('follow_microphone',False)==command['microphone'],profile
    if 'camera' in command:assert profile.get('follow_camera',False)==command['camera'],profile
    if 'button_macros' in command:assert profile.get('follow_button_macros',False)==command['button_macros'],profile
+   if 'button_mappings' in command:assert profile.get('follow_button_mappings',False)==command['button_mappings'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
@@ -652,6 +672,17 @@ try:
    continue
   if action=='assert_clipboard_onboard':
    assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
+   continue
+  if action=='assert_clipboard_shift_draft':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   index=command['button']-1;alternate=0x60 if expected['profile_format']==5 else 0x70
+   offset=alternate+4*index;record=bytes.fromhex(command['record'])
+   sector=bytearray.fromhex(profile['data_hex']);sector[offset:offset+4]=record
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big')
+   profile['data_hex']=sector.hex();profile['g_shift']['alternate_actions'][index]=list(record)
+   assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected action and checksum'
    continue
   if action=='assert_headset_microphone':
    assert all(receiver_mic[key]==value for key,value in command.get('values',{}).items()),receiver_mic
