@@ -123,8 +123,11 @@ It recovered from a lost acknowledgement and left conflicting settings and
 replacement devices untouched. The candidate daemon now runs an explicitly
 armed saved macro from a button press. Three guest kernels verified all
 four repeat modes, key release on disconnect, Stop, and restoration after
-restarting a killed daemon. Desktop setup, persistent profile bindings and
-physical device acceptance remain open.
+restarting a killed daemon. The Assignments desktop panel now reads and arms
+the selected button and saved macro. Native X11 and Wayland fixtures checked
+arming, the title-bar Stop control and restoration retry. The daemon rejected
+both stale macro revisions and fabricated button observations in all three
+guests. Persistent profile bindings and physical device acceptance remain open.
 [Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The native onboard-profile and assignment fixtures now confirm that the UI

@@ -61,6 +61,14 @@ impl Store {
         transaction.commit()?;
         Ok(Self { connection })
     }
+    pub(crate) fn button_diversion_pending(&self) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM metadata WHERE key='button_diversion')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     pub(crate) fn button_diversion(
         &self,
     ) -> Result<Option<crate::devices::assignment_controls::DiversionRecovery>> {

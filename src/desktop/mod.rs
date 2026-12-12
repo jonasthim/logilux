@@ -117,6 +117,7 @@ struct App {
     assignment_inventory:
         device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
     assignment_reporting: assignments::ReportingRead,
+    button_macro_picker: assignments::ButtonMacroPicker,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
@@ -494,6 +495,13 @@ impl App {
                         self.connected = false;
                     }
                     self.upgrade = error.upgrade;
+                    if matches!(
+                        request,
+                        Some(Request::ArmButtonMacro { .. } | Request::CancelMacro)
+                    ) && self.upgrade.is_none()
+                    {
+                        self.send(Request::Snapshot);
+                    }
                     // The upgrade screen already explains the old service and its work.
                     if self.upgrade.is_none() && (automatic.is_none() || !error.reachable) {
                         self.notice = Some((error.message, true));

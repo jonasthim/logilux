@@ -264,6 +264,7 @@ fn run() -> Result<()> {
                     "arm" if args.len() == 5 => Request::ArmButtonMacro {
                         id: id()?,
                         device_id: args[3].clone(),
+                        proof: None,
                         control_id: u16::from_str_radix(args[4].trim_start_matches("0x"), 16)
                             .map_err(|_| {
                                 Error::Protocol("Enter the button control ID in hexadecimal".into())

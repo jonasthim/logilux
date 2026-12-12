@@ -53,6 +53,7 @@ impl App {
             onboard: Default::default(),
             assignment_inventory: Default::default(),
             assignment_reporting: Default::default(),
+            button_macro_picker: Default::default(),
             headset_mic: Default::default(),
             headset_mic_gain: None,
             wheel_range_draft: None,
@@ -328,8 +329,12 @@ impl App {
                         }
                     },
                 );
+                let button_macro = self.editor.snapshot.button_macro.is_some();
+                let button_restore = self.editor.snapshot.button_restore_pending;
                 let region_width = if width >= 1100. {
                     390.
+                } else if button_macro || button_restore {
+                    290.
                 } else if self.playback_stop_visible() {
                     260.
                 } else {
@@ -354,7 +359,11 @@ impl App {
                             self.palette_query.clear();
                             self.palette_index = 0;
                         }
-                        if width >= 1100. && !self.playback_stop_visible() {
+                        if width >= 1100.
+                            && !self.playback_stop_visible()
+                            && !button_macro
+                            && !button_restore
+                        {
                             ui.label(RichText::new("Service").small().color(MUTED));
                         }
                         let (dot, response) =
@@ -397,6 +406,23 @@ impl App {
                                 .clicked()
                         {
                             self.stop_playback_eq();
+                        }
+                        if (button_macro || button_restore)
+                            && ui
+                                .add_enabled(
+                                    self.connected && self.pending == 0,
+                                    egui::Button::new(
+                                        RichText::new(if button_macro {
+                                            "Stop macro"
+                                        } else {
+                                            "Restore button"
+                                        })
+                                        .color(ACCENT),
+                                    ),
+                                )
+                                .clicked()
+                        {
+                            self.send(Request::CancelMacro);
                         }
                     },
                 );

@@ -452,7 +452,13 @@ shortcut while the Logilux window has focus. Press **F11** or choose
 reaching the 60-second limit also discards it. Use **Save macro** to keep
 the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
 
-The development build can arm a saved macro for one eligible HID++ button:
+In the development build, open **Assignments → Button macro** on a supported
+device. Select an eligible control and a saved key-based macro. Choose
+**Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
+title bar or **Restore button** in Assignments to stop and restore it. If
+restoration fails, choose **Retry restore** after resolving the device issue.
+
+The same session can be started and stopped from the CLI.
 
 ```sh
 logilux macros arm MACRO_UUID DEVICE_ID CONTROL_HEX
@@ -468,7 +474,7 @@ before restoring. Changing the saved macro disarms it. Arming starts a
 session without saving a binding to the profile.
 
 Macro playback requires access to `/dev/uinput`. Physical device acceptance,
-device-selected recording, desktop setup for button bindings and text/layout
+profile-driven button bindings, device-selected recording and text/layout
 conversion remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 Device changes wake discovery through processed udev USB, HID and video events.

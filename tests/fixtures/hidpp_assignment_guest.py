@@ -103,8 +103,24 @@ def test_macro_service():
             assert reporting['mapped_to'] == 0x53, reporting
             return reporting['flags']
 
+        def approval():
+            reply = request('AssignmentReporting', {'device_id': device_id, 'control_id': 0x56,
+                                                    'connection_epoch': 1, 'change': None})
+            return reply['Ok']['AssignmentReporting']['mapping']['observation']
+
         assert flags() == 0x100
-        assert 'armed' in cli('macros', 'arm', macro_id, device_id, '0x56')
+        command = {'id': macro_id, 'device_id': device_id, 'control_id': 0x56}
+        assert 'Err' in request('ArmButtonMacro', {**command,
+            'proof': {'observation': approval(), 'macro_revision': 2}})
+        assert 'Err' in request('ArmButtonMacro', {**command,
+            'proof': {'observation': '00000000-0000-4000-8000-000000000001', 'macro_revision': 1}})
+        assert flags() == 0x100
+        assert 'Message' in request('ArmButtonMacro', {**command,
+            'proof': {'observation': approval(), 'macro_revision': 1}})['Ok']
+        snapshot = request('Snapshot')['Ok']['Snapshot']
+        assert snapshot['button_macro'] == {
+            'device_id': device_id, 'control_id': 0x56, 'macro_id': macro_id,
+        }, snapshot['button_macro']
         assert request('ServiceInfo')['Ok']['ServiceInfo']['macro_active']
         assert flags() == 0x101
         press(True)
