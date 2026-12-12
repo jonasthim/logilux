@@ -414,6 +414,15 @@ The test presses and releases an emulated device button, reads generated
 keys from the guest kernel and checks Stop, disconnect, and post-crash restoration.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
+The Assignments desktop fixture uses a private service and a generated
+button inventory. It verifies the revision-scoped arm request, the title-bar
+Stop action and retrying a failed restoration. Run it on both backends.
+
+```sh
+QA_MODE=button_macro LOGILUX_UI_OUT="$PWD/target/button-macro-x11" python3 tests/native_ui.py < tests/button_macro_ui.jsonl
+QA_MODE=button_macro LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/button-macro-wayland" python3 tests/native_ui.py < tests/button_macro_ui.jsonl
+```
+
 ### HID++ profile application
 
 The HID++ profile-application checks cover connection reuse, the complete

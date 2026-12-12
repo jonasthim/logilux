@@ -91,9 +91,7 @@ impl TemporaryDiversion {
                 .button_inventory(feature)?
                 .controls
                 .iter()
-                .any(|control| {
-                    control.id == control_id && control.can_divert() && control.can_reprogram()
-                })
+                .any(|control| control.id == control_id && control.supports_macro_trigger())
             {
                 return Err(Error::Unavailable(
                     "The device does not allow this button to be assigned to software".into(),
@@ -113,6 +111,10 @@ impl TemporaryDiversion {
             baseline,
             state: State::Prepared,
         })
+    }
+
+    pub(crate) fn matches_reporting(&self, reported: &Reporting) -> bool {
+        &self.baseline == reported
     }
 
     /// Check the prepared state again before enabling temporary reporting.

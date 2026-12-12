@@ -106,7 +106,7 @@ if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
 assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
-if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','assignment_capture'):
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','assignment_capture','button_macro'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]
  onboard_backup={
@@ -131,6 +131,9 @@ def serve():
     req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
+     if op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
+      snapshot['button_macro']=None
+      snapshot['button_restore_pending']=True
      message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':message}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
@@ -178,14 +181,28 @@ def serve():
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0 and target['control_id']==0xc3
      change=target.get('change')
      remap=os.environ.get('QA_MODE')=='assignment_remap'
+     trigger=os.environ.get('QA_MODE')=='button_macro'
      if change:
       assert remap and not assignment_mapping['flags'] and change['observation']==assignment_mapping['observation']
       assert change['target_id'] in (0x50,0xc3)
       assignment_mapping['target']=None if change['target_id']==0xc3 else change['target_id']
       assignment_mapping['writes'].append(change['target_id'])
      assignment_mapping['observation']=str(uuid.uuid4())
-     state={'control_id':0xc3,'flags':assignment_mapping['flags'] if remap else 1,'mapped_to':assignment_mapping['target'] if remap else 0x50}
+     state={'control_id':0xc3,'flags':assignment_mapping['flags'] if remap or trigger else 1,'mapped_to':assignment_mapping['target'] if remap or trigger else 0x50}
      result={'AssignmentReporting':{'device_id':mouse['id'],'mapping':{'observation':assignment_mapping['observation'],'reporting':state}}}
+    elif op=='ArmButtonMacro' and os.environ.get('QA_MODE')=='button_macro':
+     target=req['request']['data']
+     assert target=={'id':demo_macro['id'],'device_id':mouse['id'],'control_id':0xc3,
+                     'proof':{'observation':assignment_mapping['observation'],'macro_revision':demo_macro['revision']}}
+     assert not snapshot.get('button_macro') and not snapshot.get('button_restore_pending')
+     assignment_mapping['observation']=None
+     snapshot['button_macro']={'device_id':mouse['id'],'macro_id':demo_macro['id'],'control_id':0xc3}
+     result={'Message':'Fixture button macro armed'}
+    elif op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
+     assert snapshot.get('button_macro') or snapshot.get('button_restore_pending')
+     snapshot['button_macro']=None
+     snapshot['button_restore_pending']=False
+     result={'Message':'Fixture button restored'}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
@@ -418,7 +435,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:

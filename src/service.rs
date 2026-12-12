@@ -296,7 +296,13 @@ impl Service {
         Ok(())
     }
 
-    fn arm_button_macro(&mut self, id: uuid::Uuid, device_id: &str, control_id: u16) -> Result<()> {
+    fn arm_button_macro(
+        &mut self,
+        id: uuid::Uuid,
+        device_id: &str,
+        control_id: u16,
+        proof: Option<ButtonMacroProof>,
+    ) -> Result<()> {
         self.reap_macro();
         if self.button_macro.is_some() || self.macro_job.is_some() {
             return Err(Error::Unavailable(
@@ -305,6 +311,12 @@ impl Service {
         }
         self.restore_button_diversion()?;
         let definition = self.saved_macro(id)?;
+        if proof
+            .as_ref()
+            .is_some_and(|proof| proof.macro_revision != definition.revision)
+        {
+            return Err(crate::store::StoreError::Conflict.into());
+        }
         Self::validate_playback_steps(&definition)?;
         OpenOptions::new()
             .write(true)
@@ -312,12 +324,26 @@ impl Service {
             .map_err(|error| Error::Unavailable(format!("Cannot open /dev/uinput: {error}")))?;
         let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
         let device = self.device_registry.resolve(&physical, device_id)?;
+        let expected = proof
+            .map(|proof| {
+                self.assignment_observation
+                    .take()
+                    .ok_or_else(crate::devices::assignment_controls::stale_mapping)?
+                    .approved_reporting(&connections, &device, control_id, proof.observation)
+            })
+            .transpose()?;
         let mut reservation = crate::devices::assignment_controls::TemporaryDiversion::prepare(
             &self.sysfs,
             &connections,
             &device,
             control_id,
         )?;
+        if expected
+            .as_ref()
+            .is_some_and(|report| !reservation.matches_reporting(report))
+        {
+            return Err(crate::devices::assignment_controls::stale_mapping());
+        }
         let events =
             crate::button_macro::ButtonMacro::observer(&self.sysfs, &connections, &device)?;
         let record = reservation.recovery(boot_id()?);
@@ -414,11 +440,7 @@ impl Service {
     }
 
     fn validate_playback_steps(definition: &crate::model::MacroDefinition) -> Result<()> {
-        if definition
-            .steps
-            .iter()
-            .any(|s| matches!(s, crate::model::MacroStep::Text(_)))
-        {
+        if !crate::macros::supports_linux_playback(definition) {
             return Err(Error::Unavailable(
                 "Text playback needs a keyboard-layout adapter; key-code sequences are supported"
                     .into(),
@@ -1055,6 +1077,13 @@ impl Service {
             playback,
             diagnostics,
             macro_status: self.macro_status.clone(),
+            button_macro: self.button_macro.as_ref().map(|session| ArmedButtonMacro {
+                device_id: session.device.id.clone(),
+                control_id: session.control_id,
+                macro_id: session.definition.id,
+            }),
+            button_restore_pending: self.button_macro.is_none()
+                && self.store.button_diversion_pending()?,
         })
     }
     fn info(&self) -> ServiceInfo {
@@ -1491,8 +1520,9 @@ impl Service {
                 id,
                 device_id,
                 control_id,
+                proof,
             } => {
-                self.arm_button_macro(id, &device_id, control_id)?;
+                self.arm_button_macro(id, &device_id, control_id, proof)?;
                 return Ok(Response::Message(
                     "Button macro armed. Use Stop playback to restore the button.".into(),
                 ));

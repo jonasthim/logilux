@@ -81,8 +81,14 @@ separate SIGKILL removed the old virtual keyboard, and on restart the
 daemon restored the button on the same connection without arming it
 again. No physical peripheral was attached or written.
 
-The new command explicitly arms one saved macro for the current session.
-Profile-driven activation and desktop binding controls remain open.
-Real device and receiver acceptance, including firmware behavior across
-unplug and power cycles, is still needed.
+Assignments and the CLI each arm one saved macro for the current session.
+Native X11 and Wayland fixtures covered reading the trigger button, arming
+with the saved macro revision, stopping from another page and retrying a
+failed restoration. In all three guests, the daemon rejected a stale macro
+revision and a fabricated button observation while keeping the original
+diversion flags. It armed successfully with a fresh observation and the
+current revision.
+
+Profile-driven activation and physical device and receiver acceptance remain
+open, including firmware behavior across unplug and power cycles.
 [Repeat the guest verification](../../CONTRIBUTING.md#kernel-level-macro-playback).
