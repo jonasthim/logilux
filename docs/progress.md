@@ -90,6 +90,14 @@ changes prevent the worker from dispatching any queued remap.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
+## Verify manual macro playback with Linux uinput
+
+The app and audio helper extracted from the public 0.24.0 AppImage ran in
+two disposable Linux guests. An unprivileged daemon recovered from a
+denied uinput open, sent the exact expected key events and released held
+Ctrl on Stop. A later macro reused the same input device, and shutdown
+removed it. [Kernel playback verification](research/2026-12-12-macro-uinput-acceptance.md).
+
 ## Macro recording and edited profile copies
 
 The recorder reserves unmodified F11 and F12 to finish or discard a
