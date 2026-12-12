@@ -42,6 +42,11 @@ pub struct DpiState {
     pub y_values: Vec<u16>,
     pub lift_off_distance: Option<u8>,
 }
+impl DpiState {
+    pub(crate) fn supports_y_value(&self, value: u16) -> bool {
+        !self.extended || self.y_current.is_none() || self.y_values.binary_search(&value).is_ok()
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RateState {
     pub current: u16,
@@ -332,7 +337,7 @@ impl<T: Transport> Hidpp<T> {
         }
         let [hi, lo] = value.to_be_bytes();
         if info.extended {
-            if info.y_current.is_some() && !info.y_values.contains(&value) {
+            if !info.supports_y_value(value) {
                 return Err(unavailable(
                     "Selected DPI is outside the Y sensor's advertised values",
                 ));

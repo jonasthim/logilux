@@ -12,6 +12,16 @@ and device list. X11 and Weston Wayland fixtures passed for profile
 switching, character presets, input selection and restart recovery.
 [Microphone while editing another profile](images/microphone-restart/other-profile-no-restart.png)
 
+## Edit DPI using the mouse’s advertised steps
+
+Sensitivity now uses the same discrete values for the slider and number field
+after a hardware read. A saved stage outside those values stays visible until
+the user accepts a replacement. On extended HID++ mice, stage values must
+be valid on both axes. X11 and Wayland fixtures passed with uneven steps,
+different per-axis lists, a normal profile save and no hardware commands
+from editing.
+[DPI verification](research/device-families.md#advertised-dpi-steps)
+
 ## Confirm microphone Start and Restart on the requested input
 
 The desktop now checks the reported input and active state before clearing
