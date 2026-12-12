@@ -122,7 +122,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
  snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]
  onboard_backup={
   'schema_version':1,'model_id':mouse['model_id'],'usb_id':mouse['usb_id'],
-  'memory_model':1,'profile_format':7,'macro_format':1,'sector_size':255,
+  'memory_model':1,'profile_format':7,'macro_format':1,'sector_size':255,'selected_slot':1,
   'directory_hex':'000400ff00010100ffff0000'+'ff'*241+'3668',
   'profiles':[
    {'slot':1,'address':4,'flag':0,'data_hex':bytes(range(253)).hex()+'1d69'},
