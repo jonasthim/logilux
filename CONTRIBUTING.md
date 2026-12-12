@@ -452,9 +452,15 @@ It checks the saved profile and opt-in and counts device commands. The
 profiles, live playback from multiple saved controls, Stop and receiver recovery
 after a crash. Read the candidate IPC version from `src/protocol.rs` and pass
 it to `tests/macro_uinput_acceptance.py --ipc`.
-Add `--hidpp-profile-x11` to that guest command to switch real X11 windows
-while the daemon reads emulated HID++ input. This also needs Xvfb, xkbcomp,
-X11 keyboard and misc font data, and the Xlib development headers on the host.
+Add `--hidpp-profile-x11` to open real X11 windows in a guest and exercise
+foreground and persistent-profile selection while the daemon reads emulated
+HID++ input. The host needs Xvfb, xkbcomp, X11 keyboard and misc font data,
+and Xlib development headers. Use `--hidpp-profile-kwin` instead to drive a
+private KWin Wayland session. The KWin fixture stages the Arch/CachyOS KWin,
+Qt 6, D-Bus and Mesa paths, plus Wayland development headers,
+`wayland-scanner` and the XDG Shell XML. If the XML is installed elsewhere,
+pass its path with `--xdg-shell-protocol`. Only the emulated mouse receives
+button writes.
 
 ### HID++ profile application
 

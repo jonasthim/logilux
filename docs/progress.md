@@ -174,7 +174,10 @@ references.
 The profile editor can opt into automatic HID++ button mappings. The daemon
 journals the current target and reporting flags before writing. Restoration
 checks the same connection and preserves a competing change. An active native
-mapping reserves its button against manual mapping and macro changes.
+mapping reserves its button against manual mapping and macro changes. Outside
+mapping changes stay in place across repeated daemon restarts. Private X11 and
+KWin guests verify focus changes and the persistent desktop override, with a
+native mapping and macro on separate buttons.
 [Verification and limits](research/2026-12-11-assignment-controls.md#automatic-native-button-mappings)
 
 ## Save native button mappings with a profile

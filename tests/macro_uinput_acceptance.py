@@ -171,9 +171,49 @@ def stage_hidpp_focus_desktop(root):
     return [*programs, client]
 
 
+def stage_hidpp_kwin(root, shell_protocol):
+    programs = [Path(p) for p in (
+        '/usr/bin/kwin_wayland', '/usr/bin/dbus-daemon', '/usr/bin/qdbus6',
+        '/usr/lib/libEGL_mesa.so.0', '/usr/lib/dri/swrast_dri.so',
+        '/usr/lib/qt6/plugins/platforms/libqoffscreen.so',
+        '/usr/lib/qt6/plugins/platforms/libqminimal.so',
+        '/usr/lib/qt6/plugins/platforms/libqwayland.so',
+        '/usr/lib/qt6/plugins/kf6/kwindowsystem/KF6WindowSystemKWaylandPlugin.so',
+        '/usr/lib/qt6/plugins/kf6/packagestructure/kwin_scripts.so',
+    )]
+    for path in programs:
+        target = root / path.relative_to('/')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    for name in ('/usr/share/dbus-1/session.conf', '/usr/share/glvnd/egl_vendor.d/50_mesa.json'):
+        path = Path(name)
+        target = root / path.relative_to('/')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    for name in ('/etc/fonts', '/usr/share/fontconfig', '/usr/share/fonts/liberation', '/usr/share/X11/xkb', '/usr/share/kwin'):
+        path = Path(name)
+        if path.is_dir():
+            shutil.copytree(path, root / path.relative_to('/'))
+    xkb_default = Path('/usr/share/xkeyboard-config-2')
+    if xkb_default.is_dir():
+        (root / xkb_default.relative_to('/')).symlink_to('/usr/share/X11/xkb')
+    (root / 'run').mkdir(exist_ok=True)
+    (root / 'dev/shm').mkdir()
+    with tempfile.TemporaryDirectory(prefix='hidpp-kwin-') as name:
+        generated = Path(name)
+        for kind, filename in (('client-header', 'xdg-shell.h'), ('private-code', 'xdg-shell.c')):
+            subprocess.run(['wayland-scanner', kind, shell_protocol, generated / filename], check=True)
+        client = root / 'usr/bin/hidpp-focus-game'
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-I', generated,
+                        FIXTURES / 'macro_uinput_wayland_client.c', generated / 'xdg-shell.c',
+                        '-o', client, '-lwayland-client'], check=True)
+    shutil.copy2(client, root / 'usr/bin/hidpp-focus-other')
+    return [*programs, client]
+
+
 def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
                     weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary,
-                    hidpp_macro_service, hidpp_profile_x11):
+                    hidpp_macro_service, hidpp_profile_x11, hidpp_profile_kwin):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -207,6 +247,9 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         desktop = stage_weston(root, weston_runtime, shell_protocol)
     if hidpp_profile_x11:
         desktop = stage_hidpp_focus_desktop(root)
+    if hidpp_profile_kwin:
+        desktop = stage_hidpp_kwin(root, shell_protocol)
+        (root / 'hidpp-kwin-profile').touch()
     if hidpp_assignment_read:
         modules = ['hid_generic', 'uhid']
         if hidpp_macro_service:
@@ -258,18 +301,23 @@ def main():
                       help='Verify assignment reads and an independent event reader through guest hidraw')
     parser.add_argument('--hidpp-macro-service', action='store_true',
                         help='Also verify button-triggered macros through the candidate daemon and uinput')
-    parser.add_argument('--hidpp-profile-x11', action='store_true',
-                        help='Also switch applications in a private X11 session while running HID++ macros')
+    foreground = parser.add_mutually_exclusive_group()
+    foreground.add_argument('--hidpp-profile-x11', action='store_true',
+                            help='Also test HID++ profiles with private X11 windows')
+    foreground.add_argument('--hidpp-profile-kwin', action='store_true',
+                            help='Also test HID++ profiles in a private KWin Wayland session')
     parser.add_argument('--hidpp-events-binary', type=Path,
                         help='Also verify the Rust observer using the hidpp_assignment_events example')
     parser.add_argument('--xdg-shell-protocol', type=Path,
                         default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
-                        help='xdg-shell XML used with --weston-runtime')
+                        help='xdg-shell XML for the Weston or KWin guest')
     args = parser.parse_args()
     if args.hidpp_macro_service and not args.hidpp_assignment_read:
         parser.error('--hidpp-macro-service requires --hidpp-assignment-read')
-    if args.hidpp_profile_x11 and not args.hidpp_macro_service:
-        parser.error('--hidpp-profile-x11 requires --hidpp-macro-service')
+    if (args.hidpp_profile_x11 or args.hidpp_profile_kwin) and not args.hidpp_macro_service:
+        parser.error('--hidpp-profile-x11 and --hidpp-profile-kwin require --hidpp-macro-service')
+    if (args.weston_runtime or args.hidpp_profile_kwin) and not args.xdg_shell_protocol.is_file():
+        parser.error('Install wayland-protocols or pass the xdg-shell.xml path with --xdg-shell-protocol')
     if args.hidpp_events_binary and not args.hidpp_assignment_read:
         parser.error('--hidpp-events-binary requires --hidpp-assignment-read')
     if args.hidpp_events_binary:
@@ -293,15 +341,17 @@ def main():
                                          args.version, args.ipc, args.xorg_module_dir, args.weston_runtime,
                                          args.xdg_shell_protocol, args.hidpp_assignment_read,
                                          args.hidpp_events_binary, args.hidpp_macro_service,
-                                         args.hidpp_profile_x11)
+                                         args.hidpp_profile_x11, args.hidpp_profile_kwin)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'
         if args.weston_runtime:
             kernel_args += ' i8042.nokbd i8042.noaux'
+        # The KWin and Mesa libraries make a larger initramfs than the X11 suite.
+        memory = '2048' if args.hidpp_profile_kwin else '768'
         result = subprocess.run(
             ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2',
-             '-m', '768', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
+             '-m', memory, '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
              '-nic', 'none', '-no-reboot', '-kernel', kernel, '-initrd', initramfs,
              '-append', kernel_args],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

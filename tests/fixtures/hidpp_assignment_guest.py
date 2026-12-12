@@ -600,27 +600,68 @@ def test_profile_button_macros():
         assert daemon.wait(timeout=4) == 0
 
 
+def start_x11_focus(cleanup):
+    server = start(cleanup, ['/usr/bin/Xvfb', ':77', '-screen', '0', '640x480x24',
+                             '-ac', '-nolisten', 'tcp', '-fp', '/usr/share/fonts/misc'])
+
+    def listening():
+        assert server.poll() is None, server.returncode
+        return Path('/tmp/.X11-unix/X77').is_socket()
+
+    until(listening, 'private Xvfb socket')
+    return dict(AS_USER, env=dict(AS_USER['env'], DISPLAY=':77')), b'READY\n'
+
+
+def start_kwin_focus(cleanup):
+    runtime = Path('/run/hidpp-kwin')
+    runtime.mkdir(mode=0o700)
+    os.chown(runtime, USER, USER)
+    Path('/dev/shm').mkdir(mode=0o1777, exist_ok=True)
+    Path('/dev/shm').chmod(0o1777)
+    env = dict(AS_USER['env'], XDG_RUNTIME_DIR=str(runtime), XDG_SESSION_TYPE='wayland',
+               WAYLAND_DISPLAY='hidpp-kwin', QT_QPA_PLATFORM='wayland', LIBGL_ALWAYS_SOFTWARE='1',
+               QT_FORCE_STDERR_LOGGING='1', XDG_DATA_DIRS='/usr/share',
+               XKB_CONFIG_ROOT='/usr/share/X11/xkb')
+    session = dict(AS_USER, env=env)
+    bus = start(cleanup, ['/usr/bin/dbus-daemon', '--session', '--nofork', '--print-address=1',
+                          f'--address=unix:path={runtime / "bus"}'],
+                stdout=subprocess.PIPE, **session)
+    assert select.select([bus.stdout], [], [], 4)[0]
+    address = bus.stdout.readline().decode().strip()
+    assert address.startswith('unix:'), address
+    env['DBUS_SESSION_BUS_ADDRESS'] = address
+    config = Path('/home/qa/.config')
+    config.mkdir()
+    os.chown(config, USER, USER)
+    (config / 'kwinrc').write_text('[Windows]\nFocusStealingPreventionLevel=0\n')
+    server = start(cleanup, ['/usr/bin/kwin_wayland', '--virtual', '--no-lockscreen',
+                             '--no-global-shortcuts', '--no-kactivities', '--socket', env['WAYLAND_DISPLAY']],
+                   **session)
+
+    def listening():
+        assert server.poll() is None, server.returncode
+        return ((runtime / env['WAYLAND_DISPLAY']).is_socket()
+                and subprocess.run(['/usr/bin/qdbus6', 'org.kde.KWin', '/Scripting'],
+                                   **session, capture_output=True).returncode == 0)
+
+    until(listening, 'private KWin socket and focus scripting API')
+    return session, b'WINDOW\n'
+
+
 def test_application_focus_with_hidpp():
     with ExitStack() as cleanup:
         _, path = start_emulator(cleanup, '--macro-service', serial='foreground-linked')
         handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         cleanup.callback(os.close, handle)
         Path('/tmp').chmod(0o1777)
-        server = start(cleanup, ['/usr/bin/Xvfb', ':77', '-screen', '0', '640x480x24',
-                                 '-ac', '-nolisten', 'tcp', '-fp', '/usr/share/fonts/misc'])
-
-        def listening():
-            assert server.poll() is None, server.returncode
-            return Path('/tmp/.X11-unix/X77').is_socket()
-
-        until(listening, 'private Xvfb socket')
-        session = dict(AS_USER, env=dict(AS_USER['env'], DISPLAY=':77'))
+        kwin = Path('/hidpp-kwin-profile').exists()
+        session, ready = start_kwin_focus(cleanup) if kwin else start_x11_focus(cleanup)
 
         def show(name):
             app = start(cleanup, [f'/usr/bin/hidpp-focus-{name}'], **session,
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             assert select.select([app.stdout], [], [], 4)[0]
-            assert app.stdout.readline() == b'READY\n'
+            assert app.stdout.readline() == ready, app.poll()
             return app
 
         show('other')
@@ -634,6 +675,14 @@ def test_application_focus_with_hidpp():
             bindings = snapshot().get('button_macros', [])
             return len(bindings) == 1 and bindings[0]['macro_id'] == expected_id
 
+        def mapping_is(target):
+            reply = request('AssignmentReporting', {
+                'device_id': device['id'], 'connection_epoch': 1, 'control_id': 0x53,
+                'change': None,
+            })
+            reporting = reply['Ok']['AssignmentReporting']['mapping']['reporting']
+            return reporting == {'control_id': 0x53, 'flags': 0, 'mapped_to': target}
+
         def press(down):
             frame = bytes((0x11, 0xff, 0x7e, 0x0c, int(down))).ljust(20, b'\0')
             assert os.write(handle, frame) == len(frame)
@@ -644,26 +693,43 @@ def test_application_focus_with_hidpp():
         desktop = new_button_profile('Foreground test desktop', {device['id']: {'86': held}})
         game = new_button_profile('Foreground test application', {device['id']: {'86': tap}})
         game['application'] = '/usr/bin/hidpp-focus-game'
+        if PROTOCOL >= 24:
+            game['schema_version'] = 11
+            game['follow_button_mappings'] = True
+            game['button_mappings'] = {device['id']: {'83': 0x56}}
         save_button_profile(desktop)
         save_button_profile(game)
         assert 'Ok' in request('SelectProfile', {'id': desktop['id']})
-        until(lambda: snapshot()['application_detection'] == 'ready', 'local X11 foreground detection')
+        until(lambda: snapshot()['application_detection'] == 'ready', 'local foreground detection')
         until(lambda: armed(held), 'desktop binding before app focus')
+        if PROTOCOL >= 24:
+            assert mapping_is(None)
         press(True)
         node = until(event_node, 'foreground macro output')
         output = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
         cleanup.callback(os.close, output)
         assert read_events(output, 2) == pair(KEY_LEFTCTRL, True)
         show('game')
-        until(lambda: snapshot().get('foreground_profile') == game['id'], 'saved app matched by X11')
+        until(lambda: snapshot().get('foreground_profile') == game['id'], 'saved app matched by the desktop session')
         assert read_events(output, 2) == pair(KEY_LEFTCTRL, False)
         until(lambda: armed(tap), 'foreground binding on the same HID button')
+        if PROTOCOL >= 24:
+            until(lambda: mapping_is(0x56), 'foreground native action on the other button')
         press(False)
         press(True)
         assert read_events(output, 4) == pair(KEY_A, True) + pair(KEY_A, False)
         press(False)
+        if PROTOCOL >= 24:
+            assert 'Ok' in request('SetPersistentProfile', {'id': desktop['id']})
+            until(lambda: mapping_is(None), 'persistent override restores the native action')
+            until(lambda: armed(held), 'persistent override restores the desktop macro')
+            assert 'Ok' in request('SetPersistentProfile', {'id': None})
+            until(lambda: mapping_is(0x56), 'foreground mapping returns after clearing the override')
+            until(lambda: armed(tap), 'foreground macro returns after clearing the override')
         show('other')
         until(lambda: armed(held), 'desktop binding returns on unrelated foreground')
+        if PROTOCOL >= 24:
+            until(lambda: mapping_is(None), 'native action restores on unrelated foreground')
         assert 'Ok' in request('CancelMacro')
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
@@ -781,25 +847,32 @@ def test_follow_native_mapping(args, cleanup, daemon, fixture):
 
     select_profile(game)
     until(lambda: reporting() == remapped and active(), 'mapping active before competing write')
-    change_analytics(True)
-    # A separate client changes both the target and flags before the daemon dies.
+    # A separate client restores just the original target before the daemon dies.
     frame = bytes((0x11, 0xff, 7, 0x3c, 0, control, 0, 0, control)).ljust(20, b'\0')
     assert os.write(fixture, frame) == len(frame)
-    changed = {**default, 'flags': 0x100}
-    until(lambda: reporting() == changed, 'competing target and flags')
-    daemon = restart(daemon)
-    until(lambda: not active(), 'release interrupted ownership')
-    time.sleep(0.9)
-    assert reporting() == changed and not active()
-    assert 'current mapping was kept' in str(request('Snapshot')['Ok']['Snapshot']['diagnostics'])
+    until(lambda: reporting() == default, 'competing target-only reset')
+
+    for _ in range(2):
+        daemon = restart(daemon)
+        until(lambda: not active(), 'release interrupted ownership')
+        time.sleep(0.9)
+        assert reporting() == default and not active(), 'Daemon restart replaced an outside mapping'
+        assert 'Automatic updates are paused' in str(request('Snapshot')['Ok']['Snapshot']['diagnostics'])
+
     select_profile(desk)
-    change_analytics(False)
-    until(lambda: reporting() == default, 'fixture returns to default')
+    until(lambda: 'Automatic updates are paused' not in str(request('Snapshot')['Ok']['Snapshot']['diagnostics']),
+          'leaving the profile releases the suppressed mapping')
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'activation after leaving the suppressed profile')
+    select_profile(desk)
+    until(lambda: reporting() == default and not active(), 'new activation restores its baseline')
     return daemon
 
 
 def main():
     macro_service = Path('/hidpp-macro-service').exists()
+    focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
+    kwin_guest = Path('/hidpp-kwin-profile').exists()
     if macro_service:
         prepare_uinput()
     else:
@@ -890,13 +963,15 @@ def main():
         until(lambda: hidraw() is None, 'receiver fixture removal')
         test_busy_button_recovery()
         test_profile_button_macros()
-        if Path('/usr/bin/hidpp-focus-game').exists():
+        if focus_guest:
             test_application_focus_with_hidpp()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
                       'saved_native_mapping': PROTOCOL >= 23,
                       'profile_native_mapping': PROTOCOL >= 24,
+                      'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,
+                      'profile_native_kwin': PROTOCOL >= 24 and focus_guest and kwin_guest,
                       'interleaved_events': len(pressed), 'disconnect_cleanup': True,
                       'rust_button_events': len(pressed) + 1 if rust is not None else None,
                       'rust_held_cleanup': rust is not None,
@@ -906,7 +981,8 @@ def main():
                       'receiver_macro_service': macro_service,
                       'busy_button_recovery': macro_service,
                       'profile_button_macros': macro_service,
-                      'profile_button_x11': Path('/usr/bin/hidpp-focus-game').exists()}))
+                      'profile_button_x11': focus_guest and not kwin_guest,
+                      'profile_button_kwin': focus_guest and kwin_guest}))
 
 
 if __name__ == '__main__':

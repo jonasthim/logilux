@@ -49,6 +49,13 @@ pub(crate) struct StoredButtonDiversion {
     pub recovery: DiversionRecovery,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub(crate) enum MappingJournal {
+    Suppressed { recovery: MappingRecovery },
+    Pending(MappingRecovery),
+}
+
 fn mapping_recovery_key(device: &str, control: u16) -> String {
     format!("profile_button_mapping:{device}:{control:04x}")
 }
@@ -111,7 +118,7 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn mapping_recoveries(&self) -> Result<Vec<MappingRecovery>> {
+    pub(crate) fn mapping_journal(&self) -> Result<Vec<MappingJournal>> {
         let mut query = self.connection.prepare(
             "SELECT value FROM metadata WHERE key GLOB 'profile_button_mapping:*' ORDER BY key",
         )?;
@@ -128,6 +135,21 @@ impl Store {
             rusqlite::params![
                 mapping_recovery_key(device, control),
                 serde_json::to_string(recovery)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn suppress_mapping_recovery(&self, recovery: &MappingRecovery) -> Result<()> {
+        let (device, control) = recovery.control();
+        let suppressed = MappingJournal::Suppressed {
+            recovery: recovery.clone(),
+        };
+        self.connection.execute(
+            "UPDATE metadata SET value=?2 WHERE key=?1",
+            rusqlite::params![
+                mapping_recovery_key(device, control),
+                serde_json::to_string(&suppressed)?
             ],
         )?;
         Ok(())

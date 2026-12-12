@@ -184,11 +184,10 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply_length = 20;
         reply[5] = request[5];
         reply[8] = request[5];
-        if (request[5] == 0x53 && !macro_service) {
+        if (request[5] == 0x53 && !receiver_service) {
+            reply[6] = alternate_diversion;
             reply[8] = back_target;
             reply[9] = back_analytics;
-        } else if (request[5] == 0x53 && macro_service && !receiver_service) {
-            reply[6] = alternate_diversion;
         } else if (request[5] == 0x56) {
             reply[6] = *button_diverted;
             reply[8] = 0x53;
@@ -198,7 +197,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
                 reply[8] = 0x56;
             }
         }
-    } else if (!macro_service && request[2] == 7 && function == 3 && length == 20 &&
+    } else if (!receiver_service && request[2] == 7 && function == 3 && length == 20 &&
                request[4] == 0 && request[5] == 0x53 && request[6] == 0 &&
                request[7] == 0 && (request[8] == 0x53 || request[8] == 0x56)) {
         back_target = request[8];

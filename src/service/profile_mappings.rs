@@ -6,6 +6,7 @@ use crate::{
     },
     error::{Error, Result},
     model::Profile,
+    store::{MappingJournal, Store},
 };
 use std::{
     collections::BTreeMap,
@@ -22,7 +23,7 @@ type Key = (String, u16);
 pub(super) struct ProfileMappings {
     desired: BTreeMap<Key, u16>,
     confirmed: BTreeMap<Key, MappingRecovery>,
-    suppressed: BTreeMap<Key, u16>,
+    suppressed: BTreeMap<Key, MappingRecovery>,
     recoveries: BTreeMap<Key, MappingRecovery>,
     retry: BTreeMap<Key, (Instant, String)>,
     ready_at: Option<Instant>,
@@ -30,18 +31,19 @@ pub(super) struct ProfileMappings {
 }
 
 impl ProfileMappings {
-    pub fn load(&mut self, recoveries: Vec<MappingRecovery>) {
-        self.recoveries = recoveries
-            .into_iter()
-            .map(|entry| {
-                let (device, control) = entry.control();
-                ((device.to_owned(), control), entry)
-            })
-            .collect();
+    pub fn load(&mut self, journal: Vec<MappingJournal>) {
+        for entry in journal {
+            let (records, recovery) = match entry {
+                MappingJournal::Pending(recovery) => (&mut self.recoveries, recovery),
+                MappingJournal::Suppressed { recovery } => (&mut self.suppressed, recovery),
+            };
+            let (device, control) = recovery.control();
+            records.insert((device.to_owned(), control), recovery);
+        }
     }
 
     pub fn has_work(&self) -> bool {
-        !self.desired.is_empty() || self.has_recoveries()
+        !self.desired.is_empty() || self.has_recoveries() || !self.suppressed.is_empty()
     }
 
     pub fn has_recoveries(&self) -> bool {
@@ -59,6 +61,9 @@ impl ProfileMappings {
             .iter()
             .map(String::as_str)
             .chain(self.retry.values().map(|(_, error)| error.as_str()))
+            .chain((!self.suppressed.is_empty()).then_some(
+                "A mapping changed outside Logilux. Automatic updates are paused for that button while its saved target and connection stay the same."
+            ))
     }
 
     pub fn observe(&mut self, sysfs: &std::path::Path) {
@@ -82,11 +87,31 @@ impl ProfileMappings {
                 .retain(|key, _| self.desired.get(key) == desired.get(key));
             self.confirmed
                 .retain(|key, proof| desired.get(key) == Some(&proof.target()));
-            self.suppressed
-                .retain(|key, target| desired.get(key) == Some(target));
             self.desired = desired;
             self.ready_at = Some(now + SETTLE);
         }
+    }
+
+    fn clear_stale_suppression(&mut self, store: &Store, sysfs: &std::path::Path) -> Result<()> {
+        if self.suppressed.is_empty() {
+            return Ok(());
+        }
+        let boot = boot_id()?;
+        let stale = self
+            .suppressed
+            .iter()
+            .filter(|&(key, proof)| {
+                self.desired.get(key) != Some(&proof.target())
+                    || proof.boot_id != boot
+                    || !proof.original_interface_present(sysfs).unwrap_or(true)
+            })
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        for key in stale {
+            store.clear_mapping_recovery(&key.0, key.1)?;
+            self.suppressed.remove(&key);
+        }
+        Ok(())
     }
 
     fn restore_next(&self, now: Instant) -> Option<Key> {
@@ -119,8 +144,9 @@ impl ProfileMappings {
             .insert(key, (Instant::now() + RETRY_DELAY, label));
     }
 
-    fn release(&mut self, now: Instant) {
-        self.set_desired(None, now);
+    fn release(&mut self) {
+        // Keep the intended targets through shutdown so any outside change
+        // detected during restoration is still respected on the next launch.
         self.confirmed.clear();
         self.retry.clear();
     }
@@ -140,6 +166,8 @@ impl Service {
                 .find(|profile| Some(profile.id) == active),
             now,
         );
+        self.profile_mappings
+            .clear_stale_suppression(&self.store, &self.sysfs)?;
         if let Some(key) = self.profile_mappings.restore_next(now) {
             self.restore_profile_mapping(key, now + IO_BUDGET);
         } else if let Some((key, target)) = self.profile_mappings.apply_next(now)
@@ -211,19 +239,27 @@ impl Service {
         let result =
             boot_id().and_then(|boot| recovery.restore(&self.sysfs, &connections, &boot, deadline));
         match result.and_then(|outcome| {
-            self.store.clear_mapping_recovery(&key.0, key.1)?;
-            Ok(outcome)
+            let suppress = matches!(outcome, Restoration::Changed | Restoration::AlreadyBaseline)
+                && self.profile_mappings.desired.get(&key) == Some(&recovery.target());
+            if suppress {
+                self.store.suppress_mapping_recovery(recovery)?;
+            } else {
+                self.store.clear_mapping_recovery(&key.0, key.1)?;
+            }
+            Ok((outcome, suppress))
         }) {
-            Ok(outcome) => {
-                self.profile_mappings.recoveries.remove(&key);
+            Ok((outcome, suppress)) => {
+                let recovery = self.profile_mappings.recoveries.remove(&key);
+                if suppress && let Some(recovery) = recovery {
+                    self.profile_mappings
+                        .suppressed
+                        .insert(key.clone(), recovery);
+                }
                 self.profile_mappings.retry.remove(&key);
                 self.assignment_observation = None;
                 match outcome {
-                    Restoration::Complete => {}
+                    Restoration::Restored | Restoration::AlreadyBaseline => {}
                     Restoration::Changed => {
-                        if let Some(&target) = self.profile_mappings.desired.get(&key) {
-                            self.profile_mappings.suppressed.insert(key.clone(), target);
-                        }
                         self.profile_mappings.notice = Some(format!(
                             "Button 0x{:04X} changed outside Logilux. Its current mapping was kept.",
                             key.1
@@ -242,7 +278,7 @@ impl Service {
     }
 
     pub(super) fn release_profile_mappings(&mut self, deadline: Instant) {
-        self.profile_mappings.release(Instant::now());
+        self.profile_mappings.release();
         while Instant::now() < deadline {
             let now = Instant::now();
             let Some(key) = self.profile_mappings.restore_next(now) else {

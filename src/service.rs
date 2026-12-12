@@ -177,7 +177,7 @@ impl Service {
         }
         let store = Store::open(&state.join("profiles.db"))?;
         let mut profile_mappings = profile_mappings::ProfileMappings::default();
-        profile_mappings.load(store.mapping_recoveries()?);
+        profile_mappings.load(store.mapping_journal()?);
         let cleanup_error = crate::voice::recover_orphans(state)
             .err()
             .map(|error| error.to_string());

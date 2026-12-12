@@ -626,6 +626,32 @@ mod tests {
     }
 
     #[test]
+    fn profile_restoration_reads_after_identity_and_leaves_an_outside_change_alone() {
+        let baseline = report(0, None);
+        let applied = report(0, Some(0x50));
+        let feature = Feature {
+            index: 7,
+            version: 2,
+        };
+        for (reporting, expected) in [
+            (current(0x0400, 0x50), Restoration::Changed),
+            (current(0, 0xc3), Restoration::AlreadyBaseline),
+        ] {
+            let mut connection = client(vec![(3, 0, vec![], vec![]), reporting]);
+            let outcome = profile_mapping::restore_control(
+                &mut connection,
+                feature,
+                &baseline,
+                &applied,
+                |client| client.request(3, 0, &[]).map(|_| ()),
+            )
+            .unwrap();
+            assert_eq!(outcome, expected);
+            assert!(connection.transport.steps.is_empty());
+        }
+    }
+
+    #[test]
     fn temporary_diversion_requires_an_exact_acknowledgement_and_readback() {
         let baseline = report(0, Some(0x50));
         let feature = Feature {

@@ -110,13 +110,17 @@ on the same control.
 The service verifies a candidate action and the existing mapping, journals the
 original target and reporting flags before writing, and checks the firmware
 readback. On a profile change, service exit or restart it can restore a matching
-control on the original connection in the same boot. A competing write is kept.
-If another client changed a control during interruption, recovery leaves it alone
-while that target is still selected. A disappearing connection will never receive
-a restoration write through a reused hidraw path.
+control on the original connection in the same boot. It verifies connection
+identity before its final reporting read. An outside mapping stays in place
+across further daemon restarts while the same target and connection remain
+selected. Returning to the original target also counts as an outside change
+when the service can only observe the final state. A disappearing connection
+will never receive a restoration write through a reused hidraw path.
 
 The synthetic desktop flow covers opt-in and Save on X11 and Wayland. The guest
 fixture checks profile selection, competing changes and daemon restart using
-Linux hidraw and an emulated G502 X on CachyOS 7.3.8 and Debian 6.12. Physical devices, foreground application
-switches with native remapping, and receiver-specific native recovery remain
-open.
+Linux hidraw and an emulated G502 X on CachyOS 7.3.8 and Debian 6.12. Private
+X11 and KWin guests exercise the linked window, a persistent desktop override,
+clearing that override, and choosing an unrelated window. They verify the
+native action on one button while a macro runs on another. Physical devices,
+other Wayland compositors and receiver-specific native recovery remain open.

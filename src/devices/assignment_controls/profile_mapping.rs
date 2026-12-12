@@ -21,7 +21,8 @@ pub(crate) struct MappingRecovery {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Restoration {
-    Complete,
+    Restored,
+    AlreadyBaseline,
     Changed,
     Disconnected,
 }
@@ -54,29 +55,32 @@ impl MappingRecovery {
         }
         read_current_until(sysfs, connections, &self.device, deadline, |client| {
             let feature = client.remapping_feature()?;
-            self.restore_control(client, feature, |client| {
+            restore_control(client, feature, &self.baseline, &self.applied, |client| {
                 verify_before_write(sysfs, connections, &self.device, client)
             })
         })
     }
+}
 
-    fn restore_control<T: Transport>(
-        &self,
-        client: &mut Hidpp<T>,
-        feature: Feature,
-        verify: impl FnOnce(&mut Hidpp<T>) -> Result<()>,
-    ) -> Result<Restoration> {
-        let current = client.button_reporting(feature, self.baseline.control_id)?;
-        if current == self.baseline {
-            return Ok(Restoration::Complete);
-        }
-        if current != self.applied {
-            return Ok(Restoration::Changed);
-        }
-        let target = self.baseline.mapped_to.unwrap_or(self.baseline.control_id);
-        client.set_button_target(feature, current, target, verify)?;
-        Ok(Restoration::Complete)
+pub(super) fn restore_control<T: Transport>(
+    client: &mut Hidpp<T>,
+    feature: Feature,
+    baseline: &Reporting,
+    applied: &Reporting,
+    verify: impl FnOnce(&mut Hidpp<T>) -> Result<()>,
+) -> Result<Restoration> {
+    // Read reporting after identity verification, immediately before the write.
+    verify(client)?;
+    let current = client.button_reporting(feature, baseline.control_id)?;
+    if current == *baseline {
+        return Ok(Restoration::AlreadyBaseline);
     }
+    if current != *applied {
+        return Ok(Restoration::Changed);
+    }
+    let target = baseline.mapped_to.unwrap_or(baseline.control_id);
+    client.set_button_target(feature, current, target, |_| Ok(()))?;
+    Ok(Restoration::Restored)
 }
 
 pub(crate) fn apply_profile_mapping(
