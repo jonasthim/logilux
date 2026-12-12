@@ -24,10 +24,12 @@ pub(crate) struct ButtonMacro {
     connections: Arc<Connections>,
     pub definition: MacroDefinition,
     pub control_id: u16,
-    pub presses: Receiver<Arc<AtomicBool>>,
+    presses: Receiver<Arc<AtomicBool>>,
+    deferred_press: Option<Arc<AtomicBool>>,
     stop: Arc<AtomicBool>,
     active: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     worker: JoinHandle<Result<()>>,
+    identity_worker: Option<JoinHandle<Result<()>>>,
 }
 
 impl ButtonMacro {
@@ -60,16 +62,32 @@ impl ButtonMacro {
         let connections = Arc::new(connections);
         let observed = connections.clone();
         let endpoint = device.clone();
+        let identity_worker = device
+            .hidpp
+            .as_ref()
+            .is_some_and(|address| address.parent_id.is_some())
+            .then(|| {
+                Self::watch_receiver(
+                    sysfs.clone(),
+                    connections.clone(),
+                    device.clone(),
+                    stop.clone(),
+                )
+            });
         let while_held = definition.mode == RepeatMode::WhileHeld;
         let (send, presses) = sync_channel(4);
         let worker = thread::spawn(move || {
             let mut held = None::<Arc<AtomicBool>>;
-            let mut next_identity_check = Instant::now() + Duration::from_millis(250);
+            let mut next_connection_check = Instant::now();
             let result = (|| {
                 while !cancellation.load(Ordering::Relaxed) {
-                    if Instant::now() >= next_identity_check {
-                        Self::verify_endpoint(&sysfs, &observed, &endpoint)?;
-                        next_identity_check = Instant::now() + Duration::from_millis(250);
+                    if Instant::now() >= next_connection_check {
+                        if !observed.owns_hid(&sysfs, &endpoint) {
+                            return Err(Error::Unavailable(
+                                "The button device disconnected".into(),
+                            ));
+                        }
+                        next_connection_check = Instant::now() + Duration::from_millis(250);
                     }
                     let edges = match events.receive(Duration::from_millis(50)) {
                         Ok(edges) => edges,
@@ -119,10 +137,47 @@ impl ButtonMacro {
             definition,
             control_id: control,
             presses,
+            deferred_press: None,
             stop,
             active,
             worker,
+            identity_worker,
         }
+    }
+
+    fn watch_receiver(
+        sysfs: PathBuf,
+        connections: Arc<Connections>,
+        device: Device,
+        stop: Arc<AtomicBool>,
+    ) -> JoinHandle<Result<()>> {
+        // Identity checks send commands. A slow or occupied receiver must not
+        // hold up the passive reader's release notifications.
+        thread::spawn(move || {
+            loop {
+                thread::park_timeout(Duration::from_millis(250));
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                match Self::verify_endpoint(&sysfs, &connections, &device) {
+                    Ok(()) | Err(Error::HidBusy) => {}
+                    Err(error) => {
+                        stop.store(true, Ordering::Relaxed);
+                        return Err(error);
+                    }
+                }
+            }
+        })
+    }
+
+    pub fn next_press(&mut self) -> Option<Arc<AtomicBool>> {
+        self.deferred_press
+            .take()
+            .or_else(|| self.presses.try_recv().ok())
+    }
+
+    pub fn defer_press(&mut self, press: Arc<AtomicBool>) {
+        self.deferred_press = Some(press);
     }
 
     pub fn verify(&self, sysfs: &Path) -> Result<()> {
@@ -135,7 +190,7 @@ impl ButtonMacro {
             .as_ref()
             .is_some_and(|address| address.parent_id.is_some())
         {
-            registry::open_current_verified(
+            registry::try_open_current_verified(
                 sysfs,
                 connections,
                 device,
@@ -159,13 +214,33 @@ impl ButtonMacro {
     }
 
     pub fn is_finished(&self) -> bool {
-        self.worker.is_finished()
+        self.stop.load(Ordering::Relaxed)
+            || self.worker.is_finished()
+            || self
+                .identity_worker
+                .as_ref()
+                .is_some_and(JoinHandle::is_finished)
     }
 
     pub fn stop(self) -> Result<()> {
         self.stop.store(true, Ordering::Relaxed);
-        self.worker
+        if let Some(worker) = &self.identity_worker {
+            worker.thread().unpark();
+        }
+        let monitor = self
+            .worker
             .join()
-            .map_err(|_| Error::Protocol("Button monitor stopped unexpectedly".into()))?
+            .map_err(|_| Error::Protocol("Button monitor stopped unexpectedly".into()))
+            .and_then(|result| result);
+        let identity = self.identity_worker.map(|worker| {
+            worker
+                .join()
+                .map_err(|_| {
+                    Error::Protocol("Receiver identity monitor stopped unexpectedly".into())
+                })
+                .and_then(|result| result)
+        });
+        monitor?;
+        identity.transpose().map(|_| ())
     }
 }

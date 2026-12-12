@@ -35,6 +35,8 @@ pub(crate) struct DiversionRecovery {
     connection: HidConnection,
     baseline: Reporting,
     pub(crate) boot_id: String,
+    #[serde(default)]
+    pub(crate) macro_id: Option<uuid::Uuid>,
 }
 
 impl DiversionRecovery {
@@ -122,12 +124,13 @@ impl TemporaryDiversion {
         self.activate_before(sysfs, connections, || Ok(()))
     }
 
-    pub(crate) fn recovery(&self, boot_id: String) -> DiversionRecovery {
+    pub(crate) fn recovery(&self, boot_id: String, macro_id: uuid::Uuid) -> DiversionRecovery {
         DiversionRecovery {
             device: self.device.clone(),
             connection: self.connection.clone(),
             baseline: self.baseline.clone(),
             boot_id,
+            macro_id: Some(macro_id),
         }
     }
 

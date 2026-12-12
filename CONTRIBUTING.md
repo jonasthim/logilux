@@ -414,6 +414,9 @@ The test presses and releases an emulated device button, reads generated
 keys from the guest kernel and checks Stop, deletion while held, disconnect,
 a failed restore acknowledgement followed by retry, and post-crash restoration.
 The observer case also attempts two simultaneous reservations for one control.
+The daemon dispatch run uses a second fixture with two receiver slots. It holds
+the command lock during releases, replaces the armed unit in the same slot,
+and brings back the original to verify restoration.
 [Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The Assignments desktop fixture uses a private service and a generated

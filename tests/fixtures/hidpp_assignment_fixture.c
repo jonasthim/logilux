@@ -37,27 +37,62 @@ static unsigned int active_readbacks;
 static uint8_t diverted;
 static uint8_t onboard_mode = 1;
 static int macro_service;
+static int receiver_service;
 static int corrupt_restore_ack;
+static unsigned int refused_restore_writes;
+static int receiver_slot_replaced;
+/* Keep the sibling and replacement in distinguishable, already diverted states. */
+static uint8_t receiver_diversion[3] = {0, 0, 1};
+static uint8_t replacement_diversion = 1;
+
+static uint8_t *diversion_for(uint8_t endpoint) {
+    if (!receiver_service || endpoint == 0xff) {
+        return &diverted;
+    }
+    if (endpoint == 1 && receiver_slot_replaced) {
+        return &replacement_diversion;
+    }
+    return &receiver_diversion[endpoint];
+}
+
+static void fixture_action(int fd, uint8_t action, uint8_t endpoint) {
+    if (action == 2) {
+        corrupt_restore_ack = 1;
+    } else if (action == 5) {
+        refused_restore_writes = 2;
+    } else if (receiver_service && (action == 3 || action == 4)) {
+        receiver_slot_replaced = action == 3;
+    } else if (action <= 1) {
+        if (!receiver_service) {
+            endpoint = 0xff;
+        } else if (endpoint != 1 && endpoint != 2) {
+            exit(1);
+        }
+        uint8_t pressed[20] = {0x11, endpoint, 7, 0, 0, action ? 0x56 : 0};
+        if (*diversion_for(endpoint)) {
+            send_report(fd, pressed, sizeof(pressed));
+        }
+    }
+}
 
 static void answer(int fd, const uint8_t *request, size_t length) {
     if (length != 7 && length != 20) {
         fputs("Unexpected HID++ request length\n", stderr);
         exit(1);
     }
-    uint8_t reply[20] = {0x10, request[1], request[2], request[3]};
-    uint16_t reply_length = 7;
-    uint8_t function = request[3] >> 4;
-    if (macro_service && request[2] == 0x7e && request[4] <= 2) {
-        if (request[4] == 2) {
-            corrupt_restore_ack = 1;
-            return;
-        }
-        uint8_t pressed[20] = {0x11, 0xff, 7, 0, 0, request[4] ? 0x56 : 0};
-        if (diverted) {
-            send_report(fd, pressed, sizeof(pressed));
-        }
+    uint8_t endpoint = request[1];
+    if (macro_service && request[2] == 0x7e) {
+        fixture_action(fd, request[4], request[5]);
         return;
     }
+    if (receiver_service && endpoint != 0xff && endpoint != 1 && endpoint != 2) {
+        /* No device is paired in this slot. */
+        return;
+    }
+    uint8_t *button_diverted = diversion_for(endpoint);
+    uint8_t reply[20] = {0x10, endpoint, request[2], request[3]};
+    uint16_t reply_length = 7;
+    uint8_t function = request[3] >> 4;
     if (request[2] == 0 && function == 1) {
         reply[4] = 2;
         reply[6] = request[6];
@@ -67,6 +102,18 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             reply[6] = 2;
         } else if (request[4] == 0x81 && request[5] == 0x00) {
             reply[4] = 8;
+        } else if (receiver_service && request[4] == 0) {
+            if (request[5] == 3 || request[5] == 5) {
+                reply[4] = request[5];
+            }
+        }
+    } else if (receiver_service && request[2] == 3 && function == 0) {
+        reply[0] = 0x11;
+        reply_length = 20;
+        reply[5] = endpoint == 1 && receiver_slot_replaced ? 0x81 : endpoint;
+    } else if (receiver_service && request[2] == 5 && (function == 0 || function == 2)) {
+        if (function == 2) {
+            reply[4] = endpoint == 0xff ? 7 : 3;
         }
     } else if (request[2] == 8 && function == 1 && (request[4] == 1 || request[4] == 2)) {
         onboard_mode = request[4];
@@ -105,7 +152,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply[5] = request[5];
         reply[8] = request[5];
         if (request[5] == 0x56) {
-            reply[6] = diverted;
+            reply[6] = *button_diverted;
             reply[8] = 0x53;
             reply[9] = 0x01;
             if (!macro_service && activations == 3 && diverted && active_readbacks++ > 0) {
@@ -117,16 +164,28 @@ static void answer(int fd, const uint8_t *request, size_t length) {
                request[4] == 0 && request[5] == 0x56 &&
                (request[6] == 0x02 || request[6] == 0x03) &&
                request[7] == 0 && request[8] == 0) {
-        diverted = request[6] & 1;
+        if (receiver_service && (endpoint != 1 || receiver_slot_replaced)) {
+            fputs("Unexpected write to a sibling or replacement receiver slot\n", stderr);
+            exit(1);
+        }
+        if (request[6] == 0x02 && refused_restore_writes > 0) {
+            --refused_restore_writes;
+            reply[0] = 0x11;
+            memcpy(reply + 4, request + 4, 5);
+            reply[6] ^= 0x01;
+            send_report(fd, reply, sizeof(reply));
+            return;
+        }
+        *button_diverted = request[6] & 1;
         active_readbacks = 0;
-        if (!macro_service && diverted && ++activations == 2) {
+        if (!macro_service && *button_diverted && ++activations == 2) {
             /* Accept the write and lose only its acknowledgement. */
             return;
         }
         reply[0] = 0x11;
         reply_length = 20;
         memcpy(reply + 4, request + 4, 5);
-        if (!diverted && corrupt_restore_ack) {
+        if (!*button_diverted && corrupt_restore_ack) {
             corrupt_restore_ack = 0;
             reply[6] ^= 0x01;
         }
@@ -138,7 +197,8 @@ static void answer(int fd, const uint8_t *request, size_t length) {
 }
 
 int main(int argc, char **argv) {
-    macro_service = argc == 2 && strcmp(argv[1], "--macro-service") == 0;
+    receiver_service = argc == 2 && strcmp(argv[1], "--macro-receiver") == 0;
+    macro_service = receiver_service || (argc == 2 && strcmp(argv[1], "--macro-service") == 0);
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");

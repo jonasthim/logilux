@@ -346,7 +346,7 @@ impl Service {
         }
         let events =
             crate::button_macro::ButtonMacro::observer(&self.sysfs, &connections, &device)?;
-        let record = reservation.recovery(boot_id()?);
+        let record = reservation.recovery(boot_id()?, id);
         let mut recorded = false;
         if let Err(error) = reservation.activate_before(&self.sysfs, &connections, || {
             self.store.record_button_diversion(&record)?;
@@ -390,7 +390,7 @@ impl Service {
     }
 
     fn poll_button_macro(&mut self) {
-        let Some(session) = self.button_macro.as_ref() else {
+        let Some(session) = self.button_macro.as_mut() else {
             return;
         };
         if session.is_finished() {
@@ -400,14 +400,24 @@ impl Service {
             self.macro_status = Some("Button macro stopped".into());
             return;
         }
-        if let Ok(cancel) = session.presses.try_recv() {
+        if let Some(cancel) = session.next_press() {
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
-            if let Err(error) = session.verify(&self.sysfs) {
-                self.macro_error =
-                    Some(self.stop_button_macro().err().unwrap_or(error).to_string());
-                self.macro_status = Some("Button macro stopped".into());
+            match session.verify(&self.sysfs) {
+                Ok(()) => {}
+                Err(Error::HidBusy) => {
+                    session.defer_press(cancel);
+                    return;
+                }
+                Err(error) => {
+                    self.macro_error =
+                        Some(self.stop_button_macro().err().unwrap_or(error).to_string());
+                    self.macro_status = Some("Button macro stopped".into());
+                    return;
+                }
+            }
+            if cancel.load(Ordering::Relaxed) {
                 return;
             }
             let definition = session.definition.clone();
@@ -1246,15 +1256,24 @@ impl Service {
                 }
             }
             Request::DeleteMacro { id } => {
-                if self
+                let armed = self
                     .button_macro
                     .as_ref()
-                    .is_some_and(|session| session.definition.id == id)
-                {
+                    .is_some_and(|session| session.definition.id == id);
+                let awaiting_restore = self.button_macro.is_none()
+                    && self
+                        .store
+                        .button_diversion()?
+                        .is_some_and(|record| record.macro_id.is_none_or(|owner| owner == id));
+                if armed || awaiting_restore || self.macro_id == Some(id) {
                     self.store.require_unassigned_macro(id)?;
+                }
+                if armed {
                     self.stop_button_macro()?;
-                } else if self.macro_id == Some(id) {
-                    self.store.require_unassigned_macro(id)?;
+                } else if awaiting_restore {
+                    self.restore_button_diversion()?;
+                }
+                if self.macro_id == Some(id) {
                     self.stop_macro()?;
                 }
                 self.store.delete_macro(id)?;

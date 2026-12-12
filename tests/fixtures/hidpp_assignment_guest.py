@@ -1,11 +1,13 @@
 """Exercise the published assignment reads on the guest's emulated HID bus."""
 
 from contextlib import ExitStack
+import fcntl
 import json
 import os
 from pathlib import Path
 import select
 import subprocess
+import time
 
 from macro_uinput_guest import (
     APP, AS_USER, BUILD, PROTOCOL, STATE, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
@@ -148,9 +150,19 @@ def test_macro_service():
         assert 'key cleanup completed' in cli('macros', 'stop')
         assert not request('Snapshot')['Ok']['Snapshot']['button_restore_pending']
 
-        removable = save(79, 'WhileHeld', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 10000}])
+        removable = save(79, 'Toggle', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 10000}])
         assert 'armed' in cli('macros', 'arm', removable, device_id, '56')
         press(True)
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+        fixture_action(5)
+        for _ in range(2):
+            assert 'Err' in request('DeleteMacro', {'id': removable})
+            assert flags() == 0x101
+            snapshot = request('Snapshot')['Ok']['Snapshot']
+            assert snapshot['button_restore_pending']
+            assert any(macro['id'] == removable for macro in snapshot['macros'])
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
+        assert 'Macro queued' in cli('macros', 'run', removable)
         assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
         assert 'Ok' in request('DeleteMacro', {'id': removable})
         assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
@@ -216,6 +228,106 @@ def test_macro_service():
         completed('Button macro stopped')
         assert not request('ServiceInfo')['Ok']['ServiceInfo']['macro_active']
         assert 'key cleanup completed' in cli('macros', 'stop')
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+
+
+def test_receiver_macro_service():
+    with ExitStack() as cleanup:
+        emulator, path = start_emulator(cleanup, '--macro-receiver')
+        control = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        cleanup.callback(os.close, control)
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+        until(lambda: (STATE / 'service.sock').exists() and daemon.poll() is None,
+              'receiver macro daemon')
+
+        def snapshot():
+            return request('Snapshot')['Ok']['Snapshot']
+
+        parent = next(device for device in snapshot()['devices'] if device['usb_id'] == '046d:c099')
+
+        def slots():
+            reply = request('ProbeDevice', {'device_id': parent['id']})
+            rows = reply['Ok']['HidppStates']
+            return {row['device']['hidpp']['index']: row['device'] for row in rows}
+
+        original = slots()
+        assert set(original) == {1, 2}
+        left, right = original[1], original[2]
+        assert left['id'] != right['id'] and left['hid_path'] == right['hid_path']
+        assert all(device['hidpp']['parent_id'] == parent['id'] for device in (left, right))
+
+        def flags(device):
+            reply = request('AssignmentReporting', {'device_id': device['id'], 'control_id': 0x56,
+                                                    'connection_epoch': 1, 'change': None})
+            return reply['Ok']['AssignmentReporting']['mapping']['reporting']['flags']
+
+        def send(action, slot=1):
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, action, slot)).ljust(20, b'\0')
+            assert os.write(control, frame) == len(frame)
+
+        macro_id = save(80, 'WhileHeld', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 10000}])
+        assert flags(left) == 0x100 and flags(right) == 0x101
+        assert 'armed' in cli('macros', 'arm', macro_id, left['id'], '56')
+        assert flags(left) == 0x101 and flags(right) == 0x101
+
+        send(1, 2)
+        # A sibling shares the hidraw descriptor and the feature index.
+        time.sleep(0.25)
+        assert event_node() is None, 'a sibling slot started the macro'
+        send(0, 2)
+
+        send(1)
+        node = until(event_node, 'receiver macro keyboard')
+        output = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+        cleanup.callback(os.close, output)
+        assert read_events(output, 2) == pair(KEY_LEFTCTRL, True)
+
+        def lock_receiver():
+            try:
+                fcntl.flock(control, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except BlockingIOError:
+                return False
+
+        until(lock_receiver, 'receiver command reservation')
+        try:
+            send(0)
+            assert read_events(output, 2, timeout=0.5) == pair(KEY_LEFTCTRL, False)
+            send(1)
+            time.sleep(0.15)
+            send(0)
+            assert not select.select([output], [], [], 1.3)[0], 'unverified press played'
+            assert request('ServiceInfo')['Ok']['ServiceInfo']['macro_active'], 'busy receiver disarmed'
+        finally:
+            fcntl.flock(control, fcntl.LOCK_UN)
+        assert not select.select([output], [], [], 0.25)[0], 'released press played after unlock'
+
+        until(lock_receiver, 'receiver command reservation for a held press')
+        try:
+            send(1)
+            assert not select.select([output], [], [], 0.3)[0], 'unverified held press played'
+        finally:
+            fcntl.flock(control, fcntl.LOCK_UN)
+        assert read_events(output, 2) == pair(KEY_LEFTCTRL, True)
+
+        # The receiver and slot number stay the same. Change only the stable
+        # identity and keep the replacement's flags equal to the diverted state.
+        send(3)
+        assert read_events(output, 2) == pair(KEY_LEFTCTRL, False)
+        until(lambda: snapshot()['button_restore_pending'], 'pending receiver restoration')
+        assert 'Err' in request('CancelMacro')
+        replacement = slots()[1]
+        assert replacement['hidpp']['identity'] != left['hidpp']['identity']
+        assert replacement['hid_path'] == left['hid_path']
+        assert flags(replacement) == 0x101 and flags(right) == 0x101
+
+        send(4)
+        assert slots()[1]['id'] == left['id']
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags(left) == 0x100 and flags(right) == 0x101
+        assert not snapshot()['button_restore_pending']
+        assert emulator.poll() is None, 'fixture rejected a write to the wrong unit'
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
@@ -303,6 +415,8 @@ def main():
         until(lambda: hidraw() is None, 'replacement hidraw node removal')
     if macro_service:
         test_macro_service()
+        until(lambda: hidraw() is None, 'direct macro fixture removal')
+        test_receiver_macro_service()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
@@ -311,7 +425,8 @@ def main():
                       'rust_held_cleanup': rust is not None,
                       'rust_diversion_restore': rust is not None,
                       'rust_replacement_refused': rust is not None,
-                      'button_macro_service': macro_service}))
+                      'button_macro_service': macro_service,
+                      'receiver_macro_service': macro_service}))
 
 
 if __name__ == '__main__':

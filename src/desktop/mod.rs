@@ -505,7 +505,11 @@ impl App {
                     self.upgrade = error.upgrade;
                     if matches!(
                         request,
-                        Some(Request::ArmButtonMacro { .. } | Request::CancelMacro)
+                        Some(
+                            Request::ArmButtonMacro { .. }
+                                | Request::CancelMacro
+                                | Request::DeleteMacro { .. }
+                        )
                     ) && self.upgrade.is_none()
                     {
                         self.send(Request::Snapshot);

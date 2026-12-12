@@ -107,6 +107,21 @@ revision and a fabricated button observation while keeping the original
 diversion flags. It armed successfully with a fresh observation and the
 current revision.
 
+## Receiver slots and recovery
+
+The candidate also exercises two HID++ slots on one emulated receiver. Slot
+notifications share a hidraw node and a feature index. Only the armed slot can
+start playback. A separate identity check leaves the passive reader free to
+release keys while another command owns the interface. In the guest, a busy
+interface delayed playback until the device could be verified again. A button
+released during the wait produced no late playback.
+
+Replacing the armed unit in the same slot released its generated key and left
+the replacement's flags untouched. When the original unit returned, **Restore
+button** completed the stored recovery. In the direct-device case, two failed
+restoration writes during repeated deletion kept the macro definition and
+recovery record. The third request verified restoration before deleting it.
+
 Profile-driven activation and physical device and receiver acceptance remain
 open, including firmware behavior across unplug and power cycles.
 [Repeat the guest verification](../../CONTRIBUTING.md#kernel-level-macro-playback).

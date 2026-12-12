@@ -27,7 +27,7 @@ impl Hidraw {
         })
     }
 
-    pub(super) fn open_command(path: &Path, deadline: Instant) -> Result<Self> {
+    pub(super) fn open_command(path: &Path, deadline: Instant, wait: bool) -> Result<Self> {
         let handle = Self::open(path)?;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -36,6 +36,7 @@ impl Hidraw {
             }
             match handle.file.try_lock() {
                 Ok(()) => return Ok(handle),
+                Err(TryLockError::WouldBlock) if !wait => return Err(Error::HidBusy),
                 Err(TryLockError::WouldBlock) => {
                     std::thread::sleep(remaining.min(Duration::from_millis(5)));
                 }
@@ -111,22 +112,34 @@ mod tests {
         let other = tempfile::NamedTempFile::new().unwrap();
         let deadline = || Instant::now() + Duration::from_secs(1);
 
-        let mut reader = Hidraw::open_command(file.path(), deadline()).unwrap();
-        let _unrelated = Hidraw::open_command(other.path(), deadline()).unwrap();
+        let mut reader = Hidraw::open_command(file.path(), deadline(), true).unwrap();
+        let _unrelated = Hidraw::open_command(other.path(), deadline(), true).unwrap();
         assert!(matches!(
-            Hidraw::open_command(file.path(), Instant::now() + Duration::from_millis(20)),
+            Hidraw::open_command(file.path(), deadline(), false),
+            Err(Error::HidBusy)
+        ));
+        assert!(matches!(
+            Hidraw::open_command(
+                file.path(),
+                Instant::now() + Duration::from_millis(20),
+                true
+            ),
             Err(Error::Timeout)
         ));
 
         reader.release_command_lock().unwrap();
-        let writer = Hidraw::open_command(file.path(), deadline()).unwrap();
+        let writer = Hidraw::open_command(file.path(), deadline(), true).unwrap();
         drop(reader);
         assert!(matches!(
-            Hidraw::open_command(file.path(), Instant::now() + Duration::from_millis(20)),
+            Hidraw::open_command(
+                file.path(),
+                Instant::now() + Duration::from_millis(20),
+                true
+            ),
             Err(Error::Timeout)
         ));
 
         drop(writer);
-        Hidraw::open_command(file.path(), deadline()).unwrap();
+        Hidraw::open_command(file.path(), deadline(), true).unwrap();
     }
 }

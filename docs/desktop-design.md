@@ -420,6 +420,9 @@ button** in the panel or **Stop macro** in the title bar, including after
 leaving Assignments. If restoration fails, the panel offers **Retry restore**.
 Stopping or observing a changed session clears the displayed mapping. Read the
 button again to see the restored settings. Arming lasts for the current session.
+If the original receiver slot no longer identifies the armed unit, restoration
+waits for that unit to return. A failed deletion refreshes the header with the
+current restoration status. Retrying deletion also retries restoration.
 
 [While-held repeat mode in the synthetic macro editor](images/button-macro/while-held.png)
 

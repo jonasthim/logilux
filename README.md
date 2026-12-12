@@ -487,8 +487,9 @@ button runs the saved macro in its selected repeat mode. Stop restores the
 button. The service records the original settings before arming and attempts
 restoration when it restarts on the same connection. It checks the mapping
 before restoring. Changing or deleting the saved macro disarms it. If
-restoration needs a retry, choose **Retry restore**. Arming starts a
-session without saving a binding to the profile.
+restoration needs a retry, choose **Retry restore**. A receiver must report
+the same paired unit before Logilux can restore its settings. Arming starts
+a session without saving a binding to the profile.
 
 Macro playback requires access to `/dev/uinput`. Physical device acceptance,
 profile-driven button bindings, device-selected recording and text/layout
