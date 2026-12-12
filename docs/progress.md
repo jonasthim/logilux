@@ -53,6 +53,11 @@ requires every suite to pass. The first hosted run finished in about 30
 minutes, with both camera suites and the desktop workflow green.
 [Hosted verification](https://github.com/jonasthim/logilux/actions/runs/48968674085).
 
+The packaged 0.28.0 preview exposed an intermittent X11 fixture error where
+OCR missed the visible Stop preview button as the generated image changed.
+The fixture now reads that button from the preview header. It still verifies
+that the click releases the camera reservation.
+
 ## Explain why a microphone session needs the virtual input
 
 The microphone helper distinguishes a missing WirePlumber component from an
