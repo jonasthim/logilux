@@ -584,6 +584,14 @@ retry. The real StreamCam advertised different 720p rates for MJPEG and YUYV
 in a read-only query. Generated driver replies cover negotiation and cleanup.
 [Camera rate verification](research/2026-12-11-preview-frame-intervals.md)
 
+## Run desktop acceptance jobs in parallel
+
+The successful G-SHIFT editor run spent 24 minutes in one general desktop
+job. Its test steps now run across three independent jobs. Each uses the
+same verified app and audio helper from the build. The `linux` check
+requires all three jobs and both camera backends. A failed job retains its
+synthetic screenshots, logs and fixture results.
+
 ## Inspect stored G-SHIFT bindings
 
 The verified onboard backup can report a saved G-SHIFT trigger and alternate
