@@ -106,6 +106,9 @@ if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
 assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
+if os.environ.get('QA_MODE')=='saved_button_mappings':
+ assignment_mapping['target']=0xc5
+ profile['devices'].clear()
 if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','saved_button_mappings','assignment_capture','button_macro'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]

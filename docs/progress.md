@@ -206,7 +206,9 @@ references.
 Assignments can stage an advertised HID++ action or a default action for the
 selected device. Saving the profile persists the entries. Applying them is a
 separate action with a saved-revision check, a fresh device and control read,
-and per-control verification. An uncertain write stops the remaining batch.
+and per-control verification. An uncertain write stops the remaining batch
+and preserves earlier readback results. The draft accepts only an advertised
+target or an available default, and native mappings appear in Profiles summaries.
 Schema 10 stores native mappings and IPC 23 adds explicit application.
 X11 and Wayland fixtures cover staging, saving, applying, reading and removing
 the saved target. An emulated G502 X on CachyOS 7.3.8, Debian 6.12 and

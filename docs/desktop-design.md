@@ -411,14 +411,17 @@ defaults.
 
 ![Read-only assignment on a simulated HID++ control using raw wheel reports](images/assignment-raw-wheel.png)
 
-With a profile open, choose **Save mapping to draft** on a control row, then
-**Save profile**. The **Profile button mappings** card lists targets for the
-selected device. **Apply saved button mappings** becomes available after Save.
-It applies the saved revision and reports readback or a per-button error.
+With a profile open, choose an available action and select **Save mapping to
+draft**, then **Save profile**. The **Profile button mappings** card lists
+targets for the selected device. Profiles includes the device and counts its
+saved mappings. **Apply saved button mappings** becomes available after Save.
+It applies the saved revision and reports verified changes and errors together.
 **Remove mapping** edits the draft. To restore a hardware mapping, choose
 **Use default action** on the control row and apply it.
 
 ![Saved profile button mappings on the synthetic G502 X](images/assignment-saved-native-map.png)
+
+![Profile summary with a single native mapping on a synthetic G502 X](images/profile-native-mapping-summary.png)
 
 ## Arm a saved macro from Assignments
 
