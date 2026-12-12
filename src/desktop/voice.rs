@@ -54,15 +54,28 @@ impl App {
             );
             widgets::badge(ui, presentation::Support::Implemented);
         });
-        let guidance = if !self.voice_running() {
-            "Save your settings before starting microphone processing."
-        } else if self.editor.snapshot.voice.in_place {
-            "Microphone effects are active on your selected input."
+        let status = &self.editor.snapshot.voice;
+        let running = self.voice_running();
+        let guidance = if !running {
+            if config.bypass {
+                "Turn on Processing and save to use your microphone effects."
+            } else {
+                "Save your settings before starting microphone processing."
+            }
+        } else if status.in_place {
+            if status.effects_bypassed {
+                "Microphone effects are bypassed on your selected input."
+            } else {
+                "Microphone effects are active on your selected input."
+            }
         } else {
             "Select Logilux Microphone in your calling or recording app."
         };
         ui.label(RichText::new(guidance).color(MUTED));
-        if self.voice_running() && self.editor.snapshot.voice.started_without_direct_policy {
+        if running && status.effects_bypassed && !status.in_place {
+            ui.label(RichText::new("Microphone effects are bypassed.").color(MUTED));
+        }
+        if running && status.started_without_direct_policy {
             ui.label(
                 RichText::new(
                     "Direct audio was unavailable at startup. After a new install, restart your audio session, then stop and start the microphone.",
@@ -280,10 +293,10 @@ impl App {
                 if running && !status.in_place {
                     widgets::meter(ui, status.peak);
                 }
-                let phase = if status.phase.is_empty() {
-                    "Stopped"
-                } else {
-                    &status.phase
+                let phase = match status.phase.as_str() {
+                    "" => "Stopped",
+                    "Processing" if status.effects_bypassed => "Bypassed",
+                    phase => phase,
                 };
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
                 let saved = self

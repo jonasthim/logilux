@@ -273,12 +273,13 @@ If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal
-cleanup, and save. Choose the input and press **Start microphone**. With the
-Logilux WirePlumber component loaded, compatible 48 kHz PipeWire inputs
-process EQ, signal cleanup and character voices on the microphone already
-selected in your apps. The Microphone page confirms when effects are active on
-that input. Audio effects change what other apps capture from the microphone.
+On the **Microphone** page, turn on **Processing**, choose your effects, and
+save. Choose the input and press **Start microphone**. With the Logilux
+WirePlumber component loaded, compatible 48 kHz PipeWire inputs process EQ,
+signal cleanup and character voices on the microphone already selected in
+your apps. The page shows **Bypassed** when the current session carries
+unprocessed audio. Save and restart to apply a changed processing setting.
+Audio effects change what other apps capture from the microphone.
 
 After installing Logilux in an existing desktop session, sign out and back in
 to load the direct-audio component. If your audio session stays running

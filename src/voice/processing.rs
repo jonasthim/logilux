@@ -47,6 +47,7 @@ impl Processing {
                 })?;
                 let previous = std::mem::replace(&mut self.current, update.processor);
                 self.fading = Some((previous, 0));
+                status.effects_bypassed = self.current.effects_bypassed();
                 status.followed_profile = update.profile;
                 Ok(())
             });
@@ -101,11 +102,15 @@ mod tests {
             profile: None,
         });
         assert!(send.try_send(command).is_ok());
-        let status = Mutex::new(VoiceStatus::default());
+        let status = Mutex::new(VoiceStatus {
+            effects_bypassed: true,
+            ..Default::default()
+        });
         let warm = vec![0.015_f32.to_le_bytes(); WARM_FRAMES - 1].concat();
         let measured = processing.process(&warm, &receive, &status).unwrap();
         assert_eq!(measured, warm);
         pending.wait(Duration::ZERO).unwrap();
+        assert!(!status.lock().unwrap().effects_bypassed);
         let transition = vec![0.02_f32.to_le_bytes(); FADE_FRAMES + 1].concat();
         let output = processing.process(&transition, &receive, &status).unwrap();
         assert_eq!(output.len(), transition.len());

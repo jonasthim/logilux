@@ -4,5 +4,18 @@
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"microphone-in-place.png"}
 {"action":"click_text","text":"Stop microphone"}
-{"action":"assert_ops","sequence":["StopMicrophone"],"counts":{"StartMicrophone":1,"StopMicrophone":1}}
+{"action":"click_text","text":"Processing"}
+{"action":"assert_text","contains":["Turn on Processing and save to use your microphone effects."]}
+{"action":"click_text","text":"Save profile"}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_text","contains":["Microphone effects are bypassed on your selected input.","Bypassed"],"absent":["Microphone effects are active","Logilux Microphone"]}
+{"action":"capture","path":"microphone-bypassed.png"}
+{"action":"click_text","text":"Processing"}
+{"action":"assert_text","contains":["Microphone effects are bypassed on your selected input.","unsaved change"]}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_text","contains":["Microphone effects are bypassed on your selected input.","Restart microphone"]}
+{"action":"click_text","text":"Restart microphone"}
+{"action":"assert_text","contains":["Microphone effects are active on your selected input."],"absent":["Bypassed","Logilux Microphone"]}
+{"action":"click_text","text":"Stop microphone"}
+{"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone","SaveProfile","StartMicrophone","SaveProfile","RestartMicrophone","StopMicrophone"],"counts":{"SaveProfile":2,"StartMicrophone":2,"RestartMicrophone":1,"StopMicrophone":2}}
 {"action":"quit"}
