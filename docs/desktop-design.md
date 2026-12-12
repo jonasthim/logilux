@@ -295,6 +295,13 @@ camera provides no default.
 
 [BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
 
+**Image processing** appears when the driver reports wide dynamic range,
+image stabilization or a sensor HDR mode. The switches and menu use the
+camera's reported values and the same live readback and Discard flow as the
+rest of Image. The HDR menu uses options provided by the driver.
+
+![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
+
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
 128px letterboxed stage above an independent control scroll pane. Start/Stop,
@@ -309,9 +316,8 @@ another Start until the worker has joined. Off/Error exposes Start/Retry. Each
 new attempt uses a new UUID and generation. Only a complete validated latest RGB
 frame reaches an egui texture; errors, Stop and navigation clear it. Subscription
 waits until a route/snapshot change and its preview reconciliation finish, so a
-delayed response cannot start capture midway through navigation. Device name
-and Off/Starting/Live/Stopping/Unavailable identify what is being shown. HDR and
-stabilization keep a separate Not built badge.
+delayed response cannot start capture midway through navigation. The device
+name and preview status identify the current session.
 
 Starting preview picks a rate from the Linux driver's advertised intervals
 for the negotiated format. Drivers without interval enumeration use their

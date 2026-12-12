@@ -397,6 +397,14 @@ readable controls with matching metadata on a physical StreamCam. An unknown
 ID and the connected headset ID both failed before returning controls. The
 checks created no profile state, captured no frames, and wrote no settings.
 
+## Show driver-advertised camera image processing
+
+Image groups the camera's wide dynamic range, stabilization and sensor HDR
+controls when the Linux driver reports them. The 21-command private X11 and
+Wayland flows each verified three edits and three readback-confirmed restores.
+The host StreamCam inventory did not expose these controls.
+[Image processing verification](research/2026-12-12-camera-image-processing.md).
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio

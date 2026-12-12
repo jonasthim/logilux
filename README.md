@@ -415,6 +415,11 @@ Supported BRIO webcams that report the expected Logitech extension show
 The setting follows the same live edit and Discard workflow as other camera
 controls. Physical verification of this control is pending.
 
+**Image → Image processing** shows wide dynamic range, image stabilization and
+sensor HDR modes when the camera exposes those controls through V4L2. Use the
+reported switches and menu options with the usual live edit, Save and Discard
+workflow. Availability depends on the camera and its Linux driver.
+
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
 of profiles and control reads, including when a camera returns no controls.
@@ -428,7 +433,7 @@ capture during a page change. Leaving Image,
 disconnecting the selected device, minimizing with the title-bar button or closing
 the window stops preview. A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
-**Retry preview**. HDR and stabilization remain unfinished. Automatic camera modes
+**Retry preview**. Automatic camera modes
 can make manual controls inactive. Turn the automatic mode off and its confirmed
 readback unlocks manual controls; Save/Apply is not needed for this preview.
 
