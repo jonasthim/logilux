@@ -163,6 +163,15 @@ PipeWire session used the installed component for measured stereo EQ
 and microphone processing without changing its devices or defaults.
 [Audio verification](research/2026-12-11-in-place-audio-processor.md)
 
+## Fit the startup window to the fractional Wayland scale
+
+The published build opened at about 1000 × 625 on a private KWin output
+scaled to 125%, below the 640-point minimum height. The candidate waits
+for logical monitor dimensions and fits the initial size to the available
+space. Real pointer gestures and title-bar actions passed on private KWin
+at 100% and 125%, plus Openbox and Weston resize regression checks.
+[Window resize evidence](research/2026-12-12-kwin-fractional-resize.md).
+
 ## Verify normal preview and Stop on a physical StreamCam
 
 The released 0.23.0 app delivered preview frames in two isolated sessions on
