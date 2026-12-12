@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  linux:
+  build:
+    name: Rust build and tests
     runs-on: ubuntu-24.04
     env:
       CARGO_INCREMENTAL: "0"
@@ -23,10 +24,12 @@ jobs:
       TURBOJPEG_SOURCE: vendor
       TURBOJPEG_STATIC: "1"
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Install Linux build dependencies
+      - &linux_dependencies
+        name: Install Linux build and desktop QA dependencies
         run: |
           ubuntu_archive=(
             -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
@@ -71,6 +74,11 @@ jobs:
         run: cargo +stable test --release --locked --test highpass --test native_limiter --test native_gating --test character
       - name: Verify optimized headless character processing
         run: cargo +stable test --release --locked --no-default-features --test character
+      - name: Build the native QA executables
+        run: |
+          cargo +stable build --release --locked --all-features
+          git rev-parse HEAD > target/release/native-qa-revision
+          (cd target/release && sha256sum logilux logilux-audio > native-qa.sha256)
       - name: Retain successful build cache before GUI checks
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -81,9 +89,39 @@ jobs:
             target/debug
             target/release
           key: linux-ci-ubuntu24-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      - name: Upload the native QA executables
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-qa-executables
+          path: |
+            target/release/logilux
+            target/release/logilux-audio
+            target/release/native-qa-revision
+            target/release/native-qa.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    name: Desktop workflows
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *linux_dependencies
+      - &download_native_qa
+        name: Download the native QA executables
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: native-qa-executables
+          path: target/release
+      - &verify_native_qa
+        name: Verify the native QA executables
+        run: |
+          test "$(cat target/release/native-qa-revision)" = "$(git rev-parse HEAD)"
+          (cd target/release && sha256sum --strict --check native-qa.sha256)
+          chmod 0755 target/release/logilux target/release/logilux-audio
       - name: Exercise native profile switching with synthetic devices
         run: |
-          cargo +stable build --release --locked --all-features
           python3 tests/test_native_text.py
           python3 tests/profile_switch_ui.py
           LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < target/profile-switch-ui/commands.jsonl
@@ -236,10 +274,6 @@ jobs:
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-scroll-wayland" python3 tests/native_ui.py < tests/catalogue_scroll_ui.jsonl
           QA_MODE=shared_usb_identity LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-x11" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
           QA_MODE=shared_usb_identity LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-wayland" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
-      - name: Exercise generated webcam preview and owned cleanup on both desktops
-        run: |
-          python3 tests/webcam_preview_acceptance.py --backend x11
-          python3 tests/webcam_preview_acceptance.py --backend wayland
       - name: Exercise application profile selection on a private X11 desktop
         run: |
           python3 tests/application_profiles.py --out target/application-profiles
@@ -249,10 +283,6 @@ jobs:
         run: |
           QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui-x11" python3 tests/native_ui.py < tests/steam_library_ui.jsonl
           QA_MODE=steam_library LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/steam-library-ui-wayland" python3 tests/native_ui.py < tests/steam_library_ui.jsonl
-      - name: Exercise reversible live camera controls on both desktops
-        run: |
-          python3 tests/camera_live_acceptance.py --backend x11
-          python3 tests/camera_live_acceptance.py --backend wayland
       - name: Retain native GUI diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -266,18 +296,10 @@ jobs:
             target/steam-library-ui-*/*.log
             target/steam-library-ui-*/*result.json
             target/profile-button-macros-*/*
-            target/camera-live-*/*.png
-            target/camera-live-*/*.log
-            target/camera-live-*/*.json
-            target/camera-live-*/*.jsonl
             target/apply-revision-ui-*/*
             target/playback-direct-surround-*/*.png
             target/playback-direct-surround-*/*.log
             target/playback-direct-surround-*/*result.json
-            target/webcam-preview-ui-*/*.png
-            target/webcam-preview-ui-*/*.log
-            target/webcam-preview-ui-*/*.json
-            target/webcam-preview-ui-*/*.jsonl
             target/device-access-status-*/*.png
             target/device-access-status-*/*.log
             target/device-access-status-*/*result.json
@@ -346,3 +368,57 @@ jobs:
             target/brio-camera-wayland-ui/*result.json
           if-no-files-found: ignore
           retention-days: 7
+
+  camera:
+    name: Camera workflows (${{ matrix.backend }})
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [x11, wayland]
+    steps:
+      - *checkout
+      - *linux_dependencies
+      - *download_native_qa
+      - *verify_native_qa
+      - name: Exercise generated webcam preview and owned cleanup
+        env:
+          CAMERA_QA_BACKEND: ${{ matrix.backend }}
+        run: python3 tests/webcam_preview_acceptance.py --backend "$CAMERA_QA_BACKEND"
+      - name: Exercise reversible live camera controls
+        env:
+          CAMERA_QA_BACKEND: ${{ matrix.backend }}
+        run: python3 tests/camera_live_acceptance.py --backend "$CAMERA_QA_BACKEND"
+      - name: Retain native camera diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-camera-diagnostics-${{ matrix.backend }}
+          path: |
+            target/camera-live-*/*.png
+            target/camera-live-*/*.log
+            target/camera-live-*/*.json
+            target/camera-live-*/*.jsonl
+            target/webcam-preview-ui-*/*.png
+            target/webcam-preview-ui-*/*.log
+            target/webcam-preview-ui-*/*.json
+            target/webcam-preview-ui-*/*.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
+
+  linux:
+    needs: [build, desktop, camera]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all Rust CI jobs
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          DESKTOP_RESULT: ${{ needs.desktop.result }}
+          CAMERA_RESULT: ${{ needs.camera.result }}
+        run: |
+          printf 'Build %s\nDesktop %s\nCamera %s\n' "$BUILD_RESULT" "$DESKTOP_RESULT" "$CAMERA_RESULT"
+          test "$BUILD_RESULT" = success
+          test "$DESKTOP_RESULT" = success
+          test "$CAMERA_RESULT" = success
