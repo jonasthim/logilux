@@ -52,6 +52,14 @@ A hosted preview hit GitHub's unauthenticated rate limit while fetching the
 official AppImage tool metadata. The metadata step now uses the read-only
 Actions credential, and the subsequent download still checks the official digest.
 
+## Verify firmware reads from the powered PRO X 2
+
+The PRO X 2 receiver and powered headset both report Bootloader 0.02 on
+Device Information version 5. The Rust query now sends one unindexed request
+on that version, matching the pinned G HUB request shape. Indexed requests
+on version 6 retain the duplicate response and deadline guards.
+[Firmware verification](research/2026-12-11-firmware-inventory.md#powered-pro-x-2-and-version-specific-requests).
+
 ## Give manual macro playback time to switch apps
 
 Run saved macro now queues the visible saved revision for three seconds.
