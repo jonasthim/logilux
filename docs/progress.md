@@ -36,6 +36,15 @@ retries and arming other controls during a running toggle. Physical acceptance
 remains open.
 [Verification](research/2026-12-12-profile-button-macros.md).
 
+## Run camera acceptance alongside desktop checks
+
+The previous Rust CI run for profile-bound button macros took 48 minutes.
+Webcam preview and reversible camera checks accounted for 15 minutes on its
+single runner. Rust CI now builds the desktop and audio helper once, checks
+their identity in each QA job and runs the existing X11 and Wayland camera
+suites alongside the other desktop flows. The final `linux` check still
+requires every suite to pass.
+
 ## Prevent duplicate release drafts
 
 The tag created by the stable 0.25.0 publication started an older tag
