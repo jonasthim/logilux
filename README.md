@@ -469,8 +469,7 @@ save the affected profiles first.
 For a macro that repeats while its trigger is held, choose **While held** in
 the macro editor and save it.
 
-In the development build, open **Assignments → Button macro** on a supported
-device. Select a button that supports temporary software reporting and a saved
+Open **Assignments → Button macro** on a supported device. Select a button that supports temporary software reporting and a saved
 key-based macro. Choose
 **Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
 title bar or **Restore button** in Assignments to stop and restore it. If
@@ -534,7 +533,7 @@ cannot take over another installation's unit.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Logilux 0.26.0 uses database and profile schema 8 and IPC 21. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.27.0 uses database and profile schema 8 and IPC 21. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
