@@ -493,7 +493,7 @@ logilux doctor
 logilux probe
 logilux firmware DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
-logilux camera
+logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
 logilux profiles duplicate UUID "Game copy"
@@ -509,6 +509,10 @@ logilux stop
 
 For a device connected through a receiver, run `logilux probe RECEIVER_ID`
 and use the paired device's returned ID for `logilux onboard-profiles`.
+
+Use the camera ID from `logilux devices` to read that camera's controls.
+You can omit the ID when a single camera is detected. The camera command
+opens the selected device read-only and runs without the background service.
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 

@@ -72,6 +72,17 @@ returned HTTP 403 before the build could start. The scoped commands
 passed in a clean Ubuntu container with an unreachable source configured
 alongside the Ubuntu archive.
 
+## Read controls for a selected camera from the CLI
+
+`logilux camera DEVICE_ID` now reads the requested camera through the same
+bounded helper as the desktop. With one camera the ID is optional. With
+several cameras the command requires an ID, even when they share the same
+model. Control reads open the device read-only and verify the connection
+before and after reading. The implicit and explicit reads both returned 17
+readable controls with matching metadata on a physical StreamCam. An unknown
+ID and the connected headset ID both failed before returning controls. The
+checks created no profile state, captured no frames, and wrote no settings.
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio
