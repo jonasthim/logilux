@@ -40,12 +40,19 @@ int main(void) {
     require(mount("sysfs", "/sys", "sysfs", 0, NULL) == 0, "mount sysfs");
     require(mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) == 0, "mount devtmpfs");
     load_modules();
-    require(access("/dev/uinput", F_OK) == 0, "missing guest /dev/uinput");
+    const char *test = "/macro_uinput_guest.py";
+    if (access("/hidpp_assignment_guest.py", F_OK) == 0) {
+        require(access("/dev/uhid", F_OK) == 0, "missing guest /dev/uhid");
+        test = "/hidpp_assignment_guest.py";
+    } else {
+        require(access("/dev/uinput", F_OK) == 0, "missing guest /dev/uinput");
+        if (access("/macro_uinput_wayland.py", F_OK) == 0) {
+            test = "/macro_uinput_wayland.py";
+        }
+    }
     pid_t child = fork();
     require(child >= 0, "fork guest test");
     if (child == 0) {
-        const char *test = access("/macro_uinput_wayland.py", F_OK) == 0
-            ? "/macro_uinput_wayland.py" : "/macro_uinput_guest.py";
         execl("/usr/bin/python3", "python3", "-u", test, NULL);
         perror("exec guest test");
         _exit(101);

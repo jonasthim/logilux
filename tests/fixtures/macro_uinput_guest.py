@@ -162,13 +162,19 @@ def verify_xorg(node_path, repeated, held):
 def prepare_user():
     UID_DIR.mkdir(parents=True, mode=0o700)
     STATE.mkdir(mode=0o700)
-    for path in [UID_DIR, STATE, Path('/dev/uinput')]:
+    for path in [UID_DIR, STATE]:
         os.chown(path, USER, USER)
-    Path('/dev/uinput').chmod(0o600)
+
+
+def prepare_uinput():
+    prepare_user()
+    uinput = Path('/dev/uinput')
+    os.chown(uinput, USER, USER)
+    uinput.chmod(0o600)
 
 
 def main():
-    prepare_user()
+    prepare_uinput()
     assert event_node() is None
     with subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER) as daemon:
         try:

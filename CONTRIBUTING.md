@@ -396,6 +396,12 @@ containing `usr/bin/weston` can replace `/`. Use `--xdg-shell-protocol` if the
 `xdg-shell.xml` file is outside the standard protocol data directory.
 [Kernel and desktop playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
 
+Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment
+reads through the guest kernel. The installed kernel needs generic HID,
+hidraw and UHID. The fixture emulates a G502 X inside the guest, checks two
+independent readers and exercises Logilux's public daemon request path.
+[Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
+
 ### HID++ profile application
 
 The HID++ profile-application checks cover connection reuse, the complete
