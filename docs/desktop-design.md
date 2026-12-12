@@ -44,6 +44,14 @@ preferences, recognised and unconfirmed models, and unbuilt features. The catalo
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
+Lighting lists the effects that the device advertises on every zone and shows
+the zone count next to the heading. A saved effect outside that list stays
+selected with an availability message. Only settings used by the selected
+effect appear in the editor. The device illustration shows the colour and
+brightness for Static and Breathing. Off and Cycle use neutral artwork.
+The preview gets shorter at the minimum window width to keep the controls in
+view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png)
+
 Catalogue keeps search and the result count visible while the model list fills
 the available height. Scroll the model list to reach the final entry. Search
 and device-type changes start at the first matching result. The detail pane
