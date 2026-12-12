@@ -11,9 +11,22 @@ impl App {
             })
         })
     }
+    pub(super) fn microphone_changes_pending(&self) -> bool {
+        let Some(settings) = &self.editor.snapshot.voice.settings else {
+            return false;
+        };
+        settings.update_pending
+            && self.voice_running()
+            && self.editor.selected_device.as_deref() == Some(settings.device_id.as_str())
+            && self
+                .editor
+                .draft
+                .as_ref()
+                .is_some_and(|p| p.id == settings.profile_id)
+    }
     pub(super) fn microphone_restart_needed(&self) -> bool {
         self.voice_running()
-            && (self.voice_saved_while_live
+            && (self.microphone_changes_pending()
                 || self
                     .editor
                     .selected_device
@@ -95,15 +108,19 @@ impl App {
         }
         ui.add_space(10.);
         self.microphone_transport(ui, &device.id, profile_id, config, changed);
-        let help = if self
-            .editor
-            .snapshot
-            .voice
+        let status = &self.editor.snapshot.voice;
+        let help = if status
             .followed_profile
             .as_ref()
             .is_some_and(|profile| profile.id == profile_id)
         {
             "Save to update the linked microphone processing. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
+        } else if running
+            && status.settings.as_ref().is_some_and(|settings| {
+                settings.profile_id != profile_id || settings.device_id != device.id
+            })
+        {
+            "Save these settings to use them the next time you start processing with this profile and device."
         } else {
             "Save, then restart the microphone to hear edited settings. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
         };

@@ -275,6 +275,10 @@ impl Job {
         Ok(())
     }
 
+    pub(super) fn baseline_config(&self) -> &VoiceConfig {
+        &self.baseline
+    }
+
     pub(super) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
         let status = self.status();
         let needs_update = status.phase == "Processing"
