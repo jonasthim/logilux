@@ -44,6 +44,15 @@ unrelated settings when the effect changes. The compact layout keeps the
 zone count and the active controls visible.
 [Lighting verification](research/device-families.md#lighting-effect-availability)
 
+## Publish and verify the 0.30.0 downloads
+
+All nine downloads matched their recorded digests. The public AppImage passed
+six desktop fixtures and upgraded an idle 0.29.0 service with two saved
+profiles. The CachyOS build used the published recipe and portable archive.
+The packaged audio helpers passed direct Mono and AUX0 capture checks,
+including a PulseAudio client using Dilla’s CPAL version and buffer size.
+[Release verification](research/2026-12-12-0.30.0-release-acceptance.md).
+
 ## Publish and verify the 0.29.0 downloads
 
 GitHub Actions published 0.29.0. All nine public files matched their uploaded
