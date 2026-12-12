@@ -1,3 +1,12 @@
+## 0.27.0 publication and downloads
+
+The stable release adds session-scoped button macros and independent
+restoration, limits the receiver probe deadline and preserves virtual
+microphone audio through a live buffer-size change. All public payloads
+matched the checksum manifest. The tag and build receipt identify the tested
+source. The AUR recipe is included with the downloads.
+[Release verification](research/2026-12-12-0.27.0-release-acceptance.md).
+
 ## Store profile button bindings by device
 
 The profile store can retain different macro IDs for the same HID++ control
