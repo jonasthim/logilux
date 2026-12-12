@@ -1,7 +1,7 @@
 //! Explicit copies of edited work; no service, filesystem or activation side effects.
 use crate::{
     error::{Error, Result},
-    model::{PROFILE_SCHEMA, Profile},
+    model::{MAX_PROFILE_JSON, PROFILE_SCHEMA, Profile},
 };
 
 pub fn edited_copy(draft: &Profile, name: &str) -> Result<Profile> {
@@ -23,7 +23,7 @@ pub fn draft_export(draft: &Profile) -> Result<String> {
         draft.name.chars().take(71).collect::<String>().trim_end()
     );
     let json = serde_json::to_string(&edited_copy(draft, &name)?)?;
-    if json.len() > 1024 * 1024 {
+    if json.len() > MAX_PROFILE_JSON {
         return Err(Error::Protocol(
             "Draft export exceeds the 1 MiB import limit".into(),
         ));

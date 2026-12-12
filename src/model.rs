@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub const PROFILE_SCHEMA: u32 = 10;
+// Keep room for the second schema digit in profiles that were at the old limit.
+pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
 
 pub type Result<T> = std::result::Result<T, ModelError>;

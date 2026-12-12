@@ -508,7 +508,7 @@ fn near_limit_legacy_profile_normalizes_within_the_limit_and_its_backup_restores
     for device in json["devices"].as_object_mut().unwrap().values_mut() {
         device["voice"].as_object_mut().unwrap().remove("high_pass");
     }
-    let target_size = 1_048_548;
+    let target_size = 1_048_576;
     let mut key = 1u16;
     while serde_json::to_vec(&json).unwrap().len() + 8300 < target_size {
         json["bindings"][key.to_string()] =
@@ -545,13 +545,13 @@ fn near_limit_legacy_profile_normalizes_within_the_limit_and_its_backup_restores
     assert_eq!(migrated.revision, 7);
     assert_eq!(store.selected_profile().unwrap(), Some(profile.id));
     let exported = store.export_profile(profile.id).unwrap();
-    // Schema 10 adds one digit to the version field. The settings still fit
-    // within the same 1 MiB import limit.
+    // Schema 10 adds one digit to the version field. A profile at the old
+    // limit still round-trips with the same settings.
     assert_eq!(
         exported.len(),
         target_size + PROFILE_SCHEMA.to_string().len() - 1
     );
-    assert!(exported.len() <= 1_048_576);
+    assert_eq!(exported.len(), MAX_PROFILE_JSON);
     assert_eq!(migrated.schema_version, PROFILE_SCHEMA);
     let duplicate = store.duplicate_profile(profile.id, "Copy").unwrap();
     assert_eq!(duplicate.devices, migrated.devices);

@@ -304,15 +304,20 @@ fn run() -> Result<()> {
                     "delete" => Request::DeleteProfile { id: id()? },
                     "export" => Request::ExportProfile { id: id()? },
                     "import" => {
+                        use logilux::model::MAX_PROFILE_JSON;
                         use std::io::Read;
                         let path = args
                             .get(2)
                             .ok_or_else(|| Error::Protocol("Import requires a JSON file".into()))?;
                         let mut bytes = Vec::new();
                         std::fs::File::open(path)?
-                            .take(1048577)
+                            .take((MAX_PROFILE_JSON + 2) as u64)
                             .read_to_end(&mut bytes)?;
-                        if bytes.len() > 1048576 {
+                        // The CLI's profile export ends with one newline.
+                        if bytes.last() == Some(&b'\n') {
+                            bytes.pop();
+                        }
+                        if bytes.len() > MAX_PROFILE_JSON {
                             return Err(Error::Protocol("Import exceeds 1 MiB".into()));
                         }
                         Request::ImportProfile {

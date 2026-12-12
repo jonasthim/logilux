@@ -86,7 +86,9 @@ diversion and other software reporting, and reads back each write. An already
 matching target needs no write. Uncertain transport or identity failures stop
 further writes in the batch.
 
-Profile schema 10 adds device-scoped native targets. IPC 23 adds the explicit
+Profile schema 10 adds device-scoped native targets. The profile JSON limit
+includes the extra byte used by the two-digit schema number, so existing backups
+at the old limit still import and re-export. IPC 23 adds the explicit
 application request. On X11 and Wayland, a synthetic desktop device verifies
 that draft and profile edits send no write and that Apply sends the current
 saved revision. Disposable CachyOS 7.3.8, Debian 6.12 and Ubuntu 5.15
