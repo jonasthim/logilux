@@ -138,6 +138,11 @@ pub enum Request {
     RunMacro {
         id: Uuid,
     },
+    ArmButtonMacro {
+        id: Uuid,
+        device_id: String,
+        control_id: u16,
+    },
     CameraControls {
         device_id: String,
     },

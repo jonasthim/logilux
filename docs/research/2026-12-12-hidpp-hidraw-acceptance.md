@@ -63,8 +63,26 @@ A separate unplug and replug test reused the same hidraw node name for an
 identical virtual mouse. The old reservation rejected the replacement and
 left its reporting unchanged. Only the simulated device was configured.
 
-The desktop and daemon still need to own this reservation over the lifetime
-of a saved assignment. That includes recovery after a daemon crash, receiver
-topology checks and release of any injected action when the button or device
-goes away.
+## Daemon and CLI playback
+
+The candidate daemon enables temporary reporting after it records the
+original connection and settings in SQLite. An isolated reader receives
+button events while the daemon runs the saved macro through its ordinary
+uinput worker. Stop ends the macro, joins the reader and restores the
+button. Changing or deleting the saved macro stops its armed session.
+
+In the same three guest kernels, the CLI armed an emulated mouse and the
+daemon delivered exact key events for Once, Count, While held and Toggle.
+Releasing the button stopped While held playback immediately. Toggle
+remained armed after the second press stopped playback and responded to a
+third press. Explicit Stop verified restoration of the original report.
+Unplugging the emulated mouse during playback released held Ctrl. A
+separate SIGKILL removed the old virtual keyboard, and on restart the
+daemon restored the button on the same connection without arming it
+again. No physical peripheral was attached or written.
+
+The new command explicitly arms one saved macro for the current session.
+Profile-driven activation and desktop binding controls remain open.
+Real device and receiver acceptance, including firmware behavior across
+unplug and power cycles, is still needed.
 [Repeat the guest verification](../../CONTRIBUTING.md#kernel-level-macro-playback).

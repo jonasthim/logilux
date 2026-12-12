@@ -35,6 +35,7 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
 static unsigned int activations;
 static unsigned int active_readbacks;
 static uint8_t diverted;
+static int macro_service;
 
 static void answer(int fd, const uint8_t *request, size_t length) {
     if (length != 7 && length != 20) {
@@ -44,6 +45,13 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     uint8_t reply[20] = {0x10, request[1], request[2], request[3]};
     uint16_t reply_length = 7;
     uint8_t function = request[3] >> 4;
+    if (macro_service && request[2] == 0x7e && request[4] <= 1) {
+        uint8_t pressed[20] = {0x11, 0xff, 7, 0, 0, request[4] ? 0x56 : 0};
+        if (diverted) {
+            send_report(fd, pressed, sizeof(pressed));
+        }
+        return;
+    }
     if (request[2] == 0 && function == 1) {
         reply[4] = 2;
         reply[6] = request[6];
@@ -70,7 +78,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             {0x11, 0xff, 7, 0, 0, 0x56},
             {0x11, 0xff, 7, 0},
         };
-        if (request[5] == 0x56) {
+        if (macro_service) {
+            /* Emit input only on the guest test's explicit button operation. */
+        } else if (request[5] == 0x56) {
             /* The second control stays held until the guest removes the device. */
             send_report(fd, events[2], sizeof(events[2]));
         } else {
@@ -86,7 +96,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             reply[6] = diverted;
             reply[8] = 0x53;
             reply[9] = 0x01;
-            if (activations == 3 && diverted && active_readbacks++ > 0) {
+            if (!macro_service && activations == 3 && diverted && active_readbacks++ > 0) {
                 /* Simulate a competing client changing the native mapping. */
                 reply[8] = 0x56;
             }
@@ -97,7 +107,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
                request[7] == 0 && request[8] == 0) {
         diverted = request[6] & 1;
         active_readbacks = 0;
-        if (diverted && ++activations == 2) {
+        if (!macro_service && diverted && ++activations == 2) {
             /* Accept the write and lose only its acknowledgement. */
             return;
         }
@@ -111,7 +121,8 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     send_report(fd, reply, reply_length);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    macro_service = argc == 2 && strcmp(argv[1], "--macro-service") == 0;
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");

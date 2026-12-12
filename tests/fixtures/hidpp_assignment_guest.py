@@ -7,7 +7,10 @@ from pathlib import Path
 import select
 import subprocess
 
-from macro_uinput_guest import APP, AS_USER, BUILD, PROTOCOL, STATE, USER, prepare_user, request, until
+from macro_uinput_guest import (
+    APP, AS_USER, BUILD, PROTOCOL, STATE, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
+    pair, prepare_uinput, prepare_user, read_events, request, save, until,
+)
 
 
 def start(cleanup, argv, **kwargs):
@@ -45,8 +48,8 @@ def wait_line(process, expected):
     assert process.stdout.readline().strip() == expected
 
 
-def start_emulator(cleanup):
-    emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture'])
+def start_emulator(cleanup, *args):
+    emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture', *args])
     path = until(hidraw, 'emulated hidraw device')
     os.chown(path, USER, USER)
     os.chmod(path, 0o600)
@@ -71,8 +74,118 @@ def test_replacement(binary):
         assert process.wait(timeout=3) == 0
 
 
+def test_macro_service():
+    with ExitStack() as cleanup:
+        emulator, path = start_emulator(cleanup, '--macro-service')
+        control = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        cleanup.callback(os.close, control)
+
+        def start_daemon():
+            process = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+            until(lambda: (STATE / 'service.sock').exists() and process.poll() is None,
+                  'button macro service')
+            return process
+
+        def press(down):
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, int(down))).ljust(20, b'\0')
+            assert os.write(control, frame) == len(frame)
+
+        daemon = start_daemon()
+        devices = request('Snapshot')['Ok']['Snapshot']['devices']
+        device = next(device for device in devices if device['usb_id'] == '046d:c099')
+        device_id = device['id']
+        macro_id = save(71, 'WhileHeld', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 10000}])
+
+        def flags():
+            reply = request('AssignmentReporting', {'device_id': device_id, 'control_id': 0x56,
+                                                    'connection_epoch': 1, 'change': None})
+            reporting = reply['Ok']['AssignmentReporting']['mapping']['reporting']
+            assert reporting['mapped_to'] == 0x53, reporting
+            return reporting['flags']
+
+        assert flags() == 0x100
+        assert 'armed' in cli('macros', 'arm', macro_id, device_id, '0x56')
+        assert request('ServiceInfo')['Ok']['ServiceInfo']['macro_active']
+        assert flags() == 0x101
+        press(True)
+        node = until(event_node, 'triggered virtual keyboard')
+        fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+        cleanup.callback(os.close, fd)
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+        press(False)
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
+        completed('key cleanup completed')
+        assert flags() == 0x101
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags() == 0x100
+        assert not request('ServiceInfo')['Ok']['ServiceInfo']['macro_active']
+
+        for mode, repeats in [('Once', 1), ({'Count': 2}, 2)]:
+            counted = save(71 + repeats + 1, mode, [{'KeyDown': KEY_A}, {'KeyUp': KEY_A}])
+            assert 'armed' in cli('macros', 'arm', counted, device_id, '56')
+            press(True)
+            press(False)
+            assert read_events(fd, 4 * repeats) == (pair(KEY_A, True) + pair(KEY_A, False)) * repeats
+            completed(f'{repeats} cycles')
+            assert 'key cleanup completed' in cli('macros', 'stop')
+            assert flags() == 0x100
+
+        toggle = save(75, 'Toggle', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 10000}])
+        assert 'armed' in cli('macros', 'arm', toggle, device_id, '56')
+        press(True)
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+        press(False)
+        assert not select.select([fd], [], [], 0.1)[0], 'Toggle released before the second press'
+        press(True)
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
+        press(False)
+        assert flags() == 0x101
+        press(True)
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+        press(False)
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
+        assert flags() == 0x100
+
+        assert 'armed' in cli('macros', 'arm', macro_id, device_id, '56')
+        press(True)
+        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+        daemon.kill()
+        daemon.wait(timeout=4)
+        until(lambda: not node.exists(), 'uinput device removal after service death')
+        # SIGKILL leaves its socket behind. Wait for the new service to answer
+        # rather than treating that old filesystem entry as readiness.
+        daemon = start_daemon()
+        def recovered():
+            try:
+                return flags() == 0x100
+            except (ConnectionRefusedError, FileNotFoundError):
+                return False
+        until(recovered, 'button restoration on restart')
+        assert not request('ServiceInfo')['Ok']['ServiceInfo']['macro_active']
+
+        assert 'armed' in cli('macros', 'arm', macro_id, device_id, '56')
+        press(True)
+        new_node = until(event_node, 'new virtual keyboard after restart')
+        new_fd = os.open(new_node, os.O_RDONLY | os.O_NONBLOCK)
+        cleanup.callback(os.close, new_fd)
+        assert read_events(new_fd, 2) == pair(KEY_LEFTCTRL, True)
+        emulator.terminate()
+        emulator.wait(timeout=3)
+        assert read_events(new_fd, 2) == pair(KEY_LEFTCTRL, False)
+        completed('Button macro stopped')
+        assert not request('ServiceInfo')['Ok']['ServiceInfo']['macro_active']
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+
+
 def main():
-    prepare_user()
+    macro_service = Path('/hidpp-macro-service').exists()
+    if macro_service:
+        prepare_uinput()
+    else:
+        prepare_user()
     assert hidraw() is None
     with ExitStack() as cleanup:
         emulator, path = start_emulator(cleanup)
@@ -144,6 +257,8 @@ def main():
     if rust is not None:
         test_replacement(rust_binary)
         until(lambda: hidraw() is None, 'replacement hidraw node removal')
+    if macro_service:
+        test_macro_service()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
@@ -151,7 +266,8 @@ def main():
                       'rust_button_events': len(pressed) + 1 if rust is not None else None,
                       'rust_held_cleanup': rust is not None,
                       'rust_diversion_restore': rust is not None,
-                      'rust_replacement_refused': rust is not None}))
+                      'rust_replacement_refused': rust is not None,
+                      'button_macro_service': macro_service}))
 
 
 if __name__ == '__main__':

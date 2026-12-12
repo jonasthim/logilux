@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 mod diversion;
 mod events;
+pub(crate) use diversion::DiversionRecovery;
 pub use diversion::TemporaryDiversion;
 pub use events::{ButtonEvent, ButtonEvents};
 
