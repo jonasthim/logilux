@@ -590,6 +590,7 @@ logilux doctor
 logilux probe
 logilux firmware DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
+logilux pairing-slot RECEIVER_ID SLOT
 logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
@@ -606,6 +607,13 @@ logilux stop
 
 For a device connected through a receiver, run `logilux probe RECEIVER_ID`
 and use the paired device's returned ID for `logilux onboard-profiles`.
+
+For a USB receiver that advertises LIGHTSPEED pairing (HID++ `0x1894`),
+`logilux pairing-slot RECEIVER_ID SLOT` reads a single paired slot as JSON.
+Use the receiver's ID from `logilux devices` and its slot number in decimal.
+The command reports the name and record bytes and works without the background
+service. Opening a pairing window and removing a pairing are still pending.
+[LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
 
 Use the camera ID from `logilux devices` to read that camera's controls.
 You can omit the ID when a single camera is detected. The camera command

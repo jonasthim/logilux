@@ -7,14 +7,20 @@ preserved the existing recording route on generated Mono and AUX0 input,
 and the public recipe built the package on CachyOS.
 [Release verification](research/2026-12-12-0.29.0-release-acceptance.md).
 
-## Verify the LIGHTSPEED pairing read layout
+## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument
 for all three read operations, the device name boundary and byte order in
 the numeric fields. The lock-change decoder identifies three event fields.
 The note records the dispatch and parser addresses so the Linux reader can
 be checked against the same executable. Physical receiver validation remains
-open. [Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md)
+open. The CLI now reads the three slot records from a selected USB receiver
+that advertises HID++ `0x1894`. Generated replies verify the wire requests,
+the slot echo and the record boundaries. An unprivileged CLI run against an
+emulated receiver passed on CachyOS, Debian and Ubuntu kernels. Invalid input
+and transport failures produce errors without partial JSON or changes to the
+saved app state.
+[Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md)
 
 ## Verify character voices on the regular microphone
 
