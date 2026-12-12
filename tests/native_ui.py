@@ -8,7 +8,7 @@ import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,cs
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
 from native_text import find_text, find_sparse_text
-from native_session import NativeSession
+from native_session import NativeSession, managed_x11_window
 from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
@@ -432,15 +432,19 @@ try:
    except Exception:continue
   return None
  session.wait_client(app,qa/'ui-fixture.log')
- deadline=time.monotonic()+15;w=None
+ deadline=time.monotonic()+15;w=None;observed={}
  while time.monotonic()<deadline:
   assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
-  visible=[window for window in xc.screen().root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
-  if backend=='wayland':w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
-  else:w=find_app_window(xc.screen().root)
+  screen_root=xc.screen().root
+  if backend=='wayland':
+   visible=[window for window in screen_root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
+   w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
+  else:
+   if session.desktop:w,observed=managed_x11_window(xc,screen_root,app.pid,'Logilux')
+   if w is None:w=find_app_window(screen_root)
   if w is not None and w.get_attributes().map_state==X.IsViewable:break
   w=None;time.sleep(.1)
- assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
+ assert w is not None,('Window did not appear within 15 seconds',observed,(qa/'ui-fixture.log').read_text()[-4000:])
  # In desktop Wayland mode this X window is the compositor, not the client.
  # Keep its 1600x1000 output so a normally positioned 1280x800 app fits inside it.
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)

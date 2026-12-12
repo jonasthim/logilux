@@ -37,6 +37,14 @@ class FailedSession(unittest.TestCase):
                     self.assertEqual(found.id, window.id)
                     unrelated, _ = managed_x11_window(connection, root, os.getpid() + 1, 'Logilux')
                     self.assertIsNone(unrelated)
+                    window.delete_property(Xatom.WM_NAME)
+                    window.change_property(connection.intern_atom('_NET_WM_NAME'),
+                                           connection.intern_atom('UTF8_STRING'), 8, b'Logilux')
+                    connection.sync()
+                    self.assertIsNone(window.get_wm_name())
+                    found, _ = managed_x11_window(connection, root, os.getpid(), 'Logilux')
+                    self.assertIsNotNone(found)
+                    self.assertEqual(found.id, window.id)
             finally:
                 session.close()
 
