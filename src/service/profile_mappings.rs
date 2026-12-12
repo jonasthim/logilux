@@ -153,7 +153,7 @@ impl ProfileMappings {
 }
 
 impl Service {
-    pub(super) fn reconcile_profile_mappings(
+    fn refresh_profile_mapping_reservations(
         &mut self,
         persistent: Option<Uuid>,
         foreground: Option<Uuid>,
@@ -167,7 +167,16 @@ impl Service {
             now,
         );
         self.profile_mappings
-            .clear_stale_suppression(&self.store, &self.sysfs)?;
+            .clear_stale_suppression(&self.store, &self.sysfs)
+    }
+
+    pub(super) fn reconcile_profile_mappings(
+        &mut self,
+        persistent: Option<Uuid>,
+        foreground: Option<Uuid>,
+        now: Instant,
+    ) -> Result<()> {
+        self.refresh_profile_mapping_reservations(persistent, foreground, now)?;
         if let Some(key) = self.profile_mappings.restore_next(now) {
             self.restore_profile_mapping(key, now + IO_BUDGET);
         } else if let Some((key, target)) = self.profile_mappings.apply_next(now)
@@ -176,6 +185,20 @@ impl Service {
             self.profile_mappings.record_error(key, error);
         }
         Ok(())
+    }
+
+    pub(super) fn guard_manual_button_mappings(
+        &mut self,
+        device: &str,
+        controls: impl IntoIterator<Item = u16>,
+    ) -> Result<()> {
+        // A request can arrive after a profile change and before the next tick.
+        let persistent = self.store.persistent_profile()?;
+        let foreground = self.foreground_application(persistent);
+        self.refresh_profile_mapping_reservations(persistent, foreground, Instant::now())?;
+        controls
+            .into_iter()
+            .try_for_each(|control| self.require_native_mapping_idle(device, control))
     }
 
     fn claim_profile_mapping(&mut self, key: &Key, target: u16, deadline: Instant) -> Result<()> {

@@ -346,7 +346,7 @@ impl Service {
         control_id: u16,
         proof: Option<ButtonMacroProof>,
     ) -> Result<()> {
-        self.require_native_mapping_idle(device_id, control_id)?;
+        self.guard_manual_button_mappings(device_id, [control_id])?;
         self.reap_macro();
         if !self.button_macros.is_empty() || self.macro_job.is_some() {
             return Err(Error::Unavailable(
@@ -1696,7 +1696,7 @@ impl Service {
                 ..
             } => {
                 if change.is_some() {
-                    self.require_native_mapping_idle(&device_id, control_id)?;
+                    self.guard_manual_button_mappings(&device_id, [control_id])?;
                 }
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
@@ -1723,9 +1723,7 @@ impl Service {
                 let mappings = profile.button_mappings.get(&device_id).ok_or_else(|| {
                     Error::Unavailable("This profile has no saved mappings for the device.".into())
                 })?;
-                for &control in mappings.keys() {
-                    self.require_native_mapping_idle(&device_id, control)?;
-                }
+                self.guard_manual_button_mappings(&device_id, mappings.keys().copied())?;
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
@@ -2105,6 +2103,84 @@ impl Drop for Service {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn manual_button_writes_respect_profile_changes_before_the_next_tick() {
+        use crate::{devices::assignment_controls::Remap, model::Profile};
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let device_id = "test-mouse".to_owned();
+        let control_id = 0xc3;
+        let target_id = 0xc4;
+        let desktop = service
+            .store
+            .save_profile(&Profile::new("Desktop").unwrap(), 0)
+            .unwrap();
+        let mut game = Profile::new("Game").unwrap();
+        game.button_mappings
+            .entry(device_id.clone())
+            .or_default()
+            .insert(control_id, target_id);
+        let mut game = service.store.save_profile(&game, 0).unwrap();
+        let owns_button = |service: &mut Service, profile_id, revision| {
+            let requests = [
+                Request::AssignmentReporting {
+                    device_id: device_id.clone(),
+                    control_id,
+                    connection_epoch: 0,
+                    change: Some(Remap {
+                        observation: uuid::Uuid::nil(),
+                        target_id,
+                    }),
+                },
+                Request::ApplyButtonMappings {
+                    device_id: device_id.clone(),
+                    profile_id,
+                    expected_revision: revision,
+                },
+            ];
+            requests.map(|request| {
+                matches!(service.dispatch(request), Err(Error::Unavailable(message))
+                    if message.starts_with("An active profile owns this button mapping."))
+            })
+        };
+
+        service
+            .dispatch(Request::SelectProfile { id: game.id })
+            .unwrap();
+        assert_eq!(
+            owns_button(&mut service, game.id, game.revision),
+            [false; 2]
+        );
+        game.follow_button_mappings = true;
+        service
+            .dispatch(Request::SaveProfile {
+                profile: game.clone(),
+                expected_revision: game.revision,
+            })
+            .unwrap();
+        game = service.store.profile(game.id).unwrap();
+        assert_eq!(owns_button(&mut service, game.id, game.revision), [true; 2]);
+
+        service
+            .dispatch(Request::SelectProfile { id: desktop.id })
+            .unwrap();
+        assert_eq!(
+            owns_button(&mut service, game.id, game.revision),
+            [false; 2]
+        );
+        service
+            .dispatch(Request::SetPersistentProfile { id: Some(game.id) })
+            .unwrap();
+        assert_eq!(owns_button(&mut service, game.id, game.revision), [true; 2]);
+        assert!(!service.profile_mappings.has_recoveries());
+    }
 
     #[test]
     fn foreground_camera_restores_before_editing_and_guards_restoration() {

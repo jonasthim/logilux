@@ -23,6 +23,13 @@ The microphone source-switch workflow exposed a lost click during periodic
 read-only device refresh. Restart now queues behind that read while preserving
 the pending save and duplicate-start guards.
 
+## Identify the running service in CLI diagnostics
+
+`logilux doctor` reports the service build, protocol, compatibility and idle
+state. It uses read-only service inspection. CLI tests cover missing and stale
+sockets, a protocol mismatch, and an older active service whose work remains
+in progress.
+
 ## 0.27.0 publication and downloads
 
 The stable release adds session-scoped button macros and independent
@@ -235,7 +242,9 @@ checks the same connection and preserves a competing change. An active native
 mapping reserves its button against manual mapping and macro changes. Outside
 mapping changes stay in place across repeated daemon restarts. Private X11 and
 KWin guests verify focus changes and the persistent desktop override, with a
-native mapping and macro on separate buttons. The two-slot receiver guest
+native mapping and macro on separate buttons. Manual requests refresh button
+ownership before writing. A regression test covers requests between saving or
+switching profiles and the next automatic update. The two-slot receiver guest
 verifies saved identities with an empty registry and independent restoration
 after a unit is replaced and the daemon restarts. The desktop opt-in fixture
 waits for the reported current mapping before selecting a replacement. X11
