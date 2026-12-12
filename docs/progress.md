@@ -58,6 +58,15 @@ OCR missed the visible Stop preview button as the generated image changed.
 The fixture now reads that button from the preview header. It still verifies
 that the click releases the camera reservation.
 
+The Openbox preview fixture uses the same managed-window finder as resize
+acceptance. It can find an owned client through the window manager even when
+the legacy window name is missing, and records the observed clients on failure.
+It also reports a stopped window manager even when the application still
+renders. A local X11 trace showed the app sent the minimize request after
+Openbox exited because its extracted theme directory was outside the search path.
+With the theme path restored, the public 0.28.0 executable passed the
+18-command preview visibility fixture and released both reservations.
+
 ## Explain why a microphone session needs the virtual input
 
 The microphone helper distinguishes a missing WirePlumber component from an

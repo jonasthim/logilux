@@ -745,9 +745,10 @@ Unlike screenshot-layout resizing, these checks drag real edges/corners, enforce
 Wayland evidence includes four native xdg_toplevel resize requests and committed
 client geometry. The private desktop shell disables startup animation so input
 is ready before testing. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can select
-private runtimes; an extracted Weston can also set
-LOGILUX_WESTON_DESKTOP_CLIENT to its desktop-shell helper. No host install is
-performed by either test. Outputs live in target/native-resize-{x11,wayland}.
+private runtimes. An extracted Openbox launcher should include its `usr/share`
+in `XDG_DATA_DIRS` so it can load the Clearlooks theme. An extracted Weston can
+set `LOGILUX_WESTON_DESKTOP_CLIENT` to its desktop-shell helper. No host install
+is performed by either test. Outputs live in target/native-resize-{x11,wayland}.
 
 Device-access setup is part of installation. Native packages install Logilux's
 own udev/modules-load policy. In a source build, the GUI offers **Set up device
