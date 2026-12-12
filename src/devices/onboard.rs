@@ -94,7 +94,7 @@ impl Geometry {
         let trigger_slots = normal
             .iter()
             .zip(1..)
-            .filter(|(action, _)| action[0..2] == [0x90, 0x0B])
+            .filter(|(action, _)| action[0] >> 4 == 0x09 && action[1] == 0x0b)
             .map(|(_, slot)| slot)
             .collect();
         Some(ShiftedButtons {
@@ -336,7 +336,9 @@ mod tests {
         let mut header = [1, 5, 1, 5, 1, 3, 16, 0, 255, 2];
         let mut sector = [0xff; 255];
         let alternate = [[0x80, 2, 1, 4], [0xff; 4], [0x92, 0xaa, 0xbb, 0xcc]];
-        sector[36..40].copy_from_slice(&[0x90, 0x0b, 0, 0]);
+        sector[32..36].copy_from_slice(&[0x80, 0x0b, 0xff, 0]);
+        sector[36..40].copy_from_slice(&[0x90, 0x0b, 0xff, 0]);
+        sector[40..44].copy_from_slice(&[0x91, 0x0b, 0xff, 0]);
         for (index, action) in alternate.iter().enumerate() {
             sector[96 + 4 * index..100 + 4 * index].copy_from_slice(action);
         }
@@ -344,7 +346,7 @@ mod tests {
         assert_eq!(
             geometry.shifted_buttons(&sector),
             Some(ShiftedButtons {
-                trigger_slots: vec![2],
+                trigger_slots: vec![2, 3],
                 alternate_actions: alternate.to_vec()
             })
         );
