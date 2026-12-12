@@ -1,6 +1,6 @@
 //! Exercise the flash transaction through an emulated format-7 endpoint.
 use super::{
-    Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, check_crc, crc,
+    Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, check_crc, crc, current_profile,
     editing::{G_SHIFT_ACTIONS, GShiftAction, decode_sector},
     read_hidpp, read_sector,
 };
@@ -12,7 +12,6 @@ use std::{collections::BTreeMap, time::Duration};
 
 const FORMAT_7: [u8; 11] = [1, 7, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
 const SECTOR_SIZE: usize = 255;
-const GET_CURRENT_PROFILE: u8 = 4;
 const BEGIN_SECTOR_WRITE: u8 = 6;
 const WRITE_CHUNK: u8 = 7;
 const COMMIT_SECTOR_WRITE: u8 = 8;
@@ -84,9 +83,8 @@ fn write_spare_profile<T: Transport>(
     if read(client, DIRECTORY)? != directory || read(client, sector)? != original {
         return Err(stale());
     }
-    let active = client.request(feature.index, GET_CURRENT_PROFILE, &[])?;
-    let active = active.first_chunk::<2>().copied().map(u16::from_be_bytes);
-    if active == Some(sector) || !entries.iter().any(|&(address, _)| Some(address) == active) {
+    let active = current_profile(client, feature.index)?;
+    if active == sector || !entries.iter().any(|&(address, _)| address == active) {
         return Err(Error::Unavailable(
             "The current onboard profile cannot be ruled out as the write target.".into(),
         ));
@@ -271,7 +269,7 @@ fn session() -> (Hidpp<Wire>, Backup) {
         },
     )
     .unwrap();
-    let backup = read_hidpp(&mut client, MODEL, USB).unwrap();
+    let backup = read_hidpp(&mut client, MODEL, USB).unwrap().0;
     (client, backup)
 }
 
@@ -309,7 +307,7 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
     assert_eq!(client.transport.spare, expected);
     assert_eq!(client.transport.directory, original_directory);
 
-    let updated = read_hidpp(&mut client, MODEL, USB).unwrap();
+    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
     assert_eq!(
         write_spare_profile(&mut client, &updated, 2, &edit, |_| Ok(())).unwrap(),
         WriteOutcome::Unchanged,
@@ -518,7 +516,7 @@ fn replay_through_guest_hidraw() {
         Some(deadline),
     )
     .unwrap();
-    let backup = read_hidpp(&mut client, MODEL, USB).unwrap();
+    let backup = read_hidpp(&mut client, MODEL, USB).unwrap().0;
     assert_eq!(
         write_spare_profile(
             &mut client,
@@ -530,7 +528,7 @@ fn replay_through_guest_hidraw() {
         .unwrap(),
         WriteOutcome::Verified,
     );
-    let changed = read_hidpp(&mut client, MODEL, USB).unwrap();
+    let changed = read_hidpp(&mut client, MODEL, USB).unwrap().0;
     assert_ne!(changed, backup);
     assert_eq!(
         write_spare_profile(
@@ -543,7 +541,7 @@ fn replay_through_guest_hidraw() {
         .unwrap(),
         WriteOutcome::Verified,
     );
-    assert_eq!(read_hidpp(&mut client, MODEL, USB).unwrap(), backup);
+    assert_eq!(read_hidpp(&mut client, MODEL, USB).unwrap().0, backup);
     drop(client);
     bridge.shutdown(Shutdown::Both).unwrap();
     let wire = firmware.join().unwrap();

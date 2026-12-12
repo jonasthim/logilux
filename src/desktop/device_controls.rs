@@ -457,6 +457,9 @@ impl App {
                             Err(error) => self.notice = Some((error.to_string(), true)),
                         }
                     }
+                    if let Some(slot) = backup.selected_slot {
+                        ui.label(format!("Selected onboard profile at read: {slot}"));
+                    }
                 });
                 if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
                     ui.collapsing("G-SHIFT bindings", |ui| {

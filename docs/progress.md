@@ -1,3 +1,12 @@
+## Publish and verify the 0.29.0 downloads
+
+GitHub Actions published 0.29.0. All nine public files matched their uploaded
+digests and the tagged source matched the build record. Four private desktop
+flows passed on the downloaded AppImage. The released microphone helper
+preserved the existing recording route on generated Mono and AUX0 input,
+and the public recipe built the package on CachyOS.
+[Release verification](research/2026-12-12-0.29.0-release-acceptance.md).
+
 ## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument
@@ -646,6 +655,11 @@ action remain open.
 [Transaction evidence](research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
 
 ## Onboard profile backup
+
+The verified backup also reports the selected user slot when its address
+matches the directory. The desktop presents it as a snapshot and drops it
+on reconnect. The selection is read from the device. Read errors leave
+the sector backup available.
 
 The explicit Device-page read and CLI export collect the HID++ user directory
 and its referenced profiles through the current device connection. A failed
