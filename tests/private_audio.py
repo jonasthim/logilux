@@ -218,10 +218,12 @@ def main():
             pulse = spawn(["pipewire-pulse"])
             env["LOGILUX_PRIVATE_PULSE_PID"] = str(pulse.pid)
             wait_socket(root / "runtime/pulse/native")
-            # Keep the regular fixture below the old fallback export's priority.
+            # Only fallback tests need a weak automatic output. Direct-policy
+            # fixtures also use this sink as an explicit stream-move target.
+            baseline_priority = 0 if use_eq_policy else -200
             call("pactl", "load-module", "module-null-sink", "sink_name=logilux_qa_baseline",
                  "rate=48000", "channels=2", "channel_map=front-left,front-right",
-                 "sink_properties=priority.session=-200")
+                 f"sink_properties=priority.session={baseline_priority}")
             end = time.monotonic() + 5
             while True:
                 nodes = json.loads(call("pw-dump"))
