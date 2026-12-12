@@ -24,6 +24,11 @@ class Packaging(unittest.TestCase):
         source = 'a' * 40
         unrelated = 'b' * 40
         tag_ref = f'refs/tags/v{VERSION}'
+        draft_url = 'https://github.com/fixtures/logilux/releases/tag/untagged-fixture'
+        published_url = f'https://github.com/fixtures/logilux/releases/tag/v{VERSION}'
+        draft = f'123\ttrue\t{draft_url}\t{source}'
+        published = f'456\tfalse\t{published_url}\t{source}'
+        publish_reply = f'123\tfalse\tv{VERSION}\t{published_url}'
         current = f'{source}\t{tag_ref}\n'
         moved = f'{unrelated}\t{tag_ref}\n'
         annotated = f'{unrelated}\t{tag_ref}\n{source}\t{tag_ref}^{{}}\n'
@@ -50,17 +55,43 @@ if tool == 'git':
     if result is None:
         sys.exit(128)
     print(result, end='')
+elif arguments[:2] == ['api', '--paginate']:
+    index = sum(call[:3] == ['gh', 'api', '--paginate'] for call in calls)
+    result = json.loads(os.environ['PUBLISH_FIXTURE_RELEASES'])[index]
+    if result is None:
+        sys.exit(1)
+    print(result)
+elif arguments[:2] == ['release', 'create']:
+    print(os.environ['PUBLISH_FIXTURE_DRAFT_URL'])
+elif arguments[:3] == ['api', '--method', 'PATCH']:
+    print(os.environ['PUBLISH_FIXTURE_PATCH_REPLY'])
+else:
+    sys.exit(2)
 """
-        for case, refs, manifest_ok, requested_commands, error in (
-            ('new tag', ['', '', current], True, ['create', 'edit'], ''),
-            ('existing annotated tag', [annotated] * 3, True, ['create', 'edit'], ''),
-            ('wrong tag', [moved], True, [], 'points to'),
-            ('tag moved before publishing', [current, moved], True, ['create'], 'points to'),
-            ('tag disappeared before publishing', [current, ''], True, ['create'], 'disappeared'),
-            ('lookup failed before publishing', [current, None], True, ['create'], 'Could not read'),
-            ('tag mismatch after publishing', ['', '', moved], True, ['create', 'edit'], 'could not be verified'),
-            ('checksum missing entry', [], False, [], 'do not match SHA256SUMS'),
-            ('wrong build receipt', [], True, [], 'built from a different source commit'),
+        lookup = ['lookup']
+        create = ['lookup', 'create', 'lookup']
+        publish = [*create, 'publish']
+        for case, refs, releases, skip_published, expected_gh, error in (
+            ('new tag', ['', '', current], ['', draft], False, publish, ''),
+            ('existing annotated tag', [annotated] * 3, ['', draft], False, publish, ''),
+            ('wrong tag', [moved], [], False, [], 'points to'),
+            ('tag moved before publishing', [current, moved], ['', draft], False, create, 'points to'),
+            ('tag disappeared before publishing', [current, ''], ['', draft], False, create, 'disappeared'),
+            ('lookup failed before publishing', [current, None], ['', draft], False, create, 'Could not read'),
+            ('tag mismatch after publishing', ['', '', moved], ['', draft], False, publish, 'could not be verified'),
+            ('public release exists', [current], [published], False, lookup, 'already has a release'),
+            ('automatic run after stable publication', [current], [published], True, lookup, ''),
+            ('only a draft exists', [current], [draft], True, lookup, 'already has a release'),
+            ('release listing failed', [current], [None], False, lookup, 'Could not read the GitHub releases'),
+            ('public release appears during draft upload', [current], ['', f'{draft}\n{published}'],
+             False, create, 'Could not identify the unique draft'),
+            ('created draft points elsewhere', [current], ['', draft.replace(source, unrelated)],
+             False, create, 'Could not identify the unique draft'),
+            ('created draft URL differs', [current], ['', draft.replace(draft_url, draft_url + '-other')],
+             False, create, 'Could not identify the unique draft'),
+            ('published a different API release', ['', ''], ['', draft], False, publish, 'Could not verify'),
+            ('checksum missing entry', [], [], False, [], 'do not match SHA256SUMS'),
+            ('wrong build receipt', [], [], False, [], 'built from a different source commit'),
         ):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as name:
                 root = Path(name)
@@ -73,7 +104,7 @@ if tool == 'git':
                 for filename in payloads:
                     contents = f'Commit: {receipt_sha}\n' if filename == 'BUILD_INFO.txt' else filename
                     (artifact / filename).write_text(contents)
-                entries = payloads if manifest_ok else payloads[:-1]
+                entries = payloads[:-1] if case == 'checksum missing entry' else payloads
                 (artifact / 'SHA256SUMS').write_text(''.join(
                     f'{hashlib.sha256((artifact / filename).read_bytes()).hexdigest()}  {filename}\n'
                     for filename in entries
@@ -82,23 +113,37 @@ if tool == 'git':
                 trace.touch()
                 env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", GH_REPO='fixtures/logilux',
                            VERSION=VERSION, SOURCE_SHA=source, PRERELEASE=str(bool(refs and refs[0] == annotated)).lower(),
-                           PUBLISH_FIXTURE_TRACE=str(trace), PUBLISH_FIXTURE_REFS=json.dumps(refs))
+                           SKIP_PUBLISHED=str(skip_published).lower(), PUBLISH_FIXTURE_TRACE=str(trace),
+                           PUBLISH_FIXTURE_REFS=json.dumps(refs), PUBLISH_FIXTURE_RELEASES=json.dumps(releases),
+                           PUBLISH_FIXTURE_DRAFT_URL=draft_url,
+                           PUBLISH_FIXTURE_PATCH_REPLY=(publish_reply.replace('123', '789', 1)
+                                                        if case == 'published a different API release' else publish_reply))
                 result = subprocess.run(['bash', ROOT / 'scripts/publish-release.sh', artifact],
                                         env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode == 0, not error, result.stderr)
                 self.assertIn(error, result.stderr)
                 calls = [json.loads(line) for line in trace.read_text().splitlines()]
-                gh = [line[2:] for line in calls if line[:2] == ['gh', 'release']]
-                self.assertEqual([line[0] for line in gh], requested_commands)
-                if requested_commands:
-                    create = gh[0]
-                    self.assertEqual(create[1:11], [f'v{VERSION}', *payloads, 'SHA256SUMS'])
-                    self.assertIn('--draft', create)
-                    self.assertEqual('--verify-tag' in create, bool(refs[0]))
-                    self.assertEqual('--prerelease' in create, case == 'existing annotated tag')
-                    self.assertEqual(create[create.index('--target') + 1], source)
-                if requested_commands == ['create', 'edit']:
-                    self.assertEqual(gh[1], ['edit', f'v{VERSION}', '--draft=false'])
+                gh_calls = [line[1:] for line in calls if line[0] == 'gh']
+                observed = [
+                    'lookup' if call[:2] == ['api', '--paginate'] else
+                    'publish' if call[:3] == ['api', '--method', 'PATCH'] else
+                    call[1]
+                    for call in gh_calls
+                ]
+                self.assertEqual(observed, expected_gh)
+                if 'create' in expected_gh:
+                    create_args = gh_calls[observed.index('create')][2:]
+                    self.assertEqual(create_args[:10], [f'v{VERSION}', *payloads, 'SHA256SUMS'])
+                    self.assertIn('--draft', create_args)
+                    self.assertEqual('--verify-tag' in create_args, bool(refs[0]))
+                    self.assertEqual('--prerelease' in create_args, case == 'existing annotated tag')
+                    self.assertEqual(create_args[create_args.index('--target') + 1], source)
+                if 'publish' in expected_gh:
+                    self.assertEqual(gh_calls[-1][:6], [
+                        'api', '--method', 'PATCH', 'repos/fixtures/logilux/releases/123', '-F', 'draft=false',
+                    ])
+                if skip_published and not error:
+                    self.assertIn(f'Release v{VERSION} is already published', result.stdout)
 
     def test_ubuntu_apt_retries_acquisition_without_repeating_installation(self):
         with tempfile.TemporaryDirectory() as name:

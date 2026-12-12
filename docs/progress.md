@@ -1,3 +1,12 @@
+## Prevent duplicate release drafts
+
+The tag created by the stable 0.25.0 publication started an older tag
+workflow. It uploaded a duplicate prerelease draft even though the public
+release already existed. Tag workflows now check for a public release
+before packaging. The publisher also checks before uploading and publishes
+the exact draft by its numeric release ID.
+[Incident and verification](research/2026-12-12-duplicate-release-prevention.md).
+
 ## 0.24.0 publication and downloads
 
 The stable workflow passed the package checks. Its release-creation token

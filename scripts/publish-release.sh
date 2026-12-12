@@ -51,8 +51,23 @@ check_tag() {
         fail "Remote tag $tag points to $1, expected $SOURCE_SHA"
 }
 
+releases_for_tag() {
+    gh api --paginate "repos/$GH_REPO/releases" \
+        --jq ".[] | select(.tag_name==\"$tag\") | [.id, .draft, .html_url, .target_commitish] | @tsv" ||
+        fail "Could not read the GitHub releases for $tag"
+}
+
 observed=$(remote_tag_commit)
 check_tag "$observed"
+existing=$(releases_for_tag)
+if [[ -n "$existing" ]]; then
+    if [[ "${SKIP_PUBLISHED:-false}" == true ]] &&
+        awk -F '\t' '$2 == "false" { published = 1 } END { exit !published }' <<< "$existing"; then
+        printf 'Release %s is already published\n' "$tag"
+        exit 0
+    fi
+    fail "GitHub already has a release or draft for $tag"
+fi
 args=(--target "$SOURCE_SHA" --draft --title "Logilux $VERSION" --notes-file RELEASE_NOTES.md)
 if [[ -n "$observed" ]]; then
     args+=(--verify-tag)
@@ -61,13 +76,24 @@ if [[ "${PRERELEASE:-false}" == true ]]; then
     args+=(--prerelease)
 fi
 
-gh release create "$tag" "${payloads[@]}" SHA256SUMS "${args[@]}"
+draft_url=$(gh release create "$tag" "${payloads[@]}" SHA256SUMS "${args[@]}")
+created=$(releases_for_tag)
+IFS=$'\t' read -r draft_id is_draft current_url target <<< "$created"
+if [[ "$created" == *$'\n'* || ! "$draft_id" =~ ^[0-9]+$ || "$is_draft" != true ||
+    "$current_url" != "$draft_url" || "$target" != "$SOURCE_SHA" ]]; then
+    fail "Could not identify the unique draft just created for $tag"
+fi
 before_publish=$(remote_tag_commit)
 check_tag "$before_publish"
 if [[ -n "$observed" && -z "$before_publish" ]]; then
     fail "Remote tag $tag disappeared before publication"
 fi
-gh release edit "$tag" --draft=false
+release=$(gh api --method PATCH "repos/$GH_REPO/releases/$draft_id" -F draft=false \
+    --jq '[.id, .draft, .tag_name, .html_url] | @tsv')
+IFS=$'\t' read -r release_id is_draft released_tag release_url <<< "$release"
+[[ "$release_id" == "$draft_id" && "$is_draft" == false && "$released_tag" == "$tag" ]] ||
+    fail "Could not verify that GitHub published release $draft_id for $tag"
 published=$(remote_tag_commit)
 [[ "$published" == "$SOURCE_SHA" ]] ||
     fail "Published tag $tag could not be verified against $SOURCE_SHA"
+printf '%s\n' "$release_url"

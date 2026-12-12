@@ -24,12 +24,15 @@ Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
-build/test/package/install steps must all pass first. Publication checks the
-live tag and build receipt, creates a draft, uploads the nine verified files
-and checks the resulting tag after publication. The draft always names the
-tested source SHA, including when a matching tag already exists. Existing releases are never
-overwritten. If a failed upload leaves a draft, inspect and delete that draft
-before retrying. Do not move released tags or replace published assets.
+build, test and package checks must all pass first. A tag push skips the
+build if the tag already has a public release. The publisher checks the live
+tag, build receipt and existing GitHub releases again before creating a draft.
+It uploads all nine verified files and publishes the exact draft by its numeric
+release ID. It then verifies that same release ID and the resulting tag.
+An explicit publish request for an existing release or draft stops before
+uploading. Inspect any abandoned draft before deciding whether to recover it
+or remove it. Preserve published tags and assets.
+[Duplicate draft incident and guard](../research/2026-12-12-duplicate-release-prevention.md).
 
 ## Optional GitHub release publishing credential
 
@@ -79,12 +82,13 @@ release write access can publish that run's verified artifact.
 1. Download `logilux-release` from the stable run. Match the commit in
    BUILD_INFO.txt to the run's source SHA and confirm it is on main. Verify
    all eight payloads with `sha256sum --strict --check SHA256SUMS`.
-2. Use the same version, source commit and RELEASE_NOTES.md to create a
-   draft. Upload the eight manifest entries and SHA256SUMS. Check that the
-   draft reports the expected source, notes and all nine file digests.
-3. Publish the draft as stable. Verify the public tag and downloads against
-   the original build. If the newly created tag starts another packaging run,
-   cancel that duplicate after the public release appears.
+2. Run `scripts/publish-release.sh` with the exact source SHA and version as
+   above. It creates and publishes the verified draft when the tag is available.
+   If GitHub already has a draft, inspect its numeric release ID, source,
+   notes and all nine file digests. Check that the tag has no public release
+   before deciding whether to resume the draft by its numeric ID.
+3. Verify the public tag and downloads against the original build. The
+   tag workflow skips packaging when it sees the published release.
 
 [Logilux 0.24.0 recovery and verification](../research/2026-12-12-0.24.0-release-acceptance.md).
 
