@@ -40,8 +40,9 @@ limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
 older completions preserve newer saved settings and unsaved edits as pending.
-Published 0.13.1 uses IPC13; the desktop and background service must come from
-the same build. Profile and database schemas are unchanged.
+The desktop and background service use matching builds for profile writes.
+See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
+for the current protocol and saved-data versions.
 
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
 immediately. **Save profile** keeps previewed settings;
