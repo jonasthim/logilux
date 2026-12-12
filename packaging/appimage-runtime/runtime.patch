@@ -1,5 +1,50 @@
 --- a/runtime.c
 +++ b/runtime.c
+@@ -870,19 +870,34 @@
+                                 rv = false;
+                                 break;
+                             }
+-                            // fwrite(buf, 1, bytes_at_a_time, stdout);
+-                            fwrite(buf, 1, bytes_at_a_time, f);
++                            if (fwrite(buf, 1, bytes_at_a_time, f) != bytes_at_a_time) {
++                                fprintf(stderr, "Failed to write extracted file %s: %s\n",
++                                        prefixed_path_to_extract, strerror(errno));
++                                rv = false;
++                                break;
++                            }
+                             bytes_already_read = bytes_already_read + bytes_at_a_time;
+                         }
+-                        fflush(f);
+-                        int fd = fileno(f);
+-                        struct timespec times[] = { st.st_atim, st.st_mtim };
+-                        if (futimens(fd, times) != 0)
+-                            fprintf(stderr, "futimens: %s\n", strerror(errno));
+-                        fclose(f);
++                        if (rv && fflush(f) == EOF) {
++                            fprintf(stderr, "Failed to flush extracted file %s: %s\n",
++                                    prefixed_path_to_extract, strerror(errno));
++                            rv = false;
++                        }
++                        if (rv) {
++                            struct timespec times[] = { st.st_atim, st.st_mtim };
++                            if (futimens(fileno(f), times) != 0)
++                                fprintf(stderr, "futimens: %s\n", strerror(errno));
++                        }
++                        if (fclose(f) == EOF && rv) {
++                            fprintf(stderr, "Failed to close extracted file %s: %s\n",
++                                    prefixed_path_to_extract, strerror(errno));
++                            rv = false;
++                        }
++                        if (!rv) {
++                            unlink(prefixed_path_to_extract);
++                            break;
++                        }
+                         chmod(prefixed_path_to_extract, st.st_mode);
+-                        if (!rv)
+-                            break;
+                     }
+                 } else if (inode.base.inode_type == SQUASHFS_SYMLINK_TYPE ||
+                            inode.base.inode_type == SQUASHFS_LSYMLINK_TYPE) {
 @@ -945,7 +945,7 @@
          case FTW_SLN:
              if (remove(path) != 0) {

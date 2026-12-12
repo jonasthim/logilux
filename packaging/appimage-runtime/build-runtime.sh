@@ -19,7 +19,7 @@ PY
 cp -R "$inputs/upstream/src/runtime" "$build_root/runtime"
 cd "$build_root/runtime"
 patch --batch -p1 < "$inputs/runtime.patch"
-make -j2 GIT_COMMIT=fedfad5-logilux1 runtime
+make -j2 GIT_COMMIT=fedfad5-logilux2 runtime
 strip --strip-debug --strip-unneeded runtime
 printf 'AI\002' | dd of=runtime bs=1 count=3 seek=8 conv=notrunc 2>/dev/null
 chmod 755 runtime
@@ -35,7 +35,7 @@ packages={}
 for paragraph in Path('/lib/apk/db/installed').read_text().split('\n\n'):
     fields=dict(line.split(':',1) for line in paragraph.splitlines() if ':' in line)
     if 'P' in fields and 'V' in fields:packages[fields['P']]=fields['V']
-data={'kind':'logilux-built-runtime','upstream':manifest,'version':'fedfad5-logilux1',
+data={'kind':'logilux-built-runtime','upstream':manifest,'version':'fedfad5-logilux2',
       'source_inputs':hashes,'builder_image':os.environ['LOGILUX_RUNTIME_BUILDER_IMAGE_ID'],
       'compiler':subprocess.check_output(['clang','--version'],text=True).splitlines()[0],
       'packages':dict(sorted(packages.items())),
