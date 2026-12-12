@@ -3,6 +3,7 @@
 import argparse
 import array
 import copy
+from contextlib import contextmanager
 import json
 import math
 import os
@@ -39,35 +40,49 @@ def tone_amplitude(pcm, frequency):
     return 2 * math.hypot(real, imag) / len(samples)
 
 
+@contextmanager
+def input_fixture(runtime, source, channel_map):
+    # PipeWire pulls PCM from the fixture player at the graph clock. An
+    # independently timed FIFO producer can slip when CI is under load.
+    tones = [(50, 1200), (375, 7200), (12000, 1200)]
+    pcm = array.array("h", (
+        int(sum(amplitude * math.sin(math.tau * frequency * i / 48000)
+                for frequency, amplitude in tones))
+        for i in range(3840)
+    ))
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    samples = runtime / "microphone-tones.pcm"
+    samples.write_bytes(pcm.tobytes() * 750)
+
+    sink = "logilux_fixture_tone_sink"
+    channel = channel_map.upper()
+    loopback = ["pw-loopback", "--channels=1", f"--channel-map=[ {channel} ]",
+                f"--capture-props={{node.name={sink} media.class=Audio/Sink priority.session=-200}}",
+                f"--playback-props={{node.name={source} media.class=Audio/Source priority.session=-200}}"]
+    player = ["pw-cat", "--playback", "--raw", "--rate=48000", "--channels=1", "--format=s16",
+              f"--channel-map=[ {channel} ]", f"--target={sink}", str(samples)]
+    with running_client(loopback) as relay:
+        deadline = time.monotonic() + 4
+        while True:
+            try:
+                node_record(sink)
+                node_record(source)
+                break
+            except StopIteration:
+                assert relay.poll() is None and time.monotonic() < deadline, "Fixture loopback did not start"
+                time.sleep(.025)
+        with running_client(player):
+            yield
+
+
 def main(helper, auxiliary, alsa):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
     source = "logilux_input_fixture"
-    fifo = runtime / "input.fifo"
     channel_map = "aux0" if auxiliary else "mono"
-    module = command("pactl", "load-module", "module-pipe-source", f"source_name={source}",
-                     f"file={fifo}", "rate=48000", "channels=1", f"channel_map={channel_map}",
-                     "source_properties=priority.session=-200 media.class=Audio/Source")
-    writer = '''import array, math, sys, time
-tones = [(50, 1200), (375, 7200), (12000, 1200)]
-samples = (
-    int(sum(amplitude * math.sin(math.tau * frequency * i / 48000)
-            for frequency, amplitude in tones))
-    for i in range(3840)
-)
-pcm = array.array("h", samples).tobytes()
-chunk_bytes = 960 * 2
-with open(sys.argv[1], "wb", buffering=0) as stream:
-    # Give the reader an initial reserve, then keep up with the audio clock.
-    next_chunk = time.monotonic() - .08
-    while True:
-        for offset in range(0, len(pcm), chunk_bytes):
-            stream.write(pcm[offset:offset + chunk_bytes])
-            next_chunk += .02
-            time.sleep(max(0, next_chunk - time.monotonic()))
-'''
-    try:
+    with input_fixture(runtime, source, channel_map):
         serial = int(node_record(source)["info"]["props"]["object.serial"])
         spec = dict(source=dict(source=source, node=source, serial=serial, monitor=False,
                                 layout="AuxMono" if auxiliary else "Mono"),
@@ -75,135 +90,132 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
         devices = endpoints()
         defaults = tuple(command("pactl", f"get-default-{kind}") for kind in ("sink", "source"))
         assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 1 yes")
-        with running_client([sys.executable, "-c", writer, str(fifo)]):
-            with effect_lease(helper, "start-mic", spec):
-                assert endpoints() == devices
-            stream_name = "logilux_retained_capture_fixture"
-            recorder = [*capture_command(source), f"--channel-map={channel_map}",
-                        f"--property=node.name={stream_name}"]
-            recorder_env = None
+        with effect_lease(helper, "start-mic", spec):
+            assert endpoints() == devices
+        stream_name = "logilux_retained_capture_fixture"
+        recorder = [*capture_command(source), f"--channel-map={channel_map}",
+                    f"--property=node.name={stream_name}"]
+        recorder_env = None
+        if alsa:
+            # Only expose the PipeWire PCM to this recorder, even on a host
+            # with its own ALSA aliases or default hardware device.
+            config = runtime / "logilux-alsa.conf"
+            config.write_text("pcm.pipewire { type pipewire }\n")
+            recorder_env = dict(os.environ, ALSA_CONFIG_PATH=str(config), PIPEWIRE_NODE=source,
+                                PIPEWIRE_PROPS=f"node.name={stream_name}")
+            recorder = ["arecord", "-q", "-D", "pipewire", "-t", "raw", "-f", "S16_LE",
+                        "-c", "1", "-r", "48000", "--buffer-time=40000", "--period-time=10000"]
+        with tempfile.TemporaryFile(dir=runtime) as recording, running_client(
+            recorder, env=recorder_env, stdout=recording,
+        ):
+            def sample_pcm():
+                deadline = time.monotonic() + 4
+                # The ALSA client can still have PCM queued in the plugin
+                # when a live update returns. Measure after that backlog.
+                advance = 57600 if alsa else 28800
+                earliest = os.fstat(recording.fileno()).st_size + advance
+                while (end := os.fstat(recording.fileno()).st_size) < earliest:
+                    assert time.monotonic() < deadline, "Capture stopped producing PCM"
+                    time.sleep(.025)
+                end -= end % 2
+                return os.pread(recording.fileno(), 19200, end - 19200)
+
+            def sample():
+                return rms_amplitude(sample_pcm())
+
+            baseline_pcm = sample_pcm()
+            baseline = rms_amplitude(baseline_pcm)
+            assert baseline > 2000, baseline
+            stream_properties = node_record(stream_name)["info"]["props"]
+            first_stream = stream_properties["object.serial"]
             if alsa:
-                # Only expose the PipeWire PCM to this recorder, even on a host
-                # with its own ALSA aliases or default hardware device.
-                config = runtime / "logilux-alsa.conf"
-                config.write_text("pcm.pipewire { type pipewire }\n")
-                recorder_env = dict(os.environ, ALSA_CONFIG_PATH=str(config), PIPEWIRE_NODE=source,
-                                    PIPEWIRE_PROPS=f"node.name={stream_name}")
-                recorder = ["arecord", "-q", "-D", "pipewire", "-t", "raw", "-f", "S16_LE",
-                            "-c", "1", "-r", "48000", "--buffer-time=40000", "--period-time=10000"]
-            with tempfile.TemporaryFile(dir=runtime) as recording, running_client(
-                recorder, env=recorder_env, stdout=recording,
-            ):
-                def sample_pcm():
-                    deadline = time.monotonic() + 4
-                    # The ALSA client can still have PCM queued in the plugin
-                    # when a live update returns. Measure after that backlog.
-                    advance = 57600 if alsa else 28800
-                    earliest = os.fstat(recording.fileno()).st_size + advance
-                    while (end := os.fstat(recording.fileno()).st_size) < earliest:
-                        assert time.monotonic() < deadline, "Capture stopped producing PCM"
-                        time.sleep(.025)
-                    end -= end % 2
-                    return os.pread(recording.fileno(), 19200, end - 19200)
+                assert stream_properties.get("target.object") == source, stream_properties
+            with effect_lease(helper, "start-mic", spec):
+                boosted = sample()
+                assert 1.85 < boosted / baseline < 2.10, (baseline, boosted)
+                updated = copy.deepcopy(spec)
+                updated["config"] = voice_config(0.)
+                assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
+                flat_pcm = sample_pcm()
+                flat = rms_amplitude(flat_pcm)
+                assert 0.90 < flat / baseline < 1.10, (baseline, flat)
 
-                def sample():
-                    return rms_amplitude(sample_pcm())
-
-                baseline_pcm = sample_pcm()
-                baseline = rms_amplitude(baseline_pcm)
-                assert baseline > 2000, baseline
-                stream_properties = node_record(stream_name)["info"]["props"]
-                first_stream = stream_properties["object.serial"]
-                if alsa:
-                    assert stream_properties.get("target.object") == source, stream_properties
-                with effect_lease(helper, "start-mic", spec):
-                    boosted = sample()
-                    assert 1.85 < boosted / baseline < 2.10, (baseline, boosted)
-                    updated = copy.deepcopy(spec)
-                    updated["config"] = voice_config(0.)
+                def capture_character(character):
+                    updated["config"]["character"] = character
                     assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
-                    flat_pcm = sample_pcm()
-                    flat = rms_amplitude(flat_pcm)
-                    assert 0.90 < flat / baseline < 1.10, (baseline, flat)
+                    pcm = sample_pcm()
+                    assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
+                    assert endpoints() == devices
+                    assert tuple(command("pactl", f"get-default-{kind}")
+                                 for kind in ("sink", "source")) == defaults
+                    return pcm
 
-                    def capture_character(character):
-                        updated["config"]["character"] = character
-                        assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
-                        pcm = sample_pcm()
-                        assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
-                        assert endpoints() == devices
-                        assert tuple(command("pactl", f"get-default-{kind}")
-                                     for kind in ("sink", "source")) == defaults
-                        return pcm
+                carrier = tone_amplitude(flat_pcm, 375)
+                pitch_levels = {}
+                for character, semitones in (("giant", -7), ("chipmunk", 7)):
+                    shifted_hz = 375 * 2 ** (semitones / 12)
+                    shifted_pcm = capture_character(character)
+                    shifted_level = tone_amplitude(shifted_pcm, shifted_hz) / carrier
+                    original_level = tone_amplitude(shifted_pcm, 375) / carrier
+                    assert tone_amplitude(flat_pcm, shifted_hz) < .10 * carrier
+                    assert shifted_level > .20 and shifted_level > 4 * original_level, (
+                        character, shifted_hz, shifted_level, original_level,
+                    )
+                    pitch_levels[character] = dict(hz=shifted_hz, shifted=shifted_level,
+                                                   original=original_level)
 
-                    carrier = tone_amplitude(flat_pcm, 375)
-                    pitch_levels = {}
-                    for character, semitones in (("giant", -7), ("chipmunk", 7)):
-                        shifted_hz = 375 * 2 ** (semitones / 12)
-                        shifted_pcm = capture_character(character)
-                        shifted_level = tone_amplitude(shifted_pcm, shifted_hz) / carrier
-                        original_level = tone_amplitude(shifted_pcm, 375) / carrier
-                        assert tone_amplitude(flat_pcm, shifted_hz) < .10 * carrier
-                        assert shifted_level > .20 and shifted_level > 4 * original_level, (
-                            character, shifted_hz, shifted_level, original_level,
-                        )
-                        pitch_levels[character] = dict(hz=shifted_hz, shifted=shifted_level,
-                                                       original=original_level)
+                robot_pcm = capture_character("robot")
+                for sideband_hz in (305, 445):
+                    unprocessed = tone_amplitude(flat_pcm, sideband_hz) / carrier
+                    processed = tone_amplitude(robot_pcm, sideband_hz) / carrier
+                    assert unprocessed < .10 and .25 < processed < .50, (
+                        sideband_hz, unprocessed, processed,
+                    )
 
-                    robot_pcm = capture_character("robot")
-                    for sideband_hz in (305, 445):
-                        unprocessed = tone_amplitude(flat_pcm, sideband_hz) / carrier
-                        processed = tone_amplitude(robot_pcm, sideband_hz) / carrier
-                        assert unprocessed < .10 and .25 < processed < .50, (
-                            sideband_hz, unprocessed, processed,
-                        )
+                radio_pcm = capture_character("radio")
+                radio_levels = {frequency: tone_amplitude(radio_pcm, frequency)
+                                / tone_amplitude(flat_pcm, frequency)
+                                for frequency in (50, 375, 12000)}
+                assert radio_levels[375] > .40, radio_levels
+                for frequency in (50, 12000):
+                    assert radio_levels[frequency] < .25 * radio_levels[375], radio_levels
 
-                    radio_pcm = capture_character("radio")
-                    radio_levels = {frequency: tone_amplitude(radio_pcm, frequency)
-                                    / tone_amplitude(flat_pcm, frequency)
-                                    for frequency in (50, 375, 12000)}
-                    assert radio_levels[375] > .40, radio_levels
-                    for frequency in (50, 12000):
-                        assert radio_levels[frequency] < .25 * radio_levels[375], radio_levels
-
-                    off_pcm = capture_character("off")
-                    for frequency in (50, 375, 12000):
-                        restored_level = tone_amplitude(off_pcm, frequency) / tone_amplitude(flat_pcm, frequency)
-                        assert .90 < restored_level < 1.10, (frequency, restored_level)
-                    wrong_identity = copy.deepcopy(spec)
-                    wrong_identity["graph"] = uuid.uuid4().hex
-                    rejected = subprocess.run([helper, "set-mic", json.dumps(wrong_identity)],
-                                              capture_output=True, text=True, timeout=5)
-                    assert rejected.returncode != 0 and "no matching" in rejected.stderr, rejected
-                    assert command(helper, "set-mic", json.dumps(spec)) == "Verified"
-                    assert 1.85 < sample() / baseline < 2.10
-                restored = sample()
-                assert 0.90 < restored / baseline < 1.10, (baseline, restored)
-                restarted = copy.deepcopy(spec)
+                off_pcm = capture_character("off")
+                for frequency in (50, 375, 12000):
+                    restored_level = tone_amplitude(off_pcm, frequency) / tone_amplitude(flat_pcm, frequency)
+                    assert .90 < restored_level < 1.10, (frequency, restored_level)
+                wrong_identity = copy.deepcopy(spec)
+                wrong_identity["graph"] = uuid.uuid4().hex
+                rejected = subprocess.run([helper, "set-mic", json.dumps(wrong_identity)],
+                                          capture_output=True, text=True, timeout=5)
+                assert rejected.returncode != 0 and "no matching" in rejected.stderr, rejected
+                assert command(helper, "set-mic", json.dumps(spec)) == "Verified"
+                assert 1.85 < sample() / baseline < 2.10
+            restored = sample()
+            assert 0.90 < restored / baseline < 1.10, (baseline, restored)
+            restarted = copy.deepcopy(spec)
+            restarted["graph"] = uuid.uuid4().hex
+            with effect_lease(helper, "start-mic", restarted, crash=True):
+                assert 1.85 < sample() / baseline < 2.10
+            assert 0.90 < sample() / baseline < 1.10
+            restart_request = os.environ.get("LOGILUX_PRIVATE_WP_RESTART")
+            if restart_request:
                 restarted["graph"] = uuid.uuid4().hex
-                with effect_lease(helper, "start-mic", restarted, crash=True):
+                with effect_lease(helper, "start-mic", restarted, disconnected=True) as lease:
                     assert 1.85 < sample() / baseline < 2.10
+                    Path(restart_request).touch(exist_ok=False)
+                    assert lease.wait(timeout=5) == 1
+                    deadline = time.monotonic() + 6
+                    while not command(helper, "probe-mic", json.dumps(spec)).endswith(" 1 yes"):
+                        assert time.monotonic() < deadline, "WirePlumber did not restore the policy"
+                        time.sleep(.025)
                 assert 0.90 < sample() / baseline < 1.10
-                restart_request = os.environ.get("LOGILUX_PRIVATE_WP_RESTART")
-                if restart_request:
-                    restarted["graph"] = uuid.uuid4().hex
-                    with effect_lease(helper, "start-mic", restarted, disconnected=True) as lease:
-                        assert 1.85 < sample() / baseline < 2.10
-                        Path(restart_request).touch(exist_ok=False)
-                        assert lease.wait(timeout=5) == 1
-                        deadline = time.monotonic() + 6
-                        while not command(helper, "probe-mic", json.dumps(spec)).endswith(" 1 yes"):
-                            assert time.monotonic() < deadline, "WirePlumber did not restore the policy"
-                            time.sleep(.025)
-                    assert 0.90 < sample() / baseline < 1.10
-                assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
-                assert endpoints() == devices
+            assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
+            assert endpoints() == devices
         print(json.dumps(dict(layout=channel_map, client="ALSA PipeWire PCM" if alsa else "PulseAudio",
                               baseline=baseline, boosted=boosted, flat=flat, restored=restored,
                               pitch_levels=pitch_levels, robot_sidebands_hz=[305, 445], radio_levels=radio_levels,
                               retained_capture=first_stream, unchanged_devices=True)))
-    finally:
-        command("pactl", "unload-module", module)
 
 
 if __name__ == "__main__":
