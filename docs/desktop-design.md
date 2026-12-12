@@ -159,7 +159,9 @@ versions and compositor-specific limits.
 ## Save confirmation quality iteration
 
 Profile and macro saves require exact persisted content and next-revision
-confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Clean
+confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Deleting
+an assigned macro reports a saved profile that still uses it. The user can
+remove the assignment and save the profile before trying again. Clean
 shortcuts do not write. The existing controls and layout are retained; native
 checks cover held acknowledgements and edits made while saving. See the
 [save-integrity acceptance](research/2026-12-08-save-integrity-acceptance.md).

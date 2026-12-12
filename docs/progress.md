@@ -88,6 +88,14 @@ the final tag against the same source commit. The packaging tests cover
 missing and annotated tags, tag changes, failed tag reads and incomplete
 checksums. [Release procedure](releases/README.md#optional-github-release-publishing-credential).
 
+## Preserve macros referenced by saved profiles
+
+The store checks saved profile assignments in the macro deletion transaction.
+A referenced macro and the profiles that use it remain available. The service
+reports a matching profile and leaves its running macro job alone when that
+job's deletion is denied. Portable profile imports still retain their macro
+references.
+
 ## Native device button mappings in Assignments
 
 The Assignments page reads the selected HID++ mouse or keyboard's button
