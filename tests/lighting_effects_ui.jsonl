@@ -1,0 +1,20 @@
+{"action":"route","query":"g502 x lighting"}
+{"action":"assert_text","contains":["2 zones read","Wave","Saved effect unavailable"],"timeout_seconds":4}
+{"action":"assert_lighting_effect","value":"Wave"}
+{"action":"click_text","text":"Wave"}
+{"action":"assert_text","contains":["Off","Static"],"absent":["Cycle","Breathing","Reactive","Screen"]}
+{"action":"click_text","text":"Static"}
+{"action":"assert_text","contains":["Static","BRIGHTNESS"],"absent":["PERIOD","Saved effect unavailable"]}
+{"action":"capture","path":"lighting-static-1280.png"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_lighting_effect","value":"Static"}
+{"action":"resize","width":940,"height":640}
+{"action":"assert_text","contains":["Lighting","Static","2 zones read"],"timeout_seconds":3}
+{"action":"capture","path":"lighting-static-940.png"}
+{"action":"click_text","text":"Static"}
+{"action":"click_text","text":"Off","ignore_case":true}
+{"action":"assert_text","contains":["Off"],"absent":["BRIGHTNESS","PERIOD"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_lighting_effect","value":"Off"}
+{"action":"assert_ops","sequence":["SaveProfile","SaveProfile"],"counts":{"SaveProfile":2,"ApplyDevice":0,"SetHostControl":0}}
+{"action":"quit"}

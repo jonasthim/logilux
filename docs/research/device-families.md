@@ -55,10 +55,25 @@ physical compatibility with every firmware version.
 Configure a device and Read live settings. Receiver children appear separately
 in the gallery and receiver links. Enable software control where needed, save
 DPI/rate/lighting preferences, then Apply. The selected DPI stage becomes the
-active setting. Advanced unsupported effects remain saved preferences and
-produce an unavailable result on Apply. Settings are never sent merely because
-an interface was discovered or a profile was opened. Apply can partially succeed;
-results distinguish each setting, errors and unavailable features.
+active setting. Saved effects that the device cannot apply stay in the profile
+until replaced and produce an unavailable result on Apply. Discovery and opening
+a profile leave the hardware unchanged. Apply can partially succeed. Results
+distinguish each setting, errors and unavailable features.
+
+### Lighting effect availability
+
+Both the Lighting menu and the hardware encoder use the same HID++ effect IDs.
+Before a read, users can stage any of the four implemented effects. After a
+read, the menu requires each discovered zone to advertise the effect. The
+encoder checks the zones again before sending a lighting command. A saved
+choice that is unavailable remains selected until the user edits it.
+
+The 20-command desktop fixture passed on X11 and Weston Wayland. Two zones
+both offered Off and Static, with Breathing and Cycle each present on only one
+zone. The editor kept the saved Wave setting until the user replaced it. Saving
+Static and then Off preserved the saved colour, brightness and period, and sent
+no hardware operations. The minimum window kept the zone count and controls
+visible. Physical lighting and additional effects remain open.
 
 Wire5 prevents an old service from silently omitting receiver routing/state.
 Profile/database schema4 prevents older builds from accepting newly supported
