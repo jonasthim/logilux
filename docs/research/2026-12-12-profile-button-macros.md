@@ -36,6 +36,12 @@ and the private X11 daemon fixture still matches executable and Steam app
 links and recovers after display loss. The optional X11 guest test combines
 real executable focus changes and emulated HID++ in one kernel. The linked
 window change releases the desktop macro's Ctrl and the next press plays the
-linked macro. An unrelated window restores the desktop binding. Physical
-receiver and device acceptance and combined Wayland acceptance remain open.
+linked macro. An unrelated window restores the desktop binding. A separate
+CachyOS guest ran the same transitions with private KWin Wayland and two native
+Wayland clients. The emulated HID++ button reached the daemon through kernel
+hidraw, and the fixture observed the app's key pair and the restored desktop
+macro through kernel uinput. It verified Ctrl release during the switch and
+confirmed that KWin was still running after the final key event. This case used
+a local variant of the guest fixture. Physical receiver and device acceptance
+remain open.
 [Guest and desktop commands](../../CONTRIBUTING.md#kernel-level-macro-playback).
