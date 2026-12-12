@@ -869,6 +869,97 @@ def test_follow_native_mapping(args, cleanup, daemon, fixture):
     return daemon
 
 
+def test_receiver_native_mappings():
+    with ExitStack() as cleanup:
+        emulator, path = start_emulator(cleanup, '--macro-receiver')
+        handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        cleanup.callback(os.close, handle)
+
+        def start_daemon():
+            daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+
+            def ready():
+                try:
+                    return daemon.poll() is None and 'Ok' in request('ServiceInfo')
+                except OSError:
+                    return False
+
+            until(ready, 'native receiver mapping daemon')
+            return daemon
+
+        def switch(profile):
+            assert 'Ok' in request('SelectProfile', {'id': profile['id']})
+
+        def replace_slot(replaced):
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, 3 if replaced else 4, 1)).ljust(20, b'\0')
+            assert os.write(handle, frame) == len(frame)
+
+        def slots():
+            reply = request('ProbeDevice', {'device_id': parent['id']})
+            return {row['device']['hidpp']['index']: row['device'] for row in reply['Ok']['HidppStates']}
+
+        def target_is(device, target):
+            result = request('AssignmentReporting', {
+                'device_id': device['id'], 'control_id': 0x53, 'connection_epoch': 1, 'change': None,
+            })
+            if 'Err' in result:
+                return False
+            return result['Ok']['AssignmentReporting']['mapping']['reporting'] == {
+                'control_id': 0x53, 'flags': 0, 'mapped_to': target,
+            }
+
+        def holds_mapping():
+            return request('ServiceInfo')['Ok']['ServiceInfo']['button_mapping_active']
+
+        daemon = start_daemon()
+        devices = request('Snapshot')['Ok']['Snapshot']['devices']
+        parent = next(device for device in devices if device['hid_path'] == str(path))
+        observed = slots()
+        first, sibling = observed[1], observed[2]
+        assert first['id'] != sibling['id'] and first['hid_path'] == sibling['hid_path']
+        assert target_is(first, None) and target_is(sibling, None)
+        desk = new_button_profile('Receiver fallback')
+        active = new_button_profile('Receiver automatic mapping')
+        active['schema_version'] = 11
+        active['follow_button_mappings'] = True
+        active['button_mappings'] = {device['id']: {'83': 0x56} for device in (first, sibling)}
+        save_button_profile(desk)
+        save_button_profile(active)
+        switch(active)
+
+        # Start with the saved profile and an empty endpoint registry.
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+        daemon = start_daemon()
+        until(lambda: all(target_is(device, 0x56) for device in (first, sibling)),
+              'saved native targets on both receiver slots', timeout=6)
+        assert holds_mapping()
+
+        replace_slot(True)
+        replacement = slots()[1]
+        assert replacement['id'] != first['id'] and replacement['hid_path'] == first['hid_path']
+        switch(desk)
+        until(lambda: target_is(sibling, None), 'independent sibling restoration')
+        assert target_is(replacement, 0x56) and holds_mapping()
+        assert 'Err' in request('ShutdownIfIdle')
+
+        daemon.kill()
+        assert daemon.wait(timeout=4) < 0
+        daemon = start_daemon()
+        assert holds_mapping()
+        current = slots()
+        assert target_is(current[1], 0x56) and target_is(current[2], None)
+        assert current[1]['id'] == replacement['id']
+
+        replace_slot(False)
+        until(lambda: not holds_mapping(), 'original unit restores without a new device probe', timeout=5)
+        assert slots()[1]['id'] == first['id']
+        assert target_is(first, None) and target_is(sibling, None)
+        assert emulator.poll() is None
+        assert 'Message' in request('Shutdown')['Ok']
+        assert daemon.wait(timeout=4) == 0
+
+
 def main():
     macro_service = Path('/hidpp-macro-service').exists()
     focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
@@ -961,6 +1052,9 @@ def main():
         until(lambda: hidraw() is None, 'direct macro fixture removal')
         test_receiver_macro_service()
         until(lambda: hidraw() is None, 'receiver fixture removal')
+        if PROTOCOL >= 24:
+            test_receiver_native_mappings()
+            until(lambda: hidraw() is None, 'native receiver fixture removal')
         test_busy_button_recovery()
         test_profile_button_macros()
         if focus_guest:
@@ -979,6 +1073,7 @@ def main():
                       'rust_replacement_refused': rust is not None,
                       'button_macro_service': macro_service,
                       'receiver_macro_service': macro_service,
+                      'receiver_native_mappings': macro_service and PROTOCOL >= 24,
                       'busy_button_recovery': macro_service,
                       'profile_button_macros': macro_service,
                       'profile_button_x11': focus_guest and not kwin_guest,

@@ -49,6 +49,20 @@ static int sibling_available_for_arming;
 /* Keep the sibling and replacement in distinguishable, already diverted states. */
 static uint8_t receiver_diversion[3] = {0, 0, 1};
 static uint8_t replacement_diversion = 1;
+static uint8_t receiver_back_targets[3] = {0, 0x53, 0x53};
+/* The replacement reports the same target as an active profile would write. */
+static uint8_t replacement_back_target = 0x56;
+
+static uint8_t *back_target_for(uint8_t endpoint) {
+    if (!receiver_service || endpoint == 0xff) {
+        return &back_target;
+    }
+    if (endpoint == 1 && receiver_slot_replaced) {
+        return &replacement_back_target;
+    }
+    return &receiver_back_targets[endpoint];
+}
+
 
 static uint8_t *diversion_for(uint8_t endpoint) {
     if (!receiver_service || endpoint == 0xff) {
@@ -184,10 +198,12 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply_length = 20;
         reply[5] = request[5];
         reply[8] = request[5];
-        if (request[5] == 0x53 && !receiver_service) {
-            reply[6] = alternate_diversion;
-            reply[8] = back_target;
-            reply[9] = back_analytics;
+        if (request[5] == 0x53) {
+            reply[8] = *back_target_for(endpoint);
+            if (!receiver_service) {
+                reply[6] = alternate_diversion;
+                reply[9] = back_analytics;
+            }
         } else if (request[5] == 0x56) {
             reply[6] = *button_diverted;
             reply[8] = 0x53;
@@ -197,10 +213,14 @@ static void answer(int fd, const uint8_t *request, size_t length) {
                 reply[8] = 0x56;
             }
         }
-    } else if (!receiver_service && request[2] == 7 && function == 3 && length == 20 &&
+    } else if (request[2] == 7 && function == 3 && length == 20 &&
                request[4] == 0 && request[5] == 0x53 && request[6] == 0 &&
                request[7] == 0 && (request[8] == 0x53 || request[8] == 0x56)) {
-        back_target = request[8];
+        if (receiver_service && (endpoint == 0xff || (endpoint == 1 && receiver_slot_replaced))) {
+            fputs("Unexpected mapping write to the receiver or a replacement unit\n", stderr);
+            exit(1);
+        }
+        *back_target_for(endpoint) = request[8];
         reply[0] = 0x11;
         reply_length = 20;
         memcpy(reply + 4, request + 4, 5);

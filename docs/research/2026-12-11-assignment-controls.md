@@ -122,5 +122,14 @@ fixture checks profile selection, competing changes and daemon restart using
 Linux hidraw and an emulated G502 X on CachyOS 7.3.8 and Debian 6.12. Private
 X11 and KWin guests exercise the linked window, a persistent desktop override,
 clearing that override, and choosing an unrelated window. They verify the
-native action on one button while a macro runs on another. Physical devices,
-other Wayland compositors and receiver-specific native recovery remain open.
+native action on one button while a macro runs on another.
+
+The two-slot receiver guest loads a saved profile in a new daemon with an
+empty endpoint registry. It verifies each unit's new target. Both units
+share the same hidraw path. When a replacement appears in the first slot
+with the same value as the outgoing profile, the service restores only the
+sibling. The fixture refuses any write to the replacement. The first
+unit's recovery record survives a daemon restart and restores when the
+original identity returns to its slot, without a manual probe. The sequence
+passed on CachyOS 7.3.8 and Debian 6.12 guest kernels with emulated devices.
+Physical devices and other Wayland compositors remain open.
