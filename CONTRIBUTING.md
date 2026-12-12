@@ -692,6 +692,14 @@ force another cold dependency build. Release packaging retains a separate
 Ubuntu 22 cache to preserve its glibc 2.35 baseline. Tests and actual native flows
 still run for each revision; cache reuse does not skip acceptance.
 
+After the Rust checks, the build job uploads the desktop and audio helper
+executables with their checksums and source revision. General desktop flows
+and the X11 and Wayland camera jobs run in parallel using those exact files.
+Each job checks that its checkout and downloaded binaries match the build
+receipt. The `linux` check reports success once the build and all desktop
+and camera jobs pass. Camera failures retain a diagnostic artifact for the
+affected backend.
+
 The microphone restart retry/Stop fixture is separate from the character selection
 flow, using only private synthetic IPC:
 
