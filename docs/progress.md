@@ -623,6 +623,11 @@ action remain open.
 
 ## Onboard profile backup
 
+The verified backup also reports the selected user slot when its address
+matches the directory. The desktop presents it as a snapshot and drops it
+on reconnect. The selection is read from the device. Read errors leave
+the sector backup available.
+
 The explicit Device-page read and CLI export collect the HID++ user directory
 and its referenced profiles through the current device connection. A failed
 checksum, incomplete sector, changed directory or replaced device prevents an

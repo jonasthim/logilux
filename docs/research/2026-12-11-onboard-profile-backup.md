@@ -131,3 +131,19 @@ guest test also passed with the updated runner. The app
 still offers editing and backup export. A physical mouse write is still
 required before enabling Apply.
 [Published protocol transaction](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/src/drivers/logitech/hidpp.ts#L1969-L1989).
+
+## Identify the selected onboard profile
+
+After the directory and sector checks, the reader queries function 4 for the
+selected address. It matches the returned big-endian address against the
+verified user directory and records the one-based `selected_slot` in the
+backup. The selection comes from the device response and is independent of
+the raw directory flags and the desktop profile. If the read is unavailable
+or the address is outside the user directory, the verified backup still works
+and omits the field. The Device page shows the captured selection until the
+next read or connection change. The read sends no profile write or mode change.
+
+Generated HID++ replies cover addresses in the user and factory banks and an
+unknown address. The desktop fixture verifies the captured label, clipboard
+export and its removal after reconnect.
+[Solaar's selected onboard profile read](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/settings_templates.py#L563-L569).

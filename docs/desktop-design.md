@@ -92,8 +92,10 @@ the range saved in the desktop fallback.
 
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number
-of profiles and enables **Copy backup JSON**. After a read failure or device
-reconnect, read again to copy a fresh backup.
+of profiles and enables **Copy backup JSON**. When the firmware reports a
+selection in the user directory, the result also shows the onboard slot
+selected at the time of the read. After a read failure or device reconnect,
+read again to copy a fresh backup.
 [Onboard memory with a synthetic mouse](images/onboard-profile-backup/onboard-profiles.png)
 
 A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
