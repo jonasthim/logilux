@@ -220,11 +220,11 @@ impl App {
             {
                 self.start_macro_recording(ui.ctx());
             }
-            if self.scheduled_macro.is_some() {
-                if ui.button("Cancel start").clicked() {
-                    self.scheduled_macro = None;
-                }
-            } else if ui.button("Stop playback").clicked() {
+            if self.scheduled_macro.is_some() && ui.button("Cancel start").clicked() {
+                self.scheduled_macro = None;
+            }
+            if ui.button("Stop playback").clicked() {
+                self.scheduled_macro = None;
                 self.send(Request::CancelMacro);
             }
             if ui
@@ -407,6 +407,44 @@ mod tests {
         );
         app.advance_macro_run(start + MACRO_START_DELAY, Some(false), false);
         assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn automatic_device_reads_resume_after_the_macro_countdown() {
+        let (_state, mut app, requests, definition) = playback_app();
+        let device = crate::devices::Device {
+            id: "qa-camera".into(),
+            model_id: "streamcam".into(),
+            name: "Synthetic StreamCam".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:0893".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        app.editor.snapshot.devices.push(device.clone());
+        app.readings.observe(
+            &Response::Snapshot(app.editor.snapshot.clone()),
+            std::time::SystemTime::now(),
+        );
+        let ctx = egui::Context::default();
+        let start = Instant::now();
+        app.schedule_macro(&definition, start);
+        app.automatic_reads(&ctx);
+        assert!(requests.try_recv().is_err());
+        assert_eq!(
+            app.advance_macro_run(start, Some(true), false),
+            Some(Duration::from_secs(1))
+        );
+
+        app.advance_macro_run(start + MACRO_START_DELAY, Some(true), false);
+        app.automatic_reads(&ctx);
+        assert!(matches!(
+            requests.try_recv().unwrap(),
+            Request::AutomaticReadDevice { device_id, .. } if device_id == device.id
+        ));
     }
 
     #[test]

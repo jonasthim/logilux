@@ -5,6 +5,8 @@ to the intended app or choose **Cancel start**. App logic evaluates the deadline
 even when Logilux is occluded. It sends a request only when the root viewport
 reports that it has lost keyboard focus. A dirty draft, changed saved revision,
 profile change, window close or lost service connection cancels a queued start.
+Automatic device reads wait until the countdown ends. **Stop playback** stays
+available and clears the queued start while requesting that active playback stop.
 
 The request includes the revision that was visible when the countdown began.
 The daemon checks the saved macro before opening the input device. The CLI

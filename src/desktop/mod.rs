@@ -896,7 +896,8 @@ impl App {
             })
             .collect();
         self.automatic.reconcile(&states, now);
-        if self.pending > 0 {
+        // Keep the worker free for the focus-sensitive start at the deadline.
+        if self.pending > 0 || self.scheduled_macro.is_some() {
             return;
         }
         if let Some(ticket) = self

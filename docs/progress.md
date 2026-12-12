@@ -5,6 +5,8 @@ The desktop checks that its window has lost keyboard focus before sending
 Run, and the daemon checks that revision before opening its input device.
 Cancel start is available during the countdown. A dirty draft, changed
 profile or lost service connection cancels the queued start.
+An automatic read waits until the countdown ends so it cannot interrupt a
+queued start. Stop playback remains available while a start is queued.
 [Countdown verification](research/2026-12-12-macro-playback-focus.md).
 
 ## 0.24.0 publication and downloads
