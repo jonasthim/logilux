@@ -435,6 +435,7 @@ try:
  deadline=time.monotonic()+15;w=None;observed={}
  while time.monotonic()<deadline:
   assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
+  session.ensure_alive(app)
   screen_root=xc.screen().root
   if backend=='wayland':
    visible=[window for window in screen_root.query_tree().children if window.get_attributes().map_state==X.IsViewable]

@@ -12,6 +12,20 @@ from unittest.mock import patch
 from native_session import NativeSession, managed_x11_window
 
 class FailedSession(unittest.TestCase):
+    def test_running_client_does_not_hide_window_manager_failure(self):
+        from unittest.mock import Mock
+
+        session = NativeSession(Path('.'), Path('.'), 'x11', desktop=True)
+        session.xvfb = Mock()
+        session.xvfb.poll.return_value = None
+        session.window_manager = Mock()
+        session.window_manager.poll.return_value = 1
+        app = Mock()
+        app.poll.return_value = None
+
+        with self.assertRaisesRegex(AssertionError, 'Private Openbox exited'):
+            session.ensure_alive(app)
+
     def test_managed_client_is_found_through_multiple_frame_levels_without_ewmh(self):
         from Xlib import X, Xatom, display
 
