@@ -403,6 +403,8 @@ independent readers and exercises Logilux's public daemon request path.
 With IPC 23 or newer it also checks that Save leaves the device unchanged,
 rejects a stale apply revision, applies the saved target and reads back the
 restored default through the same guest hidraw device.
+IPC 24 adds checks for active profile selection, preservation of a competing
+write, and restoration from a record left by a killed daemon.
 Build the Rust observer separately with
 `cargo build --locked --no-default-features --example hidpp_assignment_events`.
 Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on

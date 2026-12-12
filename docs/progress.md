@@ -169,6 +169,14 @@ reports a matching profile and leaves its running macro job alone when that
 job's deletion is denied. Portable profile imports still retain their macro
 references.
 
+## Follow the active profile's native button mappings
+
+The profile editor can opt into automatic HID++ button mappings. The daemon
+journals the current target and reporting flags before writing. Restoration
+checks the same connection and preserves a competing change. An active native
+mapping reserves its button against manual mapping and macro changes.
+[Verification and limits](research/2026-12-11-assignment-controls.md#automatic-native-button-mappings)
+
 ## Save native button mappings with a profile
 
 Assignments can stage an advertised HID++ action or a default action for the

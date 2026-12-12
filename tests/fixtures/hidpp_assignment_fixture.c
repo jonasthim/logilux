@@ -37,6 +37,7 @@ static unsigned int active_readbacks;
 static uint8_t diverted;
 static uint8_t alternate_diversion;
 static uint8_t back_target = 0x53;
+static uint8_t back_analytics;
 static uint8_t held_buttons[2];
 static uint8_t onboard_mode = 1;
 static int macro_service;
@@ -109,6 +110,10 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         exit(1);
     }
     uint8_t endpoint = request[1];
+    if (!macro_service && request[2] == 0x7d) {
+        back_analytics = request[4];
+        return;
+    }
     if (macro_service && request[2] == 0x7e) {
         fixture_action(fd, request[4], request[5]);
         return;
@@ -181,6 +186,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply[8] = request[5];
         if (request[5] == 0x53 && !macro_service) {
             reply[8] = back_target;
+            reply[9] = back_analytics;
         } else if (request[5] == 0x53 && macro_service && !receiver_service) {
             reply[6] = alternate_diversion;
         } else if (request[5] == 0x56) {

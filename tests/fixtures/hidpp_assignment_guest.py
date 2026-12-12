@@ -706,6 +706,98 @@ def test_saved_native_mapping(args):
     assert reporting() == default
 
 
+def test_follow_native_mapping(args, cleanup, daemon, fixture):
+    control, native_target = 0x53, 0x56
+    device = args['device_id']
+    default = {'control_id': control, 'flags': 0, 'mapped_to': None}
+    remapped = {**default, 'mapped_to': native_target}
+    desk = new_button_profile('Native mapping fallback')
+    game = new_button_profile('Native mapping active')
+    desk['schema_version'] = game['schema_version'] = 11
+    desk['button_mappings'] = {device: {str(control): control}}
+    game['button_mappings'] = {device: {str(control): native_target}}
+    game['follow_button_mappings'] = True
+    save_button_profile(desk)
+    save_button_profile(game)
+
+    def select_profile(profile):
+        assert 'Ok' in request('SelectProfile', {'id': profile['id']})
+
+    def reporting():
+        return request('AssignmentReporting', {**args, 'control_id': control,
+                       'change': None})['Ok']['AssignmentReporting']['mapping']['reporting']
+
+    def active():
+        return request('ServiceInfo')['Ok']['ServiceInfo']['button_mapping_active']
+
+    def manual_apply():
+        return request('ApplyButtonMappings', {'profile_id': desk['id'], 'device_id': device,
+                       'expected_revision': desk['revision']})
+
+    def change_analytics(enabled):
+        frame = bytes((0x11, 0xff, 0x7d, 0x0c, int(enabled))).ljust(20, b'\0')
+        assert os.write(fixture, frame) == len(frame)
+
+    assert reporting() == default
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'automatic native mapping')
+    assert 'An active profile owns this button mapping' in manual_apply()['Err']['message']
+    assert 'Err' in request('ShutdownIfIdle')
+
+    select_profile(desk)
+    until(lambda: reporting() == default and not active(), 'automatic default restoration')
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'automatic reapply')
+    change_analytics(True)
+    until(lambda: reporting() == {**remapped, 'flags': 0x100}, 'outside analytics change')
+    select_profile(desk)
+    until(lambda: not active(), 'drop reservation after outside change')
+    assert reporting() == {**remapped, 'flags': 0x100}
+    assert 'current mapping was kept' in str(request('Snapshot')['Ok']['Snapshot']['diagnostics'])
+    change_analytics(False)
+    until(lambda: reporting() == remapped, 'restore fixture flags')
+    assert 'Applied' in manual_apply()['Ok']
+    assert reporting() == default
+
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'saved recovery before daemon exit')
+    def restart(daemon):
+        daemon.kill()
+        assert daemon.wait(timeout=4) < 0
+        replacement = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+
+        def replacement_ready():
+            try:
+                return replacement.poll() is None and 'Ok' in request('ServiceInfo')
+            except OSError:
+                return False
+
+        until(replacement_ready, 'restarted mapping daemon')
+        return replacement
+
+    daemon = restart(daemon)
+    select_profile(desk)
+    until(lambda: reporting() == default and not active(), 'restore mapping from the previous daemon')
+
+    select_profile(game)
+    until(lambda: reporting() == remapped and active(), 'mapping active before competing write')
+    change_analytics(True)
+    # A separate client changes both the target and flags before the daemon dies.
+    frame = bytes((0x11, 0xff, 7, 0x3c, 0, control, 0, 0, control)).ljust(20, b'\0')
+    assert os.write(fixture, frame) == len(frame)
+    changed = {**default, 'flags': 0x100}
+    until(lambda: reporting() == changed, 'competing target and flags')
+    daemon = restart(daemon)
+    until(lambda: not active(), 'release interrupted ownership')
+    time.sleep(0.9)
+    assert reporting() == changed and not active()
+    assert 'current mapping was kept' in str(request('Snapshot')['Ok']['Snapshot']['diagnostics'])
+    select_profile(desk)
+    change_analytics(False)
+    until(lambda: reporting() == default, 'fixture returns to default')
+    return daemon
+
+
 def main():
     macro_service = Path('/hidpp-macro-service').exists()
     if macro_service:
@@ -747,6 +839,8 @@ def main():
         }, reply
         if PROTOCOL >= 23:
             test_saved_native_mapping(args)
+        if PROTOCOL >= 24:
+            daemon = test_follow_native_mapping(args, cleanup, daemon, control)
         for enabled, expected_mode in [(True, 2), (False, 1)]:
             reply = request('SetHostControl', {'device_id': device['id'], 'enabled': enabled})
             states = reply['Ok']['HidppStates']
@@ -802,6 +896,7 @@ def main():
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
                       'saved_native_mapping': PROTOCOL >= 23,
+                      'profile_native_mapping': PROTOCOL >= 24,
                       'interleaved_events': len(pressed), 'disconnect_cleanup': True,
                       'rust_button_events': len(pressed) + 1 if rust is not None else None,
                       'rust_held_cleanup': rust is not None,

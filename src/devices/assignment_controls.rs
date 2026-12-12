@@ -16,9 +16,11 @@ use uuid::Uuid;
 
 mod diversion;
 mod events;
+mod profile_mapping;
 pub(crate) use diversion::DiversionRecovery;
 pub use diversion::TemporaryDiversion;
 pub use events::{ButtonEvent, ButtonEvents};
+pub(crate) use profile_mapping::{MappingRecovery, Restoration, apply_profile_mapping};
 
 const REPROGRAMMABLE_CONTROLS: u16 = 0x1b04;
 const GET_COUNT: u8 = 0;

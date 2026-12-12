@@ -1,5 +1,5 @@
 use crate::{
-    devices::assignment_controls::DiversionRecovery,
+    devices::assignment_controls::{DiversionRecovery, MappingRecovery},
     model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
 use std::path::Path;
@@ -47,6 +47,10 @@ fn decode_profile(body: &str) -> Result<Profile> {
 pub(crate) struct StoredButtonDiversion {
     pub key: String,
     pub recovery: DiversionRecovery,
+}
+
+fn mapping_recovery_key(device: &str, control: u16) -> String {
+    format!("profile_button_mapping:{device}:{control:04x}")
 }
 
 pub struct Store {
@@ -104,6 +108,36 @@ impl Store {
     pub(crate) fn clear_button_diversion(&self, key: &str) -> Result<()> {
         self.connection
             .execute("DELETE FROM metadata WHERE key=?1", [key])?;
+        Ok(())
+    }
+
+    pub(crate) fn mapping_recoveries(&self) -> Result<Vec<MappingRecovery>> {
+        let mut query = self.connection.prepare(
+            "SELECT value FROM metadata WHERE key GLOB 'profile_button_mapping:*' ORDER BY key",
+        )?;
+        query
+            .query_map([], |row| row.get::<_, String>(0))?
+            .map(|body| Ok(serde_json::from_str(&body?)?))
+            .collect()
+    }
+
+    pub(crate) fn record_mapping_recovery(&self, recovery: &MappingRecovery) -> Result<()> {
+        let (device, control) = recovery.control();
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+            rusqlite::params![
+                mapping_recovery_key(device, control),
+                serde_json::to_string(recovery)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_mapping_recovery(&self, device: &str, control: u16) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM metadata WHERE key=?1",
+            [mapping_recovery_key(device, control)],
+        )?;
         Ok(())
     }
 

@@ -94,5 +94,29 @@ that draft and profile edits send no write and that Apply sends the current
 saved revision. Disposable CachyOS 7.3.8, Debian 6.12 and Ubuntu 5.15
 kernel guests exercise the real daemon over Unix IPC and kernel hidraw.
 The emulated mouse confirms that Save and a stale revision leave its control
-alone, then reads back the valid target and the default restoration. Automatic application on profile switches,
-G-SHIFT and physical mapping writes remain open.
+alone, then reads back the valid target and the default restoration.
+See below for automatic profile application. G-SHIFT and physical mapping
+writes remain open.
+
+## Automatic native button mappings
+
+Profile schema 11 stores the **Apply saved button mappings when active**
+option. IPC 24 exposes active native changes during service upgrade checks.
+The active profile uses the persistent override, foreground match, or selected
+fallback in that order. Imports and copies retain mappings and require a new
+opt-in. A profile cannot automatically arm a macro and set a native action
+on the same control.
+
+The service verifies a candidate action and the existing mapping, journals the
+original target and reporting flags before writing, and checks the firmware
+readback. On a profile change, service exit or restart it can restore a matching
+control on the original connection in the same boot. A competing write is kept.
+If another client changed a control during interruption, recovery leaves it alone
+while that target is still selected. A disappearing connection will never receive
+a restoration write through a reused hidraw path.
+
+The synthetic desktop flow covers opt-in and Save on X11 and Wayland. The guest
+fixture checks profile selection, competing changes and daemon restart using
+Linux hidraw and an emulated G502 X on CachyOS 7.3.8 and Debian 6.12. Physical devices, foreground application
+switches with native remapping, and receiver-specific native recovery remain
+open.

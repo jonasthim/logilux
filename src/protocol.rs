@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 23;
+pub const VERSION: u32 = 24;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +235,8 @@ pub struct ServiceInfo {
     pub headset_mic_active: bool,
     #[serde(default)]
     pub wheel_range_active: bool,
+    #[serde(default)]
+    pub button_mapping_active: bool,
 }
 impl ServiceInfo {
     pub fn idle(&self) -> bool {
@@ -245,6 +247,7 @@ impl ServiceInfo {
             && !self.camera_control_active
             && !self.headset_mic_active
             && !self.wheel_range_active
+            && !self.button_mapping_active
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]

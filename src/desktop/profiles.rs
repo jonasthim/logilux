@@ -5,6 +5,7 @@ fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
         .devices
         .keys()
         .chain(profile.button_macros.keys())
+        .chain(profile.button_mappings.keys())
         .map(String::as_str)
         .collect()
 }
@@ -238,6 +239,11 @@ impl App {
                     .on_hover_text("Arm the buttons saved in Assignments. Changing the active profile restores those buttons.")
                     .changed();
             }
+            if p.follow_button_mappings || !p.button_mappings.is_empty() {
+                changed |= ui.checkbox(&mut p.follow_button_mappings, "Apply saved button mappings when active")
+                    .on_hover_text("Use this profile's native targets and restore the previous mappings when the profile changes.")
+                    .changed();
+            }
         });
         ui.add_space(16.);
         card().show(ui, |ui| {
@@ -266,7 +272,11 @@ impl App {
             let assignments = p.bindings.len()
                 + p.button_macros
                     .values()
-                    .map(|buttons| buttons.len())
+                    .map(|controls| controls.len())
+                    .sum::<usize>()
+                + p.button_mappings
+                    .values()
+                    .map(|controls| controls.len())
                     .sum::<usize>();
             let noun = if assignments == 1 {
                 "assignment"
