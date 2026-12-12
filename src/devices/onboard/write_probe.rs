@@ -449,3 +449,105 @@ fn an_uncertain_flash_write_never_retries_or_reports_success() {
         assert_eq!(client.transport.spare != original, committed);
     }
 }
+
+#[test]
+#[ignore = "requires the flash replay UHID bridge in a disposable guest"]
+fn replay_through_guest_hidraw() {
+    use crate::devices::transport::Hidraw;
+    use std::{
+        fs,
+        io::{Read, Write},
+        net::Shutdown,
+        os::unix::net::UnixStream,
+        path::PathBuf,
+        thread,
+        time::Instant,
+    };
+
+    let path = PathBuf::from(std::env::var_os("LOGILUX_FLASH_HIDRAW").unwrap());
+    assert_eq!(path.parent(), Some(std::path::Path::new("/dev")));
+    let name = path.file_name().unwrap().to_string_lossy();
+    assert!(name.starts_with("hidraw"));
+    let uevent = PathBuf::from("/sys/class/hidraw")
+        .join(name.as_ref())
+        .join("device/uevent");
+    let verify_fixture = || {
+        let device = fs::read_to_string(&uevent)?;
+        if !device
+            .lines()
+            .any(|line| line == "HID_UNIQ=logilux-flash-qa-only")
+            || !device
+                .lines()
+                .any(|line| line == "HID_ID=0006:0000046D:0000C09B")
+        {
+            return Err(Error::Unavailable(
+                "Expected the emulated guest endpoint".into(),
+            ));
+        }
+        Ok(())
+    };
+    verify_fixture().unwrap();
+    let bridge = UnixStream::connect("/tmp/logilux-flash-qa.sock").unwrap();
+    let mut relay = bridge.try_clone().unwrap();
+    let firmware = thread::spawn(move || {
+        let mut wire = Wire::default();
+        loop {
+            let mut size = [0];
+            if relay.read_exact(&mut size).is_err() {
+                return wire;
+            }
+            assert!(matches!(size[0], 7 | 20));
+            let mut request = vec![0; usize::from(size[0])];
+            relay.read_exact(&mut request).unwrap();
+            wire.send(&request).unwrap();
+            let reply = wire.receive(Duration::ZERO).unwrap();
+            relay.write_all(&[reply.len() as u8]).unwrap();
+            relay.write_all(&reply).unwrap();
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut client = Hidpp::connect_bus(
+        Hidraw::open_command(&path, deadline, false).unwrap(),
+        0xff,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+        false,
+        Some(deadline),
+    )
+    .unwrap();
+    let backup = read_hidpp(&mut client, MODEL, USB).unwrap();
+    assert_eq!(
+        write_spare_profile(
+            &mut client,
+            &backup,
+            2,
+            &alternate_action("Left click"),
+            |_| verify_fixture()
+        )
+        .unwrap(),
+        WriteOutcome::Verified,
+    );
+    let changed = read_hidpp(&mut client, MODEL, USB).unwrap();
+    assert_ne!(changed, backup);
+    assert_eq!(
+        write_spare_profile(
+            &mut client,
+            &changed,
+            2,
+            &alternate_action("Right click"),
+            |_| verify_fixture()
+        )
+        .unwrap(),
+        WriteOutcome::Verified,
+    );
+    assert_eq!(read_hidpp(&mut client, MODEL, USB).unwrap(), backup);
+    drop(client);
+    bridge.shutdown(Shutdown::Both).unwrap();
+    let wire = firmware.join().unwrap();
+    assert_eq!(wire.frames.len(), 36);
+    assert_eq!(wire.spare, Wire::default().spare);
+    println!("Verified and restored through guest hidraw with 36 write reports");
+}

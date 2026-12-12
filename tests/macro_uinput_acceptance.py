@@ -173,7 +173,7 @@ def stage_hidpp_focus_desktop(root):
 
 def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
                     weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary,
-                    hidpp_macro_service, hidpp_profile_x11):
+                    hidpp_macro_service, hidpp_profile_x11, onboard_shift_write_binary):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -207,7 +207,18 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         desktop = stage_weston(root, weston_runtime, shell_protocol)
     if hidpp_profile_x11:
         desktop = stage_hidpp_focus_desktop(root)
-    if hidpp_assignment_read:
+    if onboard_shift_write_binary:
+        modules = ['hid_generic', 'uhid']
+        guest = 'onboard_shift_write_guest.py'
+        shutil.copy2(FIXTURES / guest, root / guest)
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+                        FIXTURES / 'onboard_shift_write_fixture.c',
+                        '-o', root / 'usr/bin/onboard-shift-write-fixture'], check=True)
+        probe = root / 'usr/bin/onboard-shift-write-test'
+        shutil.copy2(onboard_shift_write_binary, probe)
+        probe.chmod(0o755)
+        desktop.append(onboard_shift_write_binary)
+    elif hidpp_assignment_read:
         modules = ['hid_generic', 'uhid']
         if hidpp_macro_service:
             modules.extend(('evdev', 'uinput'))
@@ -256,6 +267,8 @@ def main():
                          help='Verify Wayland discovery and delivery using Weston installed under this directory')
     mode.add_argument('--hidpp-assignment-read', action='store_true',
                       help='Verify assignment reads and an independent event reader through guest hidraw')
+    mode.add_argument('--onboard-shift-write-binary', type=Path,
+                      help='Run the format-7 G-SHIFT edit and restore through guest hidraw')
     parser.add_argument('--hidpp-macro-service', action='store_true',
                         help='Also verify button-triggered macros through the candidate daemon and uinput')
     parser.add_argument('--hidpp-profile-x11', action='store_true',
@@ -274,6 +287,8 @@ def main():
         parser.error('--hidpp-events-binary requires --hidpp-assignment-read')
     if args.hidpp_events_binary:
         args.hidpp_events_binary = args.hidpp_events_binary.resolve(strict=True)
+    if args.onboard_shift_write_binary:
+        args.onboard_shift_write_binary = args.onboard_shift_write_binary.resolve(strict=True)
     kernel_root = args.kernel_root.resolve(strict=True)
     kernels = (kernel_root / 'usr/lib/modules' / args.kernel_release / 'vmlinuz',
                kernel_root / 'boot' / f'vmlinuz-{args.kernel_release}')
@@ -293,7 +308,7 @@ def main():
                                          args.version, args.ipc, args.xorg_module_dir, args.weston_runtime,
                                          args.xdg_shell_protocol, args.hidpp_assignment_read,
                                          args.hidpp_events_binary, args.hidpp_macro_service,
-                                         args.hidpp_profile_x11)
+                                         args.hidpp_profile_x11, args.onboard_shift_write_binary)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'
