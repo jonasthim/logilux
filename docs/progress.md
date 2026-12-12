@@ -81,6 +81,15 @@ returned HTTP 403 before the build could start. The scoped commands
 passed in a clean Ubuntu container with an unreachable source configured
 alongside the Ubuntu archive.
 
+## 0.22.0 publication and downloads
+
+The stable workflow passed its clean-distro checks and published nine
+assets. All public downloads matched the release manifest and provenance
+checks. The downloaded AppImage passed ten desktop flows on X11 and
+Wayland. The release includes the AUR recipe archive, and repository
+credentials are still needed to upload it to the AUR index.
+[Release evidence](research/2026-12-11-0.22.0-release-acceptance.md).
+
 ## Read controls for a selected camera from the CLI
 
 `logilux camera DEVICE_ID` now reads the requested camera through the same
