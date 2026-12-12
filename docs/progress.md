@@ -10,6 +10,10 @@ the exact draft by its numeric release ID.
 Manual runs pass preflight without a release lookup. Publication verifies
 all nine uploaded assets against the build artifact before publishing the draft.
 
+A hosted preview hit GitHub's unauthenticated rate limit while fetching the
+official AppImage tool metadata. The metadata step now uses the read-only
+Actions credential, and the subsequent download still checks the official digest.
+
 ## Give manual macro playback time to switch apps
 
 Run saved macro now queues the visible saved revision for three seconds.
