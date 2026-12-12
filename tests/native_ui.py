@@ -319,7 +319,10 @@ def serve():
       source=source['device_source']
      mode=os.environ.get('QA_MODE')
      in_place=mode=='in_place_microphone'
+     saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     effects_bypassed=saved['devices'][data['device_id']]['voice']['bypass']
      snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
+                              effects_bypassed=effects_bypassed,
                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                               started_without_direct_policy=mode=='missing_microphone_policy')
      result={'Snapshot':snapshot}

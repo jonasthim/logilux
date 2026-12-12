@@ -174,6 +174,7 @@ impl Job {
             output: source.source.clone(),
             phase: "Processing".into(),
             in_place: true,
+            effects_bypassed: config.bypass,
             ..Default::default()
         }));
         let (cancel, shared) = (stop.clone(), status.clone());
@@ -219,6 +220,7 @@ impl Job {
                                 })?;
                                 status.input.clone_from(&route.source.source);
                                 status.output.clone_from(&route.source.source);
+                                status.effects_bypassed = change.config.bypass;
                                 status.followed_profile = change.followed_profile;
                                 Ok(())
                             })

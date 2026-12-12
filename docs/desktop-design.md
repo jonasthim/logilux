@@ -133,9 +133,13 @@ are running on the selected input. The virtual route identifies **Logilux
 Microphone** as the input to select in the other app and reports its capture
 level. If the WirePlumber component was missing when processing started, the
 page explains how to reload the audio session after installing Logilux and retry
-direct processing. **Stop microphone** ends either route from the same controls.
+direct processing. When a running session carries unprocessed audio, its
+status shows **Bypassed** until the worker applies updated processing
+settings. **Stop microphone** ends either route from the same controls.
 
 ![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+
+![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
 

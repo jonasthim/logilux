@@ -68,6 +68,10 @@ impl VoiceStream {
             bypass: config.bypass,
         })
     }
+    pub(crate) fn effects_bypassed(&self) -> bool {
+        self.bypass
+    }
+
     pub fn process_pcm(&mut self, data: &[u8]) -> Result<Vec<u8>> {
         if !data.len().is_multiple_of(4) {
             return Err(Error::Protocol("Float PCM frame is incomplete".into()));
