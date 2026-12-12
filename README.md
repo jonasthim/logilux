@@ -169,7 +169,9 @@ when the service is unavailable. It creates a fresh recovery-profile identity
 so Import can restore it beside the original. **Export saved** exports the
 stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
-normal validation and 1 MiB import limit.
+normal validation and 1 MiB import limit. Before deleting a macro, remove its
+assignments and save each profile that uses it. Logilux names a saved profile
+that still references the macro if deletion is blocked.
 
 Use **Save edited copy** to keep the current edits as a new “copy” profile while
 preserving the original saved profile. This is also a way to keep your work after
