@@ -217,16 +217,6 @@ fn verify_microphone_service_route(direct: bool) {
     };
     let before = source_names();
     assert!(before.iter().any(|name| name == source));
-    if !direct {
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while pactl(&["get-default-source"]) != source {
-            assert!(
-                Instant::now() < deadline,
-                "fixture did not become the default microphone"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
 
     let state = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -271,6 +261,8 @@ fn verify_microphone_service_route(direct: bool) {
         };
         snapshot.voice
     };
+    // WirePlumber 0.4 can prefer the monitor over the low-priority source.
+    let default_before = (!direct).then(|| pactl(&["get-default-source"]));
     let active = status(
         client
             .request(Request::StartMicrophone {
@@ -312,14 +304,14 @@ fn verify_microphone_service_route(direct: bool) {
             .unwrap(),
     );
     assert!(reopened.settings.unwrap().update_pending);
-    if !direct {
+    if let Some(default_before) = default_before {
         assert!(active.output.starts_with("logilux_microphone_"));
         assert!(source_names().contains(&active.output));
         let policy_update = Instant::now() + Duration::from_millis(500);
         while Instant::now() < policy_update {
             assert_eq!(
                 pactl(&["get-default-source"]),
-                source,
+                default_before,
                 "the optional Logilux input must not win automatic default selection"
             );
             std::thread::sleep(Duration::from_millis(25));
@@ -329,7 +321,7 @@ fn verify_microphone_service_route(direct: bool) {
         assert!(stopped.error.is_none());
         assert!(stopped.settings.is_none());
         assert_eq!(source_names(), before);
-        assert_eq!(pactl(&["get-default-source"]), source);
+        assert_eq!(pactl(&["get-default-source"]), default_before);
         return;
     }
     assert_eq!(active.phase, "Processing");
