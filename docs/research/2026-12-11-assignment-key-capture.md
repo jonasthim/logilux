@@ -25,3 +25,7 @@ output capture, Escape, Ctrl+S as chord input and the explicit profile save.
 The saved profile contained the expected two bindings, with one save request
 and zero device writes. Strict library Clippy and workflow lint also passed.
 Physical assignment triggers remain open.
+
+The 25-command fixture also passed on both desktops with the HID++ device
+button table present. It confirms one automatic inventory read, one saved
+profile and zero native mapping requests. [Button mappings](2026-12-11-assignment-controls.md).

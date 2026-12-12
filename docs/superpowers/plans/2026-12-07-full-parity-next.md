@@ -21,6 +21,7 @@ G HUB PRO X2 UI controls have also been observed in the working Windows VM.
 - [ ] Implement X11 foreground adapter; add KDE/GNOME Wayland integrations only when their session capabilities allow it. Provide visible manual selection for unsupported sessions.
 - [ ] Apply active/persistent profile transitions consistently; cancel/release output on every transition, disconnect and failure. Do not silently auto-apply unverified model settings.
 - [ ] Add evdev recording and trigger input with explicit device ownership, hotplug identity, SYN_DROPPED recovery, no recursive self-triggering, release cleanup and a visible recording indicator. Complete text/layout conversion through a tested keyboard-layout adapter.
+- [x] Read the connected device's advertised HID++ button identities and capabilities through Assignments. [Button readback](../../research/2026-12-11-assignment-controls.md)
 - [ ] Execute typed key/chord/macro/text/launch assignments through narrow adapters; diverted button/G-SHIFT handling must be backed by each model's HID feature discovery.
 
 ## 3. Mice/keyboards/LIGHTSYNC and onboard memory

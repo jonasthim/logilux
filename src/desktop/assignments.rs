@@ -1,4 +1,43 @@
 use super::*;
+use crate::devices::assignment_controls::{Inventory, Mapping, Remap};
+
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct ReportingQuery {
+    pub device_id: String,
+    pub epoch: u64,
+    pub control_id: u16,
+}
+
+#[derive(Default)]
+pub(super) struct ReportingRead {
+    query: Option<ReportingQuery>,
+    result: Option<std::result::Result<Mapping, String>>,
+    target: Option<u16>,
+}
+
+impl ReportingRead {
+    fn start(&mut self, query: ReportingQuery) {
+        self.query = Some(query);
+        self.result = None;
+        self.target = None;
+    }
+
+    pub fn complete(
+        &mut self,
+        query: &ReportingQuery,
+        result: std::result::Result<Mapping, String>,
+    ) {
+        if self.query.as_ref() == Some(query) {
+            self.result = Some(result);
+        }
+    }
+
+    fn shows(&self, device_id: &str, epoch: u64, control_id: u16) -> bool {
+        self.query.as_ref().is_some_and(|query| {
+            query.device_id == device_id && query.epoch == epoch && query.control_id == control_id
+        })
+    }
+}
 #[derive(Clone)]
 pub(super) struct AssignmentDraft {
     pub kind: usize,
@@ -132,6 +171,118 @@ fn event_key(event: &egui::Event) -> Option<(egui::Key, bool)> {
 }
 
 impl App {
+    pub(super) fn assignment_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+    ) {
+        if !crate::devices::assignment_controls::supported_connection(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let reading = self.assignment_inventory.result(&device.id, epoch);
+        let mut refresh = false;
+        let mut inspect = None;
+        let mut apply = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Device buttons", 14.));
+            refresh = ui
+                .add_enabled(ready, egui::Button::new("Refresh buttons"))
+                .clicked()
+                || (ready && reading.is_none());
+        });
+        match reading {
+            Some(Ok(Some(inventory))) => {
+                let configurable = inventory
+                    .controls
+                    .iter()
+                    .filter(|control| control.can_reprogram())
+                    .count();
+                let noun = if configurable == 1 {
+                    "button"
+                } else {
+                    "buttons"
+                };
+                ui.label(format!("{configurable} reprogrammable {noun} reported"));
+                egui::CollapsingHeader::new("Reported physical controls")
+                    .id_salt(&device.id)
+                    .show(ui, |ui| {
+                        for control in inventory.controls.iter().filter(|row| !row.is_virtual()) {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(mono(format!("Control 0x{:04X}", control.id), 12.));
+                                ui.label(format!("Default task 0x{:04X}", control.default_task));
+                                if control.can_reprogram() {
+                                    ui.label("Reprogrammable");
+                                }
+                                if control.can_divert() {
+                                    ui.label("Temporary software reporting");
+                                }
+                                if (control.can_reprogram() || control.can_divert())
+                                    && ui
+                                        .add_enabled(
+                                            ready,
+                                            egui::Button::new("Read current mapping"),
+                                        )
+                                        .clicked()
+                                {
+                                    inspect = Some(control.id);
+                                }
+                            });
+                            if self
+                                .assignment_reporting
+                                .shows(&device.id, epoch, control.id)
+                                && let Some(change) = show_reporting(
+                                    ui,
+                                    &mut self.assignment_reporting,
+                                    inventory,
+                                    ready
+                                        && crate::devices::assignment_controls::known_endpoint(
+                                            device,
+                                        ),
+                                )
+                            {
+                                apply = Some((control.id, change));
+                            }
+                        }
+                    });
+            }
+            Some(Ok(None)) => {
+                ui.label("This device did not advertise a button table.");
+            }
+            Some(Err(message)) => {
+                ui.colored_label(CAUTION, message);
+            }
+            None => {
+                ui.label("Waiting for device buttons…");
+            }
+        }
+        if refresh {
+            self.assignment_reporting = ReportingRead::default();
+            self.send(Request::AssignmentControls {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        } else if let Some((control_id, change)) = apply
+            .map(|(id, change)| (id, Some(change)))
+            .or_else(|| inspect.map(|id| (id, None)))
+        {
+            self.assignment_reporting.start(ReportingQuery {
+                device_id: device.id.clone(),
+                epoch,
+                control_id,
+            });
+            self.send(Request::AssignmentReporting {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                control_id,
+                change,
+            });
+        }
+    }
+
     pub(super) fn capture_assignment_keys(&mut self, ctx: &egui::Context) {
         let capture = self.assignment_key_capture;
         if capture.is_none() && self.captured_assignment_key.is_none() {
@@ -206,7 +357,8 @@ impl App {
         let modal = egui::Modal::new(egui::Id::unique("assignment_key_capture")).show(ctx, |ui| {
             ui.set_min_width(350.);
             ui.label(title(instruction, 18.));
-            ui.label("Use the number row and left-side modifiers. Enter Linux codes for keypad keys and right-side modifiers.");
+            ui.label("Use the number row and left-side modifiers.");
+            ui.label("Enter Linux codes for keypad keys and right-side modifiers.");
             ui.button("Cancel").clicked()
         });
         if modal.inner || modal.should_close() {
@@ -217,18 +369,23 @@ impl App {
     pub(super) fn assignments(
         &mut self,
         ui: &mut egui::Ui,
+        device: &crate::devices::Device,
         profile: &mut Profile,
         changed: &mut bool,
     ) {
         ui.heading("Assignments");
-        widgets::badge(ui, presentation::Support::SavedOnly);
+        self.assignment_controls(ui, device);
+        ui.add_space(16.);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Saved bindings", 14.));
+            widgets::badge(ui, presentation::Support::SavedOnly);
+        });
         ui.label(
             RichText::new(
                 "Bindings use Linux key codes. Physical button triggers are not connected yet.",
             )
             .color(MUTED),
         );
-        ui.add_space(16.);
         egui::Grid::new("binding_table")
             .num_columns(3)
             .spacing([20., 12.])
@@ -340,6 +497,86 @@ impl App {
                 }
             }
         });
+    }
+}
+
+fn show_reporting(
+    ui: &mut egui::Ui,
+    read: &mut ReportingRead,
+    inventory: &Inventory,
+    ready: bool,
+) -> Option<Remap> {
+    match &read.result {
+        Some(Ok(current)) => {
+            let reporting = &current.reporting;
+            let mapping = reporting.mapped_to.map_or_else(
+                || "Default control".into(),
+                |target| format!("Mapped to control 0x{target:04X}"),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(mapping);
+                if reporting.temporarily_diverted() {
+                    ui.label("Temporarily diverted");
+                }
+                if reporting.persistently_diverted() {
+                    ui.label("Persistently diverted");
+                }
+                if reporting.raw_movement_diverted() {
+                    ui.label("Raw movement diverted");
+                }
+                if reporting.raw_wheel_reported() {
+                    ui.label("Raw wheel reporting");
+                }
+            });
+            let source = reporting.control_id;
+            let mut available = inventory.targets(source).peekable();
+            if reporting.is_diverted() || available.peek().is_none() {
+                return None;
+            }
+            let current_target = reporting.mapped_to.unwrap_or(source);
+            let target = read.target.get_or_insert(current_target);
+            let label = |id| {
+                if id == source {
+                    "Use default action".into()
+                } else {
+                    format!("Native action 0x{id:04X}")
+                }
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(ready, |ui| {
+                    egui::ComboBox::from_id_salt(("native_mapping", source))
+                        .selected_text(label(*target))
+                        .show_ui(ui, |ui| {
+                            for control in available {
+                                ui.selectable_value(target, control.id, label(control.id));
+                            }
+                        });
+                });
+                if ui
+                    .add_enabled(
+                        ready && *target != current_target,
+                        egui::Button::new("Apply button mapping"),
+                    )
+                    .clicked()
+                {
+                    Some(Remap {
+                        observation: current.observation,
+                        target_id: *target,
+                    })
+                } else {
+                    None
+                }
+            })
+            .inner
+        }
+        Some(Err(message)) => {
+            ui.colored_label(CAUTION, message);
+            None
+        }
+        None => {
+            ui.label("Reading mapping…");
+            None
+        }
     }
 }
 #[cfg(test)]

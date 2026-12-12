@@ -67,6 +67,124 @@ fn dpi_steps(readback: u16) -> Vec<Step> {
     ]
 }
 #[test]
+fn button_inventory_keeps_control_identity_distinct_from_tasks_and_virtual_targets() {
+    let mut device = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 2]),
+        (9, 0, vec![], vec![3]),
+        (9, 1, vec![0], vec![0, 0x50, 0, 0x38, 0x01, 1, 1, 0, 0]),
+        (9, 1, vec![1], vec![0, 0xc3, 0, 0x48, 0x31, 0, 2, 3, 1]),
+        (9, 1, vec![2], vec![0, 0xc4, 0, 0x4a, 0x80, 0, 2, 0, 0]),
+        (9, 0, vec![], vec![3]),
+    ]);
+    let inventory = device.assignment_controls().unwrap().unwrap();
+    assert_eq!(inventory.feature_version, 2);
+    let [left, side, virtual_target] = inventory.controls.as_slice() else {
+        panic!("expected all three advertised controls");
+    };
+    assert_eq!((left.id, left.default_task), (0x50, 0x38));
+    assert!(!left.can_reprogram());
+    assert_eq!(side.id, 0xc3);
+    assert_eq!(side.flags, 0x131);
+    assert_eq!(side.group, Some(2));
+    assert_eq!(side.remap_group_mask, Some(3));
+    assert!(side.can_reprogram() && side.can_divert());
+    assert!(virtual_target.is_virtual() && !virtual_target.can_reprogram());
+}
+
+#[test]
+fn button_inventory_rejects_duplicate_rows_and_counts_changed_mid_read() {
+    let row = vec![0, 0x51, 0, 0x39, 0x11, 0, 1, 1, 0];
+    let common = vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 2]),
+        (9, 0, vec![], vec![2]),
+        (9, 1, vec![0], row.clone()),
+    ];
+    let mut duplicate = common.clone();
+    duplicate.push((9, 1, vec![1], row));
+    assert!(
+        device(duplicate)
+            .assignment_controls()
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate")
+    );
+
+    let mut changed = common;
+    changed.extend([
+        (9, 1, vec![1], vec![0, 0x52, 0, 0x3a, 0x01, 2, 1, 0, 0]),
+        (9, 0, vec![], vec![1]),
+    ]);
+    assert!(
+        device(changed)
+            .assignment_controls()
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+}
+
+#[test]
+fn button_inventory_distinguishes_unsupported_and_older_features() {
+    assert!(
+        device(vec![(0, 0, vec![0x1b, 4], vec![0, 0, 0])])
+            .assignment_controls()
+            .unwrap()
+            .is_none()
+    );
+    let old = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 0]),
+        (9, 0, vec![], vec![1]),
+        (9, 1, vec![0], vec![0, 0x52, 0, 0x39, 0x91, 2]),
+        (9, 0, vec![], vec![1]),
+    ])
+    .assignment_controls()
+    .unwrap()
+    .unwrap();
+    let control = &old.controls[0];
+    assert_eq!(control.position, 2);
+    assert_eq!(control.group, None);
+    assert_eq!(control.remap_group_mask, None);
+    assert!(control.can_reprogram() && !control.is_virtual());
+}
+
+#[test]
+fn current_button_reporting_reads_only_the_requested_control() {
+    let active = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 2]),
+        (9, 2, vec![0, 0xc3], vec![0, 0xc3, 0x11, 0, 0x50, 0x01]),
+    ])
+    .assignment_reporting(0xc3)
+    .unwrap();
+    assert_eq!(active.control_id, 0xc3);
+    assert_eq!(active.mapped_to, Some(0x50));
+    assert_eq!(active.flags, 0x111);
+    assert!(active.temporarily_diverted() && active.raw_movement_diverted());
+    assert!(!active.persistently_diverted());
+
+    let default = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 1]),
+        (9, 2, vec![0, 0xc3], vec![0, 0xc3, 4, 0, 0]),
+    ])
+    .assignment_reporting(0xc3)
+    .unwrap();
+    assert_eq!(default.mapped_to, None);
+    assert!(default.persistently_diverted());
+    assert!(!default.temporarily_diverted());
+}
+
+#[test]
+fn current_button_reporting_rejects_another_controls_reply() {
+    let error = device(vec![
+        (0, 0, vec![0x1b, 4], vec![9, 0, 2]),
+        (9, 2, vec![0, 0xc3], vec![0, 0xc4, 0, 0, 0x50, 0]),
+    ])
+    .assignment_reporting(0xc3)
+    .unwrap_err();
+    assert!(error.to_string().contains("different control ID"));
+    assert!(device(vec![]).assignment_reporting(0).is_err());
+}
+
+#[test]
 fn dpi_ranges_expand_steps_but_preserve_discrete_holes() {
     assert_eq!(
         parse_dpi_list(&[0, 100, 0xe0, 50, 1, 44, 0, 0]).unwrap(),

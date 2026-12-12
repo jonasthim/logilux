@@ -45,6 +45,15 @@ with **Contents** and **Workflows** write access. Only the publish step
 receives that token. The tag and package provenance still identify the exact
 tested commit.
 
+If GitHub rejects the Actions token after a successful build, a maintainer
+can download the `logilux-release` artifact from that run and publish it
+using an authenticated `gh` session with release access. Confirm the
+commit in `BUILD_INFO.txt` belongs to `origin/main` and the package and
+install checks passed. Set `GH_REPO` to the release repository, `VERSION`
+to the tested version and `SOURCE_SHA` to that exact commit, then run
+`bash scripts/publish-release.sh /path/to/logilux-release`. It uses the
+artifact's checksums and notes and publishes a stable release by default.
+
 ## Build artifacts and checksums
 
 The `logilux-release` Actions artifact contains the same files as the release,

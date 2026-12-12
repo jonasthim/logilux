@@ -1,0 +1,79 @@
+# HID++ button mapping
+
+Assignments requests the selected mouse or keyboard's Special Keys and Mouse
+Buttons table when the device has a long or very-long HID++ report interface.
+The service discovers feature `0x1B04` and reads the count and indexed
+descriptors. They retain control and default task IDs, position,
+flags and remapping groups when the advertised version provides them. The
+reader rejects duplicate or zero control IDs, invalid groups and a changed
+row count. It uses one five-second deadline and verifies device identity and
+the current Linux HID connection around the read.
+[Logitech HID++ SpecialKeysMseButtons specification](https://lekensteyn.nl/files/logitech/x1b04_specialkeysmsebuttons.html)
+
+The desktop reads on first opening **Assignments** and after reconnect. The
+summary counts only physical controls the device marks as reprogrammable,
+and the expanded list identifies controls capable of temporary software
+reporting. The device's control ID is different from the Linux key code
+used by the existing profile editor.
+
+**Read current mapping** requests only the chosen control's reporting
+state. The returned control ID must match. A zero or matching target
+represents the default control. A different target is shown by ID so the
+app can represent optional native functions as well as physical buttons.
+The read retains the device's mapping flags and shows temporary, persistent
+and raw movement diversion. A command failure stays visible on that row
+and does not imply default reporting. A fresh device connection clears
+the old mapping from the page.
+[Pinned Solaar reporting parser](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py)
+
+For feature versions that support native remapping, the app offers targets
+in the groups reported by the selected control. The default action maps
+back to that control. Only the default action is available for primary and
+secondary click. Receiver-connected devices require an identified logical
+endpoint. The app preserves active reporting by declining remaps while the
+button uses temporary or persistent diversion, raw or forced raw movement,
+or raw wheel reports. Analytics reporting flags are preserved through the
+setter and readback.
+[Extended HID++ reporting flags in Solaar](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py)
+
+An explicit **Apply button mapping** consumes the selected row's read
+observation. The service checks the Linux HID connection, receiver address
+and identity, and reads the selected control again. It writes the target
+with the reporting flags untouched. The reply and follow-up read must agree
+with the requested target and prior flags. An uncertain result requires a
+fresh read. This command changes a temporary firmware mapping and leaves
+the saved profile intact.
+[Logitech remapping command](https://lekensteyn.nl/files/logitech/x1b04_specialkeysmsebuttons.html)
+
+Device-specific Linux event mapping, trigger delivery, G-SHIFT, profile-based
+native mapping and physical verification remain open.
+
+The new request uses IPC 21. The profile format stays unchanged.
+
+Generated HID++ replies exercise supported and missing features, version 0
+and version 2 descriptor fields, optional native functions, duplicate IDs
+and a changing row count. Reporting fixtures include active and default
+mapping, exact read-only payloads and a response for the wrong control.
+Write fixtures verify the setter and report readback for an advertised
+target and a default restore. They exercise an incompatible group, a replaced
+connection, stale reporting state, software diversion and conflicting
+readback.
+The desktop worker refuses to send a queued remap while a device topology
+change awaits processing. It invalidates in-flight replies on topology changes,
+so the user can read the current mapping before another attempt.
+The 20-command desktop fixture passed on X11 and Weston Wayland. It covers
+automatic inventory, mapping and read failures, plus read on reconnect
+without writing settings or profiles.
+The 27-command remapping fixture passed on both desktops. It confirms no
+write while selecting an action, one explicit apply, one default restore
+and zero profile writes. In the forced movement and raw wheel cases it
+confirms the row explains the active reporting mode and offers no Apply.
+The saved-key fixture also runs on a device with a visible button table.
+It confirms one inventory read, the two expected saved bindings and zero
+mapping requests on both desktops. [Assignment capture](2026-12-11-assignment-key-capture.md).
+The original workspace check passed 814 tests with 48 explicit ignores.
+The reporting guard also passed all four assignment unit tests, 23 HID++
+transport tests and strict library Clippy. Both desktop flows use simulated
+devices.
+[Mapping read screenshot](../images/assignment-device-buttons.png) ·
+[Applied mapping screenshot](../images/assignment-native-remap.png).

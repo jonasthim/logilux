@@ -1,0 +1,27 @@
+{"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["Device buttons","1 reprogrammable button reported"]}
+{"action":"click_text","text":"Reported physical controls"}
+{"action":"click_text","text":"Read current mapping"}
+{"action":"assert_text","contains":["Default control","Use default action","Apply button mapping"]}
+{"action":"click_text","text":"Use default action"}
+{"action":"click_text","text":"Native action 0x0050"}
+{"action":"assert_button_writes","targets":[]}
+{"action":"click_text","text":"Apply button mapping"}
+{"action":"assert_text","contains":["Mapped to control 0x0050"]}
+{"action":"assert_button_writes","targets":[80]}
+{"action":"capture","path":"assignment-native-remap.png"}
+{"action":"click_text","text":"Native action 0x0050"}
+{"action":"click_text","text":"Use default action"}
+{"action":"click_text","text":"Apply button mapping"}
+{"action":"assert_text","contains":["Default control"],"absent":["Mapped to control 0x0050"]}
+{"action":"assert_button_writes","targets":[80,195]}
+{"action":"button_reporting_flags","flags":64}
+{"action":"click_text","text":"Read current mapping"}
+{"action":"assert_text","contains":["Raw movement diverted"],"absent":["Apply button mapping"]}
+{"action":"button_reporting_flags","flags":1024}
+{"action":"click_text","text":"Read current mapping"}
+{"action":"assert_text","contains":["Raw wheel reporting"],"absent":["Apply button mapping"]}
+{"action":"capture","path":"assignment-raw-wheel.png"}
+{"action":"assert_button_writes","targets":[80,195]}
+{"action":"assert_ops","sequence":["AssignmentControls","AssignmentReporting","AssignmentReporting","AssignmentReporting","AssignmentReporting","AssignmentReporting"],"counts":{"AssignmentControls":1,"AssignmentReporting":5,"SaveProfile":0,"ApplyDevice":0,"SetHostControl":0,"RunMacro":0}}
+{"action":"quit"}

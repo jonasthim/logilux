@@ -398,6 +398,10 @@ self.page=Page::Catalogue;
                 ui.heading("Microphone");
                 self.receiver_microphone(ui, &device);
             }
+            if self.tab == DeviceTab::Assignments {
+                ui.heading("Assignments");
+                self.assignment_controls(ui, &device);
+            }
             ui.add_space(20.);
             ui.heading("Create a profile first");
             ui.label("A profile keeps your device settings together.");
@@ -427,7 +431,7 @@ self.page=Page::Catalogue;
             }
             DeviceTab::Sensitivity => self.sensitivity(ui, &device, settings, &mut changed),
             DeviceTab::Lighting => self.lighting(ui, &device, settings, &mut changed),
-            DeviceTab::Assignments => self.assignments(ui, &mut profile, &mut changed),
+            DeviceTab::Assignments => self.assignments(ui, &device, &mut profile, &mut changed),
             DeviceTab::Overview | DeviceTab::Identity | DeviceTab::Image => {}
         }
         if changed {
