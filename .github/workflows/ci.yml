@@ -190,10 +190,12 @@ jobs:
         run: |
           QA_MODE=in_place_playback LOGILUX_UI_OUT="$PWD/target/in-place-playback-x11" python3 tests/native_ui.py < tests/in_place_playback_ui.jsonl
           QA_MODE=in_place_playback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/in-place-playback-wayland" python3 tests/native_ui.py < tests/in_place_playback_ui.jsonl
-      - name: Exercise in-place microphone guidance on both desktops
+      - name: Exercise direct and virtual microphone guidance on both desktops
         run: |
           QA_MODE=in_place_microphone LOGILUX_UI_OUT="$PWD/target/in-place-microphone-x11" python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
           QA_MODE=in_place_microphone LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/in-place-microphone-wayland" python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
+          QA_MODE=missing_microphone_policy LOGILUX_UI_OUT="$PWD/target/missing-microphone-policy-x11" python3 tests/native_ui.py < tests/missing_microphone_policy_ui.jsonl
+          QA_MODE=missing_microphone_policy LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/missing-microphone-policy-wayland" python3 tests/native_ui.py < tests/missing_microphone_policy_ui.jsonl
       - name: Exercise Linux wheel readback presentation
         run: |
           QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
