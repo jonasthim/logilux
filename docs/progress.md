@@ -97,6 +97,15 @@ and transport failures produce errors without partial JSON or changes to the
 saved app state.
 [Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md)
 
+## Read LIGHTSPEED pairing receiver information
+
+The CLI now reads the capability and information records from USB receivers
+that advertise HID++ 0x1894. The Windows reference established the
+seven-byte information boundary. Three Linux kernel guests verified both
+reads and rejection of a short reply through hidraw as an ordinary user.
+Slot enumeration, physical receiver acceptance and pairing changes remain
+open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
+
 ## Verify character voices on the regular microphone
 
 The 0.27.0 audio helper passed the isolated microphone fixture on both
@@ -195,6 +204,16 @@ renders. A local X11 trace showed the app sent the minimize request after
 Openbox exited because its extracted theme directory was outside the search path.
 With the theme path restored, the public 0.28.0 executable passed the
 18-command preview visibility fixture and released both reservations.
+
+## Keep the normal default when the virtual microphone starts
+
+WirePlumber selected the optional Logilux Microphone over an existing input
+with lower session priority in a private graph. The native export now uses
+a low priority so applications can opt in by name while automatic routing
+keeps the original source. The regression observes default-source selection
+during fallback and after Stop. The existing capture fixture opens the
+virtual input explicitly and verifies the recorded PCM.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
 
 ## Explain why a microphone session needs the virtual input
 

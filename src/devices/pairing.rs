@@ -1,8 +1,8 @@
-//! Read the slot records of a USB receiver advertising HID++ feature 0x1894.
+//! Read pairing information from a USB receiver advertising HID++ feature 0x1894.
 use super::{
-    hidpp::{Hidpp, malformed},
+    hidpp::{Feature, Hidpp, malformed},
     registry,
-    transport::Transport,
+    transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
 use serde::Serialize;
@@ -23,7 +23,26 @@ pub struct PairedSlot {
     pub extended_information: [u8; 9],
 }
 
+#[derive(Debug, Serialize)]
+pub struct ReceiverPairingInfo {
+    pub feature_version: u8,
+    pub capability_byte: u8,
+    pub information_bytes: [u8; 7],
+}
+
 pub fn read_slot(sysfs: &Path, device_id: &str, slot: u8) -> Result<PairedSlot> {
+    read_verified(sysfs, device_id, |client| read_slot_records(client, slot))
+}
+
+pub fn read_receiver(sysfs: &Path, device_id: &str) -> Result<ReceiverPairingInfo> {
+    read_verified(sysfs, device_id, read_receiver_records)
+}
+
+fn read_verified<R>(
+    sysfs: &Path,
+    device_id: &str,
+    read: impl FnOnce(&mut Hidpp<Hidraw>) -> Result<R>,
+) -> Result<R> {
     let deadline = Instant::now() + Duration::from_secs(3);
     let (devices, connections) = super::discover_with_connections(sysfs);
     let device = devices
@@ -46,7 +65,7 @@ pub fn read_slot(sysfs: &Path, device_id: &str, slot: u8) -> Result<PairedSlot> 
         ));
     }
     let mut client = registry::open_current_verified(sysfs, &connections, device, deadline)?;
-    let result = read_slot_records(&mut client, slot)?;
+    let result = read(&mut client)?;
     if !connections.owns_hid(sysfs, device) {
         return Err(Error::Unavailable(
             "USB receiver changed during the read".into(),
@@ -58,10 +77,32 @@ pub fn read_slot(sysfs: &Path, device_id: &str, slot: u8) -> Result<PairedSlot> 
     Ok(result)
 }
 
-fn read_slot_records<T: Transport>(client: &mut Hidpp<T>, slot: u8) -> Result<PairedSlot> {
-    let feature = client.feature(LIGHTSPEED_PAIRING)?.ok_or_else(|| {
+fn pairing_feature<T: Transport>(client: &mut Hidpp<T>) -> Result<Feature> {
+    client.feature(LIGHTSPEED_PAIRING)?.ok_or_else(|| {
         Error::Unavailable("This receiver does not advertise LIGHTSPEED pairing (0x1894)".into())
-    })?;
+    })
+}
+
+fn read_receiver_records<T: Transport>(client: &mut Hidpp<T>) -> Result<ReceiverPairingInfo> {
+    let feature = pairing_feature(client)?;
+    let capabilities = client.request(feature.index, 0, &[])?;
+    let capability_byte = *capabilities
+        .first()
+        .ok_or_else(|| malformed("Pairing capabilities reply was empty"))?;
+    let information = client.request(feature.index, 1, &[])?;
+    let information_bytes = information
+        .first_chunk()
+        .copied()
+        .ok_or_else(|| malformed("Pairing receiver information reply was too short"))?;
+    Ok(ReceiverPairingInfo {
+        feature_version: feature.version,
+        capability_byte,
+        information_bytes,
+    })
+}
+
+fn read_slot_records<T: Transport>(client: &mut Hidpp<T>, slot: u8) -> Result<PairedSlot> {
+    let feature = pairing_feature(client)?;
     let data = slot_bytes::<15>(&client.request(feature.index, 5, &[slot])?, slot)?;
     let name_bytes = data
         .into_iter()
@@ -113,7 +154,9 @@ mod tests {
             let (feature, function, params, payload) = self.replies.pop_front().unwrap();
             assert_eq!(frame[1..3], [0xff, feature]);
             assert_eq!(frame[3] >> 4, function);
-            self.next_reply = vec![0x11, 0xff, feature, frame[3]];
+            let short = feature != 0 && function == 1 && payload.len() <= 3;
+            let response_id = if short { 0x10 } else { 0x11 };
+            self.next_reply = vec![response_id, 0xff, feature, frame[3]];
             if feature == 0 && function == 1 {
                 self.next_reply.extend_from_slice(&[2, 0, frame[6]]);
             } else {
@@ -121,7 +164,7 @@ mod tests {
                 assert!(frame[4 + params.len()..].iter().all(|byte| *byte == 0));
                 self.next_reply.extend(payload);
             }
-            self.next_reply.resize(20, 0);
+            self.next_reply.resize(if short { 7 } else { 20 }, 0);
             Ok(())
         }
 
@@ -145,6 +188,50 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn reads_the_capability_byte_and_seven_receiver_bytes_without_slot_requests() {
+        let mut client = client(
+            9,
+            VecDeque::from([
+                (9, 0, vec![], vec![0xa0, 0xff]),
+                (
+                    9,
+                    1,
+                    vec![],
+                    vec![0x12, 0x34, 2, 0x21, 0x43, 0x65, 0x87, 0xff],
+                ),
+            ]),
+        );
+        let report = read_receiver_records(&mut client).unwrap();
+        assert_eq!(report.feature_version, 2);
+        assert_eq!(report.capability_byte, 0xa0);
+        assert_eq!(
+            report.information_bytes,
+            [0x12, 0x34, 2, 0x21, 0x43, 0x65, 0x87]
+        );
+        assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn refuses_unsupported_features_and_short_receiver_records() {
+        let mut unsupported = client(0, VecDeque::new());
+        assert!(matches!(
+            read_receiver_records(&mut unsupported),
+            Err(Error::Unavailable(_))
+        ));
+        let mut short = client(
+            9,
+            VecDeque::from([(9, 0, vec![], vec![1]), (9, 1, vec![], vec![1, 2, 3])]),
+        );
+        let error = read_receiver_records(&mut short).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("receiver information reply was too short")
+        );
+        assert!(short.transport.replies.is_empty());
     }
 
     #[test]

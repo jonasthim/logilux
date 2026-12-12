@@ -298,7 +298,9 @@ after sign-out, close calls and recordings and run
 using its virtual route, choose **Stop microphone**, then **Start microphone**
 to check for direct audio again. Select your usual microphone in the calling
 or recording app. When direct audio is unavailable, select **Logilux
-Microphone** in that app to hear the processed signal.
+Microphone** in that app to hear the processed signal. The fallback input has
+low automatic routing priority so an available regular microphone stays the
+default under ordinary WirePlumber settings.
 
 Save, then use **Restart microphone** to hear edited settings on the current
 route. Restart stays available if you reopen the app while the running profile
@@ -605,6 +607,7 @@ logilux doctor
 logilux probe
 logilux firmware DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
+logilux pairing-receiver RECEIVER_ID
 logilux pairing-slot RECEIVER_ID SLOT
 logilux camera DEVICE_ID
 logilux profiles create Desktop
@@ -623,11 +626,12 @@ logilux stop
 For a device connected through a receiver, run `logilux probe RECEIVER_ID`
 and use the paired device's returned ID for `logilux onboard-profiles`.
 
-For a USB receiver that advertises LIGHTSPEED pairing (HID++ `0x1894`),
-`logilux pairing-slot RECEIVER_ID SLOT` reads a single paired slot as JSON.
-Use the receiver's ID from `logilux devices` and its slot number in decimal.
-The command reports the name and record bytes and works without the background
-service. Opening a pairing window and removing a pairing are still pending.
+For a USB receiver that advertises LIGHTSPEED pairing (HID++ `0x1894`), use its
+ID from `logilux devices`. Run `logilux pairing-receiver RECEIVER_ID` for JSON
+containing the feature version, capability byte and receiver information bytes.
+Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
+name and information for one paired slot. Both commands work without the
+background service. Pairing and unpairing remain open.
 [LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
 
 Use the camera ID from `logilux devices` to read that camera's controls.

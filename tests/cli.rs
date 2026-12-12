@@ -73,20 +73,31 @@ fn camera_cli_rejects_an_unknown_id_and_extra_arguments_without_creating_state()
 }
 
 #[test]
-fn pairing_slot_cli_rejects_an_invalid_slot_or_unknown_receiver_without_creating_state() {
+fn pairing_cli_rejects_invalid_arguments_or_unknown_receivers_without_creating_state() {
     let t = tempfile::tempdir().unwrap();
     let state = t.path().join("absent");
-    for (slot, expected) in [
-        ("256", "Usage: logilux pairing-slot RECEIVER_ID SLOT"),
-        ("1", "Selected receiver is no longer connected"),
+    let missing = "logilux-fixture-missing-receiver";
+    for (args, expected) in [
+        (
+            &["pairing-receiver", missing, "extra"][..],
+            "Usage: logilux pairing-receiver RECEIVER_ID",
+        ),
+        (
+            &["pairing-receiver", missing][..],
+            "Selected receiver is no longer connected",
+        ),
+        (
+            &["pairing-slot", missing, "256"][..],
+            "Usage: logilux pairing-slot RECEIVER_ID SLOT",
+        ),
+        (
+            &["pairing-slot", missing, "1"][..],
+            "Selected receiver is no longer connected",
+        ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_logilux"))
-            .args([
-                "pairing-slot",
-                "logilux-fixture-missing-receiver",
-                slot,
-                "--state-dir",
-            ])
+            .args(args)
+            .arg("--state-dir")
             .arg(&state)
             .output()
             .unwrap();
