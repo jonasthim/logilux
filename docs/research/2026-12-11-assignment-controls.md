@@ -122,6 +122,14 @@ selected. Returning to the original target also counts as an outside change
 when the service can only observe the final state. A disappearing connection
 will never receive a restoration write through a reused hidraw path.
 
+Manual writes check the active profile before touching hardware, including
+requests received immediately after saving or switching profiles. The rule
+applies to a single remap, a batch of saved mappings and explicit macro
+arming. The automatic path still waits for the profile to settle before
+writing. A service test submits manual remaps back to back with profile
+changes, including a persistent override, without running a reconciliation
+tick or connecting a device.
+
 The synthetic desktop flow covers opt-in and Save on X11 and Wayland. The guest
 fixture checks profile selection, competing changes and daemon restart using
 Linux hidraw and an emulated G502 X on CachyOS 7.3.8 and Debian 6.12. Private

@@ -226,7 +226,9 @@ checks the same connection and preserves a competing change. An active native
 mapping reserves its button against manual mapping and macro changes. Outside
 mapping changes stay in place across repeated daemon restarts. Private X11 and
 KWin guests verify focus changes and the persistent desktop override, with a
-native mapping and macro on separate buttons. The two-slot receiver guest
+native mapping and macro on separate buttons. Manual requests refresh button
+ownership before writing. A regression test covers requests between saving or
+switching profiles and the next automatic update. The two-slot receiver guest
 verifies saved identities with an empty registry and independent restoration
 after a unit is replaced and the daemon restarts. The desktop opt-in fixture
 waits for the reported current mapping before selecting a replacement. X11
