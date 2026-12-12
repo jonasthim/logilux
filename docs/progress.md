@@ -9,6 +9,14 @@ An automatic read waits until the countdown ends so it cannot interrupt a
 queued start. Stop playback remains available while a start is queued.
 [Countdown verification](research/2026-12-12-macro-playback-focus.md).
 
+## 0.25.1 publication and downloaded Wayland verification
+
+GitHub Actions published the fractional-scale window fix. All eight public
+payloads matched their checksums. The downloadable AppImage opened at
+1280 × 800 and passed resizing and title-bar checks at 100% and 125% on
+private KWin Wayland.
+[Release verification](research/2026-12-12-0.25.1-release-acceptance.md).
+
 ## 0.24.0 publication and downloads
 
 The stable workflow passed the package checks. Its release-creation token
