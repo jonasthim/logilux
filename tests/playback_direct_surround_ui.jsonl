@@ -1,0 +1,19 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"assert_text","contains":["Playback EQ","PLAYBACK FORMAT","Stereo"]}
+{"action":"click","x":590,"y":645}
+{"action":"click","x":590,"y":726}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Surround51","gains":[0,0,0,0,0,0,0,0,0,0]}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","target":"qa_output","revision":2,"layout":"Surround51"}
+{"action":"assert_text","contains":["EQ is active on your selected output."]}
+{"action":"click_text","text":"Bass lift"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Surround51","gains":[4,3,2,1,0,0,0,0,0,0]}
+{"action":"click_text","text":"Update EQ"}
+{"action":"assert_playback","phase":"Running","target":"qa_output","revision":3,"layout":"Surround51","gains":[4,3,2,1,0,0,0,0,0,0]}
+{"action":"assert_text","contains":["EQ is active on your selected output."]}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"assert_ops","sequence":["SaveProfile","StartPlaybackEq","SaveProfile","UpdatePlaybackEq","StopPlaybackEq"],"counts":{"StartPlaybackEq":1,"UpdatePlaybackEq":1,"StopPlaybackEq":1,"ApplyDevice":0}}
+{"action":"quit"}
