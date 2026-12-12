@@ -1,3 +1,13 @@
+## Edit DPI using the mouse’s advertised steps
+
+Sensitivity now uses the same discrete values for the slider and number field
+after a hardware read. A saved stage outside those values stays visible until
+the user accepts a replacement. On extended HID++ mice, stage values must
+be valid on both axes. X11 and Wayland fixtures passed with uneven steps,
+different per-axis lists, a normal profile save and no hardware commands
+from editing.
+[DPI verification](research/device-families.md#advertised-dpi-steps)
+
 ## Read LIGHTSPEED pairing receiver information
 
 The CLI now reads the capability and information records from USB receivers
