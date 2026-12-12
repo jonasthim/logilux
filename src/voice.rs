@@ -50,6 +50,12 @@ pub struct VoiceStatus {
     pub followed_profile: Option<VoiceProfile>,
 }
 
+impl VoiceStatus {
+    pub(crate) fn running(&self) -> bool {
+        matches!(self.phase.as_str(), "Processing" | "Waiting for audio")
+    }
+}
+
 pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
 const VIRTUAL_INPUT_REQUIRED: &str =
     "This input uses the virtual microphone. Stop the current processor before switching inputs.";
@@ -782,7 +788,7 @@ impl VoiceJob {
 
     pub(crate) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
         let status = self.status();
-        let needs_update = matches!(status.phase.as_str(), "Waiting for audio" | "Processing")
+        let needs_update = status.running()
             && status.followed_profile.as_ref() != desired.as_ref().map(|desired| &desired.profile);
         self.follow
             .reconcile(desired, now, needs_update, |desired| {

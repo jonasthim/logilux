@@ -570,21 +570,31 @@ impl App {
                     }
                     self.connected = true;
                     self.upgrade = None;
-                    if matches!(request, Some(Request::RestartMicrophone { .. }))
+                    if let Some(
+                        Request::StartMicrophone { source, .. }
+                        | Request::RestartMicrophone { source, .. },
+                    ) = &request
                         && let Response::Snapshot(snapshot) = &response
                     {
-                        self.notice = Some(
-                            if snapshot.voice.error.is_none()
-                                && matches!(
-                                    snapshot.voice.phase.as_str(),
-                                    "Processing" | "Waiting for audio"
-                                )
-                            {
-                                ("Microphone restarted".into(), false)
+                        self.mic_start_pending = false;
+                        let voice = &snapshot.voice;
+                        let error = voice.error.as_deref().or_else(|| {
+                            if !voice.running() {
+                                Some("Microphone processing did not stay active. Check its status.")
+                            } else if voice.input != source.name() {
+                                Some("The service reported a different microphone input. Choose the input and try again.")
                             } else {
-                                (snapshot.voice.error.clone().unwrap_or_else(|| "Microphone restart did not remain active. Check its status.".into()), true)
-                            },
-                        );
+                                None
+                            }
+                        });
+                        if let Some(error) = error {
+                            self.notice = Some((error.into(), true));
+                        } else {
+                            self.voice_saved_while_live = false;
+                            if matches!(request, Some(Request::RestartMicrophone { .. })) {
+                                self.notice = Some(("Microphone restarted".into(), false));
+                            }
+                        }
                     }
                     if matches!(request, Some(Request::StopMicrophone))
                         && let Response::Snapshot(snapshot) = &response
@@ -614,13 +624,6 @@ impl App {
                     }
                     if matches!(request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
-                    }
-                    if matches!(
-                        request,
-                        Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
-                    ) {
-                        self.voice_saved_while_live = false;
-                        self.mic_start_pending = false;
                     }
                     if matches!(request, Some(Request::StopMicrophone)) {
                         self.voice_saved_while_live = false;

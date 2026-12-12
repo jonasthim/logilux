@@ -4,7 +4,7 @@ The native Rust desktop follows the project owner's supplied [design handoff](su
 
 The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar, 68 px global rail and 232 px device pane stay fixed while content panes scroll. Profiles and macros use a 300 px list pane. The theme uses near-black chrome, layered dark cards and a lime accent. Inter and JetBrains Mono fonts, original device SVGs and icons are bundled; runtime loading does not require a CDN.
 
-Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart uses one acknowledged worker replacement and retains the exported input; a rejected replacement keeps the current stream available. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture. An automatic device read keeps Restart available and the restart runs when the read finishes.
+Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart retains the exported input. The desktop checks that the worker reports an active session on the requested input before clearing the pending changes. A different input or an unsuccessful replacement leaves the saved changes available for retry. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture. An automatic device read keeps Restart available and the restart runs when the read finishes.
 
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
@@ -152,6 +152,8 @@ settings. **Stop microphone** ends either route from the same controls.
 ![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
+
+[Restart stays available after an input mismatch in the synthetic microphone fixture](images/microphone-restart/restart-input-mismatch.png)
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
 

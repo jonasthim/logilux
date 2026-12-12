@@ -88,10 +88,7 @@ impl App {
         }
     }
     pub(super) fn voice_running(&self) -> bool {
-        matches!(
-            self.editor.snapshot.voice.phase.as_str(),
-            "Processing" | "Waiting for audio"
-        )
+        self.editor.snapshot.voice.running()
     }
     pub(super) fn stop_voice(&mut self) {
         self.send(Request::StopMicrophone);
@@ -1046,6 +1043,7 @@ mod tests {
             });
         app.microphone_selection = "synthetic".into();
         app.editor.snapshot.voice.phase = "Processing".into();
+        app.editor.snapshot.voice.input = "synthetic".into();
         (app, requests, events, t)
     }
     #[test]
@@ -1494,36 +1492,67 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
     #[test]
-    fn failed_or_wrong_restart_acknowledgement_keeps_live_state_and_allows_retry() {
-        for wrong_variant in [false, true] {
+    fn microphone_restart_requires_an_active_snapshot_for_the_requested_input() {
+        for failure in [
+            "rejected",
+            "wrong reply",
+            "wrong source",
+            "worker failed",
+            "stopped",
+        ] {
             let (mut a, requests, events, _t) = app();
             a.voice_saved_while_live = true;
             a.restart_voice();
             let request = requests.recv().unwrap();
             assert!(matches!(request, Request::RestartMicrophone { .. }));
+            let mut snapshot = a.editor.snapshot.clone();
+            snapshot.voice.input = "synthetic".into();
+            let result = match failure {
+                "rejected" => Err("replacement failed".into()),
+                "wrong reply" => Ok(Response::Message("unexpected reply".into())),
+                "wrong source" => {
+                    snapshot.voice.input = "another source".into();
+                    Ok(Response::Snapshot(Box::new(snapshot)))
+                }
+                "worker failed" => {
+                    snapshot.voice.phase = "Failed".into();
+                    snapshot.voice.error = Some("Capture ended".into());
+                    Ok(Response::Snapshot(Box::new(snapshot)))
+                }
+                "stopped" => {
+                    snapshot.voice.phase = "Stopped".into();
+                    Ok(Response::Snapshot(Box::new(snapshot)))
+                }
+                _ => unreachable!(),
+            };
             events
                 .send(worker::Event::Reply {
                     request: Some(request),
-                    result: if wrong_variant {
-                        Ok(Response::Message("not a restart acknowledgement".into()))
-                    } else {
-                        Err("replacement failed".into())
-                    },
+                    result,
                 })
                 .unwrap();
             a.receive();
-            assert!(a.voice_saved_while_live && !a.mic_start_pending);
+            assert!(
+                a.voice_saved_while_live && !a.mic_start_pending,
+                "{failure}"
+            );
             assert_eq!(a.pending, 0);
-            assert_eq!(a.editor.snapshot.voice.phase, "Processing");
-            assert!(a.notice.as_ref().unwrap().1);
+            assert!(a.notice.as_ref().unwrap().1, "{failure}");
             assert!(requests.try_recv().is_err());
+
+            if !a.voice_running() {
+                continue;
+            }
             a.restart_voice();
             let retry = requests.recv().unwrap();
             assert!(matches!(retry, Request::RestartMicrophone { .. }));
+            let mut ready = a.editor.snapshot.clone();
+            ready.voice.input = "synthetic".into();
+            ready.voice.phase = "Waiting for audio".into();
             events
                 .send(worker::Event::Reply {
                     request: Some(retry),
-                    result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+                    result: Ok(Response::Snapshot(Box::new(ready))),
                 })
                 .unwrap();
             a.receive();
