@@ -254,6 +254,11 @@ impl App {
                     .on_hover_text("Arm the buttons saved in Assignments. Changing the active profile restores those buttons.")
                     .changed();
             }
+            if p.follow_button_mappings || !p.button_mappings.is_empty() {
+                changed |= ui.checkbox(&mut p.follow_button_mappings, "Apply saved button mappings when active")
+                    .on_hover_text("Use this profile's native targets and restore the previous mappings when the profile changes.")
+                    .changed();
+            }
         });
         ui.add_space(16.);
         card().show(ui, |ui| {

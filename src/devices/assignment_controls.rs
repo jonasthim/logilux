@@ -16,9 +16,11 @@ use uuid::Uuid;
 
 mod diversion;
 mod events;
+mod profile_mapping;
 pub(crate) use diversion::DiversionRecovery;
 pub use diversion::TemporaryDiversion;
 pub use events::{ButtonEvent, ButtonEvents};
+pub(crate) use profile_mapping::{MappingRecovery, Restoration, apply_profile_mapping};
 
 const REPROGRAMMABLE_CONTROLS: u16 = 0x1b04;
 const GET_COUNT: u8 = 0;
@@ -630,6 +632,32 @@ mod tests {
             control_id: 0xc3,
             flags: 0x100 | flags,
             mapped_to,
+        }
+    }
+
+    #[test]
+    fn profile_restoration_reads_after_identity_and_leaves_an_outside_change_alone() {
+        let baseline = report(0, None);
+        let applied = report(0, Some(0x50));
+        let feature = Feature {
+            index: 7,
+            version: 2,
+        };
+        for (reporting, expected) in [
+            (current(0x0400, 0x50), Restoration::Changed),
+            (current(0, 0xc3), Restoration::AlreadyBaseline),
+        ] {
+            let mut connection = client(vec![(3, 0, vec![], vec![]), reporting]);
+            let outcome = profile_mapping::restore_control(
+                &mut connection,
+                feature,
+                &baseline,
+                &applied,
+                |client| client.request(3, 0, &[]).map(|_| ()),
+            )
+            .unwrap();
+            assert_eq!(outcome, expected);
+            assert!(connection.transport.steps.is_empty());
         }
     }
 

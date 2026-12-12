@@ -403,6 +403,12 @@ independent readers and exercises Logilux's public daemon request path.
 With IPC 23 or newer it also checks that Save leaves the device unchanged,
 rejects a stale apply revision, applies the saved target and reads back the
 restored default through the same guest hidraw device.
+IPC 24 adds checks for active profile selection, preservation of a competing
+write, and restoration from a record left by a killed daemon. With
+`--hidpp-macro-service`, the guest also exercises two wireless native mappings
+on one receiver. Both saved identities are resolved with an empty registry.
+The sibling restores while a replacement occupies the first slot. After a
+daemon restart, the original unit restores when it returns to that slot.
 Build the Rust observer separately with
 `cargo build --locked --no-default-features --example hidpp_assignment_events`.
 Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on
@@ -450,9 +456,15 @@ It checks the saved profile and opt-in and counts device commands. The
 profiles, live playback from multiple saved controls, Stop and receiver recovery
 after a crash. Read the candidate IPC version from `src/protocol.rs` and pass
 it to `tests/macro_uinput_acceptance.py --ipc`.
-Add `--hidpp-profile-x11` to that guest command to switch real X11 windows
-while the daemon reads emulated HID++ input. This also needs Xvfb, xkbcomp,
-X11 keyboard and misc font data, and the Xlib development headers on the host.
+Add `--hidpp-profile-x11` to open real X11 windows in a guest and exercise
+foreground and persistent-profile selection while the daemon reads emulated
+HID++ input. The host needs Xvfb, xkbcomp, X11 keyboard and misc font data,
+and Xlib development headers. Use `--hidpp-profile-kwin` instead to drive a
+private KWin Wayland session. The KWin fixture stages the Arch/CachyOS KWin,
+Qt 6, D-Bus and Mesa paths, plus Wayland development headers,
+`wayland-scanner` and the XDG Shell XML. If the XML is installed elsewhere,
+pass its path with `--xdg-shell-protocol`. Only the emulated mouse receives
+button writes.
 
 ### HID++ profile application
 

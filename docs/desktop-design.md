@@ -443,6 +443,15 @@ It applies the saved revision and reports verified changes and errors together.
 
 ![Profile summary with a single native mapping on a synthetic G502 X](images/profile-native-mapping-summary.png)
 
+In **Profiles**, **Apply saved button mappings when active** opts that profile
+into automatic native mappings. Save to enable it. Profile changes release
+prior mappings on the same device connection. A manual mapping or macro
+cannot take a button currently reserved by an automatic mapping. Automatic
+macros and native mappings can share a profile when they use different
+buttons.
+
+![Automatic button mapping option in the synthetic profile](images/automatic-button-mappings.png)
+
 ## Arm a saved macro from Assignments
 
 Choose **While held** in the macro editor for a sequence that stops when you

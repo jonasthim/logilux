@@ -636,6 +636,7 @@ try:
    if 'microphone' in command:assert profile.get('follow_microphone',False)==command['microphone'],profile
    if 'camera' in command:assert profile.get('follow_camera',False)==command['camera'],profile
    if 'button_macros' in command:assert profile.get('follow_button_macros',False)==command['button_macros'],profile
+   if 'button_mappings' in command:assert profile.get('follow_button_mappings',False)==command['button_mappings'],profile
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 10;
+pub const PROFILE_SCHEMA: u32 = 11;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -30,6 +30,8 @@ pub struct Profile {
     pub follow_wheel_range: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_button_macros: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_button_mappings: bool,
     pub persistent: bool,
     pub revision: u64,
     pub devices: BTreeMap<String, DeviceSettings>,
@@ -48,6 +50,7 @@ impl Profile {
         self.follow_camera = false;
         self.follow_wheel_range = false;
         self.follow_button_macros = false;
+        self.follow_button_mappings = false;
     }
 
     pub fn new(name: &str) -> Result<Self> {
@@ -63,6 +66,7 @@ impl Profile {
             follow_camera: false,
             follow_wheel_range: false,
             follow_button_macros: false,
+            follow_button_mappings: false,
             persistent: false,
             revision: 0,
             devices: BTreeMap::new(),
@@ -116,6 +120,15 @@ impl Profile {
         for (device_id, mappings) in &self.button_mappings {
             validate_device_identity(device_id)?;
             require(!mappings.is_empty(), "Device has no native button mappings")?;
+            if self.follow_button_mappings
+                && self.follow_button_macros
+                && let Some(macros) = self.button_macros.get(device_id)
+            {
+                require(
+                    !mappings.keys().any(|control| macros.contains_key(control)),
+                    "A button cannot automatically apply a native mapping and arm a macro in the same profile",
+                )?;
+            }
             require(
                 mappings.iter().all(|(&source, &target)| {
                     source != 0

@@ -1,0 +1,19 @@
+{"action":"route","query":"g502 x assignments"}
+{"action":"click_text","text":"Reported physical controls"}
+{"action":"click_text","text":"Read current mapping"}
+{"action":"assert_text","contains":["Mapped to control","Native action 0x00C5"],"timeout_seconds":8}
+{"action":"click_text","text":"Native action 0x00C5"}
+{"action":"click_text","text":"Native action 0x0050"}
+{"action":"click_text","text":"Save mapping to draft"}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_button_mappings","value":{"195":80}}
+{"action":"route","query":"profiles"}
+{"action":"assert_text","contains":["Apply saved button mappings when active","1 assignment"]}
+{"action":"click_text","text":"Apply saved button mappings when active"}
+{"action":"assert_profile_activation","name":"Desktop","enabled":false,"button_mappings":false}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_profile_activation","name":"Desktop","enabled":false,"button_mappings":true}
+{"action":"capture","path":"automatic-button-mappings.png"}
+{"action":"assert_button_writes","targets":[]}
+{"action":"assert_ops","sequence":["AssignmentControls","SaveProfile","SaveProfile"],"counts":{"ApplyButtonMappings":0,"SaveProfile":2,"AssignmentReporting":1}}
+{"action":"quit"}

@@ -218,6 +218,21 @@ reports a matching profile and leaves its running macro job alone when that
 job's deletion is denied. Portable profile imports still retain their macro
 references.
 
+## Follow the active profile's native button mappings
+
+The profile editor can opt into automatic HID++ button mappings. The daemon
+journals the current target and reporting flags before writing. Restoration
+checks the same connection and preserves a competing change. An active native
+mapping reserves its button against manual mapping and macro changes. Outside
+mapping changes stay in place across repeated daemon restarts. Private X11 and
+KWin guests verify focus changes and the persistent desktop override, with a
+native mapping and macro on separate buttons. The two-slot receiver guest
+verifies saved identities with an empty registry and independent restoration
+after a unit is replaced and the daemon restarts. The desktop opt-in fixture
+waits for the reported current mapping before selecting a replacement. X11
+and Wayland verify that opting in saves the setting without writing a button.
+[Verification and limits](research/2026-12-11-assignment-controls.md#automatic-native-button-mappings)
+
 ## Save native button mappings with a profile
 
 Assignments can stage an advertised HID++ action or a default action for the

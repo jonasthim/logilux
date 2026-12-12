@@ -25,6 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod profile_buttons;
+mod profile_mappings;
 type MacroJob = (
     Arc<AtomicBool>,
     std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
@@ -53,6 +54,7 @@ pub struct Service {
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
     button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
     profile_buttons: profile_buttons::ProfileButtons,
+    profile_mappings: profile_mappings::ProfileMappings,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
     macro_status: Option<String>,
@@ -174,6 +176,8 @@ impl Service {
             fs::remove_file(&socket)?;
         }
         let store = Store::open(&state.join("profiles.db"))?;
+        let mut profile_mappings = profile_mappings::ProfileMappings::default();
+        profile_mappings.load(store.mapping_journal()?);
         let cleanup_error = crate::voice::recover_orphans(state)
             .err()
             .map(|error| error.to_string());
@@ -211,6 +215,7 @@ impl Service {
             assignment_observation: None,
             button_macros: BTreeMap::new(),
             profile_buttons: Default::default(),
+            profile_mappings,
             macro_job: None,
             macro_id: None,
             macro_status: None,
@@ -341,6 +346,7 @@ impl Service {
         control_id: u16,
         proof: Option<ButtonMacroProof>,
     ) -> Result<()> {
+        self.require_native_mapping_idle(device_id, control_id)?;
         self.reap_macro();
         if !self.button_macros.is_empty() || self.macro_job.is_some() {
             return Err(Error::Unavailable(
@@ -784,6 +790,7 @@ impl Service {
         let cache_profiles = self.profile_devices.has_work()
             || self.profile_cameras.has_work()
             || self.profile_buttons.has_work()
+            || self.profile_mappings.has_work()
             || profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
@@ -791,6 +798,7 @@ impl Service {
                     || profile.follow_camera
                     || profile.follow_wheel_range
                     || profile.follow_button_macros
+                    || profile.follow_button_mappings
             });
         let mut links = profiles
             .iter()
@@ -823,6 +831,7 @@ impl Service {
         if profiles.is_empty()
             && !self.profile_devices.has_work()
             && !self.profile_buttons.has_work()
+            && !self.profile_mappings.has_work()
         {
             self.reconcile_profile_playback(None, now);
             self.reconcile_profile_microphone(None, now);
@@ -835,12 +844,14 @@ impl Service {
         self.reconcile_profile_playback(foreground, now);
         self.reconcile_profile_microphone(foreground, now);
         self.reconcile_profile_cameras(foreground, now);
+        self.reconcile_profile_mappings(persistent, foreground, now)?;
         if let Err(error) = self.reconcile_profile_buttons(persistent, foreground, now) {
             self.macro_error = Some(error.to_string());
         }
         if !self.profile_devices.has_work()
             && !self.profile_cameras.has_work()
             && !self.profile_buttons.has_work()
+            && !self.profile_mappings.has_work()
             && !self.application_profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
@@ -848,6 +859,7 @@ impl Service {
                     || profile.follow_camera
                     || profile.follow_wheel_range
                     || profile.follow_button_macros
+                    || profile.follow_button_mappings
             })
         {
             self.application_profiles.clear();
@@ -1093,6 +1105,7 @@ impl Service {
             self.profile_cameras
                 .observe(crate::devices::video::instances(&self.sysfs));
         }
+        self.profile_mappings.observe(&self.sysfs);
         let tracked = self.profile_devices.tracked_devices();
         if tracked.is_empty() {
             self.profile_connections.clear();
@@ -1154,6 +1167,11 @@ impl Service {
             self.profile_cameras
                 .diagnostics()
                 .map(|message| format!("Profile camera settings: {message}")),
+        );
+        diagnostics.extend(
+            self.profile_mappings
+                .diagnostics()
+                .map(|message| format!("Profile button mappings: {message}")),
         );
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
@@ -1277,6 +1295,7 @@ impl Service {
             camera_control_active: self.camera_controls.active_count() != 0,
             headset_mic_active: self.headset_mic.active(),
             wheel_range_active: self.wheel_adjustment.active(),
+            button_mapping_active: self.profile_mappings.has_recoveries(),
             voice_active: self
                 .voice_job
                 .as_ref()
@@ -1323,7 +1342,7 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, camera work or a headset microphone adjustment reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, a profile button mapping, camera work or a headset microphone adjustment reserved. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
@@ -1676,6 +1695,9 @@ impl Service {
                 change,
                 ..
             } => {
+                if change.is_some() {
+                    self.require_native_mapping_idle(&device_id, control_id)?;
+                }
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
@@ -1701,6 +1723,9 @@ impl Service {
                 let mappings = profile.button_mappings.get(&device_id).ok_or_else(|| {
                     Error::Unavailable("This profile has no saved mappings for the device.".into())
                 })?;
+                for &control in mappings.keys() {
+                    self.require_native_mapping_idle(&device_id, control)?;
+                }
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
@@ -2066,6 +2091,7 @@ fn boot_id() -> Result<String> {
 impl Drop for Service {
     fn drop(&mut self) {
         let _ = self.stop_button_macro();
+        self.release_profile_mappings(Instant::now() + Duration::from_secs(2));
         let _ = self.camera_controls.shutdown();
         // Keep the service lock until every preview owner is actually reaped.
         self.previews.shutdown();

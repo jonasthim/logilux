@@ -201,6 +201,36 @@ fn native_button_mappings_survive_reopen_export_and_import() {
 }
 
 #[test]
+fn automatic_native_mapping_is_opt_in_and_cannot_share_a_macro_control() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Game").unwrap();
+    profile
+        .button_mappings
+        .insert("mouse".into(), [(0xC3, 0x50)].into());
+    profile.follow_button_mappings = true;
+    let saved = store.save_profile(&profile, 0).unwrap();
+    let copy = store.duplicate_profile(saved.id, "Copy").unwrap();
+    assert_eq!(copy.button_mappings, profile.button_mappings);
+    assert!(!copy.follow_button_mappings);
+    let mut destination = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let imported = destination
+        .import_profile(&store.export_profile(saved.id).unwrap())
+        .unwrap();
+    assert!(!imported.follow_button_mappings);
+    assert_eq!(imported.button_mappings, saved.button_mappings);
+
+    let mut edit = saved.clone();
+    edit.follow_button_macros = true;
+    edit.button_macros
+        .insert("mouse".into(), [(0xC3, uuid::Uuid::new_v4())].into());
+    assert!(matches!(
+        store.save_profile(&edit, edit.revision),
+        Err(StoreError::Model(_))
+    ));
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+}
+
+#[test]
 fn invalid_native_button_mappings_preserve_the_saved_revision() {
     let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let saved = store
