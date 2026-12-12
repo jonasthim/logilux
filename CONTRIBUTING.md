@@ -517,6 +517,11 @@ QA_MODE=onboard_profiles python3 tests/native_ui.py < tests/onboard_profiles_ui.
 QA_MODE=onboard_profiles LOGILUX_UI_BACKEND=wayland python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
 ```
 
+Use `QA_SHIFT_LAYOUT=1` with `QA_MODE=onboard_profiles` and
+`tests/onboard_shift_ui.jsonl` to check stored G-SHIFT trigger slots, alternate
+records and the copied backup with synthetic sectors.
+
+
 Run the receiver microphone controls against the scripted ALSA interface and
 private desktop fixtures. The ABI test uses the installed Linux C headers.
 

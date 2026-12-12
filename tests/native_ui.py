@@ -118,6 +118,18 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    {'slot':2,'address':1,'flag':1,'data_hex':bytes(reversed(range(253))).hex()+'91c1'},
   ],
  }
+ if os.environ.get('QA_SHIFT_LAYOUT')=='1':
+  from binascii import crc_hqx
+  onboard_backup['profile_format']=5
+  actions=[[0x80,2,1,4],[0xff]*4,[0xff]*4]
+  for profile in onboard_backup['profiles']:
+   data=bytearray.fromhex(profile['data_hex'])
+   triggers=[2] if profile['slot']==1 else []
+   data[32:44]=bytes([0xff]*12)
+   if triggers:data[36:40]=bytes([0x90,0x0b,0,0])
+   data[96:108]=bytes(byte for action in actions for byte in action)
+   data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
+   profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
 def serve():
  global service_build,camera_writes,camera_editing

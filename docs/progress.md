@@ -515,6 +515,12 @@ retry. The real StreamCam advertised different 720p rates for MJPEG and YUYV
 in a read-only query. Generated driver replies cover negotiation and cleanup.
 [Camera rate verification](research/2026-12-11-preview-frame-intervals.md)
 
+## Inspect stored G-SHIFT bindings
+
+The verified onboard backup can report a saved G-SHIFT trigger and alternate
+action records in supported HID++ layouts. It keeps the original sector bytes
+and preserves unknown actions. [Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
+
 ## Onboard profile backup
 
 The explicit Device-page read and CLI export collect the HID++ user directory

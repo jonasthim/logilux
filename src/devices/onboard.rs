@@ -31,6 +31,16 @@ pub struct ProfileSector {
     pub address: u16,
     pub flag: u8,
     pub data_hex: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub g_shift: Option<ShiftedButtons>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ShiftedButtons {
+    /// One-based onboard button slots whose normal action activates G-SHIFT.
+    pub trigger_slots: Vec<u8>,
+    /// Four-byte firmware records in onboard button order.
+    pub alternate_actions: Vec<[u8; 4]>,
 }
 
 struct Geometry {
@@ -40,6 +50,7 @@ struct Geometry {
     slots: u8,
     sectors: u8,
     size: u16,
+    shifted_button_count: Option<u8>,
 }
 
 impl Geometry {
@@ -54,6 +65,10 @@ impl Geometry {
             slots: header[3],
             sectors: header[6],
             size: u16::from_be_bytes([header[7], header[8]]),
+            shifted_button_count: (matches!(header[1], 1..=5)
+                && (1..=16).contains(&header[5])
+                && reply.get(9).is_some_and(|flags| flags & 0x03 == 0x02))
+            .then_some(header[5]),
         };
         // These bounds limit the explicit service operation; profile payloads
         // stay opaque so their internal formats do not affect sector reads.
@@ -69,6 +84,23 @@ impl Geometry {
             ));
         }
         Ok(geometry)
+    }
+
+    fn shifted_buttons(&self, raw: &[u8]) -> Option<ShiftedButtons> {
+        let count = usize::from(self.shifted_button_count?);
+        let (payload, _) = raw.split_last_chunk::<2>()?;
+        let (normal, _) = payload.get(32..32 + 4 * count)?.as_chunks::<4>();
+        let (alternate, _) = payload.get(96..96 + 4 * count)?.as_chunks::<4>();
+        let trigger_slots = normal
+            .iter()
+            .zip(1..)
+            .filter(|(action, _)| action[0..2] == [0x90, 0x0B])
+            .map(|(_, slot)| slot)
+            .collect();
+        Some(ShiftedButtons {
+            trigger_slots,
+            alternate_actions: alternate.to_vec(),
+        })
     }
 
     fn entries(&self, raw: &[u8]) -> Result<Vec<(u16, u8)>> {
@@ -156,6 +188,7 @@ fn read_profiles(
             address,
             flag,
             data_hex: encode_hex(&bytes),
+            g_shift: geometry.shifted_buttons(&bytes),
         });
     }
     if read(DIRECTORY)? != directory {
@@ -299,6 +332,36 @@ mod tests {
     }
 
     #[test]
+    fn reads_only_advertised_g_shift_layouts_and_preserves_alternate_records() {
+        let mut header = [1, 5, 1, 5, 1, 3, 16, 0, 255, 2];
+        let mut sector = [0xff; 255];
+        let alternate = [[0x80, 2, 1, 4], [0xff; 4], [0x92, 0xaa, 0xbb, 0xcc]];
+        sector[36..40].copy_from_slice(&[0x90, 0x0b, 0, 0]);
+        for (index, action) in alternate.iter().enumerate() {
+            sector[96 + 4 * index..100 + 4 * index].copy_from_slice(action);
+        }
+        let geometry = Geometry::parse(&header).unwrap();
+        assert_eq!(
+            geometry.shifted_buttons(&sector),
+            Some(ShiftedButtons {
+                trigger_slots: vec![2],
+                alternate_actions: alternate.to_vec()
+            })
+        );
+        assert!(geometry.shifted_buttons(&sector[..109]).is_none());
+        for (index, value) in [(1, 7), (5, 17), (9, 0)] {
+            let previous = std::mem::replace(&mut header[index], value);
+            assert!(
+                Geometry::parse(&header)
+                    .unwrap()
+                    .shifted_buttons(&sector)
+                    .is_none()
+            );
+            header[index] = previous;
+        }
+    }
+
+    #[test]
     fn backup_uses_only_read_commands_and_keeps_unaligned_sector_bytes() {
         let mut client = Hidpp::connect(
             Wire::default(),
@@ -329,12 +392,14 @@ mod tests {
                     address: 4,
                     flag: 0,
                     data_hex: encode_hex(&sector(4)),
+                    g_shift: None,
                 },
                 ProfileSector {
                     slot: 2,
                     address: 1,
                     flag: 1,
                     data_hex: encode_hex(&sector(1)),
+                    g_shift: None,
                 },
             ]
         );

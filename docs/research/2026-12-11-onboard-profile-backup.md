@@ -41,3 +41,19 @@ and [OpenMouse protocol notes](https://github.com/OpenMouse-Project/mouse-protoc
 The desktop and CLI use IPC 15 for this operation. Existing saved profiles keep
 their schema. Reopen the updated desktop app after installing it so it can
 upgrade the service.
+
+## G-SHIFT inspection
+
+The onboard reader recognizes a G-SHIFT table only when HID++ reports memory
+layout 1, profile format 1 through 5, 1 to 16 buttons and the alternate
+button layout flag. Each profile sector must pass the same checksum and
+connection checks as the backup. The decoder reads the trigger slots from
+normal button records and copies the four-byte alternate records intact
+into optional `g_shift` fields. Short sectors and unknown layouts still export
+their raw contents. This identifies existing firmware settings. G-SHIFT
+configuration and live activation remain open.
+[Solaar reference decoder](https://raw.githubusercontent.com/pwr-Solaar/Solaar/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py)
+· [Logitech's G-SHIFT behavior on the G600](https://support.logi.com/hc/en-au/articles/360023248894-Using-G-Shift-on-the-G600-gaming-mouse)
+
+Rust checks cover the advertised geometry, trigger identification, unknown
+action preservation and omission for unsupported layouts. Synthetic desktop fixtures verify the visible summary and exact clipboard JSON on X11 and Wayland.
