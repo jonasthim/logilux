@@ -84,14 +84,19 @@ button mappings** checks the saved revision and resolves the original logical
 HID++ endpoint. It reads the active control table, validates each target, checks
 diversion and other software reporting, and reads back each write. An already
 matching target needs no write. Uncertain transport or identity failures stop
-further writes in the batch.
+further writes in the batch. A failed final identity check appears alongside
+any earlier verified mappings and uncertain writes. The profile summary counts
+native mappings and lists their devices, including devices with only mappings.
 
 Profile schema 10 adds device-scoped native targets. The profile JSON limit
 includes the extra byte used by the two-digit schema number, so existing backups
 at the old limit still import and re-export. IPC 23 adds the explicit
 application request. On X11 and Wayland, a synthetic desktop device verifies
-that draft and profile edits send no write and that Apply sends the current
-saved revision. Disposable CachyOS 7.3.8, Debian 6.12 and Ubuntu 5.15
+that a current device target outside the advertised list cannot be staged.
+Draft and profile edits send no write, and Apply sends the current saved
+revision. A synthetic HID++ transport verifies that a lost second acknowledgement
+preserves the first button's readback and both errors. Disposable CachyOS 7.3.8,
+Debian 6.12 and Ubuntu 5.15
 kernel guests exercise the real daemon over Unix IPC and kernel hidraw.
 The emulated mouse confirms that Save and a stale revision leave its control
 alone, then reads back the valid target and the default restoration.

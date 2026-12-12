@@ -10,6 +10,20 @@ fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
         .collect()
 }
 
+fn profile_assignment_count(profile: &Profile) -> usize {
+    profile.bindings.len()
+        + profile
+            .button_macros
+            .values()
+            .map(|buttons| buttons.len())
+            .sum::<usize>()
+        + profile
+            .button_mappings
+            .values()
+            .map(|buttons| buttons.len())
+            .sum::<usize>()
+}
+
 impl App {
     pub(super) fn profile_sidebar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("profile_list")
@@ -46,15 +60,16 @@ impl App {
                     .show(ui, |ui| {
                         for p in self.editor.snapshot.profiles.clone() {
                             let chosen = self.editor.draft.as_ref().is_some_and(|d| d.id == p.id);
+                            let devices = profile_devices(&p).len();
+                            let noun = if devices == 1 { "device" } else { "devices" };
                             let text = format!(
-                                "{}{}\n{} devices · revision {}",
+                                "{}{}\n{devices} {noun} · revision {}",
                                 p.name,
                                 if self.editor.snapshot.active_profile() == Some(p.id) {
                                     " · Active"
                                 } else {
                                     ""
                                 },
-                                profile_devices(&p).len(),
                                 p.revision
                             );
                             if widgets::row(ui, text, chosen, 52.).clicked() {
@@ -269,15 +284,7 @@ impl App {
                 });
                 ui.separator();
             }
-            let assignments = p.bindings.len()
-                + p.button_macros
-                    .values()
-                    .map(|controls| controls.len())
-                    .sum::<usize>()
-                + p.button_mappings
-                    .values()
-                    .map(|controls| controls.len())
-                    .sum::<usize>();
+            let assignments = profile_assignment_count(&p);
             let noun = if assignments == 1 {
                 "assignment"
             } else {
@@ -412,5 +419,21 @@ impl App {
                 self.dialog_focus = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_includes_devices_with_only_native_button_mappings() {
+        let mut profile = Profile::new("Imported mappings").unwrap();
+        profile
+            .button_mappings
+            .insert("mouse".into(), [(0xc3, 0x50), (0xc4, 0xc4)].into());
+
+        assert_eq!(profile_devices(&profile), ["mouse"].into());
+        assert_eq!(profile_assignment_count(&profile), 2);
     }
 }

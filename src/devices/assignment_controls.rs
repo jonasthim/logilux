@@ -247,14 +247,14 @@ pub(crate) fn apply_saved_mappings(
         .as_ref()
         .filter(|_| known_endpoint(device))
         .ok_or_else(stale_mapping)?;
-    read_current(sysfs, connections, device, |client| {
-        client.apply_button_mappings(&device.id, mappings, |client| {
-            registry::verify_identity(client, address)?;
-            connections
-                .owns_hid(sysfs, device)
-                .then_some(())
-                .ok_or_else(stale_mapping)
-        })
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
+    client.apply_button_mappings(&device.id, mappings, |client| {
+        registry::verify_identity(client, address)?;
+        connections
+            .owns_hid(sysfs, device)
+            .then_some(())
+            .ok_or_else(stale_mapping)
     })
 }
 
@@ -425,6 +425,11 @@ impl<T: Transport> Hidpp<T> {
                 }
             }
         }
+        if let Err(error) = verify_connection(self) {
+            report
+                .errors
+                .push(format!("Device check after button mappings: {error}"));
+        }
         Ok(report)
     }
 
@@ -551,6 +556,7 @@ mod tests {
     struct Wire {
         steps: VecDeque<Step>,
         reply: Option<Vec<u8>>,
+        lose_last_reply: bool,
     }
 
     impl Transport for Wire {
@@ -568,6 +574,9 @@ mod tests {
                 expected[0] = 17;
             }
             assert_eq!(data, expected);
+            if self.lose_last_reply && self.steps.is_empty() {
+                return Ok(());
+            }
             let mut reply = vec![17, 255, feature, expected[3]];
             reply.extend_from_slice(&response);
             reply.resize(20, 0);
@@ -585,6 +594,7 @@ mod tests {
             Wire {
                 steps: steps.into(),
                 reply: None,
+                lose_last_reply: false,
             },
             255,
             crate::devices::hidpp::ReportSupport {
@@ -738,7 +748,35 @@ mod tests {
             )
             .unwrap();
         assert!(report.applied.is_empty());
-        assert_eq!(report.errors.len(), 1);
+        assert_eq!(report.errors.len(), 2);
+        assert!(connection.transport.steps.is_empty());
+    }
+
+    #[test]
+    fn saved_mapping_lost_ack_retains_previous_readback_and_both_errors() {
+        let mut steps = buttons();
+        let primary = vec![0, 0x50, 0, 0, 0x50];
+        steps.extend([
+            (7, 2, vec![0, 0x50], vec![0, 0x50, 0, 0, 0x51, 0]),
+            (7, 3, primary.clone(), primary),
+            (7, 2, vec![0, 0x50], vec![0, 0x50, 0, 0, 0, 0]),
+            current(0, 0),
+            (7, 3, vec![0, 0xc3, 0, 0, 0x50], vec![]),
+        ]);
+        let mut connection = client(steps);
+        connection.transport.lose_last_reply = true;
+        let report = connection
+            .apply_button_mappings(
+                "mouse",
+                &BTreeMap::from([(0x50, 0x50), (0xc3, 0x50)]),
+                |client| client.is_healthy().then_some(()).ok_or_else(stale_mapping),
+            )
+            .unwrap();
+
+        assert_eq!(report.applied, ["Button 0x0050 (readback verified)"]);
+        assert_eq!(report.errors.len(), 2);
+        assert!(report.errors[0].contains("Button 0x00C3: The device did not confirm"));
+        assert!(report.errors[1].starts_with("Device check after button mappings:"));
         assert!(connection.transport.steps.is_empty());
     }
 

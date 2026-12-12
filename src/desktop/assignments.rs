@@ -903,8 +903,8 @@ fn show_reporting(
                 }
             });
             let source = reporting.control_id;
-            let mut available = inventory.targets(source).peekable();
-            if reporting.is_diverted() || available.peek().is_none() {
+            let available: Vec<_> = inventory.targets(source).collect();
+            if reporting.is_diverted() || available.is_empty() {
                 return None;
             }
             let current_target = reporting.mapped_to.unwrap_or(source);
@@ -915,11 +915,12 @@ fn show_reporting(
                     egui::ComboBox::from_id_salt(("native_mapping", source))
                         .selected_text(label(*target))
                         .show_ui(ui, |ui| {
-                            for control in available {
+                            for control in &available {
                                 ui.selectable_value(target, control.id, label(control.id));
                             }
                         });
                 });
+                let ready = ready && available.iter().any(|control| control.id == *target);
                 if ui
                     .add_enabled(
                         ready && *target != current_target,

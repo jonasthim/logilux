@@ -1,7 +1,9 @@
 {"action":"route","query":"g502 x assignments"}
 {"action":"click_text","text":"Reported physical controls"}
 {"action":"click_text","text":"Read current mapping"}
-{"action":"click_text","text":"Use default action"}
+{"action":"click_text","text":"Save mapping to draft"}
+{"action":"assert_text","contains":["Mapped to control","Native action 0x00C5"],"absent":["Remove mapping","Save profile"]}
+{"action":"click_text","text":"Native action 0x00C5"}
 {"action":"click_text","text":"Native action 0x0050"}
 {"action":"click_text","text":"Save mapping to draft"}
 {"action":"assert_text","contains":["Profile button mappings","Remove mapping","Save profile"]}
@@ -9,6 +11,10 @@
 {"action":"click_text","text":"Save profile"}
 {"action":"assert_profile_button_mappings","value":{"195":80}}
 {"action":"assert_button_writes","targets":[]}
+{"action":"route","query":"profiles"}
+{"action":"assert_text","contains":["1 device","1 assignment","Open device","G502 X LIGHTSPEED"]}
+{"action":"capture","path":"profile-native-mapping-summary.png"}
+{"action":"route","query":"g502 x assignments"}
 {"action":"assert_text","contains":["Apply saved button mappings","Remove mapping","Native action 0x0050"]}
 {"action":"capture","path":"profile-button-mappings.png"}
 {"action":"click_text","text":"Apply saved button mappings"}
