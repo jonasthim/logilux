@@ -22,10 +22,14 @@
 {"action":"fail","ops":["CancelMacro"]}
 {"action":"click_text","text":"Stop macro"}
 {"action":"assert_text","contains":["Restore button"],"absent":["Stop macro"]}
+{"action":"route","query":"g502 x assignments"}
+{"action":"assert_text","contains":["Button restoration pending","Retry restore","Push to mute"]}
+{"action":"capture","path":"button-recovery-pending.png"}
+{"action":"click_text","text":"Read trigger button","region":[342,410,148,36]}
 {"action":"fail","ops":[]}
 {"action":"click_text","text":"Restore button"}
 {"action":"assert_text","contains":["Fixture button restored"],"absent":["Stop macro","Restore button"]}
 {"action":"route","query":"g502 x assignments"}
 {"action":"assert_text","contains":["Read current mapping"],"absent":["Temporarily diverted"]}
-{"action":"assert_ops","sequence":["SaveMacro","AssignmentControls","AssignmentReporting","ArmButtonMacro","AssignmentReporting","CancelMacro","CancelMacro"],"counts":{"SaveMacro":1,"AssignmentControls":1,"AssignmentReporting":2,"ArmButtonMacro":1,"CancelMacro":2,"SaveProfile":0,"ApplyDevice":0,"RunMacro":0}}
+{"action":"assert_ops","sequence":["SaveMacro","AssignmentControls","AssignmentReporting","ArmButtonMacro","AssignmentReporting","CancelMacro","AssignmentReporting","CancelMacro"],"counts":{"SaveMacro":1,"AssignmentControls":1,"AssignmentReporting":3,"ArmButtonMacro":1,"CancelMacro":2,"SaveProfile":0,"ApplyDevice":0,"RunMacro":0}}
 {"action":"quit"}

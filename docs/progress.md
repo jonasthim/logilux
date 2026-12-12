@@ -166,7 +166,11 @@ the old mapping disappears when Stop runs from a different page. Persistent
 profile bindings and physical device acceptance remain open. A two-slot
 receiver fixture checks releases during command contention, rejects a
 replacement even in the same slot, and restores when the original returns.
-Repeated deletion keeps the saved macro while restoration fails.
+Repeated deletion keeps the saved macro while restoration fails. The
+follow-up stores recovery per button, so a failed restore on one receiver
+slot leaves another slot usable. The guest verifies independent restores
+across a daemon restart. Assignments leaves the setup controls available
+while restoration is pending.
 [Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The native onboard-profile and assignment fixtures now confirm that the UI

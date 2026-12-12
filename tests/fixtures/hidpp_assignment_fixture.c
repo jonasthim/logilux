@@ -41,6 +41,7 @@ static int receiver_service;
 static int corrupt_restore_ack;
 static unsigned int refused_restore_writes;
 static int receiver_slot_replaced;
+static int sibling_available_for_arming;
 /* Keep the sibling and replacement in distinguishable, already diverted states. */
 static uint8_t receiver_diversion[3] = {0, 0, 1};
 static uint8_t replacement_diversion = 1;
@@ -62,6 +63,9 @@ static void fixture_action(int fd, uint8_t action, uint8_t endpoint) {
         refused_restore_writes = 2;
     } else if (receiver_service && (action == 3 || action == 4)) {
         receiver_slot_replaced = action == 3;
+    } else if (receiver_service && action == 6) {
+        receiver_diversion[2] = 0;
+        sibling_available_for_arming = 1;
     } else if (action <= 1) {
         if (!receiver_service) {
             endpoint = 0xff;
@@ -164,7 +168,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
                request[4] == 0 && request[5] == 0x56 &&
                (request[6] == 0x02 || request[6] == 0x03) &&
                request[7] == 0 && request[8] == 0) {
-        if (receiver_service && (endpoint != 1 || receiver_slot_replaced)) {
+        if (receiver_service &&
+            !((endpoint == 1 && !receiver_slot_replaced) ||
+              (endpoint == 2 && sibling_available_for_arming))) {
             fputs("Unexpected write to a sibling or replacement receiver slot\n", stderr);
             exit(1);
         }

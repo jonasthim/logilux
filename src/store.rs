@@ -1,4 +1,7 @@
-use crate::model::{Assignment, MacroDefinition, PROFILE_SCHEMA, Profile};
+use crate::{
+    devices::assignment_controls::DiversionRecovery,
+    model::{Assignment, MacroDefinition, PROFILE_SCHEMA, Profile},
+};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -41,6 +44,11 @@ fn decode_profile(body: &str) -> Result<Profile> {
     profile.schema_version = PROFILE_SCHEMA;
     Ok(profile)
 }
+pub(crate) struct StoredButtonDiversion {
+    pub key: String,
+    pub recovery: DiversionRecovery,
+}
+
 pub struct Store {
     connection: rusqlite::Connection,
 }
@@ -65,44 +73,37 @@ impl Store {
         transaction.commit()?;
         Ok(Self { connection })
     }
-    pub(crate) fn button_diversion_pending(&self) -> Result<bool> {
-        Ok(self.connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM metadata WHERE key='button_diversion')",
-            [],
-            |row| row.get(0),
-        )?)
-    }
-
-    pub(crate) fn button_diversion(
-        &self,
-    ) -> Result<Option<crate::devices::assignment_controls::DiversionRecovery>> {
-        use rusqlite::OptionalExtension;
-        let body: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT value FROM metadata WHERE key='button_diversion'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
-        body.map(|json| serde_json::from_str(&json).map_err(Into::into))
-            .transpose()
-    }
-
-    pub(crate) fn record_button_diversion(
-        &self,
-        recovery: &crate::devices::assignment_controls::DiversionRecovery,
-    ) -> Result<()> {
-        self.connection.execute(
-            "INSERT INTO metadata(key,value) VALUES('button_diversion',?1)",
-            [serde_json::to_string(recovery)?],
+    pub(crate) fn button_diversions(&self) -> Result<Vec<StoredButtonDiversion>> {
+        let mut query = self.connection.prepare(
+            "SELECT key,value FROM metadata
+             WHERE key='button_diversion' OR key GLOB 'button_diversion:*'
+             ORDER BY key",
         )?;
-        Ok(())
+        query
+            .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+            .map(|row| {
+                let (key, body) = row?;
+                Ok(StoredButtonDiversion {
+                    key,
+                    recovery: serde_json::from_str(&body)?,
+                })
+            })
+            .collect()
     }
 
-    pub(crate) fn clear_button_diversion(&self) -> Result<()> {
+    pub(crate) fn record_button_diversion(&self, recovery: &DiversionRecovery) -> Result<String> {
+        let (device_id, control_id) = recovery.target();
+        let key = format!("button_diversion:{device_id}:{control_id}");
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+            rusqlite::params![key, serde_json::to_string(recovery)?],
+        )?;
+        Ok(key)
+    }
+
+    pub(crate) fn clear_button_diversion(&self, key: &str) -> Result<()> {
         self.connection
-            .execute("DELETE FROM metadata WHERE key='button_diversion'", [])?;
+            .execute("DELETE FROM metadata WHERE key=?1", [key])?;
         Ok(())
     }
 

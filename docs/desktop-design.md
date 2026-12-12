@@ -421,8 +421,13 @@ leaving Assignments. If restoration fails, the panel offers **Retry restore**.
 Stopping or observing a changed session clears the displayed mapping. Read the
 button again to see the restored settings. Arming lasts for the current session.
 If the original receiver slot no longer identifies the armed unit, restoration
-waits for that unit to return. A failed deletion refreshes the header with the
-current restoration status. Retrying deletion also retries restoration.
+waits for that unit to return. Assignments keeps the arm controls available
+while another button is awaiting restoration. The title bar offers **Restore
+button** when no macro is armed. A failed deletion refreshes the header with
+the current restoration status. Retrying deletion also retries that macro's
+pending restores.
+
+[Assignments during a pending restore](images/button-macro/pending-restore.png).
 
 [While-held repeat mode in the synthetic macro editor](images/button-macro/while-held.png)
 

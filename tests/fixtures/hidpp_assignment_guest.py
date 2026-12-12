@@ -322,10 +322,57 @@ def test_receiver_macro_service():
         assert replacement['hid_path'] == left['hid_path']
         assert flags(replacement) == 0x101 and flags(right) == 0x101
 
+        # A stale unit in slot 1 must not block a verified button in slot 2.
+        send(6)
+        assert flags(right) == 0x100
+        sibling_macro = save(81, 'WhileHeld', [{'KeyDown': KEY_A}, {'Delay': 10000}])
+        assert 'armed' in cli('macros', 'arm', sibling_macro, right['id'], '56')
+        assert snapshot()['button_macro']['device_id'] == right['id']
+        assert snapshot()['button_restore_pending']
+        assert flags(right) == 0x101 and flags(replacement) == 0x101
+        send(1, 2)
+        assert read_events(output, 2) == pair(KEY_A, True)
+        # Deleting the first macro must not stop another macro or mutate
+        # the replacement's flags while restoration of the first is blocked.
+        assert 'Err' in request('DeleteMacro', {'id': macro_id})
+        assert snapshot()['button_macro']['macro_id'] == sibling_macro
+        assert not select.select([output], [], [], 0.1)[0]
+        send(0, 2)
+        assert read_events(output, 2) == pair(KEY_A, False)
+        assert 'key cleanup completed' in cli('macros', 'stop')
+        assert flags(right) == 0x100 and snapshot()['button_restore_pending']
+        assert 'armed' in cli('macros', 'arm', sibling_macro, right['id'], '56')
+
+        send(5)
+        assert 'Err' in request('CancelMacro')
+        assert snapshot().get('button_macro') is None and snapshot()['button_restore_pending']
+        assert flags(right) == 0x101
+
+        # Restart tries both records in the same boot. Slot 1 is still a
+        # replacement, while the first retry of slot 2 is refused by the fixture.
+        daemon.kill()
+        daemon.wait(timeout=4)
+        until(lambda: not node.exists(), 'receiver macro keyboard removal')
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+
+        def ready_after_restart():
+            try:
+                return snapshot()['button_restore_pending']
+            except (ConnectionRefusedError, FileNotFoundError):
+                return False
+
+        until(ready_after_restart, 'both recovery records after service restart')
+        current = slots()
+        assert flags(current[1]) == 0x101 and flags(current[2]) == 0x101
+        # The second retry of slot 2 succeeds even though slot 1 still errors.
+        assert 'Err' in request('CancelMacro')
+        assert flags(current[2]) == 0x100 and flags(current[1]) == 0x101
+        assert snapshot()['button_restore_pending']
+
         send(4)
         assert slots()[1]['id'] == left['id']
         assert 'key cleanup completed' in cli('macros', 'stop')
-        assert flags(left) == 0x100 and flags(right) == 0x101
+        assert flags(left) == 0x100 and flags(right) == 0x100
         assert not snapshot()['button_restore_pending']
         assert emulator.poll() is None, 'fixture rejected a write to the wrong unit'
         assert 'Message' in request('Shutdown')['Ok']

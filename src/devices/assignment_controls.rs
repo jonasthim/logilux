@@ -244,12 +244,27 @@ fn read_current<R>(
     device: &Device,
     read: impl FnOnce(&mut Hidpp<Hidraw>) -> Result<R>,
 ) -> Result<R> {
+    read_current_until(
+        sysfs,
+        connections,
+        device,
+        Instant::now() + Duration::from_secs(5),
+        read,
+    )
+}
+
+fn read_current_until<R>(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    deadline: Instant,
+    read: impl FnOnce(&mut Hidpp<Hidraw>) -> Result<R>,
+) -> Result<R> {
     let address = device
         .hidpp
         .as_ref()
         .filter(|_| supported_connection(device))
         .ok_or_else(|| Error::Unavailable("This connection has no HID++ button reader".into()))?;
-    let deadline = Instant::now() + Duration::from_secs(5);
     let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
     let result = read(&mut client)?;
     registry::verify_identity(&mut client, address)?;

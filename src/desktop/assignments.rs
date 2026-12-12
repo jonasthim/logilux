@@ -102,10 +102,12 @@ impl ButtonMacroPicker {
                 }
                 if snapshot.button_restore_pending {
                     ui.label("Button restoration pending");
-                    return ui
+                    if ui
                         .add_enabled(ready, egui::Button::new("Retry restore"))
                         .clicked()
-                        .then_some(ButtonMacroAction::Stop);
+                    {
+                        return Some(ButtonMacroAction::Stop);
+                    }
                 }
 
                 let controls = || {

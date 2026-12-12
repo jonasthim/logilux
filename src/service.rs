@@ -4,7 +4,7 @@ use crate::{
     error::{Error, Result},
     profile_device_settings,
     protocol::*,
-    store::Store,
+    store::{Store, StoredButtonDiversion},
 };
 use std::{
     fs::{self, File, OpenOptions},
@@ -234,7 +234,7 @@ impl Service {
         })
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
-        if let Err(error) = self.restore_button_diversion() {
+        if let Err(error) = self.restore_button_diversions(|_| true) {
             self.macro_error = Some(error.to_string());
         }
         if let Err(error) = self.refresh_application_focus() {
@@ -277,22 +277,45 @@ impl Service {
         }
         Ok(())
     }
-    fn restore_button_diversion(&self) -> Result<()> {
-        let Some(record) = self.store.button_diversion()? else {
-            return Ok(());
-        };
+    fn restore_button_diversions(
+        &self,
+        include: impl Fn(&crate::devices::assignment_controls::DiversionRecovery) -> bool,
+    ) -> Result<()> {
+        let mut failure = None;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        for stored in self.store.button_diversions()? {
+            if !include(&stored.recovery) {
+                continue;
+            }
+            if Instant::now() >= deadline {
+                failure.get_or_insert(Error::Timeout);
+                break;
+            }
+            if let Err(error) = self.restore_button_diversion(stored, deadline) {
+                failure.get_or_insert(error);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+
+    fn restore_button_diversion(
+        &self,
+        stored: StoredButtonDiversion,
+        deadline: Instant,
+    ) -> Result<()> {
+        let StoredButtonDiversion { key, recovery } = stored;
         // A previous boot's inode values cannot establish connection ownership.
-        if record.boot_id == boot_id()? {
-            if !record.original_interface_present(&self.sysfs)? {
-                self.store.clear_button_diversion()?;
+        if recovery.boot_id == boot_id()? {
+            if !recovery.original_interface_present(&self.sysfs)? {
+                self.store.clear_button_diversion(&key)?;
                 return Err(Error::Unavailable(
                     "The original button connection is gone. Check the button on the reconnected device before arming it again.".into(),
                 ));
             }
             let (_, connections) = crate::devices::discover_with_connections(&self.sysfs);
-            record.restore(&self.sysfs, &connections)?;
+            recovery.restore(&self.sysfs, &connections, deadline)?;
         }
-        self.store.clear_button_diversion()?;
+        self.store.clear_button_diversion(&key)?;
         Ok(())
     }
 
@@ -309,7 +332,6 @@ impl Service {
                 "Stop the current macro before arming another".into(),
             ));
         }
-        self.restore_button_diversion()?;
         let definition = self.saved_macro(id)?;
         if proof
             .as_ref()
@@ -332,6 +354,7 @@ impl Service {
                     .approved_reporting(&connections, &device, control_id, proof.observation)
             })
             .transpose()?;
+        self.restore_button_diversions(|record| record.target() == (device_id, control_id))?;
         let mut reservation = crate::devices::assignment_controls::TemporaryDiversion::prepare(
             &self.sysfs,
             &connections,
@@ -347,21 +370,26 @@ impl Service {
         let events =
             crate::button_macro::ButtonMacro::observer(&self.sysfs, &connections, &device)?;
         let record = reservation.recovery(boot_id()?, id);
-        let mut recorded = false;
+        let mut recorded = None;
         if let Err(error) = reservation.activate_before(&self.sysfs, &connections, || {
-            self.store.record_button_diversion(&record)?;
-            recorded = true;
+            recorded = Some(self.store.record_button_diversion(&record)?);
             Ok(())
         }) {
-            let recovery = if reservation.needs_restore() {
-                self.restore_button_diversion()
-            } else if recorded {
-                self.store.clear_button_diversion().map_err(Into::into)
-            } else {
-                Ok(())
-            };
-            if let Err(restore_error) = recovery {
-                self.macro_error = Some(restore_error.to_string());
+            if let Some(key) = recorded {
+                let restored = if reservation.needs_restore() {
+                    self.restore_button_diversion(
+                        StoredButtonDiversion {
+                            key,
+                            recovery: record,
+                        },
+                        Instant::now() + Duration::from_secs(5),
+                    )
+                } else {
+                    self.store.clear_button_diversion(&key).map_err(Into::into)
+                };
+                if let Err(restore_error) = restored {
+                    self.macro_error = Some(restore_error.to_string());
+                }
             }
             return Err(error);
         }
@@ -379,11 +407,17 @@ impl Service {
     }
 
     fn stop_button_macro(&mut self) -> Result<()> {
-        let monitor = self.button_macro.take().map(|session| session.stop());
+        let monitor = self.button_macro.take().map(|session| {
+            let target = (session.device.id.clone(), session.control_id);
+            (target, session.stop())
+        });
         let playback = self.stop_macro();
-        let restore = self.restore_button_diversion();
-        restore?;
-        if let Some(result) = monitor {
+        self.restore_button_diversions(|record| {
+            monitor.as_ref().is_none_or(|((device_id, control_id), _)| {
+                record.target() == (device_id.as_str(), *control_id)
+            })
+        })?;
+        if let Some((_, result)) = monitor {
             result?;
         }
         playback
@@ -1092,8 +1126,11 @@ impl Service {
                 control_id: session.control_id,
                 macro_id: session.definition.id,
             }),
-            button_restore_pending: self.button_macro.is_none()
-                && self.store.button_diversion_pending()?,
+            button_restore_pending: self.store.button_diversions()?.iter().any(|stored| {
+                self.button_macro.as_ref().is_none_or(|session| {
+                    stored.recovery.target() != (session.device.id.as_str(), session.control_id)
+                })
+            }),
         })
     }
     fn info(&self) -> ServiceInfo {
@@ -1260,18 +1297,23 @@ impl Service {
                     .button_macro
                     .as_ref()
                     .is_some_and(|session| session.definition.id == id);
-                let awaiting_restore = self.button_macro.is_none()
-                    && self
-                        .store
-                        .button_diversion()?
-                        .is_some_and(|record| record.macro_id.is_none_or(|owner| owner == id));
+                let restore_macro =
+                    |record: &crate::devices::assignment_controls::DiversionRecovery| {
+                        record.macro_id.is_none_or(|owner| owner == id)
+                    };
+                let awaiting_restore = self
+                    .store
+                    .button_diversions()?
+                    .iter()
+                    .any(|stored| restore_macro(&stored.recovery));
                 if armed || awaiting_restore || self.macro_id == Some(id) {
                     self.store.require_unassigned_macro(id)?;
                 }
                 if armed {
                     self.stop_button_macro()?;
-                } else if awaiting_restore {
-                    self.restore_button_diversion()?;
+                }
+                if awaiting_restore {
+                    self.restore_button_diversions(restore_macro)?;
                 }
                 if self.macro_id == Some(id) {
                     self.stop_macro()?;
