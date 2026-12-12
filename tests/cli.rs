@@ -10,6 +10,41 @@ impl Drop for Daemon {
     }
 }
 #[test]
+fn doctor_reports_an_absent_or_stale_service_as_stopped() {
+    use std::{
+        fs,
+        os::unix::{fs::PermissionsExt, net::UnixListener},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("absent");
+    let doctor = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(["doctor", "--state-dir"])
+            .arg(&state)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+
+    let report = doctor();
+    assert_eq!(report["service_socket_present"], false);
+    assert_eq!(report["service"]["status"], "stopped");
+    assert!(!state.exists());
+
+    fs::create_dir(&state).unwrap();
+    let socket = state.join("service.sock");
+    drop(UnixListener::bind(&socket).unwrap());
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let report = doctor();
+    assert_eq!(report["service_socket_present"], true);
+    assert_eq!(report["service"]["status"], "stopped");
+    assert!(socket.exists());
+    assert!(!state.join("profiles.db").exists());
+}
+
+#[test]
 fn camera_cli_rejects_an_unknown_id_and_extra_arguments_without_creating_state() {
     let t = tempfile::tempdir().unwrap();
     let state = t.path().join("absent");

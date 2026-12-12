@@ -220,6 +220,39 @@ impl Drop for Fixture {
     }
 }
 #[test]
+fn doctor_compares_service_build_and_protocol_without_restarting_it() {
+    for (version, protocol, active, matches_cli) in [
+        ("0.27.0", 21, true, false),
+        (BUILD_VERSION, VERSION - 1, false, false),
+        (BUILD_VERSION, VERSION, false, true),
+    ] {
+        let fixture = Fixture::new(Mode::Modern {
+            version,
+            protocol,
+            active,
+            playback: false,
+        });
+        let result = Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(["doctor", "--state-dir"])
+            .arg(fixture.state.path())
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(report["protocol_version"], VERSION);
+        assert_eq!(report["service_socket_present"], true);
+        assert_eq!(
+            report["service"],
+            json!({
+                "status": "running", "version": version, "protocol_version": protocol,
+                "matches_cli": matches_cli, "idle": !active,
+            })
+        );
+        assert_eq!(fixture.calls(), ["ServiceInfo"]);
+    }
+}
+
+#[test]
 fn legacy_idle_service_is_replaced_before_the_cli_uses_its_snapshot() {
     let fixture = Fixture::new(Mode::Legacy(
         json!({"voice":{"phase":"Stopped"},"macro_status":null}),
