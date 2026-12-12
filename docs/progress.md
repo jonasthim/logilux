@@ -64,6 +64,16 @@ identity confirmed that processing happened on the original input. The Arch
 install check now includes the AUX0 ALSA capture. Direct hardware selection
 and actual calls are outside this fixture.
 
+## Explain why stereo EQ opened a virtual output
+
+The playback worker reports when a stereo EQ session starts without the
+Logilux WirePlumber component loaded. The Headphones page shows the current
+route and restart instructions beside Output. A private service test verified
+that the fallback remains active and that a fresh snapshot carries the same
+status. X11 and Weston Wayland fixtures each passed 11 commands for fallback
+and Stop, and nine commands for the direct route. They used synthetic devices.
+[Headphones workflow](desktop-design.md#headphones-09-candidate).
+
 ## Keep microphone Restart available during device polling
 
 The microphone source-switch workflow exposed a lost click during periodic

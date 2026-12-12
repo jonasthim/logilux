@@ -336,7 +336,8 @@ their device selection. The component loads when a new audio session starts,
 such as after signing out and back in. AppImage users can set up the component
 in **Settings**. When the Headphones
 page displays **Logilux Headphones**, select that output in the app you want
-to process.
+to process. If the page says the direct audio component is not loaded, sign
+out and back in after setup, then stop and start EQ to retry the regular output.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
