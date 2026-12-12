@@ -513,7 +513,8 @@ profile. The selected profile supplies the desktop fallback.
 Changing the active profile stops its button playback and restores the
 previous button settings. **Stop macro** restores the armed buttons and pauses
 the current saved revision until the active profile or revision changes or the
-service restarts.
+service restarts. A temporarily busy device can finish restoring its button
+after another profile takes over.
 Imported and duplicated profiles keep their saved button choices with
 automatic arming off. [Profile button macro verification](docs/research/2026-12-12-profile-button-macros.md).
 

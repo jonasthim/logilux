@@ -515,10 +515,12 @@ def test_profile_button_macros():
             return {(entry['device_id'], entry['control_id'], entry['macro_id'])
                     for entry in snapshot().get('button_macros', [])}
 
-        def press(index, down, control=0x56):
-            action = int(down) if control == 0x56 else 8 + int(down)
+        def send(index, action):
             frame = bytes((0x11, 0xff, 0x7e, 0x0c, action)).ljust(20, b'\0')
             assert os.write(handles[index], frame) == len(frame)
+
+        def press(index, down, control=0x56):
+            send(index, int(down) if control == 0x56 else 8 + int(down))
 
         def flags(device_id, control=0x56):
             reply = request('AssignmentReporting', {'device_id': device_id, 'control_id': control,
@@ -536,12 +538,19 @@ def test_profile_button_macros():
         assert not armed(), 'saving a background profile armed its buttons'
         assert 'Ok' in request('SelectProfile', {'id': active['id']})
         expected = {(first, 0x53, toggle), (first, 0x56, held), (second, 0x56, toggle)}
-        until(lambda: armed() == expected, 'both saved button macros')
-
-        press(1, True)
+        until(lambda: (first, 0x53, toggle) in armed(), 'first saved button')
+        press(0, True, 0x53)
         node = until(event_node, 'profile macro keyboard')
         output = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
         cleanup.callback(os.close, output)
+        assert read_events(output, 2) == pair(KEY_A, True)
+        until(lambda: armed() == expected, 'remaining buttons arm while the first toggle runs')
+        press(0, False, 0x53)
+        press(0, True, 0x53)
+        assert read_events(output, 2) == pair(KEY_A, False)
+        press(0, False, 0x53)
+
+        press(1, True)
         assert read_events(output, 2) == pair(KEY_A, True)
         press(1, False)
         press(0, True, 0x53)
@@ -559,13 +568,17 @@ def test_profile_button_macros():
         press(0, True)
         assert read_events(output, 2) == pair(KEY_LEFTCTRL, True)
 
+        send(0, 7)  # Reject exactly one restoration on the outgoing device.
         assert 'Ok' in request('SetPersistentProfile', {'id': inactive['id']})
         assert read_events(output, 2) == pair(KEY_LEFTCTRL, False)
+        until(lambda: snapshot()['button_restore_pending'], 'outgoing restoration is pending')
         until(lambda: not armed() and flags(first) == flags(second) == 0x100 and flags(first, 0x53) == 0,
-              'restore both buttons after profile change')
+              'automatically retry the old profile even while another profile is active')
         press(0, False)
         assert 'Ok' in request('SelectProfile', {'id': active['id']})
         until(lambda: armed() == expected, 'return to the saved bindings')
+        active['name'] = 'Renamed saved button macros'
+        save_button_profile(active)
         assert 'Ok' in request('CancelMacro')
         assert not armed() and flags(first) == flags(second) == 0x100 and flags(first, 0x53) == 0
         time.sleep(0.65)
@@ -584,6 +597,75 @@ def test_profile_button_macros():
         assert read_events(output, 2) == pair(KEY_A, True)
         assert 'Message' in request('Shutdown')['Ok']
         assert read_events(output, 2) == pair(KEY_A, False)
+        assert daemon.wait(timeout=4) == 0
+
+
+def test_application_focus_with_hidpp():
+    with ExitStack() as cleanup:
+        _, path = start_emulator(cleanup, '--macro-service', serial='foreground-linked')
+        handle = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        cleanup.callback(os.close, handle)
+        Path('/tmp').chmod(0o1777)
+        server = start(cleanup, ['/usr/bin/Xvfb', ':77', '-screen', '0', '640x480x24',
+                                 '-ac', '-nolisten', 'tcp', '-fp', '/usr/share/fonts/misc'])
+
+        def listening():
+            assert server.poll() is None, server.returncode
+            return Path('/tmp/.X11-unix/X77').is_socket()
+
+        until(listening, 'private Xvfb socket')
+        session = dict(AS_USER, env=dict(AS_USER['env'], DISPLAY=':77'))
+
+        def show(name):
+            app = start(cleanup, [f'/usr/bin/hidpp-focus-{name}'], **session,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            assert select.select([app.stdout], [], [], 4)[0]
+            assert app.stdout.readline() == b'READY\n'
+            return app
+
+        show('other')
+        daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **session)
+        until(lambda: (STATE / 'service.sock').exists() and daemon.poll() is None, 'foreground macro daemon')
+
+        def snapshot():
+            return request('Snapshot')['Ok']['Snapshot']
+
+        def armed(expected_id):
+            bindings = snapshot().get('button_macros', [])
+            return len(bindings) == 1 and bindings[0]['macro_id'] == expected_id
+
+        def press(down):
+            frame = bytes((0x11, 0xff, 0x7e, 0x0c, int(down))).ljust(20, b'\0')
+            assert os.write(handle, frame) == len(frame)
+
+        device = next(row for row in snapshot()['devices'] if row['hid_path'] == str(path))
+        held = save(93, 'WhileHeld', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 10000}])
+        tap = save(94, 'Once', [{'KeyDown': KEY_A}, {'KeyUp': KEY_A}])
+        desktop = new_button_profile('Foreground test desktop', {device['id']: {'86': held}})
+        game = new_button_profile('Foreground test application', {device['id']: {'86': tap}})
+        game['application'] = '/usr/bin/hidpp-focus-game'
+        save_button_profile(desktop)
+        save_button_profile(game)
+        assert 'Ok' in request('SelectProfile', {'id': desktop['id']})
+        until(lambda: snapshot()['application_detection'] == 'ready', 'local X11 foreground detection')
+        until(lambda: armed(held), 'desktop binding before app focus')
+        press(True)
+        node = until(event_node, 'foreground macro output')
+        output = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+        cleanup.callback(os.close, output)
+        assert read_events(output, 2) == pair(KEY_LEFTCTRL, True)
+        show('game')
+        until(lambda: snapshot().get('foreground_profile') == game['id'], 'saved app matched by X11')
+        assert read_events(output, 2) == pair(KEY_LEFTCTRL, False)
+        until(lambda: armed(tap), 'foreground binding on the same HID button')
+        press(False)
+        press(True)
+        assert read_events(output, 4) == pair(KEY_A, True) + pair(KEY_A, False)
+        press(False)
+        show('other')
+        until(lambda: armed(held), 'desktop binding returns on unrelated foreground')
+        assert 'Ok' in request('CancelMacro')
+        assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
 
@@ -675,6 +757,8 @@ def main():
         until(lambda: hidraw() is None, 'receiver fixture removal')
         test_busy_button_recovery()
         test_profile_button_macros()
+        if Path('/usr/bin/hidpp-focus-game').exists():
+            test_application_focus_with_hidpp()
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
@@ -686,7 +770,8 @@ def main():
                       'button_macro_service': macro_service,
                       'receiver_macro_service': macro_service,
                       'busy_button_recovery': macro_service,
-                      'profile_button_macros': macro_service}))
+                      'profile_button_macros': macro_service,
+                      'profile_button_x11': Path('/usr/bin/hidpp-focus-game').exists()}))
 
 
 if __name__ == '__main__':

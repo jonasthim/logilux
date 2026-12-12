@@ -18,22 +18,37 @@ type Owner = (Uuid, u64);
 #[derive(Default)]
 pub(super) struct ProfileButtons {
     owner: Option<Owner>,
-    paused: bool,
+    paused: Option<Owner>,
     manual: bool,
     retries: BTreeMap<String, BTreeMap<u16, Instant>>,
+    retiring: BTreeMap<(String, u16), Instant>,
 }
 
 impl ProfileButtons {
-    pub fn has_owner(&self) -> bool {
-        self.owner.is_some()
+    pub fn has_work(&self) -> bool {
+        self.owner.is_some() || !self.retiring.is_empty()
     }
 
     pub fn set_manual(&mut self, manual: bool) {
         self.manual = manual;
     }
 
-    pub fn pause(&mut self) {
-        self.paused = self.owner.is_some();
+    pub fn is_manual(&self) -> bool {
+        self.manual
+    }
+
+    fn is_paused(&self) -> bool {
+        self.paused.is_some() && self.paused == self.owner
+    }
+
+    fn pause(&mut self, owner: Option<Owner>) {
+        self.paused = owner;
+    }
+
+    pub fn retry_restore(&mut self, device_id: String, control_id: u16) {
+        self.retiring
+            .entry((device_id, control_id))
+            .or_insert_with(|| Instant::now() + RETRY_DELAY);
     }
 
     fn update_owner(&mut self, owner: Option<Owner>) -> bool {
@@ -41,7 +56,9 @@ impl ProfileButtons {
             return false;
         }
         self.owner = owner;
-        self.paused = false;
+        if self.paused != owner {
+            self.paused = None;
+        }
         self.retries.clear();
         true
     }
@@ -77,14 +94,60 @@ impl Service {
         if self.profile_buttons.manual {
             return Ok(true);
         }
+        let expected = self.current_button_profile()?;
+        Ok(expected.is_some()
+            && expected == self.profile_buttons.owner
+            && expected != self.profile_buttons.paused)
+    }
+
+    fn current_button_profile(&self) -> Result<Option<Owner>> {
         let persistent = self.store.persistent_profile()?;
         let foreground = self.foreground_application(persistent);
-        let expected = self
+        Ok(self
             .selected_button_profile(persistent, foreground)?
-            .map(|profile| (profile.id, profile.revision));
-        Ok(!self.profile_buttons.paused
-            && expected.is_some()
-            && expected == self.profile_buttons.owner)
+            .map(|profile| (profile.id, profile.revision)))
+    }
+
+    pub(super) fn pause_profile_buttons(&mut self) -> Result<()> {
+        let owner = self.current_button_profile();
+        self.profile_buttons.pause(
+            owner
+                .as_ref()
+                .copied()
+                .unwrap_or(self.profile_buttons.owner),
+        );
+        owner.map(|_| ())
+    }
+
+    fn retry_profile_button_restore(&mut self, now: Instant) -> Result<()> {
+        let retiring = self
+            .profile_buttons
+            .retiring
+            .iter()
+            .find(|((device, control), retry)| {
+                now >= **retry
+                    && self
+                        .button_macros
+                        .get(device)
+                        .is_none_or(|group| !group.bindings.contains_key(control))
+            })
+            .map(|(key, _)| key.clone());
+        if let Some((device, control)) = retiring {
+            let restore = self
+                .restore_button_diversions_until(Instant::now() + ARM_BUDGET, |record| {
+                    record.target() == (device.as_str(), control)
+                });
+            let key = (device, control);
+            if restore.is_ok() {
+                self.profile_buttons.retiring.remove(&key);
+            } else {
+                self.profile_buttons
+                    .retiring
+                    .insert(key, Instant::now() + RETRY_DELAY);
+            }
+            restore?;
+        }
+        Ok(())
     }
 
     pub(super) fn reconcile_profile_buttons(
@@ -99,9 +162,16 @@ impl Service {
         if self.profile_buttons.update_owner(desired) && !self.profile_buttons.manual {
             self.stop_button_groups(|_| true)?;
         }
+        let restore = self.retry_profile_button_restore(now);
         self.reap_macro();
-        if self.profile_buttons.paused || self.profile_buttons.manual || self.macro_job.is_some() {
-            return Ok(());
+        let manual_playback = self.macro_job.as_ref().is_some_and(|(cancel, _)| {
+            !self
+                .button_macros
+                .values()
+                .any(|group| group.playback_control(cancel).is_some())
+        });
+        if self.profile_buttons.is_paused() || self.profile_buttons.manual || manual_playback {
+            return restore;
         }
         let target = self
             .selected_button_profile(persistent, foreground)?
@@ -122,6 +192,14 @@ impl Service {
             if let Err(error) =
                 self.arm_profile_button(&device, control, macro_id, Instant::now() + ARM_BUDGET)
             {
+                if self
+                    .store
+                    .button_diversions()?
+                    .iter()
+                    .any(|row| row.recovery.target() == (device.as_str(), control))
+                {
+                    self.profile_buttons.retry_restore(device.clone(), control);
+                }
                 self.profile_buttons
                     .retries
                     .entry(device)
@@ -129,10 +207,11 @@ impl Service {
                     .insert(control, Instant::now() + RETRY_DELAY);
                 return Err(error);
             }
+            self.profile_buttons.retiring.remove(&(device, control));
             self.macro_status = Some("Profile button macros armed".into());
             self.macro_error = None;
         }
-        Ok(())
+        restore
     }
 
     fn arm_profile_button(
@@ -242,10 +321,13 @@ mod tests {
         let mut state = ProfileButtons::default();
         let id = Uuid::new_v4();
         assert!(state.update_owner(Some((id, 1))));
-        state.pause();
-        assert!(!state.update_owner(Some((id, 1))));
-        assert!(state.paused);
+        // Stop can see revision 2 before the next profile tick does.
+        state.pause(Some((id, 2)));
         assert!(state.update_owner(Some((id, 2))));
-        assert!(!state.paused);
+        assert!(state.is_paused());
+        assert!(!state.update_owner(Some((id, 2))));
+        assert!(state.is_paused());
+        assert!(state.update_owner(Some((id, 3))));
+        assert!(!state.is_paused());
     }
 }

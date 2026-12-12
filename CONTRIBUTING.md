@@ -439,6 +439,9 @@ It checks the saved profile and opt-in and counts device commands. The
 profiles, live playback from multiple saved controls, Stop and receiver recovery
 after a crash. Read the candidate IPC version from `src/protocol.rs` and pass
 it to `tests/macro_uinput_acceptance.py --ipc`.
+Add `--hidpp-profile-x11` to that guest command to switch real X11 windows
+while the daemon reads emulated HID++ input. This also needs Xvfb, xkbcomp,
+X11 keyboard and misc font data, and the Xlib development headers on the host.
 
 ### HID++ profile application
 

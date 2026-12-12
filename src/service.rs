@@ -472,6 +472,7 @@ impl Service {
         if groups.is_empty() {
             return Ok(());
         }
+        let profile_owned = !self.profile_buttons.is_manual();
         for id in &groups {
             self.button_macros[id].request_stop();
         }
@@ -497,12 +498,21 @@ impl Service {
         if self.button_macros.is_empty() {
             self.profile_buttons.set_manual(false);
         }
-        self.restore_button_diversions(|record| {
+        let restored = self.restore_button_diversions(|record| {
             let (device_id, control) = record.target();
             retired
                 .get(device_id)
                 .is_some_and(|controls| controls.contains(&control))
-        })?;
+        });
+        if profile_owned && restored.is_err() {
+            for (device_id, controls) in retired {
+                for control in controls {
+                    self.profile_buttons
+                        .retry_restore(device_id.clone(), control);
+                }
+            }
+        }
+        restored?;
         failure.map_or(Ok(()), Err)
     }
 
@@ -773,7 +783,7 @@ impl Service {
         let profiles = self.store.profiles()?;
         let cache_profiles = self.profile_devices.has_work()
             || self.profile_cameras.has_work()
-            || self.profile_buttons.has_owner()
+            || self.profile_buttons.has_work()
             || profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
@@ -812,7 +822,7 @@ impl Service {
         let profiles = &self.application_profiles;
         if profiles.is_empty()
             && !self.profile_devices.has_work()
-            && !self.profile_buttons.has_owner()
+            && !self.profile_buttons.has_work()
         {
             self.reconcile_profile_playback(None, now);
             self.reconcile_profile_microphone(None, now);
@@ -830,6 +840,7 @@ impl Service {
         }
         if !self.profile_devices.has_work()
             && !self.profile_cameras.has_work()
+            && !self.profile_buttons.has_work()
             && !self.application_profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
@@ -1940,8 +1951,9 @@ impl Service {
             }
 
             Request::CancelMacro => {
-                self.profile_buttons.pause();
+                let paused = self.pause_profile_buttons();
                 self.stop_button_macro()?;
+                paused?;
                 return Ok(Response::Message(
                     "Macro stopped; key cleanup completed".into(),
                 ));

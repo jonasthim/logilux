@@ -13,6 +13,10 @@ The service arms at most one missing control each profile pass, with a shared
 300 ms hardware deadline for that attempt. Each endpoint has one passive
 observer. Releases cancel only their own while-held tokens, and a toggle can
 stop playback only from the same trigger. The worker serializes macro output.
+The profile can finish arming its other bindings while that worker runs a
+button-triggered macro. Outgoing restores retry independently of the incoming
+bindings. Stop reads the effective saved revision so a just-saved revision
+stays paused even if the next profile tick has yet to see it.
 
 The IPC 22 candidate passed in CachyOS 7.3.8, CachyOS LTS 6.18.67 and Debian
 13 6.12.117 guests. They armed three saved controls across two devices,
@@ -29,7 +33,9 @@ reader with the restored flags.
 The X11 and Wayland desktop fixtures checked stage, Save, Discard, removal
 and opt-in. The foreground profile preference ordering has unit coverage,
 and the private X11 daemon fixture still matches executable and Steam app
-links and recovers after display loss.
-Physical receiver and device acceptance and a combined real foreground
-transition plus kernel HID session remain open.
+links and recovers after display loss. The optional X11 guest test combines
+real executable focus changes and emulated HID++ in one kernel. The linked
+window change releases the desktop macro's Ctrl and the next press plays the
+linked macro. An unrelated window restores the desktop binding. Physical
+receiver and device acceptance and combined Wayland acceptance remain open.
 [Guest and desktop commands](../../CONTRIBUTING.md#kernel-level-macro-playback).

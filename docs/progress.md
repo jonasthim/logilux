@@ -19,7 +19,11 @@ opt-in and the profile summary. They also confirmed that draft edits sent no
 arm or mapping requests. The daemon follows the active saved profile, and
 its per-endpoint reader handles multiple buttons and releases independently.
 Guests verified switching profiles, pausing and rearming, multiple controls,
-and receiver recovery after a crash. Physical acceptance remains open.
+and receiver recovery after a crash. The guest with private X11 switched
+between a linked executable and the desktop while the emulated button stayed
+connected. Review tightened Stop across profile saves, independent restore
+retries and arming other controls during a running toggle. Physical acceptance
+remains open.
 [Verification](research/2026-12-12-profile-button-macros.md).
 
 ## Prevent duplicate release drafts
