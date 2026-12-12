@@ -23,15 +23,23 @@ static void require(int success, const char *what) {
     }
 }
 
+static void load_module(const char *path, int optional) {
+    int module = open(path, O_RDONLY | O_CLOEXEC);
+    if (module < 0 && optional && errno == ENOENT) {
+        return;
+    }
+    require(module >= 0, path);
+    require(syscall(SYS_finit_module, module, "", 0) == 0, path);
+    close(module);
+}
+
 int main(void) {
     require(mount("proc", "/proc", "proc", 0, NULL) == 0, "mount proc");
     require(mount("sysfs", "/sys", "sysfs", 0, NULL) == 0, "mount sysfs");
     require(mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) == 0, "mount devtmpfs");
+    load_module("/evdev.ko", 1);
     if (access("/dev/uinput", F_OK) != 0) {
-        int module = open("/uinput.ko", O_RDONLY | O_CLOEXEC);
-        require(module >= 0, "open uinput module");
-        require(syscall(SYS_finit_module, module, "", 0) == 0, "load uinput module");
-        close(module);
+        load_module("/uinput.ko", 0);
     }
     pid_t child = fork();
     require(child >= 0, "fork guest test");

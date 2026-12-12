@@ -32,11 +32,11 @@ def stage_libraries(root, binaries):
         shutil.copy2(source, destination)
 
 
-def stage_uinput(root, kernel_release):
-    module = subprocess.check_output(['modinfo', '-k', kernel_release, '-n', 'uinput'], text=True).strip()
+def stage_module(root, kernel_release, name):
+    module = subprocess.check_output(['modinfo', '-k', kernel_release, '-n', name], text=True).strip()
     if module == '(builtin)':
         return
-    with (root / 'uinput.ko').open('wb') as destination:
+    with (root / f'{name}.ko').open('wb') as destination:
         if module.endswith('.zst'):
             subprocess.run(['zstd', '-dc', module], stdout=destination, check=True)
         else:
@@ -56,7 +56,9 @@ def build_initramfs(directory, binary, kernel_release, build, protocol):
     python = Path(sys.executable)
     helper = binary.with_name('logilux-audio')
     for source, name in [(binary, 'logilux'), (helper, 'logilux-audio'), (python, 'python3')]:
-        shutil.copy2(source, root / 'usr/bin' / name)
+        staged = root / 'usr/bin' / name
+        shutil.copy2(source, staged)
+        staged.chmod(0o755)
     shutil.copy2(FIXTURES / 'macro_uinput_guest.py', root / 'macro-uinput.py')
 
     stdlib = Path(sysconfig.get_paths()['stdlib'])
@@ -73,7 +75,8 @@ def build_initramfs(directory, binary, kernel_release, build, protocol):
             shutil.copy2(extension, dynamic / extension.name)
             extensions.append(extension)
     stage_libraries(root, [binary, helper, python, *extensions])
-    stage_uinput(root, kernel_release)
+    for name in ('evdev', 'uinput'):
+        stage_module(root, kernel_release, name)
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
                     FIXTURES / 'macro_uinput_init.c', '-o', root / 'init'], check=True)
 
@@ -105,7 +108,13 @@ def main():
     binary = args.binary.resolve(strict=True)
 
     with tempfile.TemporaryDirectory(prefix='logilux-uinput-guest-') as name:
-        initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc)
+        # The outer scratch directory is private. The staged guest paths must
+        # still be readable to its unprivileged daemon under a strict host umask.
+        host_umask = os.umask(0o022)
+        try:
+            initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc)
+        finally:
+            os.umask(host_umask)
         result = subprocess.run(
             ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2',
              '-m', '768', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',

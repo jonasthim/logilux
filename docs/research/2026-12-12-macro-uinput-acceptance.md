@@ -26,7 +26,14 @@ Both kernels passed the same sequence.
 | CachyOS 7.3.8 | Pass | 21 ms |
 | CachyOS LTS 6.18.67 | Pass | 21 ms |
 
-The timing sample includes launching the Stop command and receiving the
+The 0.25.0 AppImage passed the same sequence on both CachyOS kernels with
+IPC 21 and host umask 077. Stop and key release took 20 ms on 7.3.8 and
+21 ms on 6.18.67 LTS. The Debian 6.12.121 kernel also passed with the same
+0.25.0 AppImage, loading both `evdev` and `uinput` from its matching xz-packed
+modules. Its Stop and key release took 21 ms. The two CachyOS kernels provide
+evdev as a built-in driver. [Logilux 0.25.0](https://github.com/jonasthim/logilux/releases/tag/v0.25.0).
+
+The timing samples include launching the Stop command and receiving the
 release in the guest. The fixture verifies kernel delivery and cleanup.
 Input delivery to physical desktop clients, text playback and device-triggered
 assignments remain open. [Repeat the test](../../CONTRIBUTING.md#kernel-level-macro-playback).

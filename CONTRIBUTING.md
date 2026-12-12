@@ -351,27 +351,28 @@ LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests
 ### Kernel-level macro playback
 
 The manual playback test uses QEMU/KVM with an installed x86_64 Linux kernel
-that supports uinput. It needs readable kernel and module files, a system
-Python, `modinfo`, `cpio`, a C compiler with static libc and, for Zstandard
-modules, `zstd`. The app and its sibling audio helper run from a temporary
+that supports uinput and evdev. Either can be built in or packaged as a
+module. The test needs readable kernel and module files, a system Python,
+`modinfo`, `cpio`, a C compiler with static libc and, for Zstandard modules,
+`zstd`. The app and its sibling audio helper run from a temporary
 initramfs. The guest has no host input devices, disks or network attached.
 
-From the repository checkout, point `image` at the executable 0.24.0
+From the repository checkout, point `image` at the executable 0.25.0
 AppImage download.
 
 ```sh
-image=$(realpath /path/to/Logilux-0.24.0-x86_64.AppImage)
+image=$(realpath /path/to/Logilux-0.25.0-x86_64.AppImage)
 macro_qa_dir=$(mktemp -d)
 (cd "$macro_qa_dir" && "$image" --appimage-extract 'usr/bin/logilux*')
 python3 tests/macro_uinput_acceptance.py \
-  --binary "$macro_qa_dir/squashfs-root/usr/bin/logilux" --version 0.24.0 --ipc 20
+  --binary "$macro_qa_dir/squashfs-root/usr/bin/logilux" --version 0.25.0 --ipc 21
 ```
 
 For a source build, pass its executable and expected build and IPC versions.
 Use `--kernel-release` to boot another installed kernel. Set `TMPDIR` to a
 writable directory with more space if `/tmp` is full or quota-limited. The
-fixture verifies raw key events, key release on Stop, permission recovery, reusable output
-and removal on shutdown. [Kernel playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
+fixture verifies raw key events, key release on Stop, permission recovery,
+reuse of the output and removal on shutdown. [Kernel playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
 
 ### HID++ profile application
 
