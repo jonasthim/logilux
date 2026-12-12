@@ -10,6 +10,8 @@ use std::{
 
 #[cfg(any(feature = "desktop", test))]
 mod editing;
+#[cfg(test)]
+mod write_probe;
 #[cfg(feature = "desktop")]
 pub(crate) use editing::{G_SHIFT_ACTIONS, GShiftAction};
 

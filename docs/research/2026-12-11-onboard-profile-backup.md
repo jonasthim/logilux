@@ -101,3 +101,33 @@ The desktop fixture independently recalculates the checksum and compares the
 entire draft and original clipboard exports. Physical write acceptance is
 still open. A firmware commit uses a whole-sector transaction, even for one
 changed action. [Onboard write verification](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/docs/logitech-onboard-profiles.md#the-write-sequence-is-verified).
+
+## Replay a format-7 sector write
+
+A Rust development fixture exercises the published PRO X Superlight 2
+transaction against an emulated wired endpoint. It reads a checksum-valid
+backup and changes one alternate button action in a disabled profile. It
+compares the live directory and target sector with the backup and checks the
+current profile and connection before writing. The emulator checks the
+declared sector address and size, sixteen 16-byte chunks with an erased final
+padding byte, one commit, and checksum-valid whole-sector readback. A separate
+explicit edit restores the original action and verifies the original bytes.
+
+The fixture verifies that matching settings skip the write. It rejects
+an enabled or current profile, an unknown current address, changed memory,
+unsupported geometry and changed connection before sending Begin. A lost
+Begin, chunk or commit reply yields an unconfirmed outcome without a retry.
+Silently ignored commits, corrupt readback, a changed directory and a
+connection that changes before verification also yield an unconfirmed
+outcome.
+
+The same edit and restore went through UHID and hidraw inside three
+disposable guests running CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 5.15.0.
+The unprivileged Rust test sent 36 write reports per run, restored the
+whole backup exactly and removed the fixture on exit. The runner requires
+the verification message, so a binary that runs no matching test fails
+even if its process exits successfully. The existing assignment-read
+guest test also passed with the updated runner. The app
+still offers editing and backup export. A physical mouse write is still
+required before enabling Apply.
+[Published protocol transaction](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/src/drivers/logitech/hidpp.ts#L1969-L1989).

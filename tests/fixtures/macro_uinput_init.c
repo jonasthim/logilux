@@ -40,11 +40,16 @@ int main(void) {
     require(mount("sysfs", "/sys", "sysfs", 0, NULL) == 0, "mount sysfs");
     require(mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) == 0, "mount devtmpfs");
     load_modules();
-    const char *test = "/macro_uinput_guest.py";
-    if (access("/hidpp_assignment_guest.py", F_OK) == 0) {
-        require(access("/dev/uhid", F_OK) == 0, "missing guest /dev/uhid");
+    const char *test = NULL;
+    if (access("/onboard_shift_write_guest.py", F_OK) == 0) {
+        test = "/onboard_shift_write_guest.py";
+    } else if (access("/hidpp_assignment_guest.py", F_OK) == 0) {
         test = "/hidpp_assignment_guest.py";
+    }
+    if (test) {
+        require(access("/dev/uhid", F_OK) == 0, "missing guest /dev/uhid");
     } else {
+        test = "/macro_uinput_guest.py";
         require(access("/dev/uinput", F_OK) == 0, "missing guest /dev/uinput");
         if (access("/macro_uinput_wayland.py", F_OK) == 0) {
             test = "/macro_uinput_wayland.py";
