@@ -41,6 +41,8 @@ pub struct VoiceStatus {
     pub peak: f32,
     #[serde(default)]
     pub in_place: bool,
+    #[serde(default)]
+    pub started_without_direct_policy: bool,
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followed_profile: Option<VoiceProfile>,
@@ -79,13 +81,25 @@ impl SessionJob {
     ) -> Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(4);
         let (input, compatible) = input_for_service(source, deadline, verify)?;
-        if compatible
-            && let Some(job) = in_place::Job::try_start(helper, input.clone(), config, deadline)?
-        {
-            return Ok(Self(SessionRoute::InPlace(Box::new(job))));
+        let availability = if compatible {
+            in_place::availability(helper, &input, config, deadline, &AtomicBool::new(false))?
+        } else {
+            in_place::Availability::Unsupported
+        };
+        if availability == in_place::Availability::Ready {
+            return Ok(Self(SessionRoute::InPlace(Box::new(in_place::Job::start(
+                helper, input, config, deadline,
+            )?))));
         }
         Ok(Self(SessionRoute::Virtual(Box::new(
-            VoiceJob::start_resolved(state, input, config, helper, deadline)?,
+            VoiceJob::start_resolved(
+                state,
+                input,
+                config,
+                helper,
+                deadline,
+                availability == in_place::Availability::PolicyMissing,
+            )?,
         ))))
     }
 
@@ -614,7 +628,7 @@ impl VoiceJob {
     ) -> Result<Self> {
         let setup_end = Instant::now() + Duration::from_secs(4);
         let input = selected_input(source, setup_end, verify)?;
-        Self::start_resolved(state, input, config, helper, setup_end)
+        Self::start_resolved(state, input, config, helper, setup_end, false)
     }
 
     fn start_resolved(
@@ -623,6 +637,7 @@ impl VoiceJob {
         config: &VoiceConfig,
         helper: &Path,
         setup_end: Instant,
+        started_without_direct_policy: bool,
     ) -> Result<Self> {
         let processor = VoiceStream::new(config)?;
         let state = fs::canonicalize(state)?;
@@ -649,6 +664,7 @@ impl VoiceJob {
             phase: "Waiting for audio".into(),
             input: input.source,
             output,
+            started_without_direct_policy,
             ..Default::default()
         }));
         let cancel = Arc::new(AtomicBool::new(false));
