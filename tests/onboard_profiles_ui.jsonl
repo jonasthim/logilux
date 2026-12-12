@@ -13,7 +13,9 @@
 {"action":"click_text","text":"Read onboard profiles"}
 {"action":"assert_text","contains":["Copy backup JSON"]}
 {"action":"devices","ids":[]}
+{"action":"assert_text","contains":["Device disconnected"],"timeout_seconds":8}
 {"action":"devices","ids":["qa-mouse"]}
+{"action":"assert_text","contains":["G502 X LIGHTSPEED"],"absent":["Device disconnected"],"timeout_seconds":8}
 {"action":"route","query":"g502 x device"}
 {"action":"assert_text","contains":["Read onboard profiles"],"absent":["Copy backup JSON"]}
 {"action":"assert_ops","sequence":["OnboardProfiles","OnboardProfiles","OnboardProfiles"],"counts":{"OnboardProfiles":3,"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}
