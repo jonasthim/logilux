@@ -172,10 +172,11 @@ impl RouteDirectory {
             if !seen.insert(id) {
                 return Err(invalid("Playback recovery marker is ambiguous"));
             }
-            let plan = match monitor_suffix {
+            let mut plan = match monitor_suffix {
                 Some(_) => ExportPlan::for_monitor(&self.root, id, layout)?,
                 None => ExportPlan::new(&self.root, id, layout)?,
             };
+            plan.recovering = true;
             records.push(self.record(id, plan)?);
         }
         Ok(records)

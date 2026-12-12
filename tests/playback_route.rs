@@ -170,6 +170,7 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
     )
     .unwrap();
     let mic_output = mic.status().output;
+    let default_output = pactl(&["get-default-sink"]);
     let mut job = start_job(&playback, "logilux_qa_baseline", [0.; 10], owner()).unwrap();
     let output = job.status().output;
     let sinks: Vec<serde_json::Value> =
@@ -230,6 +231,7 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
         .unwrap();
     children.0.push(producer);
     wait_audio(&captured, 0, 0.08, 0.08, &job);
+    assert_eq!(pactl(&["get-default-sink"]), default_output);
     let start = length(&captured);
     let mut gains = [0.; 10];
     gains[4] = 6.;

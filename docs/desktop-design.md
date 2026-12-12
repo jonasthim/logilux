@@ -728,6 +728,9 @@ data and private state.
 
 ## Headphones surround format
 
+The Logilux Headphones export has low automatic routing priority and remains
+selectable in the app that needs it.
+
 Headphones places the saved playback format beside Reset curve. Stereo
 keeps the existing playback path. The headset's optional 5.1 and 7.1
 formats expose matching channels on Logilux Headphones and render them

@@ -53,6 +53,16 @@ preserved the existing recording route on generated Mono and AUX0 input,
 and the public recipe built the package on CachyOS.
 [Release verification](research/2026-12-12-0.29.0-release-acceptance.md).
 
+## Keep the normal default when the virtual headphones start
+
+In a private PipeWire graph, WirePlumber assigned default playback to the
+optional Logilux Headphones when the existing sink had lower priority. The
+stereo and surround exports now use low automatic routing priority. They
+remain selectable by application. Playback recovery still recognizes the
+complete module arguments used by earlier releases when it has the matching
+private owner record.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
+
 ## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument

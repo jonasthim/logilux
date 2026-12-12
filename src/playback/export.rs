@@ -71,6 +71,7 @@ pub(super) struct ExportPlan {
     pub(super) sink: String,
     pub(super) arguments: Vec<String>,
     pub(super) monitor: bool,
+    pub(super) recovering: bool,
 }
 fn invalid(message: &str) -> Error {
     Error::Protocol(message.into())
@@ -123,7 +124,7 @@ impl ExportPlan {
             format!(
                 "sink_properties={}",
                 quote(
-                    "device.description='Logilux Headphones' priority.session=0 node.virtual=true"
+                    "device.description='Logilux Headphones' priority.session=-10000 node.virtual=true"
                 )?
             ),
         ]);
@@ -133,6 +134,7 @@ impl ExportPlan {
             sink,
             arguments,
             monitor,
+            recovering: false,
         })
     }
     pub(super) fn module_name(&self) -> &'static str {
@@ -152,6 +154,14 @@ impl ExportPlan {
         let text = std::str::from_utf8(bytes)
             .map_err(|_| invalid("Audio module inventory is not UTF-8"))?;
         let expected = self.arguments.join(" ");
+        // A previous release may have crashed while its exact export was live.
+        // Only recovery from an existing marker accepts that priority.
+        let previous = self.recovering.then(|| {
+            let mut arguments = self.arguments.clone();
+            let properties = arguments.last_mut().expect("export has sink properties");
+            *properties = properties.replace("priority.session=-10000", "priority.session=0");
+            arguments.join(" ")
+        });
         let mut ids = Vec::new();
         let mut unique = HashSet::new();
         let mut headers = 0;
@@ -172,7 +182,9 @@ impl ExportPlan {
                     return Err(invalid("Too many audio modules"));
                 }
             }
-            if name != self.module_name() || arguments != expected {
+            if name != self.module_name()
+                || (arguments != expected && previous.as_deref() != Some(arguments))
+            {
                 continue;
             }
             if fields.next() != Some("") {
@@ -197,7 +209,7 @@ impl ExportPlan {
 mod tests {
     use super::*;
     use std::path::Path;
-    const ARGS: &str = "file=\"/tmp/owned state/playback-00000000000000000000000000000000.fifo\" sink_name=logilux_headphones_00000000000000000000000000000000 format=float32le rate=48000 channels=2 channel_map=front-left,front-right sink_properties=\"device.description='Logilux Headphones' priority.session=0 node.virtual=true\"";
+    const ARGS: &str = "file=\"/tmp/owned state/playback-00000000000000000000000000000000.fifo\" sink_name=logilux_headphones_00000000000000000000000000000000 format=float32le rate=48000 channels=2 channel_map=front-left,front-right sink_properties=\"device.description='Logilux Headphones' priority.session=-10000 node.virtual=true\"";
     fn plan() -> ExportPlan {
         ExportPlan::new(
             Path::new("/tmp/owned state"),

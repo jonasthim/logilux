@@ -387,6 +387,8 @@ expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
 backend when available so it can enumerate server sources and sinks by name.
 The native virtual microphone keeps queued audio when PipeWire changes buffer
 sizes during a recording, as long as it has enough samples for the next request.
+The virtual headphone output has low automatic routing priority so an available
+regular output stays the default under ordinary WirePlumber settings.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same
