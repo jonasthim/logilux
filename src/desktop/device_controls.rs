@@ -1,6 +1,6 @@
 use super::*;
 use crate::devices::onboard::{G_SHIFT_ACTIONS, GShiftAction};
-use presentation::{Feature, Support};
+use presentation::Feature;
 use std::collections::BTreeMap;
 
 type ReadResult<T> = std::result::Result<T, String>;
@@ -822,22 +822,60 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         s: &mut DeviceSettings,
         changed: &mut bool,
     ) {
-        ui.heading("Lighting");
-        self.feature_badge(ui, d, Feature::Lighting);
-        ui.label(RichText::new("Preview the saved effect and colour.").color(MUTED));
+        let reading = self.readings.hidpp.get(&d.id);
+        let zones = reading.and_then(|state| state.lighting.as_ref());
+        let supported = |effect: LightingEffect| {
+            effect.hidpp_id().is_some()
+                && (reading.is_none() || zones.is_some_and(|zones| zones.supports_effect(effect)))
+        };
+        let options: Vec<_> = [
+            LightingEffect::Off,
+            LightingEffect::Static,
+            LightingEffect::Breathing,
+            LightingEffect::Cycle,
+        ]
+        .into_iter()
+        .filter(|&effect| supported(effect))
+        .collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Lighting");
+            self.feature_badge(ui, d, Feature::Lighting);
+            if let Some(lighting) = zones {
+                ui.label(mono(
+                    format!(
+                        "{} zones read · {}",
+                        lighting.zones.len(),
+                        self.readings.time_label(&d.id)
+                    ),
+                    11.5,
+                ));
+            }
+        });
+        if reading.is_none() {
+            ui.label("Read live settings to discover zone lighting support.");
+        } else if zones.is_none() {
+            ui.label("The device returned no lighting zones.");
+        } else if options.is_empty() {
+            ui.label("No supported effects are shared by all zones.");
+        }
         ui.add_space(16.);
         let width = ui.available_width();
+        let preview_height = if width < 720. { 250. } else { 320. };
         ui.horizontal_top(|ui| {
-            let color = egui::Color32::from_rgb(
-                s.lighting.color[0],
-                s.lighting.color[1],
-                s.lighting.color[2],
-            );
+            let tint = if matches!(
+                s.lighting.effect,
+                LightingEffect::Static | LightingEffect::Breathing
+            ) {
+                let [r, g, b] = s.lighting.dimmed_color();
+                egui::Color32::from_rgb(r, g, b)
+            } else {
+                CHROME
+            };
             artwork::draw_tinted(
                 ui,
                 &d.kind,
-                egui::vec2((width - 264.).max(230.), 320.),
-                Some(color),
+                egui::vec2((width - 264.).max(230.), preview_height),
+                Some(tint),
             );
             card().show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -845,62 +883,56 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     ui.spacing_mut().slider_width = 120.;
                     ui.label(label("EFFECT"));
                     let before = s.lighting.effect;
-                    egui::ComboBox::from_id_salt("lighting_effect")
-                        .selected_text(format!("{:?}", s.lighting.effect))
-                        .show_ui(ui, |ui| {
-                            for effect in [
-                                LightingEffect::Off,
-                                LightingEffect::Static,
-                                LightingEffect::Breathing,
-                                LightingEffect::Cycle,
-                                LightingEffect::Wave,
-                                LightingEffect::Reactive,
-                                LightingEffect::Audio,
-                                LightingEffect::Screen,
-                            ] {
-                                ui.selectable_value(
-                                    &mut s.lighting.effect,
-                                    effect,
-                                    format!("{effect:?}"),
-                                );
-                            }
-                        });
+                    ui.add_enabled_ui(!options.is_empty(), |ui| {
+                        egui::ComboBox::from_id_salt("lighting_effect")
+                            .selected_text(format!("{:?}", s.lighting.effect))
+                            .show_ui(ui, |ui| {
+                                for &effect in &options {
+                                    ui.selectable_value(
+                                        &mut s.lighting.effect,
+                                        effect,
+                                        format!("{effect:?}"),
+                                    );
+                                }
+                            });
+                    });
                     *changed |= before != s.lighting.effect;
-                    ui.label(label("COLOUR"));
-                    *changed |= ui.color_edit_button_srgb(&mut s.lighting.color).changed();
-                    ui.label(label("BRIGHTNESS"));
-                    *changed |=
-                        widgets::value_slider(ui, &mut s.lighting.brightness, 0..=100, " %", false);
-                    ui.label(label("PERIOD"));
-                    *changed |= widgets::value_slider(
-                        ui,
-                        &mut s.lighting.period_ms,
-                        100..=10000,
-                        " ms",
-                        false,
-                    );
+                    let effect = s.lighting.effect;
+                    if !supported(effect) {
+                        ui.colored_label(CAUTION, "Saved effect unavailable on this device");
+                    } else if effect != LightingEffect::Off {
+                        if matches!(effect, LightingEffect::Static | LightingEffect::Breathing) {
+                            ui.label(label("COLOUR"));
+                            *changed |= ui.color_edit_button_srgb(&mut s.lighting.color).changed();
+                        }
+                        ui.label(label("BRIGHTNESS"));
+                        *changed |= widgets::value_slider(
+                            ui,
+                            &mut s.lighting.brightness,
+                            0..=100,
+                            " %",
+                            false,
+                        );
+                        if s.lighting.brightness == 0 && !supported(LightingEffect::Off) {
+                            ui.colored_label(
+                                CAUTION,
+                                "Zero brightness requires Off support in every zone",
+                            );
+                        }
+                        if matches!(effect, LightingEffect::Breathing | LightingEffect::Cycle) {
+                            ui.label(label("PERIOD"));
+                            *changed |= widgets::value_slider(
+                                ui,
+                                &mut s.lighting.period_ms,
+                                100..=60000,
+                                " ms",
+                                false,
+                            );
+                        }
+                    }
                 });
             });
         });
-        if let Some(l) = self
-            .readings
-            .hidpp
-            .get(&d.id)
-            .and_then(|h| h.lighting.as_ref())
-        {
-            ui.label(mono(
-                format!(
-                    "{} zones read · {}",
-                    l.zones.len(),
-                    self.readings.time_label(&d.id)
-                ),
-                11.5,
-            ));
-            ui.label(RichText::new("Enable software control above. Off, Static, Breathing and Cycle can be applied when every zone advertises the effect. Apply writes active RAM only.").small().color(MUTED));
-        } else {
-            widgets::badge(ui, Support::SavedOnly);
-            ui.label("Read live settings to discover zone lighting support.");
-        }
     }
 }
 

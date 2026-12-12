@@ -65,6 +65,39 @@ pub struct LightingState {
     pub readable: bool,
     pub zones: Vec<LightingZone>,
 }
+
+impl LightingEffect {
+    pub(crate) fn hidpp_id(self) -> Option<u16> {
+        match self {
+            Self::Off => Some(0),
+            Self::Static => Some(1),
+            Self::Cycle => Some(3),
+            Self::Breathing => Some(10),
+            _ => None,
+        }
+    }
+}
+
+impl LightingZone {
+    fn effect_index(&self, id: u16) -> Option<u8> {
+        self.effects
+            .iter()
+            .find(|effect| effect.id == id)
+            .map(|effect| effect.index)
+    }
+}
+
+impl LightingState {
+    pub fn supports_effect(&self, effect: LightingEffect) -> bool {
+        effect.hidpp_id().is_some_and(|id| {
+            !self.zones.is_empty()
+                && self
+                    .zones
+                    .iter()
+                    .all(|zone| zone.effect_index(id).is_some())
+        })
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct HidppState {
     #[serde(default)]
@@ -480,21 +513,14 @@ impl<T: Transport> Hidpp<T> {
         let (f, info) = self
             .lighting_info()?
             .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
-        let id = match if lighting.brightness == 0 {
+        let effect = if lighting.brightness == 0 {
             LightingEffect::Off
         } else {
             lighting.effect
-        } {
-            LightingEffect::Off => 0,
-            LightingEffect::Static => 1,
-            LightingEffect::Cycle => 3,
-            LightingEffect::Breathing => 10,
-            _ => {
-                return Err(unavailable(
-                    "This lighting effect has no implemented hardware encoder",
-                ));
-            }
         };
+        let id = effect.hidpp_id().ok_or_else(|| {
+            unavailable("This lighting effect has no implemented hardware encoder")
+        })?;
         if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
             return Err(malformed("Invalid lighting parameters"));
         }
@@ -504,18 +530,15 @@ impl<T: Transport> Hidpp<T> {
         // Preflight every zone before the first write; an absent effect must not partially apply.
         let mut commands = Vec::new();
         for zone in &info.zones {
-            let effect = zone.effects.iter().find(|e| e.id == id).ok_or_else(|| {
+            let effect_index = zone.effect_index(id).ok_or_else(|| {
                 unavailable("Selected effect is not available on every lighting zone")
             })?;
             let mut params = vec![0; 13];
             params[0] = zone.index;
-            params[1] = effect.index;
-            let color = lighting
-                .color
-                .map(|v| ((u16::from(v) * u16::from(lighting.brightness) + 50) / 100) as u8);
+            params[1] = effect_index;
             let period = (lighting.period_ms as u16).to_be_bytes();
             match id {
-                1 => params[2..5].copy_from_slice(&color),
+                1 => params[2..5].copy_from_slice(&lighting.dimmed_color()),
                 3 => {
                     params[7..9].copy_from_slice(&period);
                     params[9] = lighting.brightness;
