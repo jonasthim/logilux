@@ -170,6 +170,59 @@ fn button_macros_keep_separate_devices_and_protect_saved_definitions() {
 }
 
 #[test]
+fn native_button_mappings_survive_reopen_export_and_import() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("profiles.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut profile = Profile::new("Game").unwrap();
+    profile
+        .button_mappings
+        .insert("mouse-one".into(), [(0xC3, 0x50)].into());
+    profile
+        .button_mappings
+        .insert("mouse-two".into(), [(0xC3, 0xC3)].into());
+    let saved = store.save_profile(&profile, 0).unwrap();
+    drop(store);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+    let mut destination = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let exported = store.export_profile(saved.id).unwrap();
+    assert_eq!(destination.import_profile(&exported).unwrap(), saved);
+
+    let mut older = Profile::new("Before native mappings").unwrap();
+    older.schema_version = PROFILE_SCHEMA - 1;
+    let older = serde_json::to_value(older).unwrap();
+    assert!(older.get("button_mappings").is_none());
+    let older = destination
+        .import_profile(&serde_json::to_vec(&older).unwrap())
+        .unwrap();
+    assert!(older.button_mappings.is_empty());
+}
+
+#[test]
+fn invalid_native_button_mappings_preserve_the_saved_revision() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let saved = store
+        .save_profile(&Profile::new("Game").unwrap(), 0)
+        .unwrap();
+    for (device_id, source, target) in [
+        ("", 0xC3, 0x50),
+        ("mouse", 0, 0x50),
+        ("mouse", 0xC3, 0),
+        ("mouse", 0x50, 0xC3),
+        ("mouse", 0x51, 0xC3),
+    ] {
+        let mut edited = saved.clone();
+        edited
+            .button_mappings
+            .insert(device_id.into(), [(source, target)].into());
+        assert!(store.save_profile(&edited, edited.revision).is_err());
+        assert_eq!(store.profile(saved.id).unwrap(), saved);
+    }
+}
+
+#[test]
 fn invalid_button_macro_identity_does_not_replace_a_saved_profile() {
     let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let profile = Profile::new("Desktop").unwrap();
@@ -439,7 +492,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
 }
 
 #[test]
-fn near_limit_legacy_profile_migrates_without_growth_and_its_backup_restores() {
+fn near_limit_legacy_profile_normalizes_within_the_limit_and_its_backup_restores() {
     use logilux::model::{Assignment, DeviceSettings};
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("legacy.db");
@@ -492,11 +545,13 @@ fn near_limit_legacy_profile_migrates_without_growth_and_its_backup_restores() {
     assert_eq!(migrated.revision, 7);
     assert_eq!(store.selected_profile().unwrap(), Some(profile.id));
     let exported = store.export_profile(profile.id).unwrap();
-    assert!(
-        exported.len() <= target_size,
-        "legacy export grew to {} bytes",
-        exported.len()
+    // Schema 10 adds one digit to the version field. The settings still fit
+    // within the same 1 MiB import limit.
+    assert_eq!(
+        exported.len(),
+        target_size + PROFILE_SCHEMA.to_string().len() - 1
     );
+    assert!(exported.len() <= 1_048_576);
     assert_eq!(migrated.schema_version, PROFILE_SCHEMA);
     let duplicate = store.duplicate_profile(profile.id, "Copy").unwrap();
     assert_eq!(duplicate.devices, migrated.devices);

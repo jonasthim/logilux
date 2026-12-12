@@ -170,6 +170,10 @@ jobs:
           QA_MODE=assignment_controls LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/assignment-controls-wayland" python3 tests/native_ui.py < tests/assignment_controls_ui.jsonl
           QA_MODE=assignment_remap LOGILUX_UI_OUT="$PWD/target/assignment-remap-x11" python3 tests/native_ui.py < tests/assignment_remap_ui.jsonl
           QA_MODE=assignment_remap LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/assignment-remap-wayland" python3 tests/native_ui.py < tests/assignment_remap_ui.jsonl
+      - name: Exercise saved HID++ button mappings on both desktops
+        run: |
+          QA_MODE=saved_button_mappings LOGILUX_UI_OUT="$PWD/target/saved-button-mappings-x11" python3 tests/native_ui.py < tests/saved_button_mappings_ui.jsonl
+          QA_MODE=saved_button_mappings LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/saved-button-mappings-wayland" python3 tests/native_ui.py < tests/saved_button_mappings_ui.jsonl
       - name: Exercise button-macro setup and recovery on both desktops
         run: |
           QA_MODE=button_macro LOGILUX_UI_OUT="$PWD/target/button-macro-x11" python3 tests/native_ui.py < tests/button_macro_ui.jsonl

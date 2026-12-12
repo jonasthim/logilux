@@ -669,6 +669,43 @@ def test_application_focus_with_hidpp():
         assert daemon.wait(timeout=4) == 0
 
 
+def test_saved_native_mapping(args):
+    control = 0x53
+    map_to = 0x56
+    profile = new_button_profile('Saved native mapping')
+    profile['schema_version'] = 10
+    profile['button_mappings'] = {args['device_id']: {str(control): map_to}}
+    save_button_profile(profile)
+
+    def reporting():
+        reply = request('AssignmentReporting', {**args, 'control_id': control, 'change': None})
+        return reply['Ok']['AssignmentReporting']['mapping']['reporting']
+
+    command = {'device_id': args['device_id'], 'profile_id': profile['id'],
+               'expected_revision': profile['revision']}
+    default = {'control_id': control, 'flags': 0, 'mapped_to': None}
+    assert reporting() == default, 'Saving the profile must leave the device alone'
+    stale = request('ApplyButtonMappings', {**command, 'expected_revision': 0})
+    assert stale['Err']['message'] == 'Item was changed elsewhere; reload before saving', stale
+    assert reporting() == default
+
+    def apply():
+        result = request('ApplyButtonMappings', {**command, 'expected_revision': profile['revision']})
+        applied = result['Ok']['Applied']
+        assert applied['profile_id'] == profile['id'] and applied['revision'] == profile['revision']
+        assert applied['report'] == {'device_id': args['device_id'],
+                                     'applied': ['Button 0x0053 (readback verified)'],
+                                     'unavailable': [], 'errors': []}, result
+
+    apply()
+    assert reporting() == {**default, 'mapped_to': map_to}
+    profile['button_mappings'][args['device_id']][str(control)] = control
+    save_button_profile(profile)
+    assert reporting() == {**default, 'mapped_to': map_to}
+    apply()
+    assert reporting() == default
+
+
 def main():
     macro_service = Path('/hidpp-macro-service').exists()
     if macro_service:
@@ -708,6 +745,8 @@ def main():
         assert reply['Ok']['AssignmentReporting']['mapping']['reporting'] == {
             'control_id': 0x53, 'flags': 0, 'mapped_to': None,
         }, reply
+        if PROTOCOL >= 23:
+            test_saved_native_mapping(args)
         for enabled, expected_mode in [(True, 2), (False, 1)]:
             reply = request('SetHostControl', {'device_id': device['id'], 'enabled': enabled})
             states = reply['Ok']['HidppStates']
@@ -762,6 +801,7 @@ def main():
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
+                      'saved_native_mapping': PROTOCOL >= 23,
                       'interleaved_events': len(pressed), 'disconnect_cleanup': True,
                       'rust_button_events': len(pressed) + 1 if rust is not None else None,
                       'rust_held_cleanup': rust is not None,

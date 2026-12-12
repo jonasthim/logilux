@@ -106,7 +106,7 @@ if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
 assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
-if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','assignment_capture','button_macro'):
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','saved_button_mappings','assignment_capture','button_macro'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]
  onboard_backup={
@@ -182,7 +182,7 @@ def serve():
     elif op=='AssignmentReporting':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0 and target['control_id']==0xc3
      change=target.get('change')
-     remap=os.environ.get('QA_MODE')=='assignment_remap'
+     remap=os.environ.get('QA_MODE') in ('assignment_remap','saved_button_mappings')
      trigger=os.environ.get('QA_MODE')=='button_macro'
      if change:
       assert remap and not assignment_mapping['flags'] and change['observation']==assignment_mapping['observation']
@@ -263,6 +263,16 @@ def serve():
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
+    elif op=='ApplyButtonMappings':
+     assert os.environ.get('QA_MODE')=='saved_button_mappings'
+     data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     assert data['device_id']==mouse['id'] and data['expected_revision']==saved['revision']
+     assert saved['button_mappings'][mouse['id']]=={'195':80}
+     assert not assignment_mapping['flags']
+     assignment_mapping['observation']=None
+     assignment_mapping['target']=0x50
+     assignment_mapping['writes'].append(0x50)
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':mouse['id'],'applied':['Button 0x00C3 mapped to 0x0050 (readback verified)'],'unavailable':[],'errors':[]}}}
     elif op=='ApplyDevice':
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
@@ -444,7 +454,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -577,6 +587,10 @@ try:
    continue
   if action=='assert_profile_bindings':
    assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
+   continue
+  if action=='assert_profile_button_mappings':
+   actual=snapshot['profiles'][0].get('button_mappings',{}).get(mouse['id'],{})
+   assert actual==command['value'],(actual,command['value'])
    continue
   if action=='assert_profile_button_macros':
    macros={macro['name']:macro['id'] for macro in snapshot['macros']}
