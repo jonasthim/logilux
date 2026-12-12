@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Measure microphone DSP with the original capture stream still connected."""
 import argparse
+import array
 import copy
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -27,6 +29,16 @@ def voice_config(boost):
                 bypass=False, blue_voice=blue_voice)
 
 
+def tone_amplitude(pcm, frequency):
+    samples = array.array("h", pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    angular_step = math.tau * frequency / 48000
+    real = sum(value * math.cos(index * angular_step) for index, value in enumerate(samples))
+    imag = sum(value * math.sin(index * angular_step) for index, value in enumerate(samples))
+    return 2 * math.hypot(real, imag) / len(samples)
+
+
 def main(helper, auxiliary):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
@@ -38,7 +50,7 @@ def main(helper, auxiliary):
                      f"file={fifo}", "rate=48000", "channels=1", f"channel_map={channel_map}",
                      "source_properties=priority.session=-200 media.class=Audio/Source")
     writer = '''import array, math, sys
-pcm = array.array("h", (int(8000 * math.sin(2 * math.pi * i / 384)) for i in range(384))).tobytes() * 32
+pcm = array.array("h", (int(8000 * math.sin(2 * math.pi * i / 128)) for i in range(128))).tobytes() * 96
 with open(sys.argv[1], "wb", buffering=0) as stream:
     while True:
         stream.write(pcm)
@@ -57,16 +69,20 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
             recorder = [*capture_command(source), f"--channel-map={channel_map}",
                         f"--property=node.name={stream_name}"]
             with tempfile.TemporaryFile(dir=runtime) as recording, running_client(recorder, stdout=recording):
-                def sample():
+                def sample_pcm():
                     deadline = time.monotonic() + 4
                     earliest = os.fstat(recording.fileno()).st_size + 28800
                     while (end := os.fstat(recording.fileno()).st_size) < earliest:
                         assert time.monotonic() < deadline, "Capture stopped producing PCM"
                         time.sleep(.025)
                     end -= end % 2
-                    return rms_amplitude(os.pread(recording.fileno(), 9600, end - 9600))
+                    return os.pread(recording.fileno(), 19200, end - 19200)
 
-                baseline = sample()
+                def sample():
+                    return rms_amplitude(sample_pcm())
+
+                baseline_pcm = sample_pcm()
+                baseline = rms_amplitude(baseline_pcm)
                 assert baseline > 2000, baseline
                 first_stream = node_record(stream_name)["info"]["props"]["object.serial"]
                 with effect_lease(helper, "start-mic", spec):
@@ -77,6 +93,16 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                     assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
                     flat = sample()
                     assert 0.90 < flat / baseline < 1.10, (baseline, flat)
+                    updated["config"]["character"] = "robot"
+                    assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
+                    robot_pcm = sample_pcm()
+                    carrier = tone_amplitude(baseline_pcm, 375)
+                    for sideband_hz in (305, 445):
+                        unprocessed = tone_amplitude(baseline_pcm, sideband_hz) / carrier
+                        processed = tone_amplitude(robot_pcm, sideband_hz) / carrier
+                        assert unprocessed < .10 and .25 < processed < .50, (
+                            sideband_hz, unprocessed, processed,
+                        )
                     wrong_identity = copy.deepcopy(spec)
                     wrong_identity["graph"] = uuid.uuid4().hex
                     rejected = subprocess.run([helper, "set-mic", json.dumps(wrong_identity)],
@@ -106,7 +132,7 @@ with open(sys.argv[1], "wb", buffering=0) as stream:
                 assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
                 assert endpoints() == devices
         print(json.dumps(dict(layout=channel_map, baseline=baseline, boosted=boosted, flat=flat, restored=restored,
-                              retained_capture=first_stream, unchanged_devices=True)))
+                              robot_sidebands_hz=[305, 445], retained_capture=first_stream, unchanged_devices=True)))
     finally:
         command("pactl", "unload-module", module)
 

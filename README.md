@@ -275,10 +275,16 @@ If another app changes the level or the receiver reconnects, use
 On the **Microphone** page, select a preset, adjust Equalizer or Signal
 cleanup, and save. Choose the input and press **Start microphone**. With the
 Logilux WirePlumber component loaded, compatible 48 kHz PipeWire inputs
-process audio on the microphone already selected in your apps. The
-Microphone page confirms when effects are active on that input. Older
-stacks and other inputs can use the virtual **Logilux Microphone** source.
-Select that source in your calling or recording app when Logilux creates it.
+process EQ, signal cleanup and character voices on the microphone already
+selected in your apps. The Microphone page confirms when effects are active on
+that input. Audio effects change what other apps capture from the microphone.
+
+After installing Logilux in an existing desktop session, sign out and back in
+to load the direct-audio component. If Logilux was using its virtual route,
+choose **Stop microphone**, then **Start microphone** to check for direct
+audio again. Select your usual microphone in the calling or recording app.
+When direct audio is unavailable, select **Logilux Microphone** in that app
+to hear the processed signal.
 
 Save, then use **Restart microphone** to hear edited settings on the current
 route. **Stop microphone** removes the effects or virtual source and keeps

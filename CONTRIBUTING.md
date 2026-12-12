@@ -314,9 +314,9 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
 ```
 
 For microphone effects, the private fixture keeps one recording stream
-connected during Start, a Blue VO!CE gain change, helper failure and
-WirePlumber restart. It measures the captured signal and checks device
-identity and session defaults.
+connected during Start, a Blue VO!CE gain change, a switch to the Robot
+character voice, helper failure and WirePlumber restart. It measures the
+captured signal and checks device identity and session defaults.
 
 ```sh
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \

@@ -1,3 +1,13 @@
+## Verify character voices on the regular microphone
+
+The 0.27.0 audio helper passed the isolated microphone fixture on both
+Mono and the PRO X 2 receiver's AUX0 format. A generated 375 Hz source
+produced the expected 305 and 445 Hz sidebands after selecting Robot, with the
+same recording stream connected and the same devices and defaults visible.
+The fixture also checks cleanup and a WirePlumber restart. The README
+explains when to reload the audio session and how to switch off the
+virtual route after installing direct audio.
+
 ## 0.27.0 publication and downloads
 
 The stable release adds session-scoped button macros and independent
