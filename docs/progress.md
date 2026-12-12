@@ -1,3 +1,12 @@
+## Read LIGHTSPEED pairing receiver information
+
+The CLI now reads the capability and information records from USB receivers
+that advertise HID++ 0x1894. The Windows reference established the
+seven-byte information boundary. Three Linux kernel guests verified both
+reads and rejection of a short reply through hidraw as an ordinary user.
+Slot enumeration, physical receiver acceptance and pairing changes remain
+open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
+
 ## Match the Lighting menu to the connected zones
 
 The Lighting page uses the same effect IDs as the RAM write path. After a
