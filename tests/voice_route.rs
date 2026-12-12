@@ -383,7 +383,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -497,7 +497,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -585,7 +585,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             "rate=48000",
             "channels=1",
             "channel_map=mono",
-            "sink_properties=priority.session=0",
+            "sink_properties=priority.session=-300",
         ]);
         let mut resources = Resources {
             module: Some(module),
@@ -761,7 +761,7 @@ fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
             "rate=48000",
             "channels=1",
             "channel_map=mono",
-            "sink_properties=priority.session=0",
+            "sink_properties=priority.session=-300",
         ]);
         let mut play = raw_player(&name).spawn().unwrap();
         let mut writer = play.stdin.take().unwrap();
@@ -917,7 +917,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),

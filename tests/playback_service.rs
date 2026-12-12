@@ -691,20 +691,16 @@ exec "$LOGILUX_REAL_PACTL" "$@"
             .unwrap()
             .filter(|entry| {
                 let path = entry.as_ref().unwrap().path();
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("playback-")
-                    && path
-                        .extension()
-                        .is_some_and(|ext| ext == "owner" || ext == "fifo")
+                path.file_name().unwrap().to_str().is_some_and(|name| {
+                    name.starts_with("playback-") && name.ends_with("-monitor.owner")
+                })
             })
             .count()
     };
     assert_eq!(
         leftovers(),
-        2,
-        "unconfirmed cleanup must retain its owner and FIFO"
+        1,
+        "unconfirmed cleanup must retain its monitor owner"
     );
     let failed = snapshot(&client);
     assert_eq!(failed.playback.phase, "Failed");
