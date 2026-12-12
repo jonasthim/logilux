@@ -354,6 +354,34 @@ impl App {
                         }
                     }
                 });
+                if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
+                    ui.collapsing("G-SHIFT bindings", |ui| {
+                        for profile in &backup.profiles {
+                            let Some(layer) = &profile.g_shift else {
+                                continue;
+                            };
+                            ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
+                            if layer.trigger_slots.is_empty() {
+                                ui.label("No G-SHIFT button assigned");
+                            } else {
+                                let triggers = layer
+                                    .trigger_slots
+                                    .iter()
+                                    .map(u8::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                ui.label(format!("G-SHIFT trigger slots: {triggers}"));
+                            }
+                            for (index, action) in layer.alternate_actions.iter().enumerate() {
+                                let [a, b, c, d] = *action;
+                                ui.monospace(format!(
+                                    "Button slot {}   {a:02X} {b:02X} {c:02X} {d:02X}",
+                                    index + 1
+                                ));
+                            }
+                        }
+                    });
+                }
             }
             Some(Err(issue)) => {
                 ui.colored_label(CAUTION, issue);
