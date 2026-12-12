@@ -184,6 +184,9 @@ slot leaves another slot usable. The guest verifies independent restores
 across a daemon restart and verifies that a locked HID interface still
 leaves time to restore a button on an independent interface. Assignments
 leaves the setup controls available while restoration is pending.
+Receiver scans now share one timeout across the receiver and its slots.
+Failed deletion stops the affected manual macro and keeps its saved
+definition until the pending button restore is verified.
 [Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 The native onboard-profile and assignment fixtures now confirm that the UI

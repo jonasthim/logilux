@@ -147,6 +147,13 @@ records on independent interfaces while retrying. It checks that the second
 button returns to its original flags during the same retry and that the
 first record remains pending until its own verified restore.
 
+Release review added two cases. With the receiver locked, a full probe
+returns a timeout within the client request window. A failed deletion
+while the affected macro is playing manually releases its generated Ctrl
+key, leaves the restore pending and preserves the definition. A subsequent
+request restores the button and deletes the definition. Both cases failed
+on the preceding build and passed on CachyOS, CachyOS LTS and Debian 13.
+
 Profile-driven activation and physical device and receiver acceptance remain
 open, including firmware behavior across unplug and power cycles.
 [Repeat the guest verification](../../CONTRIBUTING.md#kernel-level-macro-playback).

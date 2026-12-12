@@ -166,8 +166,14 @@ def test_macro_service():
         assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
         assert 'Macro queued' in cli('macros', 'run', removable)
         assert read_events(fd, 2) == pair(KEY_LEFTCTRL, True)
+        fixture_action(7)
+        assert 'Err' in request('DeleteMacro', {'id': removable})
+        assert read_events(fd, 2, timeout=1) == pair(KEY_LEFTCTRL, False)
+        snapshot = request('Snapshot')['Ok']['Snapshot']
+        assert snapshot['button_restore_pending']
+        assert any(macro['id'] == removable for macro in snapshot['macros'])
+        assert flags() == 0x101
         assert 'Ok' in request('DeleteMacro', {'id': removable})
-        assert read_events(fd, 2) == pair(KEY_LEFTCTRL, False)
         assert flags() == 0x100
         snapshot = request('Snapshot')['Ok']['Snapshot']
         assert snapshot.get('button_macro') is None and not snapshot['button_restore_pending']
@@ -252,6 +258,13 @@ def test_receiver_macro_service():
             reply = request('ProbeDevice', {'device_id': parent['id']})
             rows = reply['Ok']['HidppStates']
             return {row['device']['hidpp']['index']: row['device'] for row in rows}
+
+        fcntl.flock(control, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            probe = request('ProbeDevice', {'device_id': parent['id']}, timeout=7)
+            assert probe['Err']['message'] == 'Operation timed out', probe
+        finally:
+            fcntl.flock(control, fcntl.LOCK_UN)
 
         original = slots()
         assert set(original) == {1, 2}

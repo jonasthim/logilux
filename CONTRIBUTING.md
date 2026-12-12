@@ -413,9 +413,11 @@ candidate `logilux` and `logilux-audio` executables and pass
 The test presses and releases an emulated device button, reads generated
 keys from the guest kernel and checks Stop, deletion while held, disconnect,
 a failed restore acknowledgement followed by retry, and post-crash restoration.
+It also verifies that a failed deletion releases keys from the same macro
+when it is playing manually.
 The observer case also attempts two simultaneous reservations for one control.
 The daemon dispatch run uses a second fixture with two receiver slots. It holds
-the command lock during releases, replaces the armed unit in the same slot,
+the command lock during probing and releases, replaces the armed unit in the same slot,
 and verifies independent restore records across restart before bringing back
 the original unit. With two separate interfaces, a held command lock on the
 first pending button still allows the second to recover in the same retry.

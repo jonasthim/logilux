@@ -1315,12 +1315,11 @@ impl Service {
                 }
                 if armed {
                     self.stop_button_macro()?;
+                } else if self.macro_id == Some(id) {
+                    self.stop_macro()?;
                 }
                 if awaiting_restore {
                     self.restore_button_diversions(restore_macro)?;
-                }
-                if self.macro_id == Some(id) {
-                    self.stop_macro()?;
                 }
                 self.store.delete_macro(id)?;
             }
