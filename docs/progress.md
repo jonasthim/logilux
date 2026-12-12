@@ -36,6 +36,16 @@ retries and arming other controls during a running toggle. Physical acceptance
 remains open.
 [Verification](research/2026-12-12-profile-button-macros.md).
 
+## Explain why a microphone session needs the virtual input
+
+The microphone helper distinguishes a missing WirePlumber component from an
+input that cannot use direct processing. When the component was missing at
+Start, the virtual microphone remains usable and the Microphone page explains
+how to reload the audio session after installing Logilux and retry. Private
+audio tests verified Start and Stop with and without the component. Synthetic
+desktop tests cover showing and clearing the message and preserving the
+direct-processing guidance.
+
 ## Prevent duplicate release drafts
 
 The tag created by the stable 0.25.0 publication started an older tag

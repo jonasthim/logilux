@@ -62,6 +62,15 @@ impl App {
             "Select Logilux Microphone in your calling or recording app."
         };
         ui.label(RichText::new(guidance).color(MUTED));
+        if self.voice_running() && self.editor.snapshot.voice.started_without_direct_policy {
+            ui.label(
+                RichText::new(
+                    "Direct audio was unavailable at startup. After a new install, restart your audio session, then stop and start the microphone.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        }
         ui.add_space(10.);
         self.microphone_transport(ui, &device.id, profile_id, config, changed);
         let help = if self
