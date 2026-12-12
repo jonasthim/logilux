@@ -40,6 +40,11 @@ def receive(fd):
     return os.read(fd, 64)
 
 
+def wait_line(process, expected):
+    assert select.select([process.stdout], [], [], 3)[0], f'Rust observer did not report {expected}'
+    assert process.stdout.readline().strip() == expected
+
+
 def main():
     prepare_user()
     assert hidraw() is None
@@ -81,6 +86,18 @@ def main():
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
+        rust = None
+        rust_binary = Path('/usr/bin/hidpp-assignment-events')
+        if rust_binary.is_file():
+            rust = start(cleanup, [rust_binary, path], stdout=subprocess.PIPE, text=True, **AS_USER)
+            wait_line(rust, 'ready')
+            assert os.write(control, command) == len(command)
+            wait_line(rust, 'edges verified')
+            held_command = bytearray(command)
+            held_command[5] = 0x56
+            assert os.write(control, held_command) == len(held_command)
+            wait_line(rust, 'held verified')
+
         # Open reports already consumed by the service stay unread on our own FDs.
         # Drain those copies before checking the kernel's disconnect notification.
         for handle in (control, observer):
@@ -88,6 +105,9 @@ def main():
                 assert os.read(handle, 64)
         emulator.terminate()
         emulator.wait(timeout=3)
+        if rust is not None:
+            wait_line(rust, 'disconnected')
+            assert rust.wait(timeout=3) == 0
         for handle in (control, observer):
             poller = select.poll()
             poller.register(handle, select.POLLIN)
@@ -97,7 +117,9 @@ def main():
         print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                           'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                           'assignment_controls': 2,
-                          'interleaved_events': len(pressed), 'disconnect_cleanup': True}))
+                          'interleaved_events': len(pressed), 'disconnect_cleanup': True,
+                          'rust_button_events': len(pressed) + 1 if rust is not None else None,
+                          'rust_held_cleanup': rust is not None}))
 
 
 if __name__ == '__main__':

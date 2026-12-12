@@ -66,8 +66,13 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             {0x11, 0xff, 7, 0, 0, 0x56},
             {0x11, 0xff, 7, 0},
         };
-        for (size_t index = 0; index < sizeof(events) / sizeof(events[0]); index++) {
-            send_report(fd, events[index], sizeof(events[index]));
+        if (request[5] == 0x56) {
+            /* The second control stays held until the guest removes the device. */
+            send_report(fd, events[2], sizeof(events[2]));
+        } else {
+            for (size_t index = 0; index < sizeof(events) / sizeof(events[0]); index++) {
+                send_report(fd, events[index], sizeof(events[index]));
+            }
         }
         reply[0] = 0x11;
         reply_length = 20;
