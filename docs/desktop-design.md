@@ -148,7 +148,8 @@ The screenshot uses a synthetic receiver and source.
 
 When direct processing is active, the Microphone page confirms that effects
 are running on the selected input. The virtual route identifies **Logilux
-Microphone** as the input to select in the other app and reports its capture
+Microphone** as the input to select in the other app. Automatic routing
+prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the
 page explains how to reload the audio session after installing Logilux and retry
 direct processing. When a running session carries unprocessed audio, its

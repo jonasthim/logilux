@@ -77,6 +77,16 @@ identity confirmed that processing happened on the original input. The Arch
 install check now includes the AUX0 ALSA capture. Direct hardware selection
 and actual calls are outside this fixture.
 
+## Keep the normal default when the virtual microphone starts
+
+WirePlumber selected the optional Logilux Microphone over an existing input
+with lower session priority in a private graph. The native export now uses
+a low priority so applications can opt in by name while automatic routing
+keeps the original source. The regression observes default-source selection
+during fallback and after Stop. The existing capture fixture opens the
+virtual input explicitly and verifies the recorded PCM.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
+
 ## Keep microphone Restart available during device polling
 
 The microphone source-switch workflow exposed a lost click during periodic
