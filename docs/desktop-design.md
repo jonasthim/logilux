@@ -44,6 +44,13 @@ preferences, recognised and unconfirmed models, and unbuilt features. The catalo
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
+After a DPI read, the Sensitivity slider follows the mouse’s supported steps.
+The number field accepts those same values. A saved stage the mouse cannot
+apply stays visible with a button to use the closest advertised value. Adding
+a stage uses a value from the reported list. The editor keeps independent
+stage values in the profile, and Apply sends the selected stage to the mouse.
+[Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png)
+
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
