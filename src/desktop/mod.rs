@@ -132,7 +132,6 @@ struct App {
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
     last_apply: std::collections::BTreeMap<(uuid::Uuid, String), crate::devices::ApplyReport>,
-    voice_saved_while_live: bool,
     mic_start_pending: bool,
     notice_since: Option<std::time::Instant>,
     notice_key: Option<(String, bool)>,
@@ -599,7 +598,6 @@ impl App {
                         if let Some(error) = error {
                             self.notice = Some((error.into(), true));
                         } else {
-                            self.voice_saved_while_live = false;
                             self.microphone_retry_input = None;
                             self.notice =
                                 matches!(request, Some(Request::RestartMicrophone { .. }))
@@ -612,7 +610,6 @@ impl App {
                         self.notice = Some(if let Some(error) = &snapshot.voice.error {
                             (error.clone(), true)
                         } else if matches!(snapshot.voice.phase.as_str(), "" | "Stopped") {
-                            self.voice_saved_while_live = false;
                             self.microphone_retry_input = None;
                             ("Microphone stopped".into(), false)
                         } else {
@@ -711,9 +708,6 @@ impl App {
                                             self.pending_apply.insert((profile.id, id.clone()));
                                         } else if camera_current {
                                             self.pending_apply.remove(&(profile.id, id.clone()));
-                                        }
-                                        if self.voice_running() && old.voice != after.voice {
-                                            self.voice_saved_while_live = true;
                                         }
                                     }
                                 }

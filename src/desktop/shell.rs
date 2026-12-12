@@ -69,7 +69,6 @@ impl App {
             last_device: None,
             pending_apply: Default::default(),
             last_apply: Default::default(),
-            voice_saved_while_live: false,
             mic_start_pending: false,
             notice_since: None,
             notice_key: None,
@@ -781,7 +780,7 @@ impl App {
                                     )
                                 } else if playback {
                                     self.playback_summary()
-                                } else if microphone && self.voice_saved_while_live {
+                                } else if microphone && self.microphone_changes_pending() {
                                     "Saved · restart to hear changes".into()
                                 } else if microphone && self.microphone_restart_needed() {
                                     "Input changed · restart microphone".into()
@@ -1045,7 +1044,16 @@ mod tests {
         app.microphone_selection = "synthetic".into();
         app.editor.snapshot.voice.phase = "Processing".into();
         app.editor.snapshot.voice.input = "synthetic".into();
+        app.editor.snapshot.voice.settings = Some(crate::voice::VoiceSettingsStatus {
+            profile_id: app.editor.snapshot.selected.unwrap(),
+            device_id: "headset".into(),
+            update_pending: false,
+        });
         (app, requests, events, t)
+    }
+
+    fn set_microphone_update_pending(voice: &mut crate::voice::VoiceStatus, value: bool) {
+        voice.settings.as_mut().unwrap().update_pending = value;
     }
     #[test]
     fn camera_footer_apply_text_stays_fixed_when_preview_pending_changes() {
@@ -1390,7 +1398,7 @@ mod tests {
         second.name = "second".into();
         a.editor.snapshot.audio_sources.push(second);
         a.microphone_selection = "second".into();
-        assert!(!a.editor.dirty && !a.voice_saved_while_live);
+        assert!(!a.editor.dirty && !a.microphone_changes_pending());
         assert!(a.device_dock_visible(), "input-only change hides Restart");
         a.restart_voice();
         assert!(
@@ -1447,14 +1455,12 @@ mod tests {
             for previous_error in [false, true] {
                 let (mut a, _requests, events, _t) = app();
                 a.notice = Some(("Microphone restarted".into(), previous_error));
-                a.voice_saved_while_live = true;
+                set_microphone_update_pending(&mut a.editor.snapshot.voice, true);
                 let mut snapshot = a.editor.snapshot.clone();
-                snapshot.voice.phase = if cleanup_error.is_some() {
-                    "Failed"
-                } else {
-                    "Stopped"
+                if cleanup_error.is_none() {
+                    snapshot.voice.phase = "Stopped".into();
+                    snapshot.voice.settings = None;
                 }
-                .into();
                 snapshot.voice.error = cleanup_error.clone();
                 events
                     .send(worker::Event::Reply {
@@ -1465,7 +1471,7 @@ mod tests {
                 a.receive();
                 let expected = cleanup_error.as_deref().unwrap_or("Microphone stopped");
                 assert_eq!(a.notice, Some((expected.into(), cleanup_error.is_some())));
-                assert_eq!(a.voice_saved_while_live, cleanup_error.is_some());
+                assert_eq!(a.microphone_changes_pending(), cleanup_error.is_some());
             }
         }
     }
@@ -1473,7 +1479,7 @@ mod tests {
     fn restart_uses_one_request_with_the_saved_profile() {
         let (mut a, requests, _events, _t) = app();
         let id = a.editor.draft.as_ref().unwrap().id;
-        a.voice_saved_while_live = true;
+        set_microphone_update_pending(&mut a.editor.snapshot.voice, true);
         a.restart_voice();
         assert!(
             matches!(requests.recv().unwrap(),Request::RestartMicrophone{
@@ -1481,7 +1487,7 @@ mod tests {
             if source.name()=="synthetic"&&profile_id==id&&device_id=="headset")
         );
         assert!(requests.try_recv().is_err());
-        assert!(a.mic_start_pending && a.voice_saved_while_live);
+        assert!(a.mic_start_pending && a.microphone_changes_pending());
     }
     #[test]
     fn dirty_or_missing_input_does_not_stop_a_running_microphone() {
@@ -1504,7 +1510,7 @@ mod tests {
             "stopped",
         ] {
             let (mut a, requests, events, _t) = app();
-            a.voice_saved_while_live = true;
+            set_microphone_update_pending(&mut a.editor.snapshot.voice, true);
             a.restart_voice();
             let request = requests.recv().unwrap();
             assert!(matches!(request, Request::RestartMicrophone { .. }));
@@ -1535,10 +1541,12 @@ mod tests {
                 })
                 .unwrap();
             a.receive();
-            assert!(
-                a.voice_saved_while_live && !a.mic_start_pending,
+            assert_eq!(
+                a.microphone_changes_pending(),
+                a.voice_running(),
                 "{failure}"
             );
+            assert!(!a.mic_start_pending, "{failure}");
             assert_eq!(a.pending, 0);
             assert!(a.notice.as_ref().unwrap().1, "{failure}");
             assert!(requests.try_recv().is_err());
@@ -1552,6 +1560,7 @@ mod tests {
             let mut ready = a.editor.snapshot.clone();
             ready.voice.input = "synthetic".into();
             ready.voice.phase = "Waiting for audio".into();
+            set_microphone_update_pending(&mut ready.voice, false);
             events
                 .send(worker::Event::Reply {
                     request: Some(retry),
@@ -1559,7 +1568,7 @@ mod tests {
                 })
                 .unwrap();
             a.receive();
-            assert!(!a.mic_start_pending && !a.voice_saved_while_live);
+            assert!(!a.mic_start_pending && !a.microphone_changes_pending());
             assert!(!a.notice.as_ref().unwrap().1);
         }
     }
@@ -1567,7 +1576,7 @@ mod tests {
     fn automatic_restart_retries_the_requested_input_after_a_mismatch() {
         let (mut app, requests, events, _state) = app();
         app.microphone_selection.clear();
-        app.voice_saved_while_live = true;
+        set_microphone_update_pending(&mut app.editor.snapshot.voice, true);
         app.restart_voice();
         let restart = requests.recv().unwrap();
         let mut wrong = app.editor.snapshot.clone();
@@ -1648,6 +1657,36 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_snapshot_shows_pending_microphone_settings_only_for_the_running_profile_and_device()
+    {
+        let (mut app, requests, events, _state) = app();
+        app.page = Page::Device;
+        app.tab = DeviceTab::Microphone;
+
+        let mut snapshot = app.editor.snapshot.clone();
+        let other_profile = Profile::new("Other profile").unwrap();
+        snapshot.profiles.push(other_profile.clone());
+        set_microphone_update_pending(&mut snapshot.voice, true);
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.microphone_changes_pending());
+        assert!(app.device_dock_visible());
+
+        app.editor.select_profile(other_profile.id);
+        assert!(!app.microphone_restart_needed());
+        let running_profile = app.editor.snapshot.selected.unwrap();
+        app.editor.select_profile(running_profile);
+        app.editor.selected_device = Some("different device".into());
+        assert!(!app.microphone_restart_needed());
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
     fn saving_voice_settings_never_queues_hardware_apply_or_automatic_capture() {
         let (mut app, requests, events, _state) = app();
         app.page = Page::Device;
@@ -1671,6 +1710,7 @@ mod tests {
         let mut saved = profile.clone();
         saved.revision += 1;
         snapshot.profiles = vec![saved];
+        set_microphone_update_pending(&mut snapshot.voice, true);
         events
             .send(worker::Event::Reply {
                 request: Some(request),
@@ -1684,7 +1724,7 @@ mod tests {
             "microphone edits are not hardware settings"
         );
         assert!(
-            app.voice_saved_while_live,
+            app.microphone_changes_pending(),
             "saved live edits require an explicit restart"
         );
     }

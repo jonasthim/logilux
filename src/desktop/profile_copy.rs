@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(a.editor.draft, before);
         assert!(a.editor.dirty);
         assert!(a.pending_apply.is_empty());
-        assert!(!a.voice_saved_while_live);
+        assert!(!a.microphone_changes_pending());
         assert!(a.notice.as_ref().unwrap().1);
         assert!(requests.try_recv().is_err());
     }

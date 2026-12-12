@@ -325,6 +325,23 @@ impl App {
             );
         }
         ui.label(RichText::new(self.playback_summary()).small().color(MUTED));
+        if same_owner && active.phase == "Running" && active.started_without_direct_policy {
+            ui.label(
+                RichText::new("Select Logilux Headphones in your app or sound settings.")
+                    .small()
+                    .color(MUTED),
+            );
+            ui.label(
+                RichText::new("Direct audio component is not loaded.")
+                    .small()
+                    .color(MUTED),
+            );
+            ui.label(
+                RichText::new("After setup, sign out and back in, then stop and start EQ.")
+                    .small()
+                    .color(MUTED),
+            );
+        }
         if let Some(error) =
             self.playback_ui
                 .error

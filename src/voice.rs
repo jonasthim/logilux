@@ -48,6 +48,15 @@ pub struct VoiceStatus {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followed_profile: Option<VoiceProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<VoiceSettingsStatus>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VoiceSettingsStatus {
+    pub profile_id: uuid::Uuid,
+    pub device_id: String,
+    pub update_pending: bool,
 }
 
 impl VoiceStatus {
@@ -127,6 +136,13 @@ impl SessionJob {
                 }
                 job.restart(input, config)
             }
+        }
+    }
+
+    pub(crate) fn baseline_config(&self) -> &VoiceConfig {
+        match &self.0 {
+            SessionRoute::Virtual(job) => &job.baseline_config,
+            SessionRoute::InPlace(job) => job.baseline_config(),
         }
     }
 

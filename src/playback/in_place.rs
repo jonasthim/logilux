@@ -22,6 +22,12 @@ pub(super) struct InPlaceRoute {
     surround: Option<String>,
 }
 
+pub(super) enum Startup {
+    Active(Box<InPlaceRoute>),
+    Unavailable,
+    PolicyMissing,
+}
+
 fn command(
     helper: &Path,
     action: &str,
@@ -50,9 +56,15 @@ impl InPlaceRoute {
         config: PlaybackConfig,
         deadline: Instant,
         cancel: &AtomicBool,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Startup> {
         if config.layout != PlaybackLayout::Stereo {
-            return Self::try_start_surround(helper, endpoint, config, deadline, cancel);
+            return Self::try_start_surround(helper, endpoint, config, deadline, cancel).map(
+                |route| {
+                    route.map_or(Startup::Unavailable, |route| {
+                        Startup::Active(Box::new(route))
+                    })
+                },
+            );
         }
         let instance = Uuid::new_v4();
         let reply = process::output(
@@ -60,13 +72,15 @@ impl InPlaceRoute {
             deadline.min(Instant::now() + Duration::from_secs(1)),
             cancel,
         )?;
-        if reply == format!("{EQ_POLICY} no\n").as_bytes() {
-            return Ok(None);
-        }
-        if reply != format!("{EQ_POLICY} yes\n").as_bytes() {
-            return Err(Error::Protocol(
-                "Unexpected in-place EQ policy reply".into(),
-            ));
+        match reply.strip_prefix(EQ_POLICY.as_bytes()) {
+            Some(b" no\n") => return Ok(Startup::Unavailable),
+            Some(b" no-policy\n") => return Ok(Startup::PolicyMissing),
+            Some(b" yes\n") => {}
+            _ => {
+                return Err(Error::Protocol(
+                    "Unexpected in-place EQ policy reply".into(),
+                ));
+            }
         }
         let mut child = process::AudioHelper::spawn(
             command(helper, "start-eq", &endpoint, instance, config.gains),
@@ -74,13 +88,13 @@ impl InPlaceRoute {
             cancel,
         )?;
         child.wait_ready(deadline, cancel)?;
-        Ok(Some(Self {
+        Ok(Startup::Active(Box::new(Self {
             endpoint,
             instance,
             helper: helper.to_owned(),
             child,
             surround: None,
-        }))
+        })))
     }
 
     fn try_start_surround(
@@ -269,7 +283,7 @@ esac
             assert!(directory.path().join("started").exists());
             assert_eq!(directory.path().join("released").exists(), release_succeeds);
             if release_succeeds {
-                assert!(matches!(result, Ok(None)));
+                assert!(matches!(result, Ok(Startup::Unavailable)));
             } else {
                 assert!(
                     matches!(result, Err(Error::Unavailable(message)) if message.contains("fixture release failed"))

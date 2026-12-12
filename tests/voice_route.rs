@@ -283,6 +283,35 @@ fn verify_microphone_service_route(direct: bool) {
     assert_eq!(active.in_place, direct);
     assert!(active.effects_bypassed);
     assert_eq!(active.started_without_direct_policy, !direct);
+    let active_settings = active.settings.as_ref().unwrap();
+    assert_eq!(active_settings.profile_id, original.id);
+    assert_eq!(active_settings.device_id, device_id);
+    assert!(!active_settings.update_pending);
+
+    let mut pending_profile = original.clone();
+    pending_profile.revision = 1;
+    pending_profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .bypass = false;
+    let pending = status(
+        client
+            .request(Request::SaveProfile {
+                profile: pending_profile,
+                expected_revision: 1,
+            })
+            .unwrap(),
+    );
+    assert!(pending.effects_bypassed);
+    assert!(pending.settings.unwrap().update_pending);
+    let reopened = status(
+        Client::new(state.path())
+            .request(Request::Snapshot)
+            .unwrap(),
+    );
+    assert!(reopened.settings.unwrap().update_pending);
     if !direct {
         assert!(active.output.starts_with("logilux_microphone_"));
         assert!(source_names().contains(&active.output));
@@ -298,6 +327,7 @@ fn verify_microphone_service_route(direct: bool) {
         let stopped = status(client.request(Request::StopMicrophone).unwrap());
         assert_eq!(stopped.phase, "Stopped");
         assert!(stopped.error.is_none());
+        assert!(stopped.settings.is_none());
         assert_eq!(source_names(), before);
         assert_eq!(pactl(&["get-default-source"]), source);
         return;
@@ -318,6 +348,9 @@ fn verify_microphone_service_route(direct: bool) {
     assert_eq!(updated.phase, "Processing");
     assert!(updated.in_place);
     assert!(!updated.effects_bypassed);
+    let active_settings = updated.settings.as_ref().unwrap();
+    assert_eq!(active_settings.profile_id, edited.id);
+    assert!(!active_settings.update_pending);
     assert_eq!(updated.output, source);
     assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
     assert_eq!(source_names(), before);

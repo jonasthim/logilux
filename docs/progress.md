@@ -1,3 +1,17 @@
+## Keep pending microphone changes with the running session
+
+The service compares the microphone settings saved for the running profile
+and device with the session’s settings. A new desktop window receives the
+same pending status. An unrelated profile or device edit leaves the current
+session alone. Restart clears the pending status when the service reports
+that the session uses the saved settings.
+
+Private PipeWire checks passed with the virtual microphone and with direct
+AUX0 processing. The direct check used a new client and kept the same input
+and device list. X11 and Weston Wayland fixtures passed for profile
+switching, character presets, input selection and restart recovery.
+[Microphone while editing another profile](images/microphone-restart/other-profile-no-restart.png)
+
 ## Edit DPI using the mouse’s advertised steps
 
 Sensitivity now uses the same discrete values for the slider and number field
@@ -29,6 +43,15 @@ editor retains unavailable saved effects with an explanation and keeps
 unrelated settings when the effect changes. The compact layout keeps the
 zone count and the active controls visible.
 [Lighting verification](research/device-families.md#lighting-effect-availability)
+
+## Publish and verify the 0.30.0 downloads
+
+All nine downloads matched their recorded digests. The public AppImage passed
+six desktop fixtures and upgraded an idle 0.29.0 service with two saved
+profiles. The CachyOS build used the published recipe and portable archive.
+The packaged audio helpers passed direct Mono and AUX0 capture checks,
+including a PulseAudio client using Dilla’s CPAL version and buffer size.
+[Release verification](research/2026-12-12-0.30.0-release-acceptance.md).
 
 ## Publish and verify the 0.29.0 downloads
 
@@ -77,15 +100,15 @@ identity confirmed that processing happened on the original input. The Arch
 install check now includes the AUX0 ALSA capture. Direct hardware selection
 and actual calls are outside this fixture.
 
-## Keep the normal default when the virtual microphone starts
+## Explain why stereo EQ opened a virtual output
 
-WirePlumber selected the optional Logilux Microphone over an existing input
-with lower session priority in a private graph. The native export now uses
-a low priority so applications can opt in by name while automatic routing
-keeps the original source. The regression observes default-source selection
-during fallback and after Stop. The existing capture fixture opens the
-virtual input explicitly and verifies the recorded PCM.
-[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
+The playback worker reports when a stereo EQ session starts without the
+Logilux WirePlumber component loaded. The Headphones page shows the current
+route and restart instructions beside Output. A private service test verified
+that the fallback remains active and that a fresh snapshot carries the same
+status. X11 and Weston Wayland fixtures each passed 11 commands for fallback
+and Stop, and nine commands for the direct route. They used synthetic devices.
+[Headphones workflow](desktop-design.md#headphones-09-candidate).
 
 ## Keep microphone Restart available during device polling
 
@@ -152,6 +175,16 @@ renders. A local X11 trace showed the app sent the minimize request after
 Openbox exited because its extracted theme directory was outside the search path.
 With the theme path restored, the public 0.28.0 executable passed the
 18-command preview visibility fixture and released both reservations.
+
+## Keep the normal default when the virtual microphone starts
+
+WirePlumber selected the optional Logilux Microphone over an existing input
+with lower session priority in a private graph. The native export now uses
+a low priority so applications can opt in by name while automatic routing
+keeps the original source. The regression observes default-source selection
+during fallback and after Stop. The existing capture fixture opens the
+virtual input explicitly and verifies the recorded PCM.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
 
 ## Explain why a microphone session needs the virtual input
 

@@ -1155,7 +1155,7 @@ impl Service {
 
     fn snapshot(&mut self) -> Result<Snapshot> {
         self.reap_macro();
-        let voice = self.voice_status();
+        let mut voice = self.voice_status();
         let playback = self.playback_status();
         let mut diagnostics = Vec::new();
         diagnostics.extend(
@@ -1226,6 +1226,28 @@ impl Service {
             }
         }
         let profiles = self.store.profiles()?;
+        if voice.running()
+            && let (Some(job), Some(binding)) = (&self.voice_job, &self.voice_binding)
+        {
+            let update_pending = profiles
+                .iter()
+                .find(|p| p.id == binding.profile.id)
+                .is_some_and(|profile| {
+                    let already_following = voice.followed_profile.as_ref().is_some_and(|active| {
+                        active.id == profile.id && active.revision == profile.revision
+                    });
+                    !already_following
+                        && profile
+                            .devices
+                            .get(&binding.device_id)
+                            .is_some_and(|settings| &settings.voice != job.baseline_config())
+                });
+            voice.settings = Some(crate::voice::VoiceSettingsStatus {
+                profile_id: binding.profile.id,
+                device_id: binding.device_id.clone(),
+                update_pending,
+            });
+        }
         let persistent_profile = self.store.persistent_profile()?;
         let (application_detection, foreground_profile) =
             self.application_focus.as_ref().map_or_else(
@@ -2606,8 +2628,59 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let linked = measure(Some(game.id), 0.08, capture_len());
         let restored = measure(None, 0.04, capture_len());
         assert!(restored > linked && linked > before);
+
+        let mut unrelated = baseline.clone();
+        let other_settings = &mut unrelated
+            .devices
+            .entry("another microphone".into())
+            .or_default()
+            .voice;
+        other_settings.bypass = false;
+        other_settings.eq[5] = 4.;
+        let unrelated = service
+            .store
+            .save_profile(&unrelated, baseline.revision)
+            .unwrap();
+        let observed = service.snapshot().unwrap().voice.settings.unwrap();
+        assert_eq!(observed.profile_id, baseline.id);
+        assert_eq!(observed.device_id, device);
+        assert!(!observed.update_pending);
+
+        let mut changed = unrelated.clone();
+        changed.devices.get_mut(device).unwrap().voice.eq[5] = 3.;
+        let changed = service
+            .store
+            .save_profile(&changed, unrelated.revision)
+            .unwrap();
+        for _ in 0..2 {
+            let Response::Snapshot(snapshot) = service.dispatch(Request::Snapshot).unwrap() else {
+                panic!("expected microphone snapshot");
+            };
+            let observed = snapshot.voice.settings.unwrap();
+            assert_eq!(observed.profile_id, changed.id);
+            assert_eq!(observed.device_id, device);
+            assert!(observed.update_pending);
+        }
+
+        let Response::Snapshot(snapshot) = service
+            .dispatch(Request::RestartMicrophone {
+                source: source.clone().into(),
+                profile_id: changed.id,
+                device_id: device.into(),
+            })
+            .unwrap()
+        else {
+            panic!("expected microphone restart snapshot");
+        };
+        assert!(!snapshot.voice.settings.unwrap().update_pending);
+        assert_eq!(snapshot.voice.input, source);
+        assert_eq!(snapshot.voice.output, output);
+        assert_eq!(known_source(), exported);
+
         service.stop_voice();
-        assert_eq!(service.voice_status().phase, "Stopped");
+        let stopped = service.snapshot().unwrap().voice;
+        assert_eq!(stopped.phase, "Stopped");
+        assert!(stopped.settings.is_none());
         crate::audio::pactl(&["unload-module", module]).unwrap();
     }
 
