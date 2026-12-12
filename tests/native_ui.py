@@ -121,10 +121,10 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
   onboard_backup['profile_format']=5
-  actions=[[0x80,2,1,4],[0xff]*4,[0xff]*4]
   for profile in onboard_backup['profiles']:
    data=bytearray.fromhex(profile['data_hex'])
    triggers=[2] if profile['slot']==1 else []
+   actions=[[0x80,2,1,4],[0x80,3,0,0xcd],[0x92,0xee,0xaa,0xbb]] if triggers else [[0x80,1,0,1],[0x80,0,0xff,0xff],[0x91,7,0xff,0]]
    data[32:44]=bytes([0xff]*12)
    if triggers:data[36:40]=bytes([0x90,0x0b,0,0])
    data[96:108]=bytes(byte for action in actions for byte in action)

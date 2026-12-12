@@ -3,6 +3,64 @@ use presentation::{Feature, Support};
 
 type ReadResult<T> = std::result::Result<T, String>;
 
+fn onboard_action_label([behavior, kind, high, low]: [u8; 4]) -> Option<String> {
+    let value = u16::from_be_bytes([high, low]);
+    let label = match (behavior >> 4, kind) {
+        (0x8 | 0x9, 0x00) => "No action",
+        (0x8, 0x01) => match value {
+            0x0001 => "Left click",
+            0x0002 => "Right click",
+            0x0004 => "Middle click",
+            0x0008 => "Back",
+            0x0010 => "Forward",
+            _ => return None,
+        },
+        (0x8, 0x02) => return onboard_key_label(high, low),
+        (0x8, 0x03) => match value {
+            0x00b5 => "Next track",
+            0x00b6 => "Previous track",
+            0x00cd => "Play/Pause",
+            0x00e2 => "Mute",
+            0x00e9 => "Volume up",
+            0x00ea => "Volume down",
+            _ => return None,
+        },
+        (0x9, 0x03) => "Next DPI stage",
+        (0x9, 0x04) => "Previous DPI stage",
+        (0x9, 0x05) => "Cycle DPI stages",
+        (0x9, 0x06) => "Default DPI stage",
+        (0x9, 0x07) => "DPI Shift",
+        (0x9, 0x0b) => "G-SHIFT",
+        _ => return None,
+    };
+    Some(label.into())
+}
+
+fn onboard_key_label(modifiers: u8, key: u8) -> Option<String> {
+    if modifiers & 0xf0 != 0 {
+        return None;
+    }
+    let key = match key {
+        0x04..=0x1d => char::from(b'A' + key - 0x04).to_string(),
+        0x1e..=0x26 => char::from(b'1' + key - 0x1e).to_string(),
+        0x27 => "0".into(),
+        0x28 => "Enter".into(),
+        0x29 => "Esc".into(),
+        0x2a => "Backspace".into(),
+        0x2b => "Tab".into(),
+        0x2c => "Space".into(),
+        0x3a..=0x45 => format!("F{}", key - 0x39),
+        _ => return None,
+    };
+    let mut keys = ["Ctrl", "Shift", "Alt", "Super"]
+        .into_iter()
+        .enumerate()
+        .filter_map(|(bit, name)| (modifiers & (1 << bit) != 0).then_some(name))
+        .collect::<Vec<_>>();
+    keys.push(&key);
+    Some(keys.join(" + "))
+}
+
 pub(super) struct ConnectionRead<T>(Option<ConnectionResult<T>>);
 
 struct ConnectionResult<T> {
@@ -372,13 +430,25 @@ impl App {
                                     .join(", ");
                                 ui.label(format!("G-SHIFT trigger slots: {triggers}"));
                             }
-                            for (index, action) in layer.alternate_actions.iter().enumerate() {
-                                let [a, b, c, d] = *action;
-                                ui.monospace(format!(
-                                    "Button slot {}   {a:02X} {b:02X} {c:02X} {d:02X}",
-                                    index + 1
-                                ));
-                            }
+                            egui::Grid::new(("onboard_shift_actions", profile.slot))
+                                .min_col_width(0.)
+                                .min_row_height(0.)
+                                .spacing([12., 6.])
+                                .show(ui, |ui| {
+                                    for (index, action) in
+                                        layer.alternate_actions.iter().enumerate()
+                                    {
+                                        let [a, b, c, d] = *action;
+                                        let raw = format!("{a:02X} {b:02X} {c:02X} {d:02X}");
+                                        ui.label(format!("Button slot {}", index + 1));
+                                        if let Some(label) = onboard_action_label(*action) {
+                                            ui.label(label).on_hover_text(&raw);
+                                        } else {
+                                            ui.monospace(&raw);
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
                         }
                     });
                 }

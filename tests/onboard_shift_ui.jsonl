@@ -4,7 +4,10 @@
 {"action":"click_text","text":"G-SHIFT bindings"}
 {"action":"move","x":1000,"y":680}
 {"action":"scroll","count":3}
-{"action":"assert_text","contains":["Onboard profile 1","G-SHIFT trigger slots: 2","Button slot 1","80 02 01 04","No G-SHIFT button assigned"]}
+{"action":"assert_text","contains":["Onboard profile 1","G-SHIFT trigger slots: 2","Button slot 1","Ctrl + A","Play/Pause","92 EE AA BB"]}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Onboard profile 2","No G-SHIFT button assigned","Left click","No action","DPI Shift"]}
 {"action":"capture","path":"onboard-shift.png"}
 {"action":"click_text","text":"Copy backup JSON"}
 {"action":"assert_clipboard_onboard"}

@@ -97,8 +97,9 @@ reconnect, read again to copy a fresh backup.
 [Onboard memory with a synthetic mouse](images/onboard-profile-backup/onboard-profiles.png)
 
 A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
-verified result. It lists the onboard trigger slots and alternate action
-records for each saved profile.
+verified result. It lists the onboard trigger slots and the alternate action
+for each button. Common actions have a label with the original bytes in its
+tooltip. Other actions show their original bytes in the list.
 
 ![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
 
