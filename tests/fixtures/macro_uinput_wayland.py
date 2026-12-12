@@ -9,7 +9,7 @@ from contextlib import ExitStack
 
 from macro_uinput_guest import (
     APP, AS_USER, BUILD, KEY_A, KEY_LEFTCTRL, PROTOCOL, STATE, USER,
-    cli, completed, event_node, prepare_user, request, save, until,
+    cli, completed, event_node, prepare_uinput, request, save, until,
 )
 
 
@@ -37,7 +37,7 @@ def appeared(child, path):
 
 
 def main():
-    prepare_user()
+    prepare_uinput()
     runtime = Path('/run/logilux-wayland')
     runtime.mkdir(mode=0o700)
     os.chown(runtime, USER, USER)

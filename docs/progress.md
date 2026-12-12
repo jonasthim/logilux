@@ -110,6 +110,12 @@ changes prevent the worker from dispatching any queued remap.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
+An isolated UHID guest now exercises the published service's assignment
+reads over kernel hidraw. The virtual button table answers two controls and
+interleaves four pressed-state notifications with the reporting reply. Two
+independent hidraw readers see the same packets and wake on removal.
+[Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
+
 The native onboard-profile and assignment fixtures now confirm that the UI
 observed the empty inventory before reconnecting the simulated mouse.
 This covers invalidation after a real connection change even when no

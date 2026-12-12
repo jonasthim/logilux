@@ -37,16 +37,26 @@ int main(void) {
     require(mount("proc", "/proc", "proc", 0, NULL) == 0, "mount proc");
     require(mount("sysfs", "/sys", "sysfs", 0, NULL) == 0, "mount sysfs");
     require(mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) == 0, "mount devtmpfs");
-    load_module("/vkms.ko", 1);
-    load_module("/evdev.ko", 1);
-    if (access("/dev/uinput", F_OK) != 0) {
-        load_module("/uinput.ko", 0);
+    const char *test = "/macro_uinput_guest.py";
+    if (access("/hidpp_assignment_guest.py", F_OK) == 0) {
+        load_module("/hid.ko", 1);
+        load_module("/hid_generic.ko", 1);
+        load_module("/uhid.ko", 1);
+        require(access("/dev/uhid", F_OK) == 0, "Find the guest UHID node");
+        test = "/hidpp_assignment_guest.py";
+    } else {
+        load_module("/vkms.ko", 1);
+        load_module("/evdev.ko", 1);
+        if (access("/dev/uinput", F_OK) != 0) {
+            load_module("/uinput.ko", 0);
+        }
+        if (access("/macro_uinput_wayland.py", F_OK) == 0) {
+            test = "/macro_uinput_wayland.py";
+        }
     }
     pid_t child = fork();
     require(child >= 0, "fork guest test");
     if (child == 0) {
-        const char *test = access("/macro_uinput_wayland.py", F_OK) == 0
-            ? "/macro_uinput_wayland.py" : "/macro_uinput_guest.py";
         execl("/usr/bin/python3", "python3", "-u", test, NULL);
         perror("exec guest test");
         _exit(101);

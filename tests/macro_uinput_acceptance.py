@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot a RAM-only Linux guest to exercise Logilux against a real uinput kernel."""
+"""Exercise Logilux input against a real kernel in a RAM-only Linux guest."""
 
 import argparse
 import gzip
@@ -130,7 +130,7 @@ def stage_weston(root, runtime, shell_protocol, kernel_release):
 
 
 def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_modules,
-                    weston_runtime, shell_protocol):
+                    weston_runtime, shell_protocol, hidpp_assignment_read):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -163,8 +163,16 @@ def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_mod
     if weston_runtime:
         desktop = stage_weston(root, weston_runtime, shell_protocol, kernel_release)
     stage_libraries(root, [binary, helper, python, *extensions, *desktop])
-    for name in ('evdev', 'uinput'):
-        stage_module(root, kernel_release, name)
+    if hidpp_assignment_read:
+        for name in ('hid', 'hid_generic', 'uhid'):
+            stage_module(root, kernel_release, name)
+        shutil.copy2(FIXTURES / 'hidpp_assignment_guest.py', root / 'hidpp_assignment_guest.py')
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+                        FIXTURES / 'hidpp_assignment_fixture.c',
+                        '-o', root / 'usr/bin/hidpp-assignment-fixture'], check=True)
+    else:
+        for name in ('evdev', 'uinput'):
+            stage_module(root, kernel_release, name)
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
                     FIXTURES / 'macro_uinput_init.c', '-o', root / 'init'], check=True)
 
@@ -190,6 +198,8 @@ def main():
                          help='Also test a focused Xorg client using the dummy and evdev drivers in this directory')
     desktop.add_argument('--weston-runtime', type=Path,
                          help='Verify Wayland discovery and delivery using Weston installed under this directory')
+    desktop.add_argument('--hidpp-assignment-read', action='store_true',
+                         help='Verify assignment reads and an independent event reader through guest hidraw')
     parser.add_argument('--xdg-shell-protocol', type=Path,
                         default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
                         help='xdg-shell XML used with --weston-runtime')
@@ -209,7 +219,8 @@ def main():
         host_umask = os.umask(0o022)
         try:
             initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc,
-                                         args.xorg_module_dir, args.weston_runtime, args.xdg_shell_protocol)
+                                         args.xorg_module_dir, args.weston_runtime, args.xdg_shell_protocol,
+                                         args.hidpp_assignment_read)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'
