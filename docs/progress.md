@@ -7,6 +7,16 @@ matched the checksum manifest. The tag and build receipt identify the tested
 source. The AUR recipe is included with the downloads.
 [Release verification](research/2026-12-12-0.27.0-release-acceptance.md).
 
+## Explain why a microphone session needs the virtual input
+
+The microphone helper distinguishes a missing WirePlumber component from an
+input that cannot use direct processing. When the component was missing at
+Start, the virtual microphone remains usable and the Microphone page explains
+how to reload the audio session after installing Logilux and retry. Private
+audio tests verified Start and Stop with and without the component. Synthetic
+desktop tests cover showing and clearing the message and preserving the
+direct-processing guidance.
+
 ## Prevent duplicate release drafts
 
 The tag created by the stable 0.25.0 publication started an older tag

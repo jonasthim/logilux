@@ -38,6 +38,7 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                       'failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microphone',
                       'private_daemon_restart_recovers_playback_export_and_keeps_saved_profile'],
  'voice_route': ['daemon_crash_kills_capture_and_restart_cleans_owned_export',
+                 'service_explains_virtual_microphone_when_direct_policy_is_missing',
                  'deleting_the_processing_profile_stops_capture_even_when_another_is_active',
                  'synthetic_pcm_reaches_processed_microphone_and_stop_removes_it',
                  'restart_keeps_one_consumer_and_rejects_bad_replacements',

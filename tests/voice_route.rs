@@ -158,9 +158,19 @@ struct Daemon {
 #[test]
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
+    verify_microphone_service_route(true);
+}
+
+#[test]
+#[ignore = "requires tests/private_audio.py without the direct audio component"]
+fn service_explains_virtual_microphone_when_direct_policy_is_missing() {
+    verify_microphone_service_route(false);
+}
+
+fn verify_microphone_service_route(direct: bool) {
     assert_eq!(
-        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
-        Ok("1")
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1"),
+        direct
     );
     private_audio();
     use logilux::{
@@ -260,8 +270,18 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
             })
             .unwrap(),
     );
+    assert_eq!(active.in_place, direct);
+    assert_eq!(active.started_without_direct_policy, !direct);
+    if !direct {
+        assert!(active.output.starts_with("logilux_microphone_"));
+        assert!(source_names().contains(&active.output));
+        let stopped = status(client.request(Request::StopMicrophone).unwrap());
+        assert_eq!(stopped.phase, "Stopped");
+        assert!(stopped.error.is_none());
+        assert_eq!(source_names(), before);
+        return;
+    }
     assert_eq!(active.phase, "Processing");
-    assert!(active.in_place);
     assert_eq!(active.output, source);
     assert_eq!(source_names(), before);
     let lease = native_child(daemon.child.id(), "start-mic");

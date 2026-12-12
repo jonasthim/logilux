@@ -286,6 +286,9 @@ your default input. Reopening the window uses the active input. To switch
 to another compatible microphone, select it and choose Restart. Stop first
 when moving from direct processing to an input that needs the virtual route.
 
+If the page says direct audio was unavailable at startup after a new install,
+reload the audio session, then stop and start the microphone to check again.
+
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
 input in the list. You can choose a different microphone explicitly, and

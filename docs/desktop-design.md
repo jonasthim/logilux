@@ -115,9 +115,13 @@ The screenshot uses a synthetic receiver and source.
 When direct processing is active, the Microphone page confirms that effects
 are running on the selected input. The virtual route identifies **Logilux
 Microphone** as the input to select in the other app and reports its capture
-level. **Stop microphone** ends either route from the same controls.
+level. If the WirePlumber component was missing when processing started, the
+page explains how to reload the audio session after installing Logilux and retry
+direct processing. **Stop microphone** ends either route from the same controls.
 
 ![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+
+[Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
 
