@@ -8,6 +8,12 @@ The fixture also checks cleanup and a WirePlumber restart. The README
 explains when to reload the audio session and how to switch off the
 virtual route after installing direct audio.
 
+## Keep microphone Restart available during device polling
+
+The microphone source-switch workflow exposed a lost click during periodic
+read-only device refresh. Restart now queues behind that read while preserving
+the pending save and duplicate-start guards.
+
 ## 0.27.0 publication and downloads
 
 The stable release adds session-scoped button macros and independent

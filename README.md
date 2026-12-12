@@ -289,7 +289,8 @@ or recording app. When direct audio is unavailable, select **Logilux
 Microphone** in that app to hear the processed signal.
 
 Save, then use **Restart microphone** to hear edited settings on the current
-route. **Stop microphone** removes the effects or virtual source and keeps
+route. A background device read queues the restart until that read finishes.
+**Stop microphone** removes the effects or virtual source and keeps
 your default input. Reopening the window uses the active input. To switch
 to another compatible microphone, select it and choose Restart. Stop first
 when moving from direct processing to an input that needs the virtual route.
