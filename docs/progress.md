@@ -12,6 +12,11 @@ and device list. X11 and Weston Wayland fixtures passed for profile
 switching, character presets, input selection and restart recovery.
 [Microphone while editing another profile](images/microphone-restart/other-profile-no-restart.png)
 
+The hosted 0.32.0 AppImage preview passed the four character voices and Off
+in Dilla’s private mic test. A read-only check on the connected PRO X 2
+confirmed that both its original input and output support direct processing.
+[Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
 ## Edit DPI using the mouse’s advertised steps
 
 Sensitivity now uses the same discrete values for the slider and number field
