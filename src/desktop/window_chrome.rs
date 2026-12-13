@@ -45,34 +45,83 @@ pub(super) fn initialize(ctx: &egui::Context) {
         1., 1.,
     ))));
 }
-pub(super) fn x11_map_deadline(cc: &eframe::CreationContext<'_>) -> Option<Instant> {
-    matches!(
-        cc.window_handle().map(|handle| handle.as_raw()),
-        Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))
-    )
-    .then(|| Instant::now() + Duration::from_secs(1))
+pub(super) struct X11StartupMap {
+    window: u32,
+    deadline: Instant,
+}
+
+pub(super) fn x11_startup_map(cc: &eframe::CreationContext<'_>) -> Option<X11StartupMap> {
+    let window = match cc.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok()?,
+        RawWindowHandle::Xcb(handle) => handle.window.get(),
+        _ => return None,
+    };
+    Some(X11StartupMap {
+        window,
+        deadline: Instant::now() + Duration::from_secs(1),
+    })
 }
 
 pub(super) fn map_delayed_x11_window(
     ctx: &egui::Context,
-    deadline: &mut Option<Instant>,
+    pending: &mut Option<X11StartupMap>,
     now: Instant,
-) {
-    let Some(show_at) = *deadline else {
-        return;
-    };
+) -> Option<u32> {
+    let startup = pending.as_ref()?;
     if ctx.input(|input| {
         input.viewport().minimized == Some(true) || input.viewport().close_requested()
     }) {
-        *deadline = None;
-    } else if now < show_at {
-        ctx.request_repaint_after(show_at - now);
+        *pending = None;
+    } else if now < startup.deadline {
+        ctx.request_repaint_after(startup.deadline - now);
     } else {
-        // Logic can run even when eframe has never drawn the hidden first frame.
-        // Map once so X11 can deliver redraws to the window.
-        *deadline = None;
+        let window = startup.window;
+        *pending = None;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        return Some(window);
     }
+    None
+}
+
+pub(super) fn retry_x11_startup_map(window: u32) {
+    // winit deduplicates set_visible(true) while it waits for the initial
+    // map. Check the actual X11 state on a worker and retry an unmapped window.
+    let _ = std::thread::Builder::new()
+        .name("logilux-x11-startup".into())
+        .spawn(move || {
+            let _ = map_owned_x11_window(window);
+        });
+}
+
+fn map_owned_x11_window(window: u32) -> Result<(), Box<dyn std::error::Error>> {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState};
+
+    let (connection, _) = x11rb::connect(None)?;
+    if connection.get_window_attributes(window)?.reply()?.map_state != MapState::UNMAPPED {
+        return Ok(());
+    }
+    let pid_atom = connection.intern_atom(true, b"_NET_WM_PID")?.reply()?.atom;
+    if pid_atom == 0 {
+        return Ok(());
+    }
+    let pid = connection
+        .get_property(false, window, pid_atom, AtomEnum::CARDINAL, 0, 1)?
+        .reply()?;
+    if pid.value32().and_then(|mut values| values.next()) != Some(std::process::id()) {
+        return Ok(());
+    }
+    let state_atom = connection.intern_atom(true, b"WM_STATE")?.reply()?.atom;
+    if state_atom != 0 {
+        let state = connection
+            .get_property(false, window, state_atom, state_atom, 0, 1)?
+            .reply()?;
+        // ICCCM IconicState means the window manager has minimized the client.
+        if state.value32().and_then(|mut values| values.next()) == Some(3) {
+            return Ok(());
+        }
+    }
+    connection.map_window(window)?.check()?;
+    Ok(())
 }
 
 pub(super) fn resize_edges(ctx: &egui::Context) {
@@ -246,22 +295,31 @@ mod tests {
         let root = egui::ViewportId::ROOT;
         let now = Instant::now();
         let show_at = now + Duration::from_secs(1);
-        let mut deadline = Some(show_at);
+        let mut deadline = Some(X11StartupMap {
+            window: 12,
+            deadline: show_at,
+        });
 
         let before = ctx.run_logic(&input, |ctx| {
-            map_delayed_x11_window(ctx, &mut deadline, now)
+            assert_eq!(map_delayed_x11_window(ctx, &mut deadline, now), None);
         });
-        assert_eq!(deadline, Some(show_at));
+        assert_eq!(
+            deadline.as_ref().map(|pending| pending.deadline),
+            Some(show_at)
+        );
         assert!(before.viewport_commands.is_empty());
         let due = ctx.run_logic(&input, |ctx| {
-            map_delayed_x11_window(ctx, &mut deadline, show_at)
+            assert_eq!(
+                map_delayed_x11_window(ctx, &mut deadline, show_at),
+                Some(12)
+            );
         });
         assert!(matches!(
             due.viewport_commands[&root].as_slice(),
             [egui::ViewportCommand::Visible(true)]
         ));
         let after = ctx.run_logic(&input, |ctx| {
-            map_delayed_x11_window(ctx, &mut deadline, show_at)
+            assert_eq!(map_delayed_x11_window(ctx, &mut deadline, show_at), None);
         });
         assert!(deadline.is_none() && after.viewport_commands.is_empty());
     }
@@ -276,9 +334,12 @@ mod tests {
             .unwrap()
             .minimized = Some(true);
         let now = Instant::now();
-        let mut deadline = Some(now);
+        let mut deadline = Some(X11StartupMap {
+            window: 12,
+            deadline: now,
+        });
         let output = ctx.run_logic(&input, |ctx| {
-            map_delayed_x11_window(ctx, &mut deadline, now)
+            assert_eq!(map_delayed_x11_window(ctx, &mut deadline, now), None);
         });
         assert!(deadline.is_none() && output.viewport_commands.is_empty());
     }
