@@ -15,6 +15,7 @@ import runpy
 import unittest
 from unittest.mock import patch
 from urllib.request import HTTPRedirectHandler
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r'^version = "([0-9.]+)"', (ROOT / 'Cargo.toml').read_text(), re.M)[1]
@@ -398,6 +399,8 @@ else:
             self.assertEqual((aur_stage / 'usr/lib/udev/rules.d/60-logilux.rules').read_bytes(), policy.read_bytes())
             self.assertTrue((aur_stage / 'usr/lib/modules-load.d/logilux.conf').is_file())
             for packaged in [stage,aur_stage]:
+                self.assertEqual((packaged / "usr/share/metainfo" / release.APPSTREAM_FILE).read_bytes(),
+                                 (ROOT / "packaging" / release.APPSTREAM_FILE).read_bytes())
                 self.assertEqual((packaged / 'usr/lib/ladspa' / dsp.name).read_bytes(), dsp.read_bytes())
                 for name, directory in release.WIREPLUMBER_POLICY:
                     self.assertEqual((packaged / directory / name).read_bytes(),
@@ -441,6 +444,8 @@ else:
             subprocess.run(['dpkg-deb', '--extract', str(next(out.glob('*.deb'))), str(deb_root)], check=True)
             self.assertEqual((deb_root / 'usr/lib/ladspa' / release.DSP_MODULE).read_bytes(),
                              (tmp / release.DSP_MODULE).read_bytes())
+            self.assertEqual((deb_root / 'usr/share/metainfo' / release.APPSTREAM_FILE).read_bytes(),
+                             (ROOT / 'packaging' / release.APPSTREAM_FILE).read_bytes())
             for name, directory in release.WIREPLUMBER_POLICY:
                 self.assertEqual((deb_root / directory / name).read_bytes(),
                                  (ROOT / 'packaging/wireplumber' / name).read_bytes())
@@ -467,6 +472,14 @@ else:
             self.assertIn('ExecStart=/usr/bin/logilux daemon', unit)
             appdir = tmp / 'Logilux.AppDir'
             release.stage_appimage(ROOT, stage, appdir)
+            meta = appdir / 'usr/share/metainfo' / release.APPSTREAM_FILE
+            self.assertEqual(meta.read_bytes(), (ROOT / 'packaging' / meta.name).read_bytes())
+            component = ElementTree.parse(meta).getroot()
+            self.assertEqual(component.findtext('id'), release.APPSTREAM_ID)
+            launchable = component.findtext('launchable[@type="desktop-id"]')
+            self.assertEqual(launchable, 'logilux.desktop')
+            self.assertEqual((appdir / f'{release.APPSTREAM_ID}.desktop').resolve(),
+                             appdir / 'usr/share/applications' / launchable)
             audio_setup = 'usr/libexec/logilux/install-user-audio.sh'
             self.assertFalse((stage / audio_setup).exists())
             self.assertEqual((appdir / audio_setup).read_bytes(),
@@ -485,6 +498,8 @@ else:
                 self.assertIn(prefix + 'src/main.rs', names)
                 self.assertFalse(any('/.analysis/' in name for name in names))
                 self.assertIn(prefix + 'scripts/install-user.sh', names)
+                meta_source = prefix + 'packaging/' + release.APPSTREAM_FILE
+                self.assertEqual(tar.extractfile(meta_source).read(), meta.read_bytes())
             aur = release.aur_recipe(tmp, VERSION, archive)
             self.assertIn(release.sha256(archive), (aur / 'PKGBUILD').read_text())
             self.assertIn(release.sha256(archive), (aur / '.SRCINFO').read_text())
