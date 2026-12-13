@@ -112,6 +112,7 @@ impl SessionJob {
         config: &VoiceConfig,
         helper: &Path,
         verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+        pending_cleanup: &mut Vec<DirectCleanup>,
     ) -> Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(4);
         let (input, compatible) = input_for_service(source, deadline, verify)?;
@@ -122,7 +123,11 @@ impl SessionJob {
         };
         if availability == in_place::Availability::Ready {
             return Ok(Self(SessionRoute::InPlace(Box::new(in_place::Job::start(
-                helper, input, config, deadline,
+                helper,
+                input,
+                config,
+                deadline,
+                pending_cleanup,
             )?))));
         }
         Ok(Self(SessionRoute::Virtual(Box::new(

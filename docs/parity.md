@@ -74,6 +74,10 @@ An unresolved direct graph stays with the service after the worker exits.
 Another Stop verifies the graph before clearing the warning.
 [Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
 
+Direct microphone startup and recovery verify detachment if a helper fails
+before readiness. The service reserves the unresolved graph for a Stop retry.
+[Startup cleanup verification](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
+
 Noise reduction caches the fixed FFT permutation and phase tables at
 stream creation. Separate optimized baseline and candidate binaries
 produced identical PCM in the measured mono and stereo cases.

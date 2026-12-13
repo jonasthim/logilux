@@ -100,3 +100,18 @@ writing profile data even though the app and service reported the same build.
 Amplitudes are in signed 16-bit PCM units. The source and recorder serials,
 available audio endpoints and defaults stayed the same through handoff and
 Stop. The private server used generated audio without physical devices.
+
+## Cleanup when the helper fails before readiness
+
+A direct microphone helper can attach a graph before it reports readiness.
+Failed initial startup and automatic recovery now release the helper and
+verify detachment. When the result is uncertain, the service keeps the
+source, graph ID and available server identity for **Stop microphone** to
+retry. Startup or recovery cannot open another graph while that cleanup is
+unresolved. Recovery keeps the failed state visible even if Stop interrupted
+the attempt.
+
+Generated helpers cover a startup timeout after reporting the server ID,
+a startup exit whose graph is confirmed detached, and a recovery exit whose
+new graph is still attached. The recovery test checks that no third lease is
+opened and only the unreleased graph is carried to the service.

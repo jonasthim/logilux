@@ -2081,13 +2081,29 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                let job = crate::voice::SessionJob::start_verified(
+                let job = match crate::voice::SessionJob::start_verified(
                     &self.state_dir,
                     source.name(),
                     config,
                     &self.audio_helper,
                     |rows| source.verify(&self.sysfs, &device_id, rows),
-                )?;
+                    &mut self.voice_cleanup,
+                ) {
+                    Ok(job) => job,
+                    Err(error) if !self.voice_cleanup.is_empty() => {
+                        let message = format!("{error}. Microphone cleanup could not be verified.");
+                        self.last_voice_status = crate::voice::VoiceStatus {
+                            input: source.name().into(),
+                            output: source.name().into(),
+                            phase: "Failed".into(),
+                            in_place: true,
+                            error: Some(message.clone()),
+                            ..Default::default()
+                        };
+                        return Err(Error::Unavailable(message));
+                    }
+                    Err(error) => return Err(error),
+                };
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
                 self.voice_binding = Some(VoiceBinding {

@@ -1,3 +1,10 @@
+## Verify cleanup when direct microphone startup fails
+
+A direct microphone helper can attach effects before sending readiness.
+Start and automatic recovery now verify an unfinished graph has detached.
+The service keeps unresolved cleanup available under Stop microphone.
+[Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
+
 ## Keep a ready direct microphone during input handoff
 
 Restart timed out after starting the new input when the previous helper

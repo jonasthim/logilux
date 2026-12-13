@@ -123,9 +123,13 @@ impl Route {
         config: &VoiceConfig,
         deadline: Instant,
         stop: &AtomicBool,
+        cleanup: &mut Vec<DirectCleanup>,
     ) -> Result<Self> {
         let mut route = Self::spawn(helper, source, config, "start-mic", deadline, stop)?;
-        route.wait_ready(deadline, stop)?;
+        if let Err(error) = route.wait_ready(deadline, stop) {
+            route.discard_provisional(cleanup);
+            return Err(error);
+        }
         Ok(route)
     }
 
@@ -321,14 +325,14 @@ impl Route {
         }
     }
 
-    fn restore_graph(&mut self, stop: &AtomicBool) -> Result<()> {
+    fn restore_graph(&mut self, stop: &AtomicBool, cleanup: &mut Vec<DirectCleanup>) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(4);
         self.release_for_handoff(
             deadline - Duration::from_secs(3),
             deadline - Duration::from_secs(2),
             stop,
         )?;
-        *self = self.reopen_graph(deadline, stop).map_err(|error| {
+        *self = self.reopen_graph(deadline, stop, cleanup).map_err(|error| {
             Error::Unavailable(format!(
                 "Could not restore the PipeWire microphone effects ({error}). Start microphone again when the audio input is available."
             ))
@@ -336,7 +340,12 @@ impl Route {
         Ok(())
     }
 
-    fn reopen_graph(&self, deadline: Instant, stop: &AtomicBool) -> Result<Self> {
+    fn reopen_graph(
+        &self,
+        deadline: Instant,
+        stop: &AtomicBool,
+        cleanup: &mut Vec<DirectCleanup>,
+    ) -> Result<Self> {
         const RETRY_INTERVAL: Duration = Duration::from_millis(150);
         loop {
             // Recheck the original target before each attempt. A failed identity
@@ -349,8 +358,9 @@ impl Route {
                     &self.config,
                     deadline,
                     stop,
+                    cleanup,
                 ) {
-                    Err(error @ Error::Unavailable(_)) => error,
+                    Err(error @ Error::Unavailable(_)) if cleanup.is_empty() => error,
                     result => return result,
                 },
                 Ok(Availability::Unsupported) => Error::Unavailable(
@@ -374,6 +384,12 @@ impl Route {
             thread::sleep(RETRY_INTERVAL);
         }
     }
+    fn discard_provisional(&mut self, cleanup: &mut Vec<DirectCleanup>) {
+        if self.release_provisional().is_err() {
+            cleanup.push(self.cleanup());
+        }
+    }
+
     fn release_provisional(&mut self) -> Result<()> {
         let now = Instant::now();
         if self.lease.release(now + Duration::from_millis(350)).is_ok() {
@@ -457,6 +473,7 @@ impl Job {
         source: SourceTarget,
         config: &VoiceConfig,
         deadline: Instant,
+        pending_cleanup: &mut Vec<DirectCleanup>,
     ) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let (changes, requests) = mpsc::sync_channel::<Update<Change>>(1);
@@ -475,17 +492,19 @@ impl Job {
         let worker = thread::Builder::new()
             .name("microphone-effects".into())
             .spawn(move || {
-                let mut route =
-                    match Route::open(&helper, source, &settings, deadline, &cancel) {
-                        Ok(route) => route,
-                        Err(error) => {
-                            let _ = ready.send(Err(error));
-                            return Vec::new();
-                        }
-                    };
+                let mut cleanup = Vec::new();
+                let mut route = match Route::open(
+                    &helper, source, &settings, deadline, &cancel, &mut cleanup,
+                ) {
+                    Ok(route) => route,
+                    Err(error) => {
+                        let _ = ready.send(Err(error));
+                        return cleanup;
+                    }
+                };
                 if ready.send(Ok(())).is_err() {
-                    let _ = route.lease.release(Instant::now() + Duration::from_secs(1));
-                    return Vec::new();
+                    route.discard_provisional(&mut cleanup);
+                    return cleanup;
                 }
                 let mut graph_missing_since = None;
                 let mut pending_detach: Option<(Route, String)> = None;
@@ -533,7 +552,7 @@ impl Job {
                     if graph_missing_since
                         .is_some_and(|missing| missing.elapsed() >= Duration::from_millis(650))
                     {
-                        if let Err(error) = route.restore_graph(&cancel) {
+                        if let Err(error) = route.restore_graph(&cancel, &mut cleanup) {
                             break if cancel.load(Ordering::Acquire) {
                                 Ok(())
                             } else {
@@ -622,8 +641,8 @@ impl Job {
                         Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
                     }
                 };
+                let recovery_cleanup_pending = !cleanup.is_empty();
                 let released = route.lease.release(Instant::now() + Duration::from_secs(1));
-                let mut cleanup = Vec::new();
                 if route.detach_unverified || released.is_err() {
                     let _ = route.lease.stop();
                     cleanup.push(route.cleanup());
@@ -638,21 +657,18 @@ impl Job {
                     }
                 });
                 if let Ok(mut status) = shared.lock() {
-                    match outcome.and(released) {
-                        Ok(()) => {
-                            status.phase = "Stopped".into();
-                            if status.error.is_some() && warning.is_none() {
-                                status.error = None;
-                            }
-                        }
-                        Err(error) => {
-                            status.phase = "Failed".into();
-                            status.error = Some(match warning {
-                                Some(warning) => format!("{error}. {warning}"),
-                                None => error.to_string(),
-                            });
-                        }
-                    }
+                    const CLEANUP_WARNING: &str = "Microphone cleanup could not be verified.";
+                    let failure = outcome.and(released).err();
+                    let cleanup_warning = warning.or_else(|| {
+                        (recovery_cleanup_pending || (failure.is_none() && !cleanup.is_empty()))
+                            .then(|| CLEANUP_WARNING.to_owned())
+                    });
+                    status.error = match (failure, cleanup_warning) {
+                        (Some(error), Some(warning)) => Some(format!("{error}. {warning}")),
+                        (Some(error), None) => Some(error.to_string()),
+                        (None, warning) => warning,
+                    };
+                    status.phase = if status.error.is_some() { "Failed" } else { "Stopped" }.into();
                 }
                 cleanup
             })?;
@@ -662,7 +678,9 @@ impl Job {
         drop(acknowledgement);
         if let Err(error) = result {
             stop.store(true, Ordering::Release);
-            let _ = worker.join();
+            if let Ok(cleanup) = worker.join() {
+                pending_cleanup.extend(cleanup);
+            }
             return Err(error);
         }
         Ok(Self {
@@ -844,9 +862,140 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
             handoff_input("first-input", 42),
             &VoiceConfig::default(),
             Instant::now() + Duration::from_secs(3),
+            &mut Vec::new(),
         )
         .unwrap();
         (scratch, job)
+    }
+
+    fn unready_microphone_fixture(recovery: bool, stall: bool) -> (tempfile::TempDir, PathBuf) {
+        let scratch = tempfile::tempdir().unwrap();
+        let helper = scratch.path().join("helper");
+        fs::write(
+            &helper,
+            format!(
+                r#"#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+
+action, payload = sys.argv[1:]
+root = pathlib.Path(__file__).parent
+starts = root / 'starts'
+request = json.loads(payload)
+if action == 'probe-mic':
+    print({MIC_POLICY:?} + ' yes', flush=True)
+    sys.exit(0)
+if action == 'verify-mic-detached':
+    with (root / 'verified').open('a') as log:
+        log.write(request['graph'] + '\n')
+    assert request['source']['source'] == 'first-input'
+    assert request['server_cookie'] == 0xabc12345
+    assert request['graph'] in starts.read_text().splitlines()
+    if not (root / 'released').exists():
+        sys.exit('fixture graph still attached')
+    print('Detached', flush=True)
+    sys.exit(0)
+assert action == 'start-mic'
+first = not starts.exists()
+with starts.open('a') as log:
+    log.write(request['graph'] + '\n')
+print('abc12345', flush=True)
+if {recovery} and first:
+    sys.stdout.write({ready:?})
+    sys.stdout.flush()
+    while sys.stdin.buffer.read(1) == b'?':
+        print('2', end='', flush=True)
+    sys.exit(0)
+if {stall}:
+    time.sleep(30)
+sys.exit('fixture exited before readiness')
+"#,
+                recovery = u8::from(recovery),
+                stall = u8::from(stall),
+                ready = crate::playback::HELPER_READY,
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        (scratch, helper)
+    }
+
+    #[test]
+    fn initial_readiness_timeout_retains_an_unverified_microphone_graph() {
+        let (scratch, helper) = unready_microphone_fixture(false, true);
+        let mut cleanup = Vec::new();
+        let result = Job::start(
+            &helper,
+            handoff_input("first-input", 42),
+            &VoiceConfig::default(),
+            Instant::now() + Duration::from_millis(750),
+            &mut cleanup,
+        );
+        assert!(matches!(result, Err(Error::Timeout)));
+        let [retained] = cleanup.as_slice() else {
+            panic!("expected one retained startup graph");
+        };
+        assert_eq!(retained.server_cookie, Some(0xabc12345));
+        let checked = fs::read_to_string(scratch.path().join("verified")).unwrap();
+        assert_eq!(checked.trim(), retained.graph.to_string());
+        fs::write(scratch.path().join("released"), "").unwrap();
+        retained
+            .verify(Instant::now() + Duration::from_secs(1))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_failed_initial_helper_does_not_reserve_an_already_detached_graph() {
+        let (scratch, helper) = unready_microphone_fixture(false, false);
+        fs::write(scratch.path().join("released"), "").unwrap();
+        let mut cleanup = Vec::new();
+        let result = Job::start(
+            &helper,
+            handoff_input("first-input", 42),
+            &VoiceConfig::default(),
+            Instant::now() + Duration::from_secs(2),
+            &mut cleanup,
+        );
+        assert!(result.is_err());
+        assert!(cleanup.is_empty());
+        let started = fs::read_to_string(scratch.path().join("starts")).unwrap();
+        let checked = fs::read_to_string(scratch.path().join("verified")).unwrap();
+        assert_eq!(started, checked);
+    }
+
+    #[test]
+    fn recovery_does_not_retry_over_an_unconfirmed_microphone_graph() {
+        let (scratch, helper) = unready_microphone_fixture(true, false);
+        let mut cleanup = Vec::new();
+        let job = Job::start(
+            &helper,
+            handoff_input("first-input", 42),
+            &VoiceConfig::default(),
+            Instant::now() + Duration::from_secs(3),
+            &mut cleanup,
+        )
+        .unwrap();
+        assert!(cleanup.is_empty());
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while !job.is_finished() {
+            assert!(Instant::now() < deadline, "recovery did not finish");
+            thread::sleep(Duration::from_millis(10));
+        }
+        let (status, cleanup) = job.stop();
+        assert_eq!(status.phase, "Failed");
+        assert!(
+            status
+                .error
+                .unwrap()
+                .contains("cleanup could not be verified")
+        );
+        let [retained] = cleanup.as_slice() else {
+            panic!("expected one retained recovery graph");
+        };
+        let started = fs::read_to_string(scratch.path().join("starts")).unwrap();
+        assert_eq!(started.lines().count(), 2);
+        assert_eq!(started.lines().nth(1).unwrap(), retained.graph.to_string());
+        let checked = fs::read_to_string(scratch.path().join("verified")).unwrap();
+        assert_eq!(checked.trim(), retained.graph.to_string());
     }
 
     fn handoff_input(name: &str, serial: u64) -> SourceTarget {
@@ -1107,6 +1256,7 @@ esac
             input.clone(),
             &VoiceConfig::default(),
             Instant::now() + Duration::from_secs(3),
+            &mut Vec::new(),
         )
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(6);
