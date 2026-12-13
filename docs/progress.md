@@ -1,3 +1,12 @@
+## Report a busy webcam without restoring an untouched format
+
+A second preview opener could report pending cleanup after the driver had
+already refused the initial format change. The helper now reports the busy
+camera and skips restoration on that path. If an earlier negotiation
+changed the format, the helper still restores it. Kernel-boundary fixtures
+exercise both cases and retry.
+[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+
 ## Allow time for the direct surround receipt
 
 The helper can acknowledge its lease while a separate PipeWire connection

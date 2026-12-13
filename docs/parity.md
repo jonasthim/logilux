@@ -66,6 +66,11 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
 
+When a V4L2 driver refuses the first preview format change because the
+camera is busy, the error offers Retry preview with a concrete reason.
+The helper preserves restoration for formats it previously changed.
+[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+
 The direct surround startup tests cover a late audio helper, a temporarily
 missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.

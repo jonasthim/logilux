@@ -487,7 +487,8 @@ capture during a page change. Leaving Image,
 disconnecting the selected device, minimizing with the title-bar button or closing
 the window stops preview. A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
-**Retry preview**. Automatic camera modes
+**Retry preview**. If the camera is busy, close the other app using it and
+retry. Automatic camera modes
 can make manual controls inactive. Turn the automatic mode off and its confirmed
 readback unlocks manual controls; Save/Apply is not needed for this preview.
 
