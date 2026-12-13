@@ -103,7 +103,10 @@ impl ResampledVoice {
                     .convert(&native[..native_frames], &mut graph[prefix..]);
             // Exact rational clocks leave either no surplus or one queued sample.
             debug_assert!((samples.len()..=samples.len() + 1).contains(&frames));
-            samples.copy_from_slice(&graph[..samples.len()]);
+            // Reconstruction can overshoot even when the voice chain is bounded.
+            for (sample, &converted) in samples.iter_mut().zip(&graph) {
+                *sample = converted.clamp(-1.0, 1.0);
+            }
             self.pending = (frames > samples.len()).then(|| graph[samples.len()]);
         }
         Ok(())

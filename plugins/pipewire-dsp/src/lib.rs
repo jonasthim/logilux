@@ -503,6 +503,44 @@ mod tests {
     }
 
     #[test]
+    fn resampled_voice_bounds_full_scale_transients() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.high_pass_filter.enabled = false;
+        settings.noise_reduction.enabled = false;
+        settings.gating_compressor.noise_gate_enabled = false;
+        settings.gating_compressor.compressor_enabled = false;
+        settings.de_popper.enabled = false;
+        settings.de_esser.enabled = false;
+        settings.hard_limiter.enabled = false;
+        settings.multi_band_eq.enabled = true;
+        settings.multi_band_eq.low_band_filter.gain = 0.0;
+        settings.multi_band_eq.mid_band_filter.gain = 0.0;
+        settings.multi_band_eq.high_band_filter.gain = 0.0;
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..VoiceConfig::default()
+        };
+        let mut samples: Vec<_> = (0..4096)
+            .map(|index| if index / 512 % 2 == 0 { -1.0 } else { 1.0 })
+            .collect();
+        render_at_rate(
+            VOICE_ID,
+            44100,
+            127,
+            &mut voice_controls(&config),
+            &mut samples,
+        );
+        let peak = samples
+            .iter()
+            .map(|sample| sample.abs())
+            .fold(0.0, f32::max);
+        assert!(
+            (0.99..=1.0).contains(&peak),
+            "full-scale converted peak {peak}"
+        );
+    }
+
+    #[test]
     fn unsupported_voice_rate_does_not_instantiate() {
         let invalid = unsafe { (VOICE.instantiate)(&VOICE, 96000) };
         assert!(invalid.is_null());

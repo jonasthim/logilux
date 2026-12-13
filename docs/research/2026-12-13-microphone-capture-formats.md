@@ -29,7 +29,9 @@ source in a 48 kHz PipeWire graph. With the same source in a 44.1 kHz graph,
 it located the microphone but could not attach the effect. The development
 filter accepts both rates. At 44.1 kHz, a 64-tap windowed-sinc converter with
 an exact 147:160 ratio feeds the existing 48 kHz voice stages and converts
-their output back to 44.1 kHz. Bypass uses the original samples. Processing
+their output back to 44.1 kHz. A full-scale step reached 1.20849 after
+conversion before the processed output was bounded. The filter now clamps
+converted output to full scale. Bypass uses the original samples. Processing
 allocates its buffers and weights before callbacks. The graph stays on the
 rate selected by PipeWire.
 [PipeWire graph rate and stream conversion](https://docs.pipewire.org/page_man_pipewire_1.html).
