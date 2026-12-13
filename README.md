@@ -227,8 +227,11 @@ mouse or keyboard, save settings for that device in both profiles, set the
 fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
 on the linked profile and save. This applies differences in DPI, polling rate and
 lighting after focus settles, and restores the fallback values when leaving the
-linked app. Imported and duplicated profiles start with automatic application
-off. Enable **Use saved playback EQ when active** to switch a running EQ to
+linked app. Automatic HID++ controls and steering range restore only on the
+connection they changed. If that connection was replaced, an active linked
+profile can apply its saved values once the new connection is verified.
+Imported and duplicated profiles start with automatic application off.
+Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the
 same output device and playback format. Leaving the app restores the curve
 you last applied to the running route. Use **Start EQ** to open a route.

@@ -33,6 +33,15 @@ still requires Update EQ. Stop cancels recovery. The private service
 fixture and desktop flow exercise the retained output and settings.
 [Stereo EQ recovery](research/2026-12-11-in-place-audio-processor.md#recover-after-a-wireplumber-restart).
 
+## Keep automatic hardware restoration on its original connection
+
+A simulated wheel replacement kept the same saved device ID but received the
+old profile's fallback range. The service now retires that restore and checks
+the original HID++ connection or wheel driver attribute again before writing.
+The tests cover periodic discovery, immediate focus loss, shutdown, and retry
+after a temporary read failure on the same connection.
+[Connection verification](research/2026-12-13-profile-restore-connection.md).
+
 ## Report the executable build during upgrades
 
 `logilux --version` reports the executable's package version before state

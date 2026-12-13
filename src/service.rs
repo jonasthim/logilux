@@ -45,6 +45,12 @@ struct HeadsetBattery {
     charging: bool,
 }
 
+#[derive(PartialEq, Eq)]
+enum ProfileConnection {
+    Hid(crate::devices::HidConnection),
+    WheelRange([u64; 6]),
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -53,7 +59,7 @@ pub struct Service {
     application_focus: Option<application_focus::Monitor>,
     application_profiles: Vec<crate::model::Profile>,
     profile_devices: profile_device_settings::Controller,
-    profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
+    profile_connections: BTreeMap<String, ProfileConnection>,
     headset_batteries: BTreeMap<String, HeadsetBattery>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
@@ -267,7 +273,7 @@ impl Service {
             let now = Instant::now();
             if now >= next_connection_scan {
                 next_connection_scan = now + Duration::from_secs(1);
-                self.refresh_profile_connections(now);
+                self.refresh_profile_connections();
             }
             if now >= next_profile_update {
                 next_profile_update = now + PROFILE_DEVICE_INTERVAL;
@@ -1044,12 +1050,12 @@ impl Service {
         deadline: Instant,
     ) -> profile_device_settings::Outcome {
         use profile_device_settings::{Outcome, Value};
+        let id = &action.key.device_id;
         let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
         if let (Value::WheelRange(degrees), Value::WheelRange(fallback)) =
             (&action.value, &action.restore)
         {
             use crate::devices::wheel::{self, Adjustment};
-            let id = &action.key.device_id;
             if self.wheel_adjustment.active() {
                 return Outcome::Unavailable("Steering range: previous adjustment pending".into());
             }
@@ -1064,14 +1070,10 @@ impl Service {
                 Ok(change) => change,
                 Err(error) => return Outcome::Unavailable(format!("Steering range: {error}")),
             };
-            let observed = devices
-                .iter()
-                .find(|device| &device.id == id)
-                .and_then(|device| connections.observed_hid(device))
-                .cloned();
-            self.profile_connections
-                .entry(id.clone())
-                .or_insert(observed);
+            if !self.track_profile_connection(id, ProfileConnection::WheelRange(change.connection))
+            {
+                return Outcome::ConnectionChanged;
+            }
             return match self.wheel_adjustment.request_until(
                 self.sysfs.clone(),
                 id.clone(),
@@ -1083,42 +1085,48 @@ impl Service {
                 (Err(error), false) => Outcome::Unavailable(format!("Steering range: {error}")),
             };
         }
-        let client = self
-            .device_registry
-            .resolve_profile_endpoint(&devices, &action.key.device_id)
-            .and_then(|device| {
-                self.profile_connections
-                    .entry(action.key.device_id.clone())
-                    .or_insert_with(|| connections.observed_hid(&device).cloned());
-                if device.hidpp.is_none() || matches!(device.kind.as_str(), "CAMERA" | "HEADSET") {
-                    return Err(Error::Unavailable(
-                        "HID++ mouse or keyboard controls are unavailable".into(),
-                    ));
-                }
-                let mut client = crate::devices::registry::open_current_verified(
-                    &self.sysfs,
-                    &connections,
-                    &device,
-                    deadline,
-                )?;
-                let kind = client.device_kind()?.unwrap_or(device.kind);
-                if !matches!(kind.as_str(), "MOUSE" | "KEYBOARD")
-                    || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
-                {
-                    return Err(Error::Unavailable(
-                        "Control is unavailable for this HID++ device".into(),
-                    ));
-                }
-                if client.onboard_mode()? == Some(1) {
-                    return Err(Error::Unavailable("Device uses onboard mode".into()));
-                }
-                Ok(client)
-            });
+        let unavailable =
+            |error| Outcome::Unavailable(format!("{}: {error}", action.value.label()));
+        let device = match self.device_registry.resolve_profile_endpoint(&devices, id) {
+            Ok(device) => device,
+            Err(error) => return unavailable(error),
+        };
+        let Some(connection) = connections.observed_hid(&device) else {
+            return unavailable(Error::Unavailable(
+                "Device connection could not be verified".into(),
+            ));
+        };
+        if !self.track_profile_connection(id, ProfileConnection::Hid(connection.clone())) {
+            return Outcome::ConnectionChanged;
+        }
+        let client = (|| {
+            if device.hidpp.is_none() || matches!(device.kind.as_str(), "CAMERA" | "HEADSET") {
+                return Err(Error::Unavailable(
+                    "HID++ mouse or keyboard controls are unavailable".into(),
+                ));
+            }
+            let mut client = crate::devices::registry::open_current_verified(
+                &self.sysfs,
+                &connections,
+                &device,
+                deadline,
+            )?;
+            let kind = client.device_kind()?.unwrap_or(device.kind);
+            if !matches!(kind.as_str(), "MOUSE" | "KEYBOARD")
+                || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
+            {
+                return Err(Error::Unavailable(
+                    "Control is unavailable for this HID++ device".into(),
+                ));
+            }
+            if client.onboard_mode()? == Some(1) {
+                return Err(Error::Unavailable("Device uses onboard mode".into()));
+            }
+            Ok(client)
+        })();
         let mut client = match client {
             Ok(client) => client,
-            Err(error) => {
-                return Outcome::Unavailable(format!("{}: {error}", action.value.label()));
-            }
+            Err(error) => return unavailable(error),
         };
         let result = match &action.value {
             Value::Dpi(dpi) => client.set_dpi(*dpi).map(|_| ()),
@@ -1132,7 +1140,22 @@ impl Service {
         }
     }
 
-    fn refresh_profile_connections(&mut self, now: Instant) {
+    fn track_profile_connection(&mut self, id: &str, observed: ProfileConnection) -> bool {
+        use std::collections::btree_map::Entry;
+        match self.profile_connections.entry(id.to_owned()) {
+            Entry::Vacant(entry) => {
+                entry.insert(observed);
+                true
+            }
+            Entry::Occupied(entry) if entry.get() != &observed => {
+                entry.remove();
+                false
+            }
+            Entry::Occupied(_) => true,
+        }
+    }
+
+    fn refresh_profile_connections(&mut self) {
         if self.observe_native_cameras
             && (self.profile_cameras.has_work()
                 || self
@@ -1145,32 +1168,45 @@ impl Service {
         }
         self.profile_mappings.observe(&self.sysfs);
         let tracked = self.profile_devices.tracked_devices();
-        if tracked.is_empty() {
-            self.profile_connections.clear();
+        self.profile_connections
+            .retain(|id, _| tracked.contains(id.as_str()));
+        if self.profile_connections.is_empty() {
             return;
         }
         let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
-        let observed: std::collections::BTreeMap<_, _> = tracked
-            .into_iter()
-            .map(|id| {
-                let connection = self
+        let wheel_settings = self
+            .profile_connections
+            .values()
+            .any(|connection| matches!(connection, ProfileConnection::WheelRange(_)))
+            .then(|| crate::devices::wheel::readbacks(&self.sysfs, &devices, &connections));
+        let mut replaced = Vec::new();
+        for (id, previous) in &self.profile_connections {
+            let observed = match previous {
+                ProfileConnection::Hid(_) => self
                     .device_registry
                     .resolve_profile_endpoint(&devices, id)
                     .ok()
-                    .and_then(|device| connections.observed_hid(&device).cloned());
-                (id.to_owned(), connection)
-            })
-            .collect();
-        for (id, observed) in &observed {
-            if self
-                .profile_connections
-                .get(id)
-                .is_some_and(|previous| previous != observed)
+                    .and_then(|device| connections.observed_hid(&device).cloned())
+                    .map(ProfileConnection::Hid),
+                ProfileConnection::WheelRange(_) => wheel_settings
+                    .as_ref()
+                    .and_then(|settings| settings.get(id))
+                    .and_then(|settings| settings.range_control)
+                    .map(|range| ProfileConnection::WheelRange(range.connection)),
+            };
+            // A missing reading is inconclusive. Keep the original identity
+            // so a later write still has to verify it or retire the override.
+            if observed
+                .as_ref()
+                .is_some_and(|observed| observed != previous)
             {
-                self.profile_devices.connection_changed(id, now);
+                replaced.push(id.clone());
             }
         }
-        self.profile_connections = observed;
+        for id in replaced {
+            self.profile_connections.remove(&id);
+            self.profile_devices.connection_changed(&id);
+        }
     }
 
     fn restore_profile_devices(&mut self) {
@@ -3259,8 +3295,16 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         update(&mut service, Some(game.id), now + settle * 4);
         update(&mut service, Some(game.id), now + settle * 5);
         assert_eq!(read(), "720\n");
+        let temporarily_missing = fixture.path().join("range-offline");
+        fs::rename(&range, &temporarily_missing).unwrap();
+        service.refresh_profile_connections();
         update(&mut service, None, now + settle * 6);
         update(&mut service, None, now + settle * 7);
+        assert!(service.profile_devices.owns_wheel_range(&id));
+        fs::rename(temporarily_missing, &range).unwrap();
+        service.refresh_profile_connections();
+        let retry = Instant::now() + Duration::from_secs(3);
+        update(&mut service, None, retry);
         assert_eq!(read(), "540\n");
         assert!(!service.profile_devices.owns_wheel_range(&id));
 
@@ -3275,9 +3319,105 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             .unwrap()
             .wheel_range = Some(540);
         fs::write(&range, "620\n").unwrap();
-        update(&mut service, Some(game.id), now + settle * 8);
-        update(&mut service, Some(game.id), now + settle * 9);
+        update(&mut service, Some(game.id), retry + settle);
+        update(&mut service, Some(game.id), retry + settle * 2);
         assert_eq!(read(), "540\n");
+    }
+
+    #[test]
+    fn foreground_range_retires_restoration_on_replacement_and_reapplies_to_the_new_connection() {
+        use crate::devices::wheel::tests::interface;
+        use crate::model::{DeviceSettings, Profile};
+
+        for (replace_usb, refresh, shutdown) in [
+            (true, true, false),
+            (true, false, false),
+            (true, false, true),
+            (false, true, false),
+            (false, false, false),
+        ] {
+            let fixture = tempfile::tempdir().unwrap();
+            let sysfs = fixture.path().join("sys");
+            let original = interface(&sysfs, "hidraw1", "3-1", "C262", "logitech-hidpp-device");
+            let range = original.join("range");
+            fs::write(&range, "620\n").unwrap();
+            let exe = std::env::current_exe().unwrap();
+            let mut service = Service::bind_with_platform(
+                &fixture.path().join("state"),
+                exe.clone(),
+                &exe,
+                &sysfs,
+            )
+            .unwrap();
+            let id = crate::devices::discover(&sysfs)[0].id.clone();
+            let mut desktop = Profile::new("Desktop").unwrap();
+            let mut game = Profile::new("Game").unwrap();
+            game.application = Some("steam:730".into());
+            game.follow_wheel_range = true;
+            for (profile, degrees) in [(&mut desktop, 540), (&mut game, 720)] {
+                profile.devices.insert(
+                    id.clone(),
+                    DeviceSettings {
+                        wheel_range: Some(degrees),
+                        ..Default::default()
+                    },
+                );
+                *profile = service.store.save_profile(profile, 0).unwrap();
+            }
+            service.store.select_profile(desktop.id).unwrap();
+            service.application_profiles = vec![desktop, game.clone()];
+
+            let start = Instant::now();
+            let tick = |service: &mut Service, foreground, millis| {
+                service
+                    .reconcile_profile_devices(
+                        start + Duration::from_millis(millis),
+                        foreground,
+                        Service::apply_profile_control,
+                    )
+                    .unwrap();
+            };
+            tick(&mut service, Some(game.id), 0);
+            tick(&mut service, Some(game.id), 400);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "720\n");
+
+            let retired = if replace_usb {
+                let retired = fixture.path().join("retired-usb");
+                fs::rename(original.parent().unwrap(), &retired).unwrap();
+                fs::remove_file(sysfs.join("class/hidraw/hidraw1/device")).unwrap();
+                interface(&sysfs, "hidraw1", "3-1", "C262", "logitech-hidpp-device");
+                retired.join("hidraw1/range")
+            } else {
+                let retired = fixture.path().join("retired-range");
+                fs::rename(&range, &retired).unwrap();
+                retired
+            };
+            fs::write(&range, "680\n").unwrap();
+            assert_eq!(crate::devices::discover(&sysfs)[0].id, id);
+            if refresh {
+                service.refresh_profile_connections();
+            }
+            if shutdown {
+                service.restore_profile_devices();
+            } else {
+                tick(&mut service, None, 500);
+                tick(&mut service, None, 900);
+            }
+            assert_eq!(
+                fs::read_to_string(&range).unwrap(),
+                "680\n",
+                "stale restoration wrote to the replacement (USB: {replace_usb}, scan: {refresh}, shutdown: {shutdown})"
+            );
+            assert_eq!(fs::read_to_string(&retired).unwrap(), "720\n");
+            assert!(!service.profile_devices.owns_wheel_range(&id));
+
+            tick(&mut service, Some(game.id), 1000);
+            tick(&mut service, Some(game.id), 1400);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "720\n");
+            tick(&mut service, None, 1500);
+            tick(&mut service, None, 1900);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "540\n");
+        }
     }
 
     #[test]

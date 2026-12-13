@@ -38,6 +38,7 @@ pub(crate) struct Action {
 
 pub(crate) enum Outcome {
     Applied,
+    ConnectionChanged,
     Unavailable(String),
     WriteFailed(String),
 }
@@ -109,14 +110,8 @@ impl Controller {
                 .any(|(key, previous)| matches(key) && previous.touched)
     }
 
-    pub(crate) fn connection_changed(&mut self, id: &str, now: Instant) {
-        for (key, held) in &mut self.held {
-            if key.device_id == id {
-                held.confirmed = None;
-                held.retry_at = now;
-                held.error = None;
-            }
-        }
+    pub(crate) fn connection_changed(&mut self, id: &str) {
+        self.held.retain(|key, _| key.device_id != id);
     }
 
     pub(crate) fn update(
@@ -226,6 +221,10 @@ impl Controller {
             action.restore
         };
         let (confirmed, retry_at, error, touched) = match outcome {
+            Outcome::ConnectionChanged => {
+                self.connection_changed(&action.key.device_id);
+                return;
+            }
             Outcome::Applied => (Some(action.value), now, None, true),
             Outcome::WriteFailed(error) => (None, now + RETRY_DELAY, Some(error), true),
             Outcome::Unavailable(error) => {
@@ -313,7 +312,7 @@ mod tests {
         let action = controller.next(active).unwrap();
         controller.record(action, Outcome::Applied, active);
         assert!(controller.next(active).is_none());
-        controller.connection_changed("mouse", active);
+        controller.connection_changed("mouse");
         let action = controller.next(active).unwrap();
         assert!(matches!(action.value, Value::Dpi(1600)));
         controller.record(action, Outcome::Applied, active);
