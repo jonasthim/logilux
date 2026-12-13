@@ -429,10 +429,14 @@ impl App {
                         if (self.voice_running() || self.mic_start_pending)
                             && ui
                                 .button(
-                                    RichText::new(if self.voice_running() {
-                                        "● Mic live  Stop"
-                                    } else {
+                                    RichText::new(if !self.voice_running() {
                                         "Mic starting  Stop"
+                                    } else if self.editor.snapshot.voice.in_place
+                                        && self.editor.snapshot.voice.phase == "Waiting for audio"
+                                    {
+                                        "Mic ready  Stop"
+                                    } else {
+                                        "● Mic live  Stop"
                                     })
                                     .color(ACCENT),
                                 )

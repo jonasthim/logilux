@@ -1,3 +1,12 @@
+## Report direct microphone activity on the selected input
+
+A background-running PipeWire source can have no recorder. The direct audio
+helper now checks for an outgoing capture link on the selected source. The
+microphone page and title bar distinguish waiting from processing. Private
+PulseAudio, ALSA and Dilla mic tests verify the transitions without changing
+endpoints. X11 and Wayland both verified the updated controls.
+[Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
+
 ## Bind PRO X 2 commands and battery readings to the observed receiver
 
 Battery, firmware and saved headset settings use the same command lock and

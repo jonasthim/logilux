@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import tempfile
@@ -76,6 +77,34 @@ def input_fixture(runtime, source, channel_map):
             yield
 
 
+
+def expect_activity(lease, active):
+    expected = '1' if active else '0'
+    observed = None
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline:
+        lease.stdin.write('?')
+        lease.stdin.flush()
+        ready, _, _ = select.select([lease.stdout], [], [], 1)
+        assert ready, 'Microphone activity query timed out'
+        observed = lease.stdout.read(1)
+        assert observed in ('0', '1'), ('Invalid microphone activity reply', observed)
+        if observed == expected:
+            return
+        time.sleep(.075)
+    raise AssertionError(f'Microphone activity stayed {observed}; expected {expected}')
+
+
+def verify_activity(helper, spec, recorder, recorder_env, endpoints_before):
+    with effect_lease(helper, 'start-mic', spec) as lease:
+        expect_activity(lease, False)
+        with running_client(recorder, env=recorder_env, stdout=subprocess.DEVNULL):
+            expect_activity(lease, True)
+            assert endpoints() == endpoints_before
+        expect_activity(lease, False)
+        assert endpoints() == endpoints_before
+
+
 def main(helper, auxiliary, alsa):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
@@ -105,6 +134,7 @@ def main(helper, auxiliary, alsa):
                                 PIPEWIRE_PROPS=f"node.name={stream_name}")
             recorder = ["arecord", "-q", "-D", "pipewire", "-t", "raw", "-f", "S16_LE",
                         "-c", "1", "-r", "48000", "--buffer-time=40000", "--period-time=10000"]
+        verify_activity(helper, spec, recorder, recorder_env, devices)
         with tempfile.TemporaryFile(dir=runtime) as recording, running_client(
             recorder, env=recorder_env, stdout=recording,
         ):

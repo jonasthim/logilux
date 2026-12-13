@@ -737,6 +737,10 @@ try:
    if 'button_macros' in command:assert profile.get('follow_button_macros',False)==command['button_macros'],profile
    if 'button_mappings' in command:assert profile.get('follow_button_mappings',False)==command['button_mappings'],profile
    continue
+  if action=='microphone_activity':
+   assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio')
+   snapshot['voice']['phase']='Processing' if command['active'] else 'Waiting for audio'
+   continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
    assert actual.get('character','off')==command['value'],actual

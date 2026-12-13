@@ -27,6 +27,7 @@ struct Route {
     graph: Uuid,
     lease: AudioHelper,
     unconfirmed: bool,
+    activity_pending: bool,
 }
 
 fn request(
@@ -99,6 +100,7 @@ impl Route {
             graph,
             lease,
             unconfirmed: false,
+            activity_pending: false,
         })
     }
 
@@ -126,7 +128,7 @@ impl Route {
             *self = replacement;
             return Ok(());
         }
-        self.lease.ensure_live()?;
+        self.lease.ensure_process_live()?;
         // A killed helper can have written new controls before the reply.
         // Retire the graph if that update cannot be confirmed.
         self.unconfirmed = true;
@@ -138,11 +140,13 @@ impl Route {
         if reply != b"Verified\n" {
             return Err(Error::Protocol("Unexpected microphone readback".into()));
         }
-        self.lease.ensure_live()?;
+        self.lease.ensure_process_live()?;
         self.unconfirmed = false;
         Ok(())
     }
 }
+
+const ACTIVITY_INTERVAL: Duration = Duration::from_millis(250);
 
 struct Change {
     source: Option<SourceTarget>,
@@ -172,7 +176,7 @@ impl Job {
         let status = Arc::new(Mutex::new(VoiceStatus {
             input: source.source.clone(),
             output: source.source.clone(),
-            phase: "Processing".into(),
+            phase: "Waiting for audio".into(),
             in_place: true,
             effects_bypassed: config.bypass,
             ..Default::default()
@@ -194,6 +198,7 @@ impl Job {
                     let _ = route.lease.release(Instant::now() + Duration::from_secs(1));
                     return;
                 }
+                let mut next_activity = Instant::now() + ACTIVITY_INTERVAL;
                 let outcome = loop {
                     if cancel.load(Ordering::Acquire) {
                         break Ok(());
@@ -203,12 +208,35 @@ impl Job {
                             "Microphone settings could not be verified. Processing stopped.".into(),
                         ));
                     }
-                    if let Err(error) = route.lease.ensure_live() {
+                    if let Err(error) = route.lease.ensure_process_live() {
                         break Err(error);
+                    }
+                    // The status query shares the lease without delaying a saved
+                    // update or Stop when PipeWire takes longer to reply.
+                    if route.activity_pending || Instant::now() >= next_activity {
+                        match route.lease.microphone_activity(&mut route.activity_pending) {
+                            Ok(Some(active)) => {
+                                if let Ok(mut status) = shared.lock() {
+                                    status.phase = if active {
+                                        "Processing"
+                                    } else {
+                                        "Waiting for audio"
+                                    }
+                                    .into();
+                                }
+                                next_activity = Instant::now() + ACTIVITY_INTERVAL;
+                            }
+                            Ok(None) => (),
+                            Err(error) => break Err(error),
+                        }
                     }
                     match requests.recv_timeout(Duration::from_millis(20)) {
                         Ok(change) => {
                             change.execute_bounded(Duration::from_secs(4), |change, deadline| {
+                                let source_changed = change
+                                    .source
+                                    .as_ref()
+                                    .is_some_and(|source| source != &route.source);
                                 route.configure(
                                     change.source,
                                     &change.config,
@@ -218,6 +246,9 @@ impl Job {
                                 let mut status = shared.lock().map_err(|_| {
                                     Error::Unavailable("Microphone status is unavailable".into())
                                 })?;
+                                if source_changed {
+                                    status.phase = "Waiting for audio".into();
+                                }
                                 status.input.clone_from(&route.source.source);
                                 status.output.clone_from(&route.source.source);
                                 status.effects_bypassed = change.config.bypass;
@@ -281,7 +312,7 @@ impl Job {
 
     pub(super) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
         let status = self.status();
-        let needs_update = status.phase == "Processing"
+        let needs_update = status.running()
             && status.followed_profile.as_ref() != desired.as_ref().map(|voice| &voice.profile);
         self.follow
             .reconcile(desired, now, needs_update, |desired| {

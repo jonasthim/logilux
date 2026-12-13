@@ -66,6 +66,7 @@ impl VoiceStatus {
 }
 
 pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
+pub const MICROPHONE_ACTIVITY_QUERY: u8 = b'?';
 const VIRTUAL_INPUT_REQUIRED: &str =
     "This input uses the virtual microphone. Stop the current processor before switching inputs.";
 

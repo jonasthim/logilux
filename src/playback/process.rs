@@ -172,7 +172,7 @@ impl AudioHelper {
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child input is closed".into()))
     }
-    fn ensure_process_live(&mut self) -> Result<()> {
+    pub(crate) fn ensure_process_live(&mut self) -> Result<()> {
         read(&mut self.errors, &mut self.diagnostics, 8192)?;
         if self.pid() == 0 || exited(self.pid())? {
             read(&mut self.errors, &mut self.diagnostics, 8192)?;
@@ -218,6 +218,31 @@ impl AudioHelper {
             std::thread::sleep(
                 Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
             );
+        }
+    }
+
+    pub(crate) fn microphone_activity(&mut self, pending: &mut bool) -> Result<Option<bool>> {
+        if !*pending {
+            self.writer()?
+                .write_all(&[crate::voice::MICROPHONE_ACTIVITY_QUERY])?;
+            *pending = true;
+        }
+        let mut reply = [0];
+        match self.readiness.read(&mut reply) {
+            Ok(1) if matches!(reply[0], b'0' | b'1') => {
+                *pending = false;
+                Ok(Some(reply[0] == b'1'))
+            }
+            Ok(_) => Err(Error::Protocol("Invalid microphone activity reply".into())),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error.into()),
         }
     }
 

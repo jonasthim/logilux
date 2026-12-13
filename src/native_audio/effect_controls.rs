@@ -13,6 +13,7 @@ use logilux::{
 use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
+    collections::HashMap,
     ffi::{CStr, CString, c_char, c_void},
     fs::File,
     io::{self, Read, Write},
@@ -152,6 +153,7 @@ struct Watch {
     bound: bool,
     audio_convert: bool,
     playing: bool,
+    capture_links: HashMap<u32, u32>,
     values: Vec<Option<f32>>,
     done: Option<i32>,
     error: Option<Error>,
@@ -326,6 +328,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             bound: false,
             audio_convert: false,
             playing: false,
+            capture_links: HashMap::new(),
             values: vec![None; names.len()],
             done: None,
             error: None,
@@ -506,7 +509,26 @@ fn start_effect(effect: Effect) -> Result<()> {
     drop(warmup);
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease(|_| Ok(true))?;
+    if matches!(effect.kind, Kind::Microphone(_)) {
+        let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+        let mut output = io::stdout();
+        session.hold_lease(|session| {
+            let mut query = [0];
+            match input.read(&mut query) {
+                Ok(0) => Ok(true),
+                Ok(1) if query[0] == logilux::voice::MICROPHONE_ACTIVITY_QUERY => {
+                    output.write_all(&[if session.capture_linked() { b'1' } else { b'0' }])?;
+                    output.flush()?;
+                    Ok(false)
+                }
+                Ok(_) => Err(Error::Protocol("Invalid microphone activity query".into())),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(false),
+                Err(error) => Err(error.into()),
+            }
+        })?;
+    } else {
+        session.hold_lease(|_| Ok(true))?;
+    }
     drop(session);
     let mut detached = connect(effect, false)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
@@ -552,6 +574,16 @@ struct Session {
 }
 
 impl Session {
+    fn capture_linked(&self) -> bool {
+        self.state.playing
+            && self.state.target.is_some_and(|(source, _)| {
+                self.state
+                    .capture_links
+                    .values()
+                    .any(|&link_source| link_source == source)
+            })
+    }
+
     fn policy_available(&self) -> bool {
         self.state.policy.is_some()
     }
@@ -1124,6 +1156,25 @@ unsafe extern "C" fn global(
         }
         return;
     }
+    if kind == c"PipeWire:Interface:Link"
+        && state.lease
+        && matches!(state.effect.kind, Kind::Microphone(_))
+    {
+        if let Ok(properties) = unsafe { ffi::dictionary(props) }
+            && let Some(source) = properties
+                .get("link.output.node")
+                .and_then(|value| value.as_str()?.parse::<u32>().ok())
+        {
+            if state.capture_links.len() >= 4096 && !state.capture_links.contains_key(&id) {
+                state.error = Some(unavailable(
+                    "PipeWire capture link inventory exceeds its limit",
+                ));
+                return;
+            }
+            state.capture_links.insert(id, source);
+        }
+        return;
+    }
     if kind != c"PipeWire:Interface:Node" {
         return;
     }
@@ -1142,6 +1193,7 @@ unsafe extern "C" fn global(
 
 unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     let state = unsafe { &mut *data.cast::<Watch>() };
+    state.capture_links.remove(&id);
     if state.target.is_some_and(|(target, _)| target == id) {
         state.error = Some(unavailable("Selected PipeWire sink disappeared"));
     }
