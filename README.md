@@ -72,9 +72,10 @@ Physical StreamCam sessions on 0.23.0 verified that Stop and a preview client
 disconnect release the camera and restore its original video format at 30 fps.
 [StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
 
-Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
-of ending on the first such buffer; see
-[recovery evidence and limits](docs/research/2026-12-10-camera-frame-recovery-acceptance.md).
+Webcam preview skips short runs of damaged or empty buffers. The development
+build also recovers from truncated MJPEG and YUYV frames when a valid frame
+arrives within the same preview session and deadline.
+[Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),

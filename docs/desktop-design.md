@@ -347,7 +347,10 @@ new attempt uses a new UUID and generation. Only a complete validated latest RGB
 frame reaches an egui texture; errors, Stop and navigation clear it. Subscription
 waits until a route/snapshot change and its preview reconciliation finish, so a
 delayed response cannot start capture midway through navigation. The device
-name and preview status identify the current session.
+name and preview status identify the current session. A transient truncated
+MJPEG or YUYV frame leaves the current image visible until a valid frame
+arrives. Sustained damage reaches the existing Error and Retry state.
+[Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
 
 Starting preview picks a rate from the Linux driver's advertised intervals
 for the negotiated format. Drivers without interval enumeration use their
