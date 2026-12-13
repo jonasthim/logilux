@@ -1,10 +1,3 @@
-## Preserve outside wheel range changes
-
-Leaving a linked game or stopping the service preserves a steering range
-changed by another tool. The restoration checks both the connection and the
-range the profile could have written before applying the fallback.
-[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
-
 ## Calibrate the AM factory preset
 
 The native AM capture was identical with Release at 130 and 270 ms. The
@@ -122,6 +115,13 @@ the original HID++ connection or wheel driver attribute again before writing.
 The tests cover periodic discovery, immediate focus loss, shutdown, and retry
 after a temporary read failure on the same connection.
 [Connection verification](research/2026-12-13-profile-restore-connection.md).
+
+## Preserve outside wheel range changes
+
+Leaving a linked game or stopping the service preserves a steering range
+changed by another tool. The restoration checks both the connection and the
+range the profile could have written before applying the fallback.
+[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
 
 ## Wait for current devices before hardware actions
 
