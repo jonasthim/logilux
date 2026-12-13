@@ -329,6 +329,19 @@ def fixture_cases(fixture, output):
                    'missing_untouched': not missing.exists(), 'cache_empty': not any(cache.iterdir())}
             rows.append(row)
             assert result.returncode == 127 and row['missing_untouched'] and row['cache_empty'], row
+
+            def limit_extracted_file_size():
+                signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+                resource.setrlimit(resource.RLIMIT_FSIZE, (8192, 8192))
+
+            result = run(['report'], preexec=limit_extracted_file_size)
+            row = {'case': 'short-extraction-write', 'status': result.returncode,
+                   'stderr': result.stderr.decode(errors='replace'),
+                   'app_ran': bool(result.stdout), 'cache_empty': not any(cache.iterdir())}
+            rows.append(row)
+            assert (result.returncode == 127 and b'Failed to write extracted file' in result.stderr
+                    and not row['app_ran'] and row['cache_empty']), row
+
             def no_forks():
                 resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
             result = run(['report'], preexec=no_forks)

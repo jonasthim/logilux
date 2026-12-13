@@ -2787,3 +2787,14 @@ that never became viewable. Local X11 and Wayland resize runs passed. The
 X11 fixture now records the window manager's startup events and its final
 window inventory, including on failure. The seven pointer-driven checks
 and their existing time limits are unchanged.
+
+
+## Report incomplete AppImage extraction
+
+A local temporary-storage quota left the AppImage's extracted executable
+truncated. The embedded runtime checks writes, flushes and close before
+launching the extracted app and removes a partial file on failure. With a
+private file-size limit, the old runtime reported success and started the
+fixture. The rebuilt runtime returned a write error, skipped the fixture and
+removed the extraction directory. The rebuilt image repeated the result
+under the local quota and launched from temporary storage with space available.

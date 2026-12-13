@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix='logilux-launcher-fixture-') as name:
     original = Path('tests/fixtures/appimage-runtime/AppRun').read_bytes()
     apprun.write_bytes(original)
     apprun.chmod(0o755)
+    (appdir / 'extraction-payload').write_bytes(b'logilux runtime fixture\n' * 4096)
     (appdir / 'runtime-fixture.desktop').write_text(
         '[Desktop Entry]\nType=Application\nName=Runtime fixture\nExec=AppRun\n'
         'Icon=runtime-fixture\nCategories=Utility;\n')
