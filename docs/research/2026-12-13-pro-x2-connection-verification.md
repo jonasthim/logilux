@@ -15,6 +15,8 @@ battery from a fresh read.
 
 A temporary sysfs and file-backed HID fixture verified that commands time out
 behind a held lock and reject a reused interface without sending a report.
+One test replaces the receiver while a command waits for the lock. Another
+replaces it after a scripted response and checks that the result is discarded.
 A separate service fixture verified that a replacement at the same path and
 ID removes the old battery value. Read-only hardware checks on the connected
 PRO X 2 read battery, sidetone and sleep and returned one Bootloader 0.02

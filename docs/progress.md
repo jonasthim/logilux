@@ -2,7 +2,8 @@
 
 Battery, firmware and saved headset settings use the same command lock and
 connection checks. A reused hidraw path cannot carry a previous observation
-or battery value. Synthetic tests cover lock timeout and same-ID replacement.
+or battery value. Synthetic tests cover lock timeout, replacement before and after a receiver
+command, and stale battery on same-ID reconnect.
 Read-only checks on the connected receiver and headset verify normal access.
 [Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
 

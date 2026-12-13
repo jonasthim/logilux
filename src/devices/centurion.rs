@@ -210,28 +210,46 @@ impl Centurion<Hidraw> {
         deadline: Instant,
         operation: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let path = device
-            .hid_path
-            .as_deref()
-            .filter(|_| device.has_pro_x2_hid())
-            .ok_or_else(|| Error::Unavailable("No PRO X 2 HID interface was discovered".into()))?;
-        let check_connection = || {
-            connections.owns_hid(sysfs, device).then_some(()).ok_or_else(|| {
-                Error::Unavailable(
-                    "PRO X 2 receiver connection changed. Refresh the headset to confirm its settings.".into(),
-                )
-            })
-        };
-        check_connection()?;
-        let mut transport = Hidraw::open_command(path, deadline, true)?;
-        // The interface may have gone away while the previous command held the lock.
-        check_connection()?;
-        transport.discard_pending_reports(deadline)?;
-        let mut client = Self::connect_until(transport, Some(deadline))?;
-        let result = operation(&mut client)?;
-        check_connection()?;
-        Ok(result)
+        with_receiver_connection(
+            sysfs,
+            connections,
+            device,
+            |path| Hidraw::open_command(path, deadline, true),
+            |mut transport| {
+                transport.discard_pending_reports(deadline)?;
+                let mut client = Self::connect_until(transport, Some(deadline))?;
+                operation(&mut client)
+            },
+        )
     }
+}
+
+fn with_receiver_connection<S, T>(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    open: impl FnOnce(&Path) -> Result<S>,
+    operation: impl FnOnce(S) -> Result<T>,
+) -> Result<T> {
+    let path = device
+        .hid_path
+        .as_deref()
+        .filter(|_| device.has_pro_x2_hid())
+        .ok_or_else(|| Error::Unavailable("No PRO X 2 HID interface was discovered".into()))?;
+    let check_connection = || {
+        connections.owns_hid(sysfs, device).then_some(()).ok_or_else(|| {
+            Error::Unavailable(
+                "PRO X 2 receiver connection changed. Refresh the headset to confirm its settings.".into(),
+            )
+        })
+    };
+    check_connection()?;
+    let session = open(path)?;
+    // The interface may have gone away while the previous command held the lock.
+    check_connection()?;
+    let result = operation(session)?;
+    check_connection()?;
+    Ok(result)
 }
 impl<T: Transport> Centurion<T> {
     pub fn connect(transport: T) -> Result<Self> {
@@ -604,66 +622,168 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
 mod tests {
     use super::*;
 
+    struct ReceiverFixture {
+        sysfs: tempfile::TempDir,
+        endpoint: std::path::PathBuf,
+        replacement: std::path::PathBuf,
+        device: Device,
+        connections: Connections,
+    }
+
+    impl ReceiverFixture {
+        fn new() -> Self {
+            use crate::devices::observation::Hid;
+            use std::{fs, os::unix::fs::symlink};
+
+            let sysfs = tempfile::tempdir().unwrap();
+            let root = sysfs.path();
+            let hidraw = root.join("hidraw42");
+            let interface = root.join("class/hidraw/hidraw42");
+            let original = root.join("devices/original");
+            let replacement = root.join("devices/replacement");
+            fs::write(&hidraw, b"untouched").unwrap();
+            fs::create_dir_all(&interface).unwrap();
+            for path in [&original, &replacement] {
+                fs::create_dir_all(path).unwrap();
+                fs::write(path.join("uevent"), "HID_ID=0003:0000046D:00000AF7\n").unwrap();
+            }
+            let endpoint = interface.join("device");
+            symlink(&original, &endpoint).unwrap();
+            let device = Device {
+                id: "test-receiver".into(),
+                model_id: String::new(),
+                name: "PRO X 2 LIGHTSPEED".into(),
+                kind: "HEADSET".into(),
+                usb_id: "046d:0af7".into(),
+                hid_path: Some(hidraw.clone()),
+                capabilities: Vec::new(),
+                status: String::new(),
+                battery: None,
+                hidpp: None,
+            };
+            let mut connections = Connections::default();
+            connections.insert(
+                hidraw,
+                device.id.clone(),
+                Hid::read(root, &endpoint).unwrap(),
+            );
+            assert!(connections.owns_hid(root, &device));
+            Self {
+                sysfs,
+                endpoint,
+                replacement,
+                device,
+                connections,
+            }
+        }
+
+        fn hidraw(&self) -> &Path {
+            self.device.hid_path.as_deref().unwrap()
+        }
+
+        fn replace(&self) {
+            std::fs::remove_file(&self.endpoint).unwrap();
+            std::os::unix::fs::symlink(&self.replacement, &self.endpoint).unwrap();
+        }
+
+        fn assert_unchanged(&self) {
+            assert_eq!(std::fs::read(self.hidraw()).unwrap(), b"untouched");
+        }
+    }
+
     #[test]
     fn current_receiver_commands_require_the_lock_and_the_observed_interface() {
-        use crate::devices::observation::Hid;
-        use std::{fs, os::unix::fs::symlink};
-
-        let sysfs = tempfile::tempdir().unwrap();
-        let root = sysfs.path();
-        let hidraw = root.join("hidraw42");
-        let interface = root.join("class/hidraw/hidraw42");
-        let original = root.join("devices/original");
-        let replacement = root.join("devices/replacement");
-        fs::write(&hidraw, b"untouched").unwrap();
-        for path in [&interface, &original, &replacement] {
-            fs::create_dir_all(path).unwrap();
-            fs::write(path.join("uevent"), "HID_ID=0003:0000046D:00000AF7\n").unwrap();
-        }
-        let endpoint = interface.join("device");
-        symlink(&original, &endpoint).unwrap();
-        let device = Device {
-            id: "test-receiver".into(),
-            model_id: String::new(),
-            name: "PRO X 2 LIGHTSPEED".into(),
-            kind: "HEADSET".into(),
-            usb_id: "046d:0af7".into(),
-            hid_path: Some(hidraw.clone()),
-            capabilities: Vec::new(),
-            status: String::new(),
-            battery: None,
-            hidpp: None,
-        };
-        let mut connections = Connections::default();
-        connections.insert(
-            hidraw.clone(),
-            device.id.clone(),
-            Hid::read(root, &endpoint).unwrap(),
-        );
-        assert!(connections.owns_hid(root, &device));
-
-        let held =
-            Hidraw::open_command(&hidraw, Instant::now() + Duration::from_secs(1), false).unwrap();
+        let fixture = ReceiverFixture::new();
+        let held = Hidraw::open_command(
+            fixture.hidraw(),
+            Instant::now() + Duration::from_secs(1),
+            false,
+        )
+        .unwrap();
         let operation =
             |_: &mut Centurion<Hidraw>| -> Result<()> { panic!("unexpected receiver command") };
-        assert!(matches!(
+        let operate = |deadline| {
             Centurion::with_current(
-                root,
-                &connections,
-                &device,
-                Instant::now() + Duration::from_millis(25),
-                operation
-            ),
+                fixture.sysfs.path(),
+                &fixture.connections,
+                &fixture.device,
+                deadline,
+                operation,
+            )
+        };
+        assert!(matches!(
+            operate(Instant::now() + Duration::from_millis(25)),
             Err(Error::Timeout)
         ));
         drop(held);
 
-        fs::remove_file(&endpoint).unwrap();
-        symlink(&replacement, &endpoint).unwrap();
+        fixture.replace();
         assert!(
-            matches!(Centurion::with_current(root, &connections, &device, Instant::now() + Duration::from_secs(1), operation), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+            matches!(operate(Instant::now() + Duration::from_secs(1)), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
         );
-        assert_eq!(fs::read(hidraw).unwrap(), b"untouched");
+        fixture.assert_unchanged();
+    }
+
+    #[test]
+    fn replacement_while_waiting_for_the_lock_sends_no_command() {
+        let fixture = ReceiverFixture::new();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let held = Hidraw::open_command(fixture.hidraw(), deadline, false).unwrap();
+        let (blocked, reached_lock) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let operation = scope.spawn(|| {
+                with_receiver_connection(
+                    fixture.sysfs.path(),
+                    &fixture.connections,
+                    &fixture.device,
+                    |path| {
+                        assert!(matches!(
+                            Hidraw::open_command(path, deadline, false),
+                            Err(Error::HidBusy)
+                        ));
+                        blocked.send(()).unwrap();
+                        Hidraw::open_command(path, deadline, true)
+                    },
+                    |mut transport| transport.send(b"unexpected command"),
+                )
+            });
+            reached_lock.recv_timeout(Duration::from_secs(2)).unwrap();
+            fixture.replace();
+            drop(held);
+            let result = operation.join().unwrap();
+            assert!(
+                matches!(result, Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+            );
+        });
+        fixture.assert_unchanged();
+    }
+
+    #[test]
+    fn replacement_before_return_discards_the_successful_receiver_result() {
+        let fixture = ReceiverFixture::new();
+        let read = |replace_after_read| {
+            with_receiver_connection(
+                fixture.sysfs.path(),
+                &fixture.connections,
+                &fixture.device,
+                |_| {
+                    Ok(Receiver {
+                        requested_timeout: Duration::ZERO,
+                    })
+                },
+                |mut transport| {
+                    let reply = Centurion::direct(&mut transport, 1, 0, &[], None)?;
+                    if replace_after_read {
+                        fixture.replace();
+                    }
+                    Ok(reply)
+                },
+            )
+        };
+        assert_eq!(read(false).unwrap(), [2]);
+        assert!(
+            matches!(read(true), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+        );
     }
 
     #[test]
