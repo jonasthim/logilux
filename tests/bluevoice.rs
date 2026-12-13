@@ -38,6 +38,83 @@ fn bits(x: &[f32]) -> Vec<u32> {
     x.iter().map(|x| x.to_bits()).collect()
 }
 
+fn captured_pcm(pcm: &[u8]) -> Vec<f32> {
+    let (words, rest) = pcm.as_chunks::<4>();
+    assert!(rest.is_empty());
+    words.iter().map(|&word| f32::from_le_bytes(word)).collect()
+}
+
+fn compare_pcm(actual: &[f32], expected: &[f32], tolerance: f32) {
+    assert_eq!(actual.len(), expected.len());
+    assert!(actual.iter().chain(expected).all(|value| value.is_finite()));
+    let worst = actual
+        .iter()
+        .zip(expected)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0., f32::max);
+    assert!(
+        worst <= tolerance,
+        "worst error {worst}, tolerance {tolerance}"
+    );
+}
+
+#[test]
+fn microphone_eq_matches_native_impulses() {
+    let mut broadcaster = disabled();
+    broadcaster.multi_band_eq.enabled = true;
+    let mut mid_only = broadcaster.clone();
+    let eq = &mut mid_only.multi_band_eq;
+    eq.low_band_filter.gain = 0.;
+    eq.mid_band_filter.gain = 10.;
+    eq.mid_band_filter.q = 2.;
+    eq.high_band_filter.gain = 0.;
+    for (settings, pcm) in [
+        (
+            broadcaster,
+            include_bytes!("fixtures/voice-eq/broadcaster-impulse.f32le").as_slice(),
+        ),
+        (
+            mid_only,
+            include_bytes!("fixtures/voice-eq/mid_only-impulse.f32le").as_slice(),
+        ),
+    ] {
+        let expected = captured_pcm(pcm);
+        let mut input = vec![0.; expected.len()];
+        input[0] = 0.25;
+        compare_pcm(&run(&settings, input), &expected, 1e-6);
+    }
+}
+
+#[test]
+fn microphone_gate_tracks_input_before_voice_eq() {
+    let dry = captured_pcm(include_bytes!("fixtures/voice-eq/dry-gate-order.f32le"));
+    let native = captured_pcm(include_bytes!("fixtures/voice-eq/both-gate-order.f32le"));
+    // The full reference wrapper has 128 frames of overhead. The Rust gate
+    // uses 32 frames to adapt arbitrary reads to its DSP block. The core
+    // gate's 128-frame delay is present on both sides.
+    let mut actual = dry[128..].to_vec();
+    let expected = &native[96..96 + actual.len()];
+    let mut settings = disabled();
+    let eq = &mut settings.multi_band_eq;
+    eq.enabled = true;
+    eq.low_band_filter.gain = 0.;
+    eq.mid_band_filter.gain = 10.;
+    eq.mid_band_filter.q = 2.;
+    eq.high_band_filter.gain = 0.;
+    let gate = &mut settings.gating_compressor;
+    gate.noise_gate_enabled = true;
+    gate.noise_gate_threshold = -30.;
+    gate.noise_gate_max_attenuation = -15.;
+    gate.noise_gate_attack = 0.;
+    gate.noise_gate_release = 50.;
+    gate.noise_gate_hold_time = 0.;
+    let mut stream = BlueVoiceStream::new(48000., &settings).unwrap();
+    for block in actual.chunks_mut(157) {
+        stream.process(block).unwrap();
+    }
+    compare_pcm(&actual, expected, 2e-5);
+}
+
 #[test]
 fn all_stages_off_preserves_every_finite_pcm_bit() {
     let x = vec![-0., 0., f32::from_bits(1), -0.5, 0.125, f32::MAX, f32::MIN];
