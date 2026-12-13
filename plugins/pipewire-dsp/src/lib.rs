@@ -5,7 +5,10 @@ use libc::{c_char, c_int, c_ulong, c_void};
 use logilux::{
     dsp::{
         SmoothEqualizer, VoiceStream,
-        pipewire::{EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT, voice_config},
+        pipewire::{
+            EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
+            supports_direct_microphone_rate, voice_config,
+        },
     },
     model::PlaybackLayout,
     playback::SurroundStream,
@@ -242,9 +245,10 @@ struct Instance {
 }
 
 unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -> Handle {
-    let id = if ptr::eq(descriptor, &VOICE) && matches!(rate, 44100 | 48000) {
+    let voice_rate = u32::try_from(rate).is_ok_and(supports_direct_microphone_rate);
+    let id = if ptr::eq(descriptor, &VOICE) && voice_rate {
         VOICE_ID
-    } else if ptr::eq(descriptor, &STEREO_VOICE) && matches!(rate, 44100 | 48000) {
+    } else if ptr::eq(descriptor, &STEREO_VOICE) && voice_rate {
         STEREO_VOICE_ID
     } else if ptr::eq(descriptor, &EQ) && (44100..=192000).contains(&rate) {
         EQ_ID
@@ -289,9 +293,11 @@ unsafe extern "C" fn activate(handle: Handle) {
                 return None;
             }
             let voice = VoiceStream::for_channels(&config, channels).ok()?;
-            Some(if instance.rate == 44100 {
+            Some(if instance.rate != 48000 {
                 Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
-                    voice, channels,
+                    voice,
+                    channels,
+                    instance.rate,
                 )))
             } else {
                 Processor::Voice(Box::new(voice))
@@ -606,7 +612,7 @@ mod tests {
         };
         let stereo = &STEREO_VOICE;
         let tones = [(375.0, 0.75), (1650.0, 0.05)];
-        for rate in [44100, 48000] {
+        for rate in [44100, 48000, 96000] {
             let phase =
                 |hz: f64, frame: usize| std::f64::consts::TAU * hz * frame as f64 / rate as f64;
             let mut channels = tones.map(|(hz, level)| {
@@ -706,7 +712,7 @@ mod tests {
 
     #[test]
     fn unsupported_voice_rate_does_not_instantiate() {
-        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 96000) };
+        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 32000) };
         assert!(invalid.is_null());
         assert!(ladspa_descriptor(5).is_null());
     }

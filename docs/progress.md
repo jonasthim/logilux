@@ -19,6 +19,21 @@ A direct input disconnect reports which endpoint was lost. A synthetic
 replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
+## Recover direct microphone processing after graph changes
+
+The development build supports 96 kHz PipeWire graphs through the 48 kHz
+microphone processor. It checks the graph before reporting live processing
+and restores the last applied settings on the same input if the graph is lost.
+Private service and ALSA checks verified processed PCM, capture continuity,
+a reported failure at 32 kHz during and between recordings, and recovery at
+a supported rate. The audio helper matches each control reply to its request
+so a delayed reply cannot affect the next graph check. The running source
+clock is checked independently of the configured default. An unforced
+48→96 kHz switch replaced the effects lease, and 32 kHz reported a failure.
+Dilla's private loopback passed all four voices and Off at 96 kHz through
+the original input and playback output.
+[Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
+
 ## Read receiver pairings when the Device page opens
 
 The Device page reads stored pairings on supported legacy LIGHTSPEED
