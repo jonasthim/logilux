@@ -124,6 +124,20 @@ impl Kind {
         }
     }
 
+    fn endpoint(self) -> &'static str {
+        match self {
+            Self::Microphone(_) => "microphone input",
+            Self::Playback | Self::Surround { .. } => "audio output",
+        }
+    }
+
+    fn disconnected(self) -> Error {
+        unavailable(&format!(
+            "Selected PipeWire {} disconnected",
+            self.endpoint()
+        ))
+    }
+
     fn marker(self) -> &'static str {
         match self {
             Self::Playback => "logilux-in-place-eq-v1",
@@ -820,11 +834,14 @@ impl Session {
         let (id, version) = self
             .state
             .target
-            .ok_or_else(|| unavailable("Selected PipeWire sink disappeared"))?;
+            .ok_or_else(|| self.state.effect.kind.disconnected())?;
         self.node =
             unsafe { ffi::bind(self.registry, id, c"PipeWire:Interface:Node", version)? }.cast();
         if self.node.is_null() {
-            return Err(unavailable("Could not bind the selected PipeWire sink"));
+            return Err(unavailable(&format!(
+                "Could not bind the selected PipeWire {}",
+                self.state.effect.kind.endpoint()
+            )));
         }
         ffi::checked(unsafe {
             ffi::node_listen(
@@ -1335,7 +1352,10 @@ unsafe extern "C" fn global(
     match unsafe { ffi::dictionary(props) } {
         Ok(props) if serial(&props) == Some(state.effect.serial) => {
             if state.target.is_some() {
-                state.error = Some(unavailable("Selected PipeWire sink identity is ambiguous"));
+                state.error = Some(unavailable(&format!(
+                    "Selected PipeWire {} identity is ambiguous",
+                    state.effect.kind.endpoint()
+                )));
             } else {
                 state.target = Some((id, version));
             }
@@ -1357,7 +1377,7 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     state.capture_links.remove(&id);
     state.setup_capture_nodes.remove(&id);
     if state.target.is_some_and(|(target, _)| target == id) {
-        state.error = Some(unavailable("Selected PipeWire sink disappeared"));
+        state.error = Some(state.effect.kind.disconnected());
     }
     if state.policy.is_some_and(|(policy, _, _)| policy == id) {
         state.policy = None;
@@ -1451,7 +1471,10 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
                 == Some("audioconvert/libspa-audioconvert")
         });
     } else {
-        state.error = Some(unavailable("Selected PipeWire sink identity changed"));
+        state.error = Some(unavailable(&format!(
+            "Selected PipeWire {} identity changed",
+            state.effect.kind.endpoint()
+        )));
     }
 }
 

@@ -303,9 +303,10 @@ updated component. [Stereo microphone measurements](docs/research/2026-12-13-lin
 usual microphone. When the page says **Microphone effects are active on your
 selected input**, PipeWire has an active recording link. **Activity unknown**
 means the service could not verify recording activity. Stop is still
-available. Use **System default** if your headset is already the default
-input. **Bypassed** means
-apps receive the dry signal. After picking a different character voice, use
+available. After reconnecting a disconnected microphone, choose **Start
+microphone** to apply effects to the new connection. Use **System default**
+if your headset is already the default input. **Bypassed** means apps receive
+the dry signal. After picking a different character voice, use
 **Save profile**, then **Restart microphone**. The calling app’s output can
 stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal

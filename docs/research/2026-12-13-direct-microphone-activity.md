@@ -36,4 +36,11 @@ reported waiting before Dilla connected, processing through the Giant and
 Chipmunk changes and Off, and waiting after Dilla closed its recorder. Dilla
 kept its original PulseAudio source and output. All 37 desktop shell tests
 and strict workspace Clippy passed. Physical speech remains unverified.
+In the 0.36.0 candidate, removing the source during a generated AUX0 recording
+stopped the graph and reported that the microphone input disconnected. A
+replacement with the same name had a different PipeWire object serial. It
+carried dry audio until explicit Start restored the saved Robot voice. Stop
+restored the dry input and kept the replacement recorder connected. The
+session ended with its original endpoints and defaults.
+
 [Desktop workflow](../desktop-design.md).

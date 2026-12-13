@@ -7,6 +7,8 @@ PulseAudio, ALSA and Dilla mic tests verify the transitions without changing
 endpoints. X11 and Wayland both verified the updated controls.
 Only active recording links count as live. The status becomes unknown if an
 activity query expires, while saved updates and Stop remain available.
+A direct input disconnect reports which endpoint was lost. A synthetic
+replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
 ## Wait for current devices before hardware actions
