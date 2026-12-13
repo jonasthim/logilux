@@ -69,6 +69,7 @@ pub struct Service {
     macro_error: Option<String>,
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
     voice_job: Option<crate::voice::SessionJob>,
+    voice_cleanup: Vec<crate::voice::DirectCleanup>,
     voice_binding: Option<VoiceBinding>,
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
@@ -231,6 +232,7 @@ impl Service {
             macro_error: None,
             macro_output: Arc::new(Mutex::new(None)),
             voice_job: None,
+            voice_cleanup: Vec::new(),
             voice_binding: None,
             voice_follow_notice: None,
             last_voice_status: crate::voice::VoiceStatus {
@@ -741,7 +743,15 @@ impl Service {
         self.voice_binding = None;
         self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
-            self.last_voice_status = job.stop();
+            (self.last_voice_status, self.voice_cleanup) = job.stop();
+        } else if !self.voice_cleanup.is_empty() {
+            let deadline = Instant::now() + Duration::from_millis(1500);
+            self.voice_cleanup
+                .retain(|graph| graph.verify(deadline).is_err());
+            if self.voice_cleanup.is_empty() {
+                self.last_voice_status.error = None;
+                self.last_voice_status.phase = "Stopped".into();
+            }
         } else if self.last_voice_status.error.is_some() {
             match crate::voice::recover_orphans(&self.state_dir) {
                 Ok(()) => {
@@ -752,10 +762,13 @@ impl Service {
             }
         }
     }
-    fn voice_status(&mut self) -> crate::voice::VoiceStatus {
+    fn collect_finished_voice(&mut self) {
         if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
             self.stop_voice();
         }
+    }
+    fn voice_status(&mut self) -> crate::voice::VoiceStatus {
+        self.collect_finished_voice();
         self.voice_job
             .as_ref()
             .map(|job| job.status())
@@ -1381,7 +1394,8 @@ impl Service {
             }),
         })
     }
-    fn info(&self) -> ServiceInfo {
+    fn info(&mut self) -> ServiceInfo {
+        self.collect_finished_voice();
         ServiceInfo {
             build_version: BUILD_VERSION.into(),
             protocol_version: VERSION,
@@ -1391,10 +1405,7 @@ impl Service {
             wheel_range_active: self.wheel_adjustment.active(),
             button_mapping_active: self.profile_mappings.has_recoveries(),
             pairing_active: self.pairing.active(),
-            voice_active: self
-                .voice_job
-                .as_ref()
-                .is_some_and(|job| !job.is_finished()),
+            voice_active: self.voice_job.is_some() || !self.voice_cleanup.is_empty(),
             playback_active: self
                 .playback_job
                 .as_ref()
@@ -2042,6 +2053,11 @@ impl Service {
                         "Stop the running microphone processor first".into(),
                     ));
                 }
+                if !self.voice_cleanup.is_empty() {
+                    return Err(Error::Unavailable(
+                        "Choose Stop microphone to finish verifying the previous cleanup before starting again.".into(),
+                    ));
+                }
                 let profile = self.store.profile(profile_id)?;
                 let config = &profile
                     .devices
@@ -2325,6 +2341,64 @@ impl Drop for Service {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn stopping_again_verifies_each_unresolved_direct_microphone_graph() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let helper = fixture.path().join("helper");
+        fs::write(&helper, "#!/bin/sh\n[ \"$1\" = verify-mic-detached ] || exit 2\ncase \"$2\" in\n  *first-input*) marker=first;;\n  *second-input*) marker=second;;\n  *) exit 2;;\nesac\n[ -e \"${0%/*}/$marker\" ] || exit 3\nprintf 'Detached\\n'\n").unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        for (index, input) in [(1, "first-input"), (2, "second-input")] {
+            service.voice_cleanup.push(crate::voice::DirectCleanup {
+                helper: helper.clone(),
+                source: crate::capture::SourceTarget {
+                    source: input.into(),
+                    node: input.into(),
+                    serial: index,
+                    monitor: false,
+                    layout: crate::capture::SourceLayout::Mono,
+                },
+                graph: uuid::Uuid::new_v4(),
+                config: crate::dsp::VoiceConfig::default(),
+            });
+        }
+        service.last_voice_status.phase = "Failed".into();
+        let warning = "Direct microphone cleanup is still pending";
+        service.last_voice_status.error = Some(warning.into());
+        assert!(service.info().voice_active);
+        assert!(service.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(
+            service
+                .dispatch(Request::StartMicrophone {
+                    source: "second-input".into(),
+                    device_id: "fixture".into(),
+                    profile_id: uuid::Uuid::nil(),
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("previous cleanup")
+        );
+
+        fs::write(fixture.path().join("first"), "").unwrap();
+        service.stop_voice();
+        assert_eq!(service.voice_cleanup.len(), 1);
+        assert_eq!(service.voice_cleanup[0].source.source, "second-input");
+        assert_eq!(service.voice_status().error.as_deref(), Some(warning));
+        fs::write(fixture.path().join("second"), "").unwrap();
+        service.stop_voice();
+        assert!(service.voice_cleanup.is_empty());
+        assert_eq!(service.voice_status().phase, "Stopped");
+        assert!(service.voice_status().error.is_none());
+        assert!(service.info().idle());
+    }
 
     #[test]
     fn pending_button_restore_blocks_only_the_selected_receiver_slot() {

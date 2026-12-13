@@ -67,6 +67,10 @@ An independent detach check can also finish a switch after the previous
 helper exits with an error. Readback on the replacement must come from the
 same running adapter state. A cleanup warning survives subsequent settings
 changes, and only a fresh detach check can make another switch eligible.
+The worker returns unresolved graph identities to the service on exit.
+The service refuses a new Start and automatic idle replacement until Stop
+verifies those graphs. A service test clears two graph identities one at a
+time and checks that the warning remains until both are confirmed.
 A native helper lease test closed the prepared input before sending the
 verification query. The helper exited successfully and the audio endpoints
 stayed the same. A separate socket test rejected an earlier protocol before

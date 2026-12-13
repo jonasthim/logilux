@@ -34,8 +34,32 @@ struct Route {
     lease: AudioHelper,
     config: VoiceConfig,
     unconfirmed: bool,
+    detach_unverified: bool,
     handoff_failure: Option<String>,
     activity: ActivityQuery,
+}
+
+pub(crate) struct DirectCleanup {
+    pub(crate) helper: PathBuf,
+    pub(crate) source: SourceTarget,
+    pub(crate) graph: Uuid,
+    pub(crate) config: VoiceConfig,
+}
+
+impl DirectCleanup {
+    pub(crate) fn verify(&self, deadline: Instant) -> Result<()> {
+        verify_detached(
+            request(
+                &self.helper,
+                "verify-mic-detached",
+                &self.source,
+                self.graph,
+                &self.config,
+            ),
+            deadline,
+            &AtomicBool::new(false),
+        )
+    }
 }
 
 fn request(
@@ -113,6 +137,7 @@ impl Route {
             lease,
             config: config.clone(),
             unconfirmed: false,
+            detach_unverified: false,
             handoff_failure: None,
             activity: ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL),
         })
@@ -207,8 +232,9 @@ impl Route {
         let Err(release_error) = self.lease.release(release_deadline) else {
             return Ok(());
         };
+        self.detach_unverified = true;
         self.lease.stop()?;
-        self.verify_detached(deadline, stop).map_err(|error| {
+        let result = self.verify_detached(deadline, stop).map_err(|error| {
             let reason = match error {
                 Error::Timeout => {
                     "Timed out verifying that the previous microphone effects detached".into()
@@ -219,12 +245,13 @@ impl Route {
                 Error::Timeout => Error::Unavailable(reason),
                 release_error => Error::Unavailable(format!("{release_error}. {reason}")),
             }
-        })
+        });
+        self.detach_unverified = result.is_err();
+        result
     }
 
     fn verify_detached(&self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
-        // The client is reaped, but WirePlumber may still be removing its graph.
-        let reply = process::output(
+        verify_detached(
             request(
                 &self.helper,
                 "verify-mic-detached",
@@ -234,11 +261,16 @@ impl Route {
             ),
             deadline,
             stop,
-        )?;
-        if reply != b"Detached\n" {
-            return Err(Error::Protocol("Unexpected microphone detach reply".into()));
+        )
+    }
+
+    fn cleanup(&self) -> DirectCleanup {
+        DirectCleanup {
+            helper: self.helper.clone(),
+            source: self.source.clone(),
+            graph: self.graph,
+            config: self.config.clone(),
         }
-        Ok(())
     }
 
     fn confirm_activity(&mut self, deadline: Instant, stop: &AtomicBool) -> Result<&'static str> {
@@ -331,6 +363,14 @@ impl Route {
     }
 }
 
+fn verify_detached(command: Command, deadline: Instant, stop: &AtomicBool) -> Result<()> {
+    // The client is reaped, but WirePlumber may still be removing its graph.
+    if process::output(command, deadline, stop)? != b"Detached\n" {
+        return Err(Error::Protocol("Unexpected microphone detach reply".into()));
+    }
+    Ok(())
+}
+
 const ACTIVITY_INTERVAL: Duration = Duration::from_millis(250);
 const ACTIVITY_REPLY_TIMEOUT: Duration = Duration::from_millis(750);
 
@@ -384,7 +424,7 @@ pub(super) struct Job {
     stop: Arc<AtomicBool>,
     changes: SyncSender<Update<Change>>,
     status: Arc<Mutex<VoiceStatus>>,
-    worker: Option<JoinHandle<()>>,
+    worker: Option<JoinHandle<Vec<DirectCleanup>>>,
     baseline: VoiceConfig,
     follow: FollowState<FollowVoice>,
 }
@@ -418,12 +458,12 @@ impl Job {
                         Ok(route) => route,
                         Err(error) => {
                             let _ = ready.send(Err(error));
-                            return;
+                            return Vec::new();
                         }
                     };
                 if ready.send(Ok(())).is_err() {
                     let _ = route.lease.release(Instant::now() + Duration::from_secs(1));
-                    return;
+                    return Vec::new();
                 }
                 let mut graph_missing_since = None;
                 let mut pending_detach: Option<(Route, String)> = None;
@@ -546,17 +586,14 @@ impl Job {
                                 let error = route.release_provisional().err()?;
                                 Some((route, format!("Replacement microphone cleanup could not be verified. {error}")))
                             });
-                            if let Some(error) = failure {
-                                break Err(Error::Unavailable(match unresolved {
-                                    Some((_, cleanup)) => format!("{error}. {cleanup}"),
-                                    None => error,
-                                }));
-                            }
                             if let Some((abandoned, error)) = unresolved {
-                                if let Ok(mut status) = shared.lock() {
+                                if failure.is_none() && let Ok(mut status) = shared.lock() {
                                     status.error = Some(error.clone());
                                 }
                                 pending_detach = Some((abandoned, error));
+                            }
+                            if let Some(error) = failure {
+                                break Err(Error::Unavailable(error));
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
@@ -564,8 +601,19 @@ impl Job {
                     }
                 };
                 let released = route.lease.release(Instant::now() + Duration::from_secs(1));
+                let mut cleanup = Vec::new();
+                if route.detach_unverified || released.is_err() {
+                    let _ = route.lease.stop();
+                    cleanup.push(route.cleanup());
+                }
                 let warning = pending_detach.and_then(|(abandoned, warning)| {
-                    abandoned.verify_detached(Instant::now() + Duration::from_millis(750), &AtomicBool::new(false)).err().map(|_| warning)
+                    let check = abandoned.cleanup();
+                    if check.verify(Instant::now() + Duration::from_millis(750)).is_ok() {
+                        None
+                    } else {
+                        cleanup.push(check);
+                        Some(warning)
+                    }
                 });
                 if let Ok(mut status) = shared.lock() {
                     match outcome.and(released) {
@@ -584,6 +632,7 @@ impl Job {
                         }
                     }
                 }
+                cleanup
             })?;
         let result = acknowledgement
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -667,20 +716,25 @@ impl Job {
             .is_none_or(|worker| worker.is_finished())
     }
 
-    pub(super) fn stop(mut self) -> VoiceStatus {
-        self.finish();
-        self.status()
+    pub(super) fn stop(mut self) -> (VoiceStatus, Vec<DirectCleanup>) {
+        let cleanup = self.finish();
+        (self.status(), cleanup)
     }
 
-    fn finish(&mut self) {
+    fn finish(&mut self) -> Vec<DirectCleanup> {
         self.stop.store(true, Ordering::Release);
-        if let Some(worker) = self.worker.take()
-            && worker.join().is_err()
-            && let Ok(mut status) = self.status.lock()
-        {
-            status.phase = "Failed".into();
-            status.error = Some("Microphone worker terminated unexpectedly".into());
+        if let Some(worker) = self.worker.take() {
+            match worker.join() {
+                Ok(cleanup) => return cleanup,
+                Err(_) => {
+                    if let Ok(mut status) = self.status.lock() {
+                        status.phase = "Failed".into();
+                        status.error = Some("Microphone worker terminated unexpectedly".into());
+                    }
+                }
+            }
         }
+        Vec::new()
     }
 }
 
@@ -838,7 +892,7 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
             thread::sleep(Duration::from_millis(10));
         }
         let second_pid = sole_handoff_helper(&scratch, "second-input");
-        assert_eq!(job.stop().phase, "Stopped");
+        assert_eq!(job.stop().0.phase, "Stopped");
         assert_reaped(second_pid);
     }
 
@@ -871,7 +925,7 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
             .unwrap();
         assert_reaped(first);
         assert_eq!(job.status().input, "second-input");
-        assert_eq!(job.stop().phase, "Stopped");
+        assert_eq!(job.stop().0.phase, "Stopped");
     }
 
     #[test]
@@ -910,7 +964,7 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
             .unwrap();
         assert!(job.status().error.is_none());
         assert_eq!(job.status().input, "second-input");
-        assert_eq!(job.stop().phase, "Stopped");
+        assert_eq!(job.stop().0.phase, "Stopped");
     }
 
     #[test]
@@ -931,13 +985,23 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
                 .unwrap_err();
             assert!(error.to_string().contains(reason), "{error}");
             assert!(!job.status().running(), "{:?}", job.status());
-            let stopped = job.stop();
+            let (stopped, cleanup) = job.stop();
             let terminal = stopped.error.unwrap();
             assert!(terminal.contains(reason), "{terminal}");
             assert!(
                 terminal.contains("Replacement microphone cleanup could not be verified"),
                 "{terminal}"
             );
+            let sources: Vec<_> = cleanup
+                .iter()
+                .map(|graph| graph.source.source.as_str())
+                .collect();
+            if fault == "both-cleanups-stall" {
+                assert_eq!(sources, ["first-input", "second-input"]);
+                assert_ne!(cleanup[0].graph, cleanup[1].graph);
+            } else {
+                assert_eq!(sources, ["second-input"]);
+            }
             assert_reaped(sole_handoff_helper(&scratch, "second-input"));
         }
     }
@@ -958,9 +1022,15 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
         );
         assert_reaped(first_pid);
         expect_activity(&job, "Failed");
-        let stopped = job.stop();
+        let (stopped, cleanup) = job.stop();
         assert_eq!(stopped.phase, "Failed");
         assert_eq!(stopped.error.as_deref(), Some(error.to_string().as_str()));
+        if fault == "old-graph-retained" {
+            assert_eq!(cleanup.len(), 1);
+            assert_eq!(cleanup[0].source.source, "first-input");
+        } else {
+            assert!(cleanup.is_empty());
+        }
         assert_reaped(sole_handoff_helper(&scratch, "second-input"));
     }
 
@@ -1038,7 +1108,7 @@ esac
         assert_eq!(first["source"], second["source"]);
         assert_eq!(first["config"], second["config"]);
         assert_ne!(first["graph"], second["graph"]);
-        assert_eq!(job.stop().phase, "Stopped");
+        assert_eq!(job.stop().0.phase, "Stopped");
     }
 
     #[test]

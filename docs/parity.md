@@ -70,6 +70,8 @@ a private PipeWire server cover the handoff, retained recorders and Stop.
 The service gives the caller the primary handoff failure before it clears
 the replacement graph. The old input stops reporting live processing when
 its lease starts closing.
+An unresolved direct graph stays with the service after the worker exits.
+Another Stop verifies the graph before clearing the warning.
 [Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
 
 Noise reduction caches the fixed FFT permutation and phase tables at

@@ -352,8 +352,10 @@ your default input. Reopening the window uses the active input. To switch
 to another compatible microphone, select it and choose Restart. Logilux can
 finish switching direct inputs after it stops a helper that stalls while
 releasing the previous input. If Restart fails after releasing that input,
-the app reports the failure while the service finishes cleanup. Stop first when moving from direct processing to
-an input that needs the virtual route.
+the app reports the failure while the service finishes cleanup. If the warning
+persists, choose **Stop microphone** to verify cleanup before starting again.
+Stop first when moving from direct processing to an input that needs the
+virtual route.
 
 If the page says direct audio was unavailable at startup after a new install,
 reload the audio session, then stop and start the microphone to check again.

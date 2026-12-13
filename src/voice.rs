@@ -1,5 +1,6 @@
 //! Explicitly started, independent Rust microphone processing over PipeWire.
 mod in_place;
+pub(crate) use in_place::DirectCleanup;
 #[path = "voice/legacy.rs"]
 mod legacy;
 #[path = "voice/processing.rs"]
@@ -190,9 +191,9 @@ impl SessionJob {
         }
     }
 
-    pub(crate) fn stop(self) -> VoiceStatus {
+    pub(crate) fn stop(self) -> (VoiceStatus, Vec<DirectCleanup>) {
         match self.0 {
-            SessionRoute::Virtual(job) => job.stop(),
+            SessionRoute::Virtual(job) => (job.stop(), Vec::new()),
             SessionRoute::InPlace(job) => job.stop(),
         }
     }
