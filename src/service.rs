@@ -950,7 +950,9 @@ impl Service {
         };
         let status = job.status();
         let mut desired = None;
-        if status.phase == "Running"
+        // Reconcile desired profiles during recovery so obsolete queued updates
+        // are cancelled. The job submits new updates only while Running.
+        if matches!(status.phase.as_str(), "Running" | "Recovering")
             && let Some(base) = &status.owner
             && let Some(profile) = self.application_profiles.iter().find(|profile| {
                 Some(profile.id) == foreground

@@ -62,7 +62,7 @@ impl Shared {
         }
         self.cancel.store(true, Ordering::Release);
         if let Ok(mut status) = self.status.lock()
-            && status.phase == "Running"
+            && matches!(status.phase.as_str(), "Running" | "Recovering")
         {
             status.phase = "Stopping".into();
         }
@@ -272,15 +272,57 @@ fn run_loop(
             }
             _ => {}
         }
-        if let Ok(command) = commands.try_recv() {
-            apply_update(route, shared, command)?;
-        }
+        let update = commands
+            .try_recv()
+            .map_or(Ok(()), |command| apply_update(route, shared, command));
         if shared.cancel.load(Ordering::Acquire) {
             break;
         }
         match route {
-            Route::InPlace(route) => route.tick()?,
+            Route::InPlace(route) => {
+                // A failed control write can observe a policy restart before
+                // the lease process receives the matching removal event.
+                let grace = if update.is_err() {
+                    Duration::from_millis(250)
+                } else {
+                    Duration::ZERO
+                };
+                if let Err(error) = update.and_then(|()| route.tick()) {
+                    let ended = route.stereo_helper_ended(Instant::now() + grace, &shared.cancel);
+                    if shared.cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if !ended {
+                        return Err(error);
+                    }
+                    let gains = {
+                        let mut status = shared.status.lock().map_err(|_| {
+                            Error::Unavailable("Playback status is unavailable".into())
+                        })?;
+                        if shared.cancel.load(Ordering::Acquire) {
+                            break;
+                        }
+                        status.phase = "Recovering".into();
+                        status.gains
+                    };
+                    let result = route.restore_stereo(gains, &shared.cancel);
+                    if shared.cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    result.map_err(|error| {
+                        Error::Unavailable(format!(
+                            "Could not restore playback EQ on the original output ({error})"
+                        ))
+                    })?;
+                    if let Ok(mut status) = shared.status.lock()
+                        && !shared.cancel.load(Ordering::Acquire)
+                    {
+                        status.phase = "Running".into();
+                    }
+                }
+            }
             Route::Virtual(route) => {
+                update?;
                 let progress = route.tick(&shared.cancel)?;
                 if progress.frames > 0
                     && let Ok(mut status) = shared.status.lock()

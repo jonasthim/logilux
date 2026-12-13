@@ -172,6 +172,27 @@ device list and defaults, and produced the original curve after the rate
 returned. The tests used generated PCM and private endpoints. Physical
 playback across graph rate changes remains open.
 
+## Recover after a WirePlumber restart
+
+The earlier stereo service marked playback as Failed when the WirePlumber
+policy disappeared. An isolated restart reproduced the failure with the
+original PipeWire output still present.
+
+The worker now reaps the ended helper, checks the exact output identity and
+tries a fresh stereo EQ lease for up to four seconds. The helper verifies the
+last applied curve before playback status returns to Running. Saved edits
+that had not been applied stay pending. Stop cancels recovery. A replacement
+output needs an explicit start.
+
+The private service test keeps a player connected, applies +6 dB at 1 kHz
+and saves a separate +9 dB edit. The Update request races a restart and fails
+before the original helper reports the interruption. The service gives that
+helper up to 250 ms to report the loss, then restores the last confirmed
++6 dB curve. The test verifies a fresh lease, the original output and
+player identities, and the endpoint list and defaults. Stop releases the
+EQ lease. During recovery, a foreground profile change cancels obsolete
+linked EQ updates. The fixture uses generated audio and no physical hardware.
+
 ## Portable archive installation
 
 The archive installer stages the bundled module and the same WirePlumber

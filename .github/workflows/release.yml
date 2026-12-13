@@ -215,6 +215,11 @@ jobs:
                   LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/in-place --wireplumber-eq-leases -- python3 tests/compiled_audio.py --in-place --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/in-place/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
                   audio_status=$?
                   cat /results/in-place/tests.log
+                  if [[ "$audio_status" == 0 ]]; then
+                    LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/stereo-recovery --wireplumber-eq-leases --expect-wireplumber-restart -- python3 tests/compiled_audio.py --in-place --stereo-recovery --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/stereo-recovery/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
+                    audio_status=$?
+                    cat /results/stereo-recovery/tests.log
+                  fi
                 fi
                 exit "$audio_status"
               '
