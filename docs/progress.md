@@ -1,3 +1,28 @@
+## Verify cleanup when direct microphone startup fails
+
+A direct microphone helper can attach effects before sending readiness.
+Start and automatic recovery now verify an unfinished graph has detached.
+The service keeps unresolved cleanup available under Stop microphone.
+The service verifies a retained graph on its original PipeWire socket after
+restarting, including when PipeWire reaches it through an ordered list of
+sockets. When the original PipeWire daemon has exited, the recorded process
+identity can confirm retirement. WirePlumber cancels pending attachment before
+it acknowledges retirement. Legacy export recovery tracks its own cleanup
+failures independently of microphone processing errors.
+[Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
+
+## Keep a ready direct microphone during input handoff
+
+Restart timed out after starting the new input when the previous helper
+stalled while closing. The worker now keeps the verified new input after it
+reaps the old helper and checks that the replacement is still live. A private
+PipeWire session confirmed Robot moved to the new input while both recording
+clients and the default audio routes stayed in place.
+Development IPC 25 returns the verified microphone status before the next
+audio inventory refresh. The service upgrade check catches a client or
+daemon using the earlier reply format.
+[Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
+
 ## Calibrate the AM factory preset
 
 The native AM capture was identical with Release at 130 and 270 ms. The

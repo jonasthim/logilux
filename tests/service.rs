@@ -358,7 +358,8 @@ fn voice_settings_survive_socket_save_duplicate_import_and_reopen_while_old_writ
 }
 
 #[test]
-fn matching_protocol_rejects_replaced_or_unidentified_build_before_profile_write() {
+fn service_rejects_incompatible_protocol_or_build_before_profile_write() {
+    use logilux::protocol::{BUILD_VERSION, VERSION};
     let _fixture = SERVICE_FIXTURES.lock().unwrap();
     use std::{
         io::{BufRead, BufReader, Write},
@@ -370,9 +371,17 @@ fn matching_protocol_rejects_replaced_or_unidentified_build_before_profile_write
     let flag = stop.clone();
     let join = std::thread::spawn(move || server.run_until(flag).unwrap());
     let mut replies = Vec::new();
-    for version in [Some("0.8.2"), None] {
+    for (version, protocol, message) in [
+        (Some("0.8.2"), VERSION, "older build or a different release"),
+        (None, VERSION, "older build or a different release"),
+        (
+            Some(BUILD_VERSION),
+            VERSION - 1,
+            "Unsupported protocol version",
+        ),
+    ] {
         let mut wire = serde_json::json!({
-            "version": logilux::protocol::VERSION, "id": 71,
+            "version": protocol, "id": 71,
             "request": {"op": "SaveProfile", "data": {
                 "profile": Profile::new("Must not be written").unwrap(),
                 "expected_revision": 0
@@ -388,16 +397,19 @@ fn matching_protocol_rejects_replaced_or_unidentified_build_before_profile_write
         writeln!(stream, "{wire}").unwrap();
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).unwrap();
-        replies.push(serde_json::from_str::<logilux::protocol::WireResponse>(&line).unwrap());
+        replies.push((
+            serde_json::from_str::<logilux::protocol::WireResponse>(&line).unwrap(),
+            message,
+        ));
     }
     let snapshot = Client::new(t.path()).request(Request::Snapshot).unwrap();
     stop.store(true, Ordering::Relaxed);
     join.join().unwrap();
-    for reply in replies {
-        assert!(
-            reply.result.is_err(),
-            "different/missing build was allowed to write"
-        );
+    for (reply, message) in replies {
+        let error = reply
+            .result
+            .expect_err("Incompatible request was allowed to write");
+        assert!(error.message.contains(message), "{}", error.message);
     }
     let Response::Snapshot(snapshot) = snapshot else {
         panic!("snapshot")
