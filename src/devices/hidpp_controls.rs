@@ -72,6 +72,24 @@ pub struct LightingState {
 }
 
 const WAVE_EFFECT: u16 = 0x16;
+const SOFTWARE_CLUSTERS: u8 = 1;
+
+#[derive(Clone, Copy)]
+enum ModeChange {
+    Onboard {
+        feature: Feature,
+        before: u8,
+        after: u8,
+    },
+    Rgb {
+        feature: Feature,
+        before: [u8; 2],
+    },
+    Legacy {
+        feature: Feature,
+        enabled: bool,
+    },
+}
 
 impl LightingEffect {
     pub(crate) fn hidpp_id(self) -> Option<u16> {
@@ -588,46 +606,164 @@ impl<T: Transport> Hidpp<T> {
         let Some(f) = self.feature(0x8100)? else {
             return Ok(None);
         };
-        let mode = self.request(f.index, 2, &[])?[0];
+        self.read_onboard_mode(f).map(Some)
+    }
+
+    fn read_onboard_mode(&mut self, feature: Feature) -> Result<u8> {
+        let mode = self.request(feature.index, 2, &[])?[0];
         if !matches!(mode, 1 | 2) {
             return Err(malformed("Invalid onboard control mode"));
         }
-        Ok(Some(mode))
+        Ok(mode)
     }
-    /// Explicit user action only; active control mode, not a flash/profile write.
-    pub fn set_host_mode(&mut self, enabled: bool) -> Result<()> {
+
+    fn write_onboard_mode(&mut self, feature: Feature, expected: u8) -> Result<()> {
+        self.request(feature.index, 1, &[expected])?;
+        if self.read_onboard_mode(feature)? != expected {
+            return Err(malformed("Control mode readback did not match"));
+        }
+        Ok(())
+    }
+
+    fn read_rgb_control(&mut self, feature: Feature) -> Result<[u8; 2]> {
+        let data = self.request(feature.index, 5, &[0])?;
+        need(&data, 3)?;
+        Ok([data[1], data[2]])
+    }
+
+    fn write_rgb_control(&mut self, feature: Feature, expected: [u8; 2]) -> Result<()> {
+        self.request(feature.index, 5, &[1, expected[0], expected[1]])?;
+        if self.read_rgb_control(feature)? != expected {
+            return Err(malformed("RGB control readback did not match"));
+        }
+        Ok(())
+    }
+
+    fn write_rgb_clusters(
+        &mut self,
+        feature: Feature,
+        mut current: [u8; 2],
+        clusters: u8,
+    ) -> Result<()> {
+        if current[0] & SOFTWARE_CLUSTERS != clusters {
+            current[0] = (current[0] & !SOFTWARE_CLUSTERS) | clusters;
+            self.write_rgb_control(feature, current)?;
+        }
+        Ok(())
+    }
+
+    fn restore_host_mode(&mut self, change: ModeChange) -> Result<()> {
+        match change {
+            ModeChange::Onboard { before, .. } => {
+                let feature = self
+                    .feature(0x8100)?
+                    .ok_or_else(|| unavailable("Onboard control is unavailable"))?;
+                if self.read_onboard_mode(feature)? != before {
+                    self.write_onboard_mode(feature, before)?;
+                }
+            }
+            ModeChange::Rgb { before, .. } => {
+                let feature = self
+                    .feature(0x8071)?
+                    .ok_or_else(|| unavailable("RGB control is unavailable"))?;
+                let current = self.read_rgb_control(feature)?;
+                self.write_rgb_clusters(feature, current, before[0] & SOFTWARE_CLUSTERS)?;
+            }
+            ModeChange::Legacy { .. } => {
+                return Err(unavailable(
+                    "This device does not report its legacy lighting control mode",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Change active control mode with readback, retaining the device's previous settings on failure where possible.
+    pub fn set_host_mode(
+        mut self,
+        enabled: bool,
+        mut reopen: impl FnMut() -> Result<Self>,
+    ) -> Result<()> {
         let rgb = self.feature(0x8071)?;
         let legacy = if rgb.is_none() {
             self.feature(0x8070)?
         } else {
             None
         };
-        if legacy.is_some_and(|f| f.version < 1) {
+        if legacy.is_some_and(|feature| feature.version < 1) {
             return Err(unavailable(
                 "This lighting version has no supported software takeover; no mode was changed",
             ));
         }
-        if let Some(f) = self.feature(0x8100)? {
-            let mode = if enabled { 2 } else { 1 };
-            self.request(f.index, 1, &[mode])?;
-            if self.request(f.index, 2, &[])?[0] != mode {
-                return Err(malformed("Control mode readback did not match"));
+        let mut changes = Vec::new();
+        if let Some(feature) = self.feature(0x8100)? {
+            let before = self.read_onboard_mode(feature)?;
+            let after = if enabled { 2 } else { 1 };
+            if before != after {
+                changes.push(ModeChange::Onboard {
+                    feature,
+                    before,
+                    after,
+                });
             }
         }
-        if let Some(f) = rgb {
-            let wanted = if enabled { 1 } else { 0 };
-            self.request(f.index, 5, &[1, wanted, 0])?;
-            let readback = self.request(f.index, 5, &[0])?;
-            need(&readback, 3)?;
-            if readback[1] != wanted || readback[2] != 0 {
-                // A responsive device may require a power manager we do not implement.
-                self.request(f.index, 5, &[1, 0, 0])?;
-                return Err(unavailable(
-                    "Device did not accept cluster-only control; returned LED control to firmware",
-                ));
+        if let Some(feature) = rgb {
+            let before = self.read_rgb_control(feature)?;
+            changes.push(ModeChange::Rgb { feature, before });
+        } else if let Some(feature) = legacy {
+            changes.push(ModeChange::Legacy { feature, enabled });
+        }
+        for (index, change) in changes.iter().copied().enumerate() {
+            let result = match change {
+                ModeChange::Onboard { feature, after, .. } => {
+                    self.write_onboard_mode(feature, after)
+                }
+                ModeChange::Rgb { feature, before } => {
+                    // A change in onboard mode can also refresh the lighting controls.
+                    let current = if index == 0 {
+                        Ok(before)
+                    } else {
+                        self.read_rgb_control(feature)
+                    };
+                    current.and_then(|current| {
+                        self.write_rgb_clusters(feature, current, u8::from(enabled))
+                    })
+                }
+                ModeChange::Legacy { feature, enabled } => self
+                    .request(feature.index, 8, &[u8::from(enabled)])
+                    .map(|_| ()),
+            };
+            if let Err(error) = result {
+                let mut problems = Vec::new();
+                // Restore onboard mode before lighting. The mode setter can affect
+                // lighting ownership even when the lighting setter was not reached.
+                for (step, attempted) in changes.iter().copied().enumerate() {
+                    if step > index && !matches!(attempted, ModeChange::Rgb { .. }) {
+                        break;
+                    }
+                    if !self.is_healthy() {
+                        drop(self);
+                        self = match reopen() {
+                            Ok(client) => client,
+                            Err(error) => {
+                                problems.push(error.to_string());
+                                break;
+                            }
+                        };
+                    }
+                    if let Err(error) = self.restore_host_mode(attempted) {
+                        problems.push(error.to_string());
+                    }
+                }
+                return Err(unavailable(&if problems.is_empty() {
+                    format!("Control change failed: {error}. Previous control restored.")
+                } else {
+                    format!(
+                        "Control change failed: {error}. Could not confirm restoration: {}",
+                        problems.join(". ")
+                    )
+                }));
             }
-        } else if let Some(f) = legacy {
-            self.request(f.index, 8, &[u8::from(enabled)])?;
         }
         Ok(())
     }

@@ -327,6 +327,14 @@ Automatic input selected, and a successful Start clears an earlier Start
 error. The fixture used no physical microphone.
 [Restart screenshot](images/microphone-restart/restart-input-mismatch.png)
 
+## Restore hardware control after rejected lighting takeover
+
+The control action reads the original onboard mode and RGB ownership before
+writing. A failed change restores those controls with readback on the same
+verified device. Generated replies cover a rejected takeover and a timed-out
+setter followed by a fresh handle.
+[Protocol coverage](research/device-families.md#implemented-contracts).
+
 ## Match the Lighting menu to the connected zones
 
 The Lighting page uses the same effect IDs as the RAM write path. After a

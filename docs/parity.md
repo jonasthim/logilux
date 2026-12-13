@@ -69,6 +69,11 @@ stream creation. Separate optimized baseline and candidate binaries
 produced identical PCM in the measured mono and stereo cases.
 [Processing measurements](research/2026-12-13-noise-fft-performance.md).
 
+A failed HID++ software control change checks restoration of onboard mode and
+RGB cluster ownership on the original connection. Literal replies cover rejection
+and timeout, including preserved power and event flags.
+[Control mode behavior](research/device-families.md#implemented-contracts).
+
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
 
 The built-in AM preset uses the measured noise recovery timing. Three

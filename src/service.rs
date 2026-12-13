@@ -2024,15 +2024,15 @@ impl Service {
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
                 let deadline = Instant::now() + Duration::from_secs(6);
-                {
-                    let mut client = crate::devices::registry::open_current_verified(
+                let open = || {
+                    crate::devices::registry::open_current_verified(
                         &self.sysfs,
                         &connections,
                         &device,
                         deadline,
-                    )?;
-                    client.set_host_mode(enabled)?;
-                }
+                    )
+                };
+                open()?.set_host_mode(enabled, open)?;
                 let check_connection = || {
                     connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())

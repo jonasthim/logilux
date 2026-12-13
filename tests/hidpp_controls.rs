@@ -12,6 +12,7 @@ use std::{collections::VecDeque, time::Duration};
 struct Wire {
     steps: VecDeque<(u8, u8, Vec<u8>, Vec<u8>)>,
     reply: Option<Vec<u8>>,
+    timeout_at: Option<(u8, u8)>,
 }
 impl Transport for Wire {
     fn send(&mut self, data: &[u8]) -> Result<()> {
@@ -24,6 +25,10 @@ impl Transport for Wire {
         assert_eq!(&data[1..4], &[255, feature, (function << 4) | 12]);
         assert_eq!(&data[4..4 + args.len()], args);
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
+        if self.timeout_at == Some((feature, function)) && self.steps.is_empty() {
+            self.timeout_at = None;
+            return Ok(());
+        }
         let mut reply = vec![0; 20];
         reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | 12]);
         reply[4..4 + response.len()].copy_from_slice(&response);
@@ -36,10 +41,14 @@ impl Transport for Wire {
 }
 type Step = (u8, u8, Vec<u8>, Vec<u8>);
 fn device(steps: Vec<Step>) -> Hidpp<Wire> {
+    device_with_timeout(steps, None)
+}
+fn device_with_timeout(steps: Vec<Step>, timeout_at: Option<(u8, u8)>) -> Hidpp<Wire> {
     Hidpp::connect(
         Wire {
             steps: steps.into(),
             reply: None,
+            timeout_at,
         },
         255,
         ReportSupport {
@@ -419,15 +428,17 @@ fn extended_dpi_preserves_lift_off_distance_and_validates_both_axes() {
 
 #[test]
 fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
-    let mut d = device(vec![
+    let d = device(vec![
         (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
         (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+        (10, 2, vec![], vec![1]),
         (10, 1, vec![2], vec![]),
         (10, 2, vec![], vec![2]),
         (6, 8, vec![1], vec![]),
     ]);
-    d.set_host_mode(true).unwrap();
+    d.set_host_mode(true, || panic!("the first session succeeds"))
+        .unwrap();
 }
 
 #[test]
@@ -450,22 +461,85 @@ fn rgb_effect_uses_volatile_bit_without_eeprom_destination() {
     );
 }
 #[test]
-fn rgb_software_control_leaves_power_management_with_firmware() {
-    let mut d = device(vec![
-        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
-        (0, 0, vec![0x81, 0], vec![0, 0, 0]),
-        (6, 5, vec![1, 1, 0], vec![1, 1, 0]),
-        (6, 5, vec![0], vec![0, 1, 0]),
-    ]);
-    d.set_host_mode(true).unwrap();
+fn rgb_software_control_changes_only_cluster_ownership() {
+    for (enabled, before, after) in [(true, 2, 3), (false, 3, 2)] {
+        let d = device(vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, before, 4]),
+            (6, 5, vec![1, after, 4], vec![1, after, 4]),
+            (6, 5, vec![0], vec![0, after, 4]),
+        ]);
+        d.set_host_mode(enabled, || panic!("the first session succeeds"))
+            .unwrap();
+    }
 }
+
+#[test]
+fn rejected_rgb_takeover_restores_the_original_onboard_mode() {
+    let d = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+        (10, 2, vec![], vec![1]),
+        (6, 5, vec![0], vec![0, 1, 0]),
+        (10, 1, vec![2], vec![]),
+        (10, 2, vec![], vec![2]),
+        (6, 5, vec![0], vec![0, 0, 4]),
+        (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
+        (6, 5, vec![0], vec![0, 0, 4]),
+        (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+        (10, 2, vec![], vec![2]),
+        (10, 1, vec![1], vec![]),
+        (10, 2, vec![], vec![1]),
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (6, 5, vec![0], vec![0, 0, 4]),
+        (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
+        (6, 5, vec![0], vec![0, 1, 4]),
+    ]);
+    let error = d
+        .set_host_mode(true, || panic!("the first session remains healthy"))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("RGB control readback did not match"));
+    assert!(error.contains("Previous control restored"));
+}
+
+#[test]
+fn rgb_takeover_timeout_recovers_from_a_fresh_verified_handle() {
+    let d = device_with_timeout(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 0]),
+            (6, 5, vec![1, 1, 0], vec![]),
+        ],
+        Some((6, 5)),
+    );
+    let error = d
+        .set_host_mode(true, || {
+            Ok(device(vec![
+                (0, 0, vec![0x80, 0x71], vec![7, 0, 4]),
+                (7, 5, vec![0], vec![0, 3, 4]),
+                (7, 5, vec![1, 2, 4], vec![1, 2, 4]),
+                (7, 5, vec![0], vec![0, 2, 4]),
+            ]))
+        })
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("timed out"));
+    assert!(error.contains("Previous control restored"));
+}
+
 #[test]
 fn version_zero_led_control_is_rejected_before_any_mode_setter() {
-    let mut d = device(vec![
+    let d = device(vec![
         (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x70], vec![6, 0, 0]),
     ]);
-    assert!(d.set_host_mode(true).is_err());
+    assert!(
+        d.set_host_mode(true, || panic!("there were no writes"))
+            .is_err()
+    );
 }
 #[test]
 fn keyboard_report_rate_can_be_applied_without_a_mouse_dpi_write() {
