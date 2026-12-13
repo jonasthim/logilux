@@ -2941,3 +2941,12 @@ asset digests matched, and the downloaded AppImage’s audio helper and DSP
 matched the Dilla-tested preview. The public helper also passed the generated
 AUX0 PulseAudio check for the four character voices and Off.
 [Stable publication](research/2026-12-13-0.32.0-candidate-acceptance.md#stable-publication).
+
+## Pair one device to an empty LIGHTSPEED receiver
+
+The development CLI checks all supported receiver slots before opening a
+15-second pairing window. It closes the window on completion or cancellation
+and reads the stored slots to confirm the new device. An occupied receiver or
+a changed USB connection prevents the write. Disposable CachyOS, Debian and
+Ubuntu guests verify the unprivileged CLI with an emulated hidraw receiver.
+[Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md#pair-one-device-to-an-empty-receiver).

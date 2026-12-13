@@ -12,6 +12,7 @@ pub use legacy::LegacyPairedSlot;
 use serde::Serialize;
 use std::{
     path::Path,
+    sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
 
@@ -51,12 +52,27 @@ pub(crate) fn read_legacy_slots(
 }
 
 pub fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<LegacyPairedSlot>> {
+    let (device, connections) = discover_receiver(sysfs, device_id)?;
+    read_legacy_slots(sysfs, &connections, &device)
+}
+
+pub fn pair_empty(
+    sysfs: &Path,
+    device_id: &str,
+    cancel: &AtomicBool,
+    opened: impl FnOnce(),
+) -> Result<LegacyPairedSlot> {
+    let (device, connections) = discover_receiver(sysfs, device_id)?;
+    legacy::pair_empty(sysfs, &connections, &device, cancel, opened)
+}
+
+fn discover_receiver(sysfs: &Path, device_id: &str) -> Result<(Device, Connections)> {
     let (devices, connections) = super::discover_with_connections(sysfs);
     let device = devices
-        .iter()
+        .into_iter()
         .find(|device| device.id == device_id)
         .ok_or_else(|| Error::Unavailable("Selected receiver is no longer connected".into()))?;
-    read_legacy_slots(sysfs, &connections, device)
+    Ok((device, connections))
 }
 
 pub fn read_receiver(sysfs: &Path, device_id: &str) -> Result<ReceiverPairingInfo> {

@@ -958,9 +958,15 @@ failed refresh followed by recovery. Use `logilux devices` and
 `logilux firmware DEVICE_ID` for a physical read. Record the component,
 protocol and result when adding hardware acceptance.
 
-### Receiver pairing inventory
+### Receiver pairings
 
-Check receiver pairing inventory with `cargo test --locked --lib devices::pairing`.
+Run `cargo test --locked --lib devices::pairing` for inventory and pairing
+regressions. The pairing tests check the open and close commands, empty-slot
+preflight, timeout, cancellation during polling and missing acknowledgements
+with a synthetic receiver.
+The writable CLI requires `--confirm`. Use an emulated receiver for automatic
+tests. Record any physical pairing separately.
+
 The desktop fixture covers reading, permission-error recovery and reconnect.
 Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 

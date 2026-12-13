@@ -621,6 +621,7 @@ logilux onboard-profiles DEVICE_ID > onboard-backup.json
 logilux pairing-receiver RECEIVER_ID
 logilux pairing-slot RECEIVER_ID SLOT
 logilux pairing-slots RECEIVER_ID
+logilux pairing-start RECEIVER_ID --confirm
 logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
@@ -646,7 +647,16 @@ name and information for one paired slot. Both commands work without the
 background service. For a supported register-based LIGHTSPEED receiver,
 `logilux pairing-slots RECEIVER_ID` lists the reported slots with their wireless
 product IDs, device types and available names. Use the same `logilux devices`
-lookup for its ID. Pairing and unpairing remain open.
+lookup for its ID.
+
+For an empty replacement receiver on that list, the development build
+supports `logilux pairing-start RECEIVER_ID --confirm`. Wait for the prompt,
+then put the intended device in LIGHTSPEED pairing mode. The receiver opens
+a 15-second window. Press **Ctrl+C** to cancel. Success returns the new slot
+as JSON after the receiver closes the window and confirms the stored pairing.
+Read the inventory again if the receiver could not confirm the result.
+This command has passed emulated receiver tests. Physical pairing, a desktop
+pairing action, adding to occupied receivers and removing pairings remain open.
 [LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
 
 Use the camera ID from `logilux devices` to read that camera's controls.
