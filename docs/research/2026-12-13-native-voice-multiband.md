@@ -64,6 +64,15 @@ values narrowed the measured band. Logilux labels this control **Width**.
 | Low bandwidth factor to 4 | −8.02 dB | 0.00 dB | −4.22 dB |
 | High bandwidth factor to 4 | −8.16 dB | 0.00 dB | 0.00 dB |
 
+## Shared ratio
+
+The parameter at `0x24` is a shared compression ratio. A separate
+1,728-call sweep changed it from the default 4:1. The aligned 120 Hz
+and 6 kHz tone gains at 0.35 peak were 0.00 and 0.00 dB at 1:1, −5.44 and
+−2.90 dB at 2:1, and −9.52 and −4.84 dB at 8:1. All variants retained
+the 128-frame delay. This isolates a control the current independent Rust
+band reducers do not represent.
+
 ## Attack and release
 
 A third 1,728-call sweep changed attack from 1 to 40 ms or release from 80
