@@ -1,3 +1,12 @@
+## Publish and verify Logilux 0.33.0
+
+The stable workflow published nine verified assets, including Debian, RPM,
+AppImage, portable and AUR recipe downloads. The published AppImage’s audio
+helper and DSP matched the preview used in Dilla’s private mic test. The
+public files passed all four character voices and Off on the original input
+with PulseAudio and ALSA PipeWire PCM recorders.
+[Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
 ## Keep pending microphone changes with the running session
 
 The service compares the microphone settings saved for the running profile
