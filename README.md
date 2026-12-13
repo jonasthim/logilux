@@ -135,7 +135,8 @@ cargo build --release --locked --all-features
 The native egui window supports X11 and Wayland. Drag its edges or corners to
 resize it. The minimum is 940×640 points. Maximize and Restore are in the
 title bar. On a fractionally scaled display, the startup window fits its
-logical area. [KWin and other resize checks](docs/research/2026-12-12-kwin-fractional-resize.md).
+logical area. Logilux retries once if its X11 window stays hidden at startup.
+[KWin and other resize checks](docs/research/2026-12-12-kwin-fractional-resize.md).
 Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 Distribution packages, including the AUR recipe, install an optional
@@ -416,9 +417,10 @@ voice band. These original Logilux effects extend the existing Rust microphone p
 
 Character controls shown with synthetic fixture data.
 
-In the development build, noise reduction recovers more quickly from clear
-voiced onsets. The maximum attenuation setting scales the amount of
-reduction. [Noise-reduction verification](docs/research/2026-12-13-native-voice-noise.md).
+Starting with Logilux 0.34.0, noise reduction recovers more quickly from
+clear voiced onsets. The amount of reduction adapts to the learned background level
+to preserve quiet consonants. Maximum attenuation sets an upper limit.
+[Noise-reduction verification](docs/research/2026-12-13-native-voice-noise.md).
 
 Noise reduction, gate/compressor and limiting together add 20 ms of algorithmic/buffering delay, in addition to audio-server/device latency. With gating/compression disabled, noise reduction and limiting add 14 ms. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
 
@@ -612,7 +614,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.33.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.34.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

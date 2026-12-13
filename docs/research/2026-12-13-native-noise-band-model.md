@@ -86,3 +86,10 @@ speech verification.
 The harness, raw captures, evidence and original model are retained under
 ignored `.analysis/rea-voice-noise-20261213/band-model`. The Rust model source
 has SHA-256 `76ccd9a4bafc96a93b27c47b8c7bbabebfdfecdce13ee37e51f5d95b3edb8594`.
+
+A subset of the experiment is reproducible from the application candidate.
+It tracks the falling-noise input, native output and zero-attenuation
+capture. The golden test compares the application output after the causal
+adapter and exercises varying read sizes.
+[Golden tests](https://github.com/jonasthim/logilux/blob/81e33b9bd3e852eb9b7f39fa49f020c9758858d5/tests/bluevoice.rs) ·
+[Fixture source and test command](https://github.com/jonasthim/logilux/blob/81e33b9bd3e852eb9b7f39fa49f020c9758858d5/tests/fixtures/native-noise-band/README.md).

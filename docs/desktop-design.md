@@ -137,7 +137,7 @@ Connecting or disconnecting other devices preserves it.
 
 ![Staged G-SHIFT trigger change in a synthetic onboard profile](images/onboard-g-shift-trigger-draft.png)
 
-The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. In the development live chain, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control applies to ordinary background fluctuations. A clear voiced onset can recover earlier. [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
+The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. In 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control applies to ordinary background fluctuations. A clear voiced onset can recover earlier. A sharp rise with substantial energy across most frequencies recovers gradually. Reduction depth also follows the learned background level, so the maximum attenuation control sets a limit. [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and
 mute status alongside voice processing. **Apply input gain** sends the selected
@@ -625,10 +625,10 @@ button checks at 100% and 125%. [GNOME resize evidence](research/2026-12-13-gnom
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
 
 At startup Logilux requests one paint even if eframe considers the window
-hidden. Eframe can then show the main window after rendering its first frame. If X11
-startup stays in the app’s logic loop for one second without reaching the
-first frame, Logilux asks the window manager to show it. This request is
-limited to startup and respects a minimize or close request.
+hidden. Eframe can then show the main window after rendering its first frame.
+After one second without a visible X11 window, Logilux checks whether its
+own window is still unmapped and retries the map once. The request respects
+minimize and close requests and leaves focus to the window manager.
 
 Device access setup appears in Gear when Logilux's own policy is missing or
 outdated, and always remains inspectable in Settings. **Set up device access**
