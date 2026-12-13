@@ -163,13 +163,18 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
     --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_leases.py /usr/bin/logilux-audio --aux || microphone_status=$?
   find "$audio_qa/microphone-aux" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0
-  for graph_rate in 48000 44100; do
+  for graph_rate in 48000 44100 96000; do
     runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-alsa-$graph_rate" \
       --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_leases.py /usr/bin/logilux-audio \
       --aux --alsa --graph-rate "$graph_rate" || microphone_status=$?
     find "$audio_qa/microphone-alsa-$graph_rate" -maxdepth 1 -name tests.log -exec cat {} \;
     test "$microphone_status" -eq 0
   done
+  runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-graph" \
+    --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_graph_recovery.py \
+    /usr/bin/logilux || microphone_status=$?
+  find "$audio_qa/microphone-graph" -maxdepth 1 -name tests.log -exec cat {} \;
+  test "$microphone_status" -eq 0
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   pacman -R --noconfirm logilux-bin
   test ! -f /usr/bin/logilux

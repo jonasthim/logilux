@@ -1,3 +1,12 @@
+## Recover direct microphone processing after graph changes
+
+The development build supports 96 kHz PipeWire graphs through the 48 kHz
+microphone processor. It checks the graph before reporting live processing
+and restores the last applied settings on the same input if the graph is lost.
+Private service and ALSA checks verified processed PCM, capture continuity,
+a reported failure at 32 kHz and recovery at a supported rate.
+[Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
+
 ## Report direct microphone activity on the selected input
 
 A background-running PipeWire source can have no recorder. The direct audio

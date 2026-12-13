@@ -8,7 +8,7 @@
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"microphone-in-place.png"}
 {"action":"microphone_activity","active":null}
-{"action":"assert_text","timeout_seconds":6,"contains":["Recording activity could not be verified.","Activity unknown"],"absent":["Microphone effects are active"]}
+{"action":"assert_text","timeout_seconds":6,"contains":["Checking the microphone effects and recording connection.","Activity unknown"],"absent":["Microphone effects are active"]}
 {"action":"assert_text","timeout_seconds":4,"contains":["unknown","Stop"],"absent":["live"],"region":[755,3,220,41]}
 {"action":"capture","path":"microphone-activity-unknown.png"}
 {"action":"click_text","text":"Stop microphone"}
