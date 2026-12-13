@@ -21,7 +21,7 @@ use std::{
             process::CommandExt,
         },
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc,
@@ -49,21 +49,22 @@ pub struct SessionDescriptor {
 /// A factory transfers exclusive ownership of a child with stdin/stdout pipes.
 /// It runs on the retained session thread, never the ordinary request thread.
 pub trait PreviewSourceFactory: Send + Sync {
-    fn spawn(&self, device: &Device, session: Uuid) -> Result<Child>;
+    fn spawn(&self, device: &Device, session: Uuid, connection: Option<&str>) -> Result<Child>;
 }
 impl<F: Fn(&Device, Uuid) -> Result<Child> + Send + Sync> PreviewSourceFactory for F {
-    fn spawn(&self, device: &Device, session: Uuid) -> Result<Child> {
+    fn spawn(&self, device: &Device, session: Uuid, _: Option<&str>) -> Result<Child> {
         self(device, session)
     }
 }
 struct NativeFactory(File);
 impl PreviewSourceFactory for NativeFactory {
-    fn spawn(&self, device: &Device, session: Uuid) -> Result<Child> {
+    fn spawn(&self, device: &Device, session: Uuid, connection: Option<&str>) -> Result<Child> {
         // Resolve the pinned descriptor before CLOEXEC closes it in the new ELF
         // process. A package upgrade may already have replaced its former path.
         let mut command = Command::new(format!("/proc/self/fd/{}", self.0.as_raw_fd()));
+        command.args(["camera-preview-helper", &device.id, &session.to_string()]);
+        command.args(connection);
         command
-            .args(["camera-preview-helper", &device.id, &session.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -92,10 +93,15 @@ struct Session {
 }
 pub struct PreviewSessions {
     factory: Arc<dyn PreviewSourceFactory>,
+    native_sysfs: Option<PathBuf>,
     sessions: BTreeMap<Uuid, Session>,
 }
 impl PreviewSessions {
     pub fn new(helper: impl AsRef<Path>) -> Result<Self> {
+        Self::new_with_sysfs(helper, Path::new("/sys"))
+    }
+
+    pub(crate) fn new_with_sysfs(helper: impl AsRef<Path>, sysfs: &Path) -> Result<Self> {
         let file = File::open(helper)?;
         // Keep the executable away from stdio slots even for an embedded caller
         // that entered with a closed stdin/stdout/stderr.
@@ -106,11 +112,16 @@ impl PreviewSessions {
         }
         // SAFETY: this new descriptor is exclusively owned after successful fcntl.
         let pinned = unsafe { File::from_raw_fd(fd) };
-        Ok(Self::with_factory(Arc::new(NativeFactory(pinned))))
+        Ok(Self {
+            factory: Arc::new(NativeFactory(pinned)),
+            native_sysfs: Some(sysfs.to_owned()),
+            sessions: BTreeMap::new(),
+        })
     }
     pub fn with_factory(factory: Arc<dyn PreviewSourceFactory>) -> Self {
         Self {
             factory,
+            native_sysfs: None,
             sessions: BTreeMap::new(),
         }
     }
@@ -175,6 +186,12 @@ impl PreviewSessions {
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let factory = self.factory.clone();
+        // Reserve the USB instance before a subscriber can open the camera.
+        let connection = self.native_sysfs.as_deref().and_then(|sysfs| {
+            crate::devices::video::instances(sysfs)
+                .get(&device.id)
+                .map(ToString::to_string)
+        });
         let expiry = Instant::now() + LEASE;
         let worker = thread::Builder::new()
             .name("camera-preview-session".into())
@@ -184,7 +201,7 @@ impl PreviewSessions {
                         let _ = terminal(&mut consumer, PreviewPacket::Stopped(session));
                         return;
                     }
-                    serve(&mut consumer, device, session, factory, flag);
+                    serve(&mut consumer, device, session, factory, connection, flag);
                 }
             })?;
         self.sessions.insert(
@@ -366,6 +383,7 @@ fn serve(
     device: Device,
     session: Uuid,
     factory: Arc<dyn PreviewSourceFactory>,
+    connection: Option<String>,
     cancel: Arc<AtomicBool>,
 ) {
     let startup = Instant::now() + STARTUP;
@@ -385,7 +403,7 @@ fn serve(
         let _ = terminal(consumer, PreviewPacket::Stopped(session));
         return;
     }
-    let child = match factory.spawn(&device, session) {
+    let child = match factory.spawn(&device, session, connection.as_deref()) {
         Ok(child) => child,
         Err(error) => {
             let _ = control.finish();
@@ -491,6 +509,68 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_helper_receives_the_usb_instance_from_each_preview_reservation() {
+        use crate::camera::node_identity_tests::usb_video;
+        use std::fs;
+
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path().join("sys");
+        let usb = sysfs.join("devices/usb5/5-2");
+        let attach = |number: &str| {
+            usb_video(&sysfs, "5-2", "", &["video4"]);
+            fs::write(usb.join("busnum"), "5").unwrap();
+            fs::write(usb.join("devnum"), number).unwrap();
+        };
+        attach("10");
+        let camera = crate::devices::discover(&sysfs).remove(0);
+        let instance = || crate::devices::video::instances(&sysfs)[&camera.id].to_string();
+        let helper = root.path().join("preview-args");
+        assert!(
+            Command::new("cc")
+                .args(["-O2", "-Wall", "-Werror"])
+                .arg(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/fixtures/camera-preview-reserved-connection.c")
+                )
+                .arg("-o")
+                .arg(&helper)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut previews = PreviewSessions::new_with_sysfs(helper, &sysfs).unwrap();
+        let original = instance();
+        let stale = previews.start(camera.clone(), Uuid::new_v4()).unwrap();
+
+        fs::rename(&usb, root.path().join("retired-usb")).unwrap();
+        fs::remove_file(sysfs.join("class/video4linux/video4/device")).unwrap();
+        attach("11");
+        assert_eq!(crate::devices::discover(&sysfs).remove(0).id, camera.id);
+        let current = instance();
+        assert_ne!(original, current);
+
+        let helper_connection = |lease: SessionDescriptor| {
+            let address = SocketAddr::from_abstract_name(lease.socket_name.as_bytes()).unwrap();
+            let mut client = UnixStream::connect_addr(&address).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(8)))
+                .unwrap();
+            frame::write_packet(&mut client, &PreviewPacket::Hello(lease.session_id)).unwrap();
+            match frame::read_packet(&mut client, lease.session_id, Direction::ToConsumer, &mut 0)
+                .unwrap()
+            {
+                PreviewPacket::Error { message, .. } => message,
+                packet => panic!("expected the fixture connection, got {packet:?}"),
+            }
+        };
+        assert_eq!(helper_connection(stale), original);
+        previews.stop_all(Duration::from_secs(2)).unwrap();
+        let retry = previews.start(camera, Uuid::new_v4()).unwrap();
+        assert_eq!(helper_connection(retry), current);
+        previews.stop_all(Duration::from_secs(2)).unwrap();
+    }
+
     #[test]
     fn actual_peer_credentials_reject_a_different_expected_uid() {
         let (one, _two) = UnixStream::pair().unwrap();

@@ -83,6 +83,10 @@ stale setup and a different native policy. The live audio route is
 reported separately by the Headphones and Microphone controls.
 [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
 
+A camera preview verifies the USB connection from its reservation before and
+after opening the capture node. A replacement with the same catalogue ID needs
+a new preview reservation. [Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
 The direct surround startup tests cover a late audio helper, a temporarily
 missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.

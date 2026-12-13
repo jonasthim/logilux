@@ -367,6 +367,14 @@ MJPEG or YUYV frame leaves the current image visible until a valid frame
 arrives. Sustained damage reaches the existing Error and Retry state.
 [Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
 
+Start also records the current USB connection. If the camera reconnects before
+capture opens, the preview reports that the connection changed. Refresh devices
+and choose **Retry preview**. The next attempt records the new connection.
+
+![Preview Retry after reconnecting a synthetic StreamCam](images/camera-preview-reconnected.png)
+
+[Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
 Starting preview picks a rate from the Linux driver's advertised intervals
 for the negotiated format. Drivers without interval enumeration use their
 own rate. [Camera preview negotiation](research/2026-12-11-preview-frame-intervals.md)
