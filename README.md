@@ -46,10 +46,12 @@ enabled, Logilux adds about 34 ms of buffering, plus audio-server,
 device and character-voice latency. Two [synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
 verify the combined stages on generated 48 kHz mono input.
 
-Since 0.11.0, hardware Apply is bound to the saved profile
-revision you selected. A conflicting save is rejected before device access;
-older completions preserve newer saved settings and unsaved edits as pending.
+Hardware Apply uses the saved profile revision you selected. The development
+build waits for a connected service and fresh inventory before enabling Apply.
+The service rejects a conflicting save before accessing the device. Older
+completions preserve newer saved settings and unsaved edits as pending.
 The desktop and background service use matching builds for profile writes.
+[Device refresh checks](docs/research/2026-12-13-device-action-hotplug.md).
 See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
 for the current protocol and saved-data versions.
 

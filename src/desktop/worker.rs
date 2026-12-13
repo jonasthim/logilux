@@ -288,27 +288,6 @@ fn run_worker<M: DeviceMonitor>(
     let send = |pending: Option<Request>,
                 request: &mut dyn FnMut(Request) -> Result<Response, Failure>,
                 hotplug: &mut HotplugState<M>| {
-        let device_bound = matches!(
-            &pending,
-            Some(
-                Request::ProbeDevice { .. }
-                    | Request::FirmwareVersions { .. }
-                    | Request::FirmwareUpdates { .. }
-                    | Request::PairingInventory { .. }
-                    | Request::PairingStart { .. }
-                    | Request::PairingRemove { .. }
-                    | Request::OnboardProfiles { .. }
-                    | Request::AssignmentControls { .. }
-                    | Request::AssignmentReporting { .. }
-                    | Request::ApplyButtonMappings { .. }
-                    | Request::HeadsetMic { .. }
-                    | Request::CameraControls { .. }
-                    | Request::AutomaticReadDevice { .. }
-                    | Request::SetCameraControl(_)
-                    | Request::AdjustWheel { .. }
-                    | Request::ApplyDevice { .. }
-            )
-        );
         let mutation = matches!(
             &pending,
             Some(
@@ -317,6 +296,8 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::PairingRemove { .. }
                     | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
+                    | Request::SetHostControl { .. }
+                    | Request::ArmButtonMacro { .. }
                     | Request::AssignmentReporting {
                         change: Some(_),
                         ..
@@ -328,6 +309,22 @@ fn run_worker<M: DeviceMonitor>(
                     }
             )
         );
+        let device_bound = mutation
+            || matches!(
+                &pending,
+                Some(
+                    Request::ProbeDevice { .. }
+                        | Request::FirmwareVersions { .. }
+                        | Request::FirmwareUpdates { .. }
+                        | Request::PairingInventory { .. }
+                        | Request::OnboardProfiles { .. }
+                        | Request::AssignmentControls { .. }
+                        | Request::AssignmentReporting { .. }
+                        | Request::HeadsetMic { .. }
+                        | Request::CameraControls { .. }
+                        | Request::AutomaticReadDevice { .. }
+                )
+            );
         let queued_change = mutation && {
             let drained = hotplug.drain();
             drained || !hotplug.topology.empty()
@@ -570,6 +567,35 @@ mod tests {
         }
     }
 
+    fn receiver_and_lighting_mutations() -> [Request; 2] {
+        [
+            Request::SetHostControl {
+                device_id: "fixture".into(),
+                enabled: true,
+            },
+            Request::ArmButtonMacro {
+                id: uuid::Uuid::from_u128(42),
+                device_id: "fixture".into(),
+                control_id: 0xc3,
+                proof: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn queued_hotplug_prevents_lighting_takeover_and_macro_arming() {
+        for operation in receiver_and_lighting_mutations() {
+            queued_device_mutation_is_fenced(operation);
+        }
+    }
+
+    #[test]
+    fn hotplug_during_lighting_takeover_or_macro_arming_invalidates_the_reply() {
+        for operation in receiver_and_lighting_mutations() {
+            blocked_device_operation_is_fenced(operation);
+        }
+    }
+
     fn headset_mic_request(change: Option<crate::headset_mic::Change>) -> Request {
         Request::HeadsetMic {
             device_id: "fixture".into(),
@@ -709,19 +735,7 @@ mod tests {
                 out,
                 Duration::from_secs(60),
                 move |request| {
-                    if matches!(
-                        request,
-                        Request::ProbeDevice { .. }
-                            | Request::FirmwareVersions { .. }
-                            | Request::FirmwareUpdates { .. }
-                            | Request::PairingInventory { .. }
-                            | Request::OnboardProfiles { .. }
-                            | Request::AssignmentControls { .. }
-                            | Request::AssignmentReporting { .. }
-                            | Request::HeadsetMic { .. }
-                            | Request::SetCameraControl(_)
-                            | Request::AdjustWheel { .. }
-                    ) {
+                    if !matches!(request, Request::Snapshot) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();
                         Ok(Response::Message("obsolete unit reading".into()))
