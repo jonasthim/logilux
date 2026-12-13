@@ -1,3 +1,25 @@
+## Wire the recovered noise bands into microphone processing
+
+The development microphone path now uses the 32-band model. Falling-noise
+and zero-attenuation captures pass through the normal stream, and native
+tone and harmonic onsets match at their measured windows. The profile's
+Release value adjusts gain recovery. Digital mute preserves calibration,
+verified against the same amount of uninterrupted background noise with and
+without high-pass filtering. Noise reduction adds 1,024 samples of buffering. The desktop reports about 31 ms
+with gate/compression and limiting also enabled.
+The full workspace passed 917 tests. Isolated PulseAudio and ALSA PipeWire
+clients verified the routed signal without changing the device list or defaults.
+[Native model research](https://github.com/jonasthim/logilux/pull/139).
+
+## Recover the first X11 window when its map request is missed
+
+A private X11 window manager ignores the initial map request for Logilux.
+The previous build stayed hidden. The recovery checks actual X11 map and
+minimize state, confirms the window belongs to Logilux and retries once.
+The fixture also holds an iconic window unmapped through the recovery deadline.
+The intermittent
+Openbox startup in the hosted desktop check has no confirmed cause.
+
 ## Keep pending microphone changes with the running session
 
 The service compares the microphone settings saved for the running profile
@@ -150,6 +172,27 @@ seven-byte information boundary. Three Linux kernel guests verified both
 reads and rejection of a short reply through hidraw as an ordinary user.
 Slot enumeration, physical receiver acceptance and pairing changes remain
 open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
+
+## Verify the native microphone band model
+
+REA resolved the native 32-band weighting and separate level and gain
+trackers. An original Rust prototype reproduced 39 of 40 generated mono
+comparisons to within 3.04e-7 absolute sample amplitude. The remaining
+speech-over-fan case reached 4.56e-5. Its causal streaming adapter adds
+256 frames of buffering, and the shipping microphone path remains on its
+existing implementation while integration is verified.
+[Native band model verification](research/2026-12-13-native-noise-band-model.md).
+
+## Measure native cleanup bands and all factory presets
+
+The isolated de-popper and de-esser share a 4:1 ratio in the factory
+configuration and report band gains separately from the mixed output.
+Eleven full-chain preset comparisons reached RMS error below 0.00018.
+AM reached about 0.00409 at the saved 130 ms Release. The native AM
+capture was identical at 130 and 270 ms. Logilux’s Release control
+changes gain recovery, and a comparison at 270 ms reduced AM's RMS
+error to about 0.000052. These are generated 48 kHz mono measurements.
+[Multiband and factory measurements](research/2026-12-13-native-voice-multiband.md).
 
 ## Verify character voices on the regular microphone
 
@@ -3004,3 +3047,12 @@ replacement in emulated CachyOS, Debian and Ubuntu guests before it sent any
 write. X11 and Wayland fixtures cover confirmation and the resulting inventory.
 Physical removal remains open.
 [Removal evidence](research/2026-12-12-lightspeed-pairing-reference.md#remove-one-verified-legacy-slot).
+
+## AppStream metadata in Linux packages
+
+The AppImage builder reported missing metadata in 0.34.0. The packaging
+candidate adds a version-independent application description for Linux
+software centers. The AppImage uses the component ID for its outer launcher.
+Native packages and the portable installer use the existing desktop entry
+and remove their metadata on uninstall. Release checks validate the XML
+and compare the packaged file across distributions.

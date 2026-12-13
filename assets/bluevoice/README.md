@@ -49,15 +49,14 @@ and these component captures does not establish vendor full-chain timing,
 coefficient or PCM equality.**
 
 - EQ uses the actual three frequency/gain/Q tuples.
-- Noise reduction uses a 512-point sqrt-Hann STFT with 128-sample hops, spectral
-  power tracking and a stationary-noise estimate. It calibrates over the first
-  32 non-silent frames (about 85 ms), then tracks noise slowly while excluding
-  large spectral rises. Starting during speech can color the initial noise
-  estimate. Sensitivity controls over-subtraction, bias raises the noise
-  estimate, maximum attenuation sets the gain floor, and release controls gain
-  recovery. It adds a fixed **512 samples / 10.67 ms** of latency. The last 512
-  samples remain buffered until further input arrives; callers exporting a
-  finite recording can append 512 zero samples and trim the leading delay.
+- Noise reduction uses a 1,024-point transform, a sine window, 512-sample hops
+  and 32 frequency bands. The band envelopes follow the measured 48 kHz mono
+  reference. The adapter adds one 256-frame block of causal buffering to the
+  native 768-frame delay, for **1,024 samples / 21.33 ms**. At the standard
+  saved Release value of 270 ms, the slow gain envelope uses measured opening
+  timing. Other values adjust gain recovery in Logilux. Fully silent input
+  frames preserve the learned room estimate. See the
+  [native model measurements](https://github.com/jonasthim/logilux/pull/139).
 - Gate/compressor processing uses measured per-stage peak histories shared across
   channels, 32-frame
   gain interpolation, quantized gate hold, dual gate envelopes and cascaded
@@ -79,8 +78,8 @@ coefficient or PCM equality.**
   smoothed dB boost, lookahead and hard normalized ceiling. The mono streaming
   adapter adds **160 samples / 3.33 ms** of latency (128 native ring samples plus
   32 samples of explicit buffering). Disabled limiting adds no delay. Noise
-  reduction and limiting together add **672 samples / 14 ms**. With gate and
-  compressor also enabled, the total is **960 samples / 20 ms**. Buffered tails
+  reduction and limiting together add **1,184 samples / 24.67 ms**. With gate
+  and compressor also enabled, the total is **1,472 samples / 30.67 ms**. Buffered tails
   require further input; a finite recording can append the total enabled-stage
   delay in zero samples and trim that leading delay.
 

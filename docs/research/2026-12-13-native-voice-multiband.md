@@ -70,8 +70,9 @@ The parameter at `0x24` is a shared compression ratio. A separate
 1,728-call sweep changed it from the default 4:1. The aligned 120 Hz
 and 6 kHz tone gains at 0.35 peak were 0.00 and 0.00 dB at 1:1, −5.44 and
 −2.90 dB at 2:1, and −9.52 and −4.84 dB at 8:1. All variants retained
-the 128-frame delay. This isolates a control the current independent Rust
-band reducers do not represent.
+the 128-frame delay. The independent Rust band reducers in the published
+0.34.0 release use a different compression model. The measured 4:1 stage
+is part of the [application integration](https://github.com/jonasthim/logilux/pull/145).
 
 ## Attack and release
 
@@ -131,3 +132,47 @@ the selected band gain and the slower gain envelope. At the end of the
 −5.00 dB at 6 kHz. Their corresponding output measurements were −8.16 dB
 and −4.22 dB. The meter lets the comparison isolate gain generation from
 the final band filter mix.
+
+## Full factory preset comparison
+
+A separate run compared all 12 presets with every cleanup stage enabled.
+Each case processed 245,760 generated mono samples at 48 kHz. The stimulus
+mixed 120 Hz, 1 kHz and 6 kHz tone regions with a rise in broadband noise.
+A dry capture supplied the same input words to Logilux. All 12,480 guarded
+calls across the 13 cases preserved their guards and produced finite,
+identical left and right output. The reference reports 1,280 frames of delay
+for the active profiles. The candidate adds 352 frames in its four adapters.
+The comparison below aligns the shared output window.
+
+| Preset | RMS sample error | Peak sample error |
+| --- | ---: | ---: |
+| Warm and Vintage | 0.000101 | 0.001618 |
+| Low Voice - Loud | 0.000092 | 0.000895 |
+| Low Voice - Soft | 0.000130 | 0.001634 |
+| High Voice - Soft | 0.000104 | 0.002391 |
+| High Voice - Loud | 0.000108 | 0.001030 |
+| FM | 0.000110 | 0.001325 |
+| Crisp and Warm | 0.000091 | 0.000995 |
+| Classic Radio | 0.000061 | 0.001945 |
+| Broadcaster 2 | 0.000164 | 0.001574 |
+| Broadcaster 1 | 0.000087 | 0.001616 |
+| Bass Boost | 0.000174 | 0.000984 |
+| AM | 0.004089 | 0.050037 |
+
+AM is the only factory preset whose noise reduction uses a Release value
+of 130 ms. Disabling noise reduction on both sides reduced its RMS error to
+0.000015. In a separate guarded run, the native AM configuration produced
+identical PCM with Release at 130 and 270 ms, both with the full chain and
+with only noise reduction enabled. Logilux uses Release to adjust gain
+recovery. At a comparison value of 270 ms, the isolated AM noise reducer
+matched within 0.00000048 peak error and the full-chain RMS error fell to
+0.000052. The saved AM preset stays at 130 ms.
+
+The full factory run's JSONL capture has SHA-256
+`ac6c522212c9763975ae3bef29cb0fbfa9883de3e3e95c229bd2f0eabf105807`.
+The isolation run and native Release sweep have SHA-256
+`c02bb4cd9e844e2a113d3c7c032a79ce40b249ca73172d6afc93fd97c67fe079`
+and `32ee98a9cdf25287a141f7b7f8044b4cf80bf4f64221b24e4b339aea42ef68af`.
+Synthetic PCM fixtures for Warm and Vintage and Broadcaster 1 are part of
+the [application integration](https://github.com/jonasthim/logilux/pull/145).
+Physical speech, other input rates and live control transitions remain open.

@@ -37,6 +37,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
     test -f /usr/lib/udev/rules.d/60-logilux.rules
     test -f /usr/lib/modules-load.d/logilux.conf
+    cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
     cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
     install_ubuntu_packages python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
     python3 /source/tests/device_access_policy.py
@@ -69,6 +70,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test ! -f /usr/lib/udev/rules.d/60-logilux.rules
     test ! -f /usr/lib/modules-load.d/logilux.conf
     test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+    test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
     # Inert auth cancellation only inside this disposable container, as user qa.
     printf "#!/bin/sh\n# LOGILUX_INERT_AUTH_CANCELLATION\nexit 126\n" > /usr/bin/pkexec
     chmod 755 /usr/bin/pkexec
@@ -87,6 +89,7 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
+  cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
   cmp /usr/lib64/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
   dnf install -y python3-xlib ImageMagick tesseract tesseract-langpack-eng libXtst xorg-x11-server-Xvfb mesa-dri-drivers
   python3 /source/tests/device_access_policy.py
@@ -100,6 +103,7 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
   test ! -e /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
+  test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
 LOGILUX_FEDORA_QA
 run_check archlinux:base <<'LOGILUX_ARCH_QA'
   pacman -Syu --noconfirm --needed base-devel
@@ -121,6 +125,7 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
+  cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
   cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
   cmp /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf /source/packaging/wireplumber/51-logilux-eq.conf
   cmp /usr/share/wireplumber/scripts/logilux/eq-leases.lua /source/packaging/wireplumber/eq-leases.lua
@@ -169,6 +174,7 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
   test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+  test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
   test ! -e /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf
   test ! -e /usr/share/wireplumber/scripts/logilux/eq-leases.lua
 LOGILUX_ARCH_QA
