@@ -1,6 +1,7 @@
 use super::*;
 use crate::audio::{CaptureChoice, unique_device_source};
 use crate::dsp::VoiceConfig;
+use crate::dsp::bluevoice::BlueVoiceStream;
 impl App {
     pub(super) fn microphone_input_available(&self) -> bool {
         self.editor.selected_device.as_deref().is_some_and(|id| {
@@ -109,20 +110,34 @@ impl App {
         ui.add_space(10.);
         self.microphone_transport(ui, &device.id, profile_id, config, changed);
         let status = &self.editor.snapshot.voice;
-        let help = if status
+        let (help, show_buffering) = if status
             .followed_profile
             .as_ref()
             .is_some_and(|profile| profile.id == profile_id)
         {
-            "Save to update the linked microphone processing. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
+            ("Save to update the linked microphone processing.", true)
         } else if running
             && status.settings.as_ref().is_some_and(|settings| {
                 settings.profile_id != profile_id || settings.device_id != device.id
             })
         {
-            "Save these settings to use them the next time you start processing with this profile and device."
+            (
+                "Save these settings to use them the next time you start processing with this profile and device.",
+                false,
+            )
         } else {
-            "Save, then restart the microphone to hear edited settings. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
+            (
+                "Save, then restart the microphone to hear edited settings.",
+                true,
+            )
+        };
+        let help = if show_buffering {
+            format!(
+                "{help} Noise reduction, gate/compressor and limiting add up to {} ms of delay.",
+                BlueVoiceStream::MAX_LATENCY_MS
+            )
+        } else {
+            help.to_owned()
         };
         ui.label(RichText::new(help).small().color(MUTED));
         ui.add_space(12.);

@@ -1,3 +1,16 @@
+## Wire the recovered noise bands into microphone processing
+
+The development microphone path now uses the 32-band model. Falling-noise
+and zero-attenuation captures pass through the normal stream, and native
+tone and harmonic onsets match at their measured windows. The profile's
+Release value adjusts gain recovery. Digital mute preserves calibration,
+verified against the same amount of uninterrupted background noise with and
+without high-pass filtering. Noise reduction adds 1,024 samples of buffering. The desktop reports about 31 ms
+with gate/compression and limiting also enabled.
+The full workspace passed 917 tests. Isolated PulseAudio and ALSA PipeWire
+clients verified the routed signal without changing the device list or defaults.
+[Native model research](https://github.com/jonasthim/logilux/pull/139).
+
 ## Recover the first X11 window when its map request is missed
 
 A private X11 window manager ignores the initial map request for Logilux.
