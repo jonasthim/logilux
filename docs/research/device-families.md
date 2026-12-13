@@ -40,10 +40,10 @@ physical compatibility with every firmware version.
   Zero/unknown and complete/charging statuses are decoded per feature; a coarse
   level is displayed without a fabricated exact percentage.
 - Lighting8070/8071 enumerates zones and each effect's runtime index. Off, Static,
-  Breathing and Cycle are encoded only where every zone advertises them. The
-  destination byte is0 for8070 (volatile enum) and1 for8071 (volatile bitmask);
-  neither selects EEPROM.8070 readback is checked when
-  available;8071 is reported as acknowledged without output/readback proof.
+  Breathing, Cycle and Wave `0x16` are encoded when every zone advertises the
+  selected effect. Destination byte `0` for `8070` and `1` for `8071` both
+  select volatile storage. Logilux verifies `8070` readback where available
+  and reports command acknowledgement for `8071`.
 - Enable software control / Return control to device are explicit actions.
   They change active8100 mode and version-supported LED control, with mode
   readback.8071 claims clusters only, leaves power management with firmware and
@@ -83,7 +83,7 @@ verification remains open.
 ### Lighting effect availability
 
 Both the Lighting menu and the hardware encoder use the same HID++ effect IDs.
-Before a read, users can stage any of the four implemented effects. After a
+Before a read, users can stage any of the implemented effects. After a
 read, the menu requires each discovered zone to advertise the effect. The
 encoder checks the zones again before sending a lighting command. A saved
 choice that is unavailable remains selected until the user edits it.
@@ -94,6 +94,16 @@ zone. The editor kept the saved Wave setting until the user replaced it. Saving
 Static and then Off preserved the saved colour, brightness and period, and sent
 no hardware operations. The minimum window kept the zone count and controls
 visible. Physical lighting and additional effects remain open.
+
+Wave uses the advertised `0x16` variant with full saturation and the device’s
+cycle direction. Brightness and period use the saved Lighting values. A zone
+that advertises only `0x04` cannot apply this variant. The wire fixtures check
+both RAM destination encodings, the runtime effect index, period and intensity
+bytes, and the complete readback when the device supplies one. A mixed-zone
+response fails before the first write. X11 and Wayland fixtures cover both
+selecting and saving Wave on two compatible zones and preserving an existing
+saved Wave on mixed zones. The desktop fixtures send no hardware operations.
+[Wave parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1254-L1258).
 
 Wire5 prevents an old service from silently omitting receiver routing/state.
 Profile/database schema4 prevents older builds from accepting newly supported
