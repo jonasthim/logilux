@@ -381,10 +381,12 @@ fn input_for_service(
         verify(rows)?;
         at_voice_rate = rows.iter().any(|row| {
             row["name"] == source
-                && row["sample_specification"]
-                    .as_str()
-                    .and_then(|spec| spec.split_whitespace().last())
-                    == Some("48000Hz")
+                && matches!(
+                    row["sample_specification"]
+                        .as_str()
+                        .and_then(|spec| spec.split_whitespace().last()),
+                    Some("44100Hz" | "48000Hz")
+                )
         });
         Ok(())
     })?;

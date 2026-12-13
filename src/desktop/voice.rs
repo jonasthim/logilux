@@ -133,7 +133,7 @@ impl App {
         };
         let help = if show_buffering {
             format!(
-                "{help} Signal cleanup adds up to {} ms of delay.",
+                "{help} Signal cleanup adds up to {} ms at 48 kHz.",
                 BlueVoiceStream::MAX_LATENCY_MS
             )
         } else {
