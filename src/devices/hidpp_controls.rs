@@ -347,6 +347,13 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.dpi_info()?.map(|(_, state)| state))
     }
     pub fn set_dpi(&mut self, value: u16) -> Result<u16> {
+        self.set_dpi_if(value, |_| true).map(|_| value)
+    }
+    pub(crate) fn set_dpi_if(
+        &mut self,
+        value: u16,
+        permit: impl FnOnce(&DpiState) -> bool,
+    ) -> Result<bool> {
         let (f, info) = self
             .dpi_info()?
             .ok_or_else(|| unavailable("Adjustable DPI 2201 is not advertised"))?;
@@ -355,13 +362,16 @@ impl<T: Transport> Hidpp<T> {
                 "Selected DPI is outside the device's advertised values",
             ));
         }
+        if !info.supports_y_value(value) {
+            return Err(unavailable(
+                "Selected DPI is outside the Y sensor's advertised values",
+            ));
+        }
+        if !permit(&info) {
+            return Ok(false);
+        }
         let [hi, lo] = value.to_be_bytes();
         if info.extended {
-            if !info.supports_y_value(value) {
-                return Err(unavailable(
-                    "Selected DPI is outside the Y sensor's advertised values",
-                ));
-            }
             let y = if info.y_current.is_some() {
                 [hi, lo]
             } else {
@@ -382,7 +392,7 @@ impl<T: Transport> Hidpp<T> {
             {
                 return Err(malformed("Extended DPI readback did not match"));
             }
-            return Ok(value);
+            return Ok(true);
         }
         self.request(f.index, 3, &[0, hi, lo])?;
         let data = self.request(f.index, 2, &[0])?;
@@ -392,7 +402,7 @@ impl<T: Transport> Hidpp<T> {
         if data[0] != 0 || readback != value {
             return Err(malformed("DPI readback did not match"));
         }
-        Ok(value)
+        Ok(true)
     }
     fn rate_info(&mut self) -> Result<Option<(Feature, RateState)>> {
         let extended = self.feature(0x8061)?;
@@ -448,6 +458,13 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.rate_info()?.map(|(_, state)| state))
     }
     pub fn set_report_rate(&mut self, hz: u16) -> Result<u16> {
+        self.set_report_rate_if(hz, |_| true).map(|_| hz)
+    }
+    pub(crate) fn set_report_rate_if(
+        &mut self,
+        hz: u16,
+        permit: impl FnOnce(&RateState) -> bool,
+    ) -> Result<bool> {
         let (f, info) = self
             .rate_info()?
             .ok_or_else(|| unavailable("Adjustable report rate is not advertised"))?;
@@ -455,6 +472,9 @@ impl<T: Transport> Hidpp<T> {
             return Err(unavailable(
                 "Selected report rate is not advertised by this device",
             ));
+        }
+        if !permit(&info) {
+            return Ok(false);
         }
         let selector = if info.extended {
             (hz / 125).ilog2() as u8
@@ -465,7 +485,7 @@ impl<T: Transport> Hidpp<T> {
         if self.request(f.index, if info.extended { 2 } else { 1 }, &[])?[0] != selector {
             return Err(malformed("Report rate readback did not match"));
         }
-        Ok(hz)
+        Ok(true)
     }
     fn lighting_info(&mut self) -> Result<Option<(Feature, LightingState)>> {
         let (id, f) = if let Some(f) = self.feature(0x8071)? {

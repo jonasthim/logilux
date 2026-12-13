@@ -1053,7 +1053,7 @@ impl Service {
         action: &profile_device_settings::Action,
         deadline: Instant,
     ) -> profile_device_settings::Outcome {
-        use profile_device_settings::{Outcome, Value};
+        use profile_device_settings::{LiveValue, Outcome, Value};
         let id = &action.key.device_id;
         let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
         if let (Value::WheelRange(degrees), Value::WheelRange(fallback)) =
@@ -1079,13 +1079,10 @@ impl Service {
                 return Outcome::ConnectionChanged;
             }
             let before = change.expected_degrees;
-            if action.releases_wheel_range() {
-                if before == change.degrees {
-                    return Outcome::Applied;
-                }
-                if !action.owns_live_wheel_range(before) {
-                    return Outcome::WheelRangeRelinquished;
-                }
+            let before = LiveValue::WheelRange(before);
+            let requested = LiveValue::WheelRange(change.degrees);
+            if !action.permits_write(before, requested) {
+                return Outcome::Relinquished;
             }
             return match self.wheel_adjustment.request_until(
                 self.sysfs.clone(),
@@ -1093,9 +1090,10 @@ impl Service {
                 Adjustment::Range(change),
                 deadline,
             ) {
-                (Ok(_), _) => Outcome::Applied,
-                (Err(error), true) => Outcome::WheelWriteUncertain {
+                (Ok(_), _) => Outcome::Verified(requested),
+                (Err(error), true) => Outcome::WriteUncertain {
                     before,
+                    requested,
                     error: format!("Steering range: {error}"),
                 },
                 (Err(error), false) => Outcome::Unavailable(format!("Steering range: {error}")),
@@ -1149,15 +1147,61 @@ impl Service {
         if !self.track_profile_connection(id, ProfileConnection::Hid(connection.clone())) {
             return Outcome::ConnectionChanged;
         }
+        Self::apply_profile_hidpp(&mut client, action)
+    }
+
+    fn apply_profile_hidpp<T: crate::devices::transport::Transport>(
+        client: &mut crate::devices::hidpp::Hidpp<T>,
+        action: &profile_device_settings::Action,
+    ) -> profile_device_settings::Outcome {
+        use profile_device_settings::{LiveValue, Outcome, Value};
+        let mut attempted = None;
+        let mut permit = |before, requested| {
+            if !action.permits_write(before, requested) {
+                return false;
+            }
+            attempted = Some((before, requested));
+            true
+        };
         let result = match &action.value {
-            Value::Dpi(dpi) => client.set_dpi(*dpi).map(|_| ()),
-            Value::ReportRate(rate) => client.set_report_rate(*rate).map(|_| ()),
-            Value::Lighting(lighting) => client.set_lighting(lighting).map(|_| ()),
+            Value::Dpi(dpi) => client.set_dpi_if(*dpi, |info| {
+                permit(
+                    LiveValue::Dpi {
+                        x: info.current,
+                        y: info.y_current,
+                    },
+                    LiveValue::Dpi {
+                        x: *dpi,
+                        y: info.y_current.map(|_| *dpi),
+                    },
+                )
+            }),
+            Value::ReportRate(rate) => client.set_report_rate_if(*rate, |info| {
+                permit(
+                    LiveValue::ReportRate(info.current),
+                    LiveValue::ReportRate(*rate),
+                )
+            }),
+            Value::Lighting(lighting) => {
+                return match client.set_lighting(lighting) {
+                    Ok(_) => Outcome::Applied,
+                    Err(error) => Outcome::WriteFailed(format!("Lighting: {error}")),
+                };
+            }
             Value::WheelRange(_) => unreachable!("wheel adjustments use the wheel driver"),
         };
-        match result {
-            Ok(()) => Outcome::Applied,
-            Err(error) => Outcome::WriteFailed(format!("{}: {error}", action.value.label())),
+        match (result, attempted) {
+            (Ok(true), Some((_, requested))) => Outcome::Verified(requested),
+            (Ok(false), _) => Outcome::Relinquished,
+            (Err(error), Some((before, requested))) => Outcome::WriteUncertain {
+                before,
+                requested,
+                error: format!("{}: {error}", action.value.label()),
+            },
+            (Err(error), None) => {
+                Outcome::Unavailable(format!("{}: {error}", action.value.label()))
+            }
+            (Ok(true), None) => unreachable!("a verified HID++ write passed its preflight"),
         }
     }
 
@@ -2373,6 +2417,160 @@ impl Drop for Service {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[derive(Clone, Copy)]
+    struct MouseSettings {
+        x: u16,
+        y: u16,
+        period: u8,
+        writes: u8,
+    }
+
+    struct MouseHid {
+        settings: std::rc::Rc<std::cell::Cell<MouseSettings>>,
+        reply: Option<Vec<u8>>,
+    }
+
+    impl crate::devices::transport::Transport for MouseHid {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            let mut s = self.settings.get();
+            let payload = match (data[2], data[3] >> 4) {
+                (0, 1) => vec![2, 0, data[6]],
+                (0, 0) => match &data[4..6] {
+                    [0x22, 0x02] => vec![6, 0, 0],
+                    [0x80, 0x60] => vec![7, 0, 0],
+                    [0x80, 0x61] => vec![0, 0, 0],
+                    id => panic!("unexpected feature request {id:?}"),
+                },
+                (6, 1) => vec![0, 0, 1],
+                (6, 2) => vec![0, data[5], 0, 3, 32, 6, 64, 0, 0],
+                (6, 5) => {
+                    let [xh, xl] = s.x.to_be_bytes();
+                    let [yh, yl] = s.y.to_be_bytes();
+                    vec![0, xh, xl, 3, 32, yh, yl, 3, 32, 0]
+                }
+                (6, 6) => {
+                    s.x = u16::from_be_bytes([data[5], data[6]]);
+                    s.y = u16::from_be_bytes([data[7], data[8]]);
+                    s.writes += 1;
+                    vec![]
+                }
+                (7, 0) => vec![0b1011],
+                (7, 1) => vec![s.period],
+                (7, 2) => {
+                    s.period = data[4];
+                    s.writes += 1;
+                    vec![]
+                }
+                _ => panic!("unexpected HID++ request {data:?}"),
+            };
+            self.settings.set(s);
+            let mut reply = vec![0; 20];
+            reply[0] = 17;
+            reply[1..4].copy_from_slice(&data[1..4]);
+            reply[4..4 + payload.len()].copy_from_slice(&payload);
+            self.reply = Some(reply);
+            Ok(())
+        }
+
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            Ok(self.reply.take().expect("HID++ reply is ready"))
+        }
+    }
+
+    #[test]
+    fn foreground_mouse_restores_only_still_owned_axes_and_polling_rate() {
+        use crate::devices::hidpp::{Hidpp, ReportSupport};
+        use crate::model::{DeviceSettings, Profile};
+        use profile_device_settings::{Controller, Outcome};
+        for external_change in [false, true] {
+            let hardware = std::rc::Rc::new(std::cell::Cell::new(MouseSettings {
+                x: 800,
+                y: 800,
+                period: 1,
+                writes: 0,
+            }));
+            let mut client = Hidpp::connect(
+                MouseHid {
+                    settings: hardware.clone(),
+                    reply: None,
+                },
+                255,
+                ReportSupport {
+                    short: true,
+                    long: true,
+                    very_long: false,
+                },
+            )
+            .unwrap();
+            let mut baseline = Profile::new("Desktop").unwrap();
+            baseline.devices.insert(
+                "mouse".into(),
+                DeviceSettings {
+                    report_rate: 1000,
+                    ..Default::default()
+                },
+            );
+            let mut game = Profile::new("Game").unwrap();
+            game.devices.insert(
+                "mouse".into(),
+                DeviceSettings {
+                    active_dpi: 2,
+                    report_rate: 500,
+                    ..Default::default()
+                },
+            );
+            game.apply_on_activation = true;
+            let tick = Instant::now();
+            let settled = tick + Duration::from_secs(1);
+            let mut controller = Controller::default();
+            controller.update(Some(&game), Some(&baseline), tick);
+            for _ in 0..2 {
+                let action = controller.next(settled).unwrap();
+                let result = Service::apply_profile_hidpp(&mut client, &action);
+                assert!(matches!(result, Outcome::Verified(_)));
+                controller.record(action, result, settled);
+            }
+            assert!(controller.next(settled).is_none());
+            let mut live = hardware.get();
+            assert_eq!(
+                (live.x, live.y, live.period, live.writes),
+                (1600, 1600, 2, 2)
+            );
+            if external_change {
+                live.y = 1200;
+                live.period = 4;
+                hardware.set(live);
+            }
+
+            // Focus loss and graceful service shutdown use the same release
+            // actions and live readback before writes.
+            if external_change {
+                controller.update(None, Some(&baseline), settled);
+            } else {
+                controller.release(settled);
+            }
+            let released = settled + Duration::from_secs(1);
+            for _ in 0..2 {
+                let action = controller.next(released).unwrap();
+                let result = Service::apply_profile_hidpp(&mut client, &action);
+                if external_change {
+                    assert!(matches!(result, Outcome::Relinquished));
+                } else {
+                    assert!(matches!(result, Outcome::Verified(_)));
+                }
+                controller.record(action, result, released);
+            }
+            assert!(!controller.has_work());
+            let live = hardware.get();
+            let expected = if external_change {
+                (1600, 1200, 4, 2)
+            } else {
+                (800, 800, 1, 4)
+            };
+            assert_eq!((live.x, live.y, live.period, live.writes), expected);
+        }
+    }
 
     #[test]
     fn pending_button_restore_blocks_only_the_selected_receiver_slot() {

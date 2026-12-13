@@ -1,3 +1,11 @@
+## Preserve outside DPI and polling rate changes
+
+When a linked application profile releases a mouse, Logilux compares the
+live DPI axes and polling rate with the values the profile could have
+written before restoring the fallback. The verification fixture exercises
+both a clean restore and an external Y-axis and polling rate change.
+[Mouse profile verification](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
 ## Calibrate the AM factory preset
 
 The native AM capture was identical with Release at 130 and 270 ms. The
