@@ -169,6 +169,15 @@ in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
 
+## Publish and verify Logilux 0.38.0
+
+GitHub Actions published 0.38.0 after the clean distro checks. All nine
+public downloads matched the release-page digests. The AppImage version
+and runtime provenance passed, and the native packages, portable archive
+and AppImage contain matching audio components. The release includes the
+AUR recipe.
+[Release verification](research/2026-12-13-0.38.0-candidate-acceptance.md#stable-publication-and-downloads).
+
 ## Publish and verify Logilux 0.37.0
 
 The public release workflow passed clean-install checks on four Linux
