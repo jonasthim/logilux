@@ -293,7 +293,7 @@ If another app changes the level or the receiver reconnects, use
 
 On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
-WirePlumber component loaded, compatible 48 kHz PipeWire inputs process EQ,
+WirePlumber component loaded, compatible 44.1 and 48 kHz PipeWire inputs process EQ,
 signal cleanup and character voices on the microphone already selected in
 your apps. **Waiting for audio** means the effects are ready. Start recording
 on your usual microphone. When the page says **Microphone effects are active on
@@ -308,7 +308,7 @@ For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
 the PipeWire filters.
 [Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
-[Dilla mic test](docs/research/2026-12-13-dilla-microphone-loopback.md)
+[Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
 
 After installing Logilux in an existing desktop session, sign out and back in
 to load the direct-audio component. If your audio session stays running

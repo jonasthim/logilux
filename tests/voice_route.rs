@@ -158,16 +158,45 @@ struct Daemon {
 #[test]
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
-    verify_microphone_service_route(true);
+    verify_microphone_service_route(true, 48000);
+    // Use a private server clock so the 44.1 kHz DSP is actually instantiated.
+    let _clock = PrivateGraphRate::set(44100);
+    verify_microphone_service_route(true, 44100);
+}
+
+struct PrivateGraphRate;
+
+impl PrivateGraphRate {
+    fn set(rate: u32) -> Self {
+        private_audio();
+        assert!(Self::write(rate));
+        Self
+    }
+
+    fn write(rate: u32) -> bool {
+        Command::new("pw-metadata")
+            .args(["-n", "settings", "0", "clock.force-rate", &rate.to_string()])
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+}
+
+impl Drop for PrivateGraphRate {
+    fn drop(&mut self) {
+        let reset = Self::write(0);
+        if !std::thread::panicking() {
+            assert!(reset, "private clock could not be restored");
+        }
+    }
 }
 
 #[test]
 #[ignore = "requires tests/private_audio.py without the direct audio component"]
 fn service_explains_virtual_microphone_when_direct_policy_is_missing() {
-    verify_microphone_service_route(false);
+    verify_microphone_service_route(false, 48000);
 }
 
-fn verify_microphone_service_route(direct: bool) {
+fn verify_microphone_service_route(direct: bool, rate: u32) {
     assert_eq!(
         std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1"),
         direct
@@ -188,7 +217,7 @@ fn verify_microphone_service_route(direct: bool) {
         "module-pipe-source",
         &format!("source_name={source}"),
         &format!("file={fifo}"),
-        "rate=48000",
+        &format!("rate={rate}"),
         "channels=1",
         "channel_map=mono",
         "source_properties=priority.session=-200 media.class=Audio/Source",
@@ -217,6 +246,15 @@ fn verify_microphone_service_route(direct: bool) {
     };
     let before = source_names();
     assert!(before.iter().any(|name| name == source));
+    let sources: Vec<serde_json::Value> =
+        serde_json::from_str(&pactl(&["--format=json", "list", "sources"])).unwrap();
+    let selected = sources.iter().find(|row| row["name"] == source).unwrap();
+    assert!(
+        selected["sample_specification"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!(" {rate}Hz"))
+    );
 
     let state = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))

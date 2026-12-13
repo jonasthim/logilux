@@ -42,3 +42,5 @@ measurements cover the local microphone test. Voice calls, physical speech
 and listening remain open.
 
 [Logilux 0.31.0 candidate](2026-12-12-0.31.0-candidate-acceptance.md).
+
+[Dilla 0.2.0-alpha.36 PulseAudio input and output verification](2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output).

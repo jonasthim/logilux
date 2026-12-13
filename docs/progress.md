@@ -49,6 +49,16 @@ extra 352 application frames. Physical speech and wider preset coverage remain
 open. [Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md)
 · [Full preset captures](../tests/fixtures/native-cleanup-presets/README.md).
 
+## Keep direct microphone effects on 44.1 kHz inputs
+
+The direct PipeWire filter accepts 44.1 and 48 kHz. A 44.1 kHz graph converts
+between its existing rate and the 48 kHz Rust voice stages without creating
+another input. Unit tests verify stable pitch and gain, alias rejection and
+sample order across different callback sizes. Private service and stereo
+recording checks verify that the regular source stays selected. The native
+reference also processed 44.1 kHz and showed linked stereo dynamics.
+[Capture format and reference verification](research/2026-12-13-microphone-capture-formats.md).
+
 ## Wire the recovered noise bands into microphone processing
 
 The development microphone path now uses the 32-band model. Falling-noise
@@ -89,6 +99,19 @@ The hosted 0.32.0 AppImage preview passed the four character voices and Off
 in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
+## Publish and verify Logilux 0.35.0
+
+The stable workflow passed its audio and clean-distribution tests.
+All nine public downloads matched their digests, and the AppImage's binaries
+matched those tested in Dilla 0.2.0-alpha.36. Two isolated Dilla mic tests
+verified all four character voices and Off through the regular input and
+output. The service saved each profile revision and restarted effects while
+Dilla kept both running streams. Separate tests with the downloaded AppImage
+verified the direct microphone route through PulseAudio and ALSA PipeWire PCM.
+[Release and audio verification](research/2026-12-13-0.35.0-release-acceptance.md).
+The synthetic camera reconnect check waits for the next desktop status and
+readback before checking that the draft survived.
 
 ## Publish and verify Logilux 0.34.0
 
