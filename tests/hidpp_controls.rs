@@ -461,12 +461,37 @@ fn extended_dpi_rejects_the_wrong_page_before_any_write() {
 }
 
 #[test]
+fn extended_dpi_keeps_reading_discrete_values_beyond_sixteen_pages() {
+    let mut steps = vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 0]),
+    ];
+    let expected: Vec<u16> = (400..=504).collect();
+    let values: Vec<_> = expected
+        .iter()
+        .copied()
+        .chain([0])
+        .flat_map(u16::to_be_bytes)
+        .collect();
+    for (page, values) in (0u8..).zip(values.chunks(13)) {
+        let prefix = vec![0, 0, page];
+        let mut reply = prefix.clone();
+        reply.extend_from_slice(values);
+        steps.push((8, 2, prefix, reply));
+    }
+    steps.push((8, 5, vec![0], vec![0, 1, 144, 1, 144, 0, 0, 0, 0, 0]));
+    let state = device(steps).dpi().unwrap().unwrap();
+    assert_eq!(state.current, 400);
+    assert_eq!(state.values, expected);
+}
+
+#[test]
 fn extended_dpi_rejects_an_unterminated_stream_without_a_write() {
     let mut steps = vec![
         (0, 0, vec![0x22, 2], vec![8, 0, 0]),
         (8, 1, vec![0], vec![0, 0, 0]),
     ];
-    for page in 0..16 {
+    for page in 0..=u8::MAX {
         let prefix = vec![0, 0, page];
         let mut reply = prefix.clone();
         reply.extend([1; 13]);

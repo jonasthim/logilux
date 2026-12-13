@@ -241,10 +241,9 @@ impl<T: Transport> Hidpp<T> {
         Ok(None)
     }
     fn extended_dpi_ranges(&mut self, feature: u8, axis: u8) -> Result<Vec<u16>> {
-        const MAX_PAGES: u8 = 16;
         const PAGE_BYTES: usize = 13;
         let mut ranges = Vec::new();
-        for page in 0..MAX_PAGES {
+        for page in 0..=u8::MAX {
             let identity = [0, axis, page];
             let data = self.request(feature, 2, &identity)?;
             need(&data, 3 + PAGE_BYTES)?;
