@@ -46,6 +46,13 @@ fn sole_camera_id(devices: &[Device]) -> Result<&str> {
 extern "C" fn terminate(_signal: libc::c_int) {
     logilux::service::TERMINATE.store(true, Ordering::Relaxed);
 }
+fn cancellation_signals() {
+    // SAFETY: the handler only stores to a lock-free atomic flag.
+    unsafe {
+        libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, terminate as *const () as libc::sighandler_t);
+    }
+}
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args
@@ -130,14 +137,10 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
-            // SAFETY: the handler only stores to a lock-free atomic flag.
-            unsafe {
-                libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t);
-                libc::signal(libc::SIGINT, terminate as *const () as libc::sighandler_t);
-            }
+            cancellation_signals();
             logilux::service::Service::bind(&state)?.run_until(Arc::new(AtomicBool::new(false)))?;
         }
         "devices" => println!(
@@ -267,6 +270,28 @@ fn run() -> Result<()> {
             let report =
                 logilux::devices::pairing::read_slots(std::path::Path::new("/sys"), receiver_id)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        "pairing-start" => {
+            let usage =
+                || Error::Protocol("Usage: logilux pairing-start RECEIVER_ID --confirm".into());
+            let [_, receiver_id, confirm] = args.as_slice() else {
+                return Err(usage());
+            };
+            if receiver_id.is_empty() || receiver_id.len() > 4096 || confirm != "--confirm" {
+                return Err(usage());
+            }
+            cancellation_signals();
+            let paired = logilux::devices::pairing::pair_empty(
+                std::path::Path::new("/sys"),
+                receiver_id,
+                &logilux::service::TERMINATE,
+                || {
+                    eprintln!(
+                        "Pairing window open. Put the device into LIGHTSPEED pairing mode now."
+                    )
+                },
+            )?;
+            println!("{}", serde_json::to_string_pretty(&paired)?);
         }
         "doctor" => {
             let service = match Client::new(&state).request(Request::ServiceInfo) {

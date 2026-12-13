@@ -1,4 +1,4 @@
-//! Read the register-based LIGHTSPEED pairing inventory.
+//! Manage pairings on supported register-based LIGHTSPEED receivers.
 use super::super::{
     Device,
     hidpp::{ReportSupport, malformed},
@@ -10,15 +10,19 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::Path,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
 const RECEIVER: u8 = 0xff;
+const SET_SHORT: u8 = 0x80;
+const PAIRING: u8 = 0xb2;
 const GET_SHORT: u8 = 0x81;
 const GET_LONG: u8 = 0x83;
 const CONNECTION_STATE: u8 = 0x02;
 const RECEIVER_INFO: u8 = 0xb5;
 const LAST_SLOT: u8 = 7;
+const PAIRING_WINDOW_SECONDS: u8 = 15;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LegacyPairedSlot {
@@ -33,6 +37,31 @@ pub(super) fn read_slots(
     connections: &Connections,
     device: &Device,
 ) -> Result<Vec<LegacyPairedSlot>> {
+    with_receiver(sysfs, connections, device, |transport, verify, deadline| {
+        let slots = read_inventory(transport, deadline)?;
+        verify()?;
+        Ok(slots)
+    })
+}
+
+pub(super) fn pair_empty(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    cancel: &AtomicBool,
+    opened: impl FnOnce(),
+) -> Result<LegacyPairedSlot> {
+    with_receiver(sysfs, connections, device, |transport, verify, deadline| {
+        pair(transport, verify, deadline, cancel, opened)
+    })
+}
+
+fn with_receiver<R>(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    operation: impl FnOnce(&mut Hidraw, &dyn Fn() -> Result<()>, Instant) -> Result<R>,
+) -> Result<R> {
     if !supported(device) {
         return Err(Error::Unavailable(
             "Select a supported register-based Logitech LIGHTSPEED receiver".into(),
@@ -63,18 +92,14 @@ pub(super) fn read_slots(
         connections
             .owns_hid(sysfs, &device)
             .then_some(())
-            .ok_or_else(|| {
-                Error::Unavailable("USB receiver changed during the pairing inventory read".into())
-            })
+            .ok_or_else(|| Error::Unavailable("The selected USB receiver changed".into()))
     };
     let deadline = Instant::now() + Duration::from_secs(5);
     verify()?;
     let mut transport = Hidraw::open_command(path, deadline, true)?;
     verify()?;
     transport.discard_pending_reports(deadline)?;
-    let slots = read_inventory(&mut transport, deadline)?;
-    verify()?;
-    Ok(slots)
+    operation(&mut transport, &verify, deadline)
 }
 
 pub(super) fn supported(device: &Device) -> bool {
@@ -93,6 +118,149 @@ pub(super) fn supported(device: &Device) -> bool {
                 | "046d:c547"
                 | "046d:c54d"
         )
+}
+
+fn pair(
+    transport: &mut impl Transport,
+    verify: &dyn Fn() -> Result<()>,
+    deadline: Instant,
+    cancel: &AtomicBool,
+    opened: impl FnOnce(),
+) -> Result<LegacyPairedSlot> {
+    let cancelled = || Error::Unavailable("Pairing cancelled".into());
+    if cancel.load(Ordering::Relaxed) {
+        return Err(cancelled());
+    }
+    if !read_inventory(transport, deadline)?.is_empty() {
+        return Err(Error::Unavailable(
+            "The receiver already has a paired device".into(),
+        ));
+    }
+    verify()?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(cancelled());
+    }
+    let started = Instant::now();
+    match write_lock(transport, deadline, 1, PAIRING_WINDOW_SECONDS) {
+        Ok(LockReply::Acknowledged) => {}
+        Ok(LockReply::Rejected(code)) => {
+            return Err(Error::Unavailable(format!(
+                "The receiver rejected opening the pairing window ({code:02x})"
+            )));
+        }
+        Err(error) => {
+            // A lost acknowledgement can leave the window open on the original device.
+            let _ = close_window(transport, verify);
+            return Err(Error::Unavailable(format!(
+                "The receiver did not confirm opening the pairing window. Check its paired slots before trying again. ({error})"
+            )));
+        }
+    }
+    opened();
+    let observed = await_pairing(
+        transport,
+        verify,
+        started + Duration::from_secs(u64::from(PAIRING_WINDOW_SECONDS)),
+        cancel,
+    );
+    close_window(transport, verify)?;
+    let inventory =
+        read_inventory(transport, Instant::now() + Duration::from_secs(5)).map_err(|error| {
+            Error::Unavailable(format!(
+                "Could not verify the receiver’s saved pairings ({error})"
+            ))
+        })?;
+    verify()?;
+    match <[LegacyPairedSlot; 1]>::try_from(inventory) {
+        Ok([slot]) => Ok(slot),
+        Err(slots) if slots.is_empty() => {
+            observed?;
+            if cancel.load(Ordering::Relaxed) {
+                Err(cancelled())
+            } else {
+                Err(Error::Unavailable(
+                    "The pairing window closed without a saved device".into(),
+                ))
+            }
+        }
+        Err(_) => Err(Error::Unavailable(
+            "The receiver reported multiple new pairings. Read its paired slots before trying again."
+                .into(),
+        )),
+    }
+}
+
+fn await_pairing(
+    transport: &mut impl Transport,
+    verify: &dyn Fn() -> Result<()>,
+    deadline: Instant,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+        verify()?;
+        match pairing_count(transport, deadline) {
+            Ok(0) => {}
+            Ok(_) => return Ok(()),
+            Err(Error::Timeout) if Instant::now() >= deadline => return Ok(()),
+            Err(error) => return Err(error),
+        }
+        std::thread::sleep(
+            Duration::from_millis(200).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+enum LockReply {
+    Acknowledged,
+    Rejected(u8),
+}
+
+fn close_window(transport: &mut impl Transport, verify: &dyn Fn() -> Result<()>) -> Result<()> {
+    verify()?;
+    let deadline = Instant::now() + Duration::from_millis(350);
+    if matches!(
+        write_lock(transport, deadline, 2, 0),
+        Ok(LockReply::Acknowledged)
+    ) {
+        Ok(())
+    } else {
+        Err(Error::Unavailable(
+            "The receiver did not confirm closing the pairing window. Wait for its timeout and read its paired slots.".into(),
+        ))
+    }
+}
+
+fn write_lock(
+    transport: &mut impl Transport,
+    deadline: Instant,
+    action: u8,
+    seconds: u8,
+) -> Result<LockReply> {
+    let deadline = deadline.min(Instant::now() + Duration::from_millis(350));
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    transport.send(&[0x10, RECEIVER, SET_SHORT, PAIRING, action, 0, seconds])?;
+    for _ in 0..256 {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let report = transport.receive(remaining)?;
+        if Instant::now() >= deadline {
+            break;
+        }
+        match report.as_slice() {
+            [0x10, RECEIVER, SET_SHORT, PAIRING, _, _, _] => return Ok(LockReply::Acknowledged),
+            [0x10, RECEIVER, 0x8f, SET_SHORT, PAIRING, code, _] => {
+                return Ok(LockReply::Rejected(*code));
+            }
+            _ => {}
+        }
+    }
+    Err(Error::Timeout)
 }
 
 fn read_inventory(
@@ -228,7 +396,12 @@ mod tests {
         fn send(&mut self, frame: &[u8]) -> Result<()> {
             let (op, register, selector, replies) = self.exchanges.pop_front().unwrap();
             assert!(self.replies.is_empty());
-            assert_eq!(frame, [0x10, RECEIVER, op, register, selector, 0, 0]);
+            let seconds = if register == PAIRING && selector == 1 {
+                PAIRING_WINDOW_SECONDS
+            } else {
+                0
+            };
+            assert_eq!(frame, [0x10, RECEIVER, op, register, selector, 0, seconds]);
             self.replies.extend(replies);
             Ok(())
         }
@@ -288,6 +461,156 @@ mod tests {
 
     fn deadline() -> Instant {
         Instant::now() + Duration::from_secs(2)
+    }
+
+    fn sample_inventory(slot: Option<u8>) -> Vec<Exchange> {
+        let count_value = u8::from(slot.is_some());
+        let mut exchanges = vec![count(count_value)];
+        for number in 1..=LAST_SLOT {
+            let selector = 0x20 + (number - 1);
+            if Some(number) == slot {
+                exchanges.push((
+                    GET_LONG,
+                    RECEIVER_INFO,
+                    selector,
+                    vec![record(selector, &[number, 8, 0x40, 0xab, 0, 0, 2])],
+                ));
+                exchanges.push((
+                    GET_LONG,
+                    RECEIVER_INFO,
+                    0x40 + (number - 1),
+                    vec![record(0x40 + (number - 1), b"\x05Mouse")],
+                ));
+            } else {
+                exchanges.push(rejected(selector, 2));
+            }
+        }
+        exchanges.push(count(count_value));
+        exchanges
+    }
+
+    fn lock(action: u8, reply: Option<u8>) -> Exchange {
+        let frames = match reply {
+            Some(0) => vec![vec![0x10, RECEIVER, SET_SHORT, PAIRING, 0, 0, 0]],
+            Some(code) => vec![vec![0x10, RECEIVER, 0x8f, SET_SHORT, PAIRING, code, 0]],
+            None => Vec::new(),
+        };
+        (SET_SHORT, PAIRING, action, frames)
+    }
+
+    #[test]
+    fn pairs_an_empty_receiver_and_checks_the_stored_new_slot_after_closing() {
+        let mut endpoint = receiver(
+            sample_inventory(None)
+                .into_iter()
+                .chain([lock(1, Some(0)), count(1), lock(2, Some(0))])
+                .chain(sample_inventory(Some(4))),
+        );
+        let mut opened = false;
+        let slot = pair(
+            &mut endpoint,
+            &|| Ok(()),
+            deadline(),
+            &AtomicBool::new(false),
+            || {
+                opened = true;
+            },
+        )
+        .unwrap();
+        assert!(opened);
+        assert_eq!((slot.slot, slot.wireless_pid.as_str()), (4, "40ab"));
+        assert_eq!(slot.name.as_deref(), Some("Mouse"));
+        assert!(endpoint.exchanges.is_empty());
+    }
+
+    #[test]
+    fn refuses_occupied_and_changed_receivers_without_writing() {
+        let mut occupied = receiver(sample_inventory(Some(1)));
+        let cancel = AtomicBool::new(false);
+        assert!(
+            pair(
+                &mut occupied,
+                &|| Ok(()),
+                deadline(),
+                &cancel,
+                || unreachable!()
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("already has a paired device")
+        );
+        assert!(occupied.exchanges.is_empty());
+        let mut replaced = receiver(sample_inventory(None));
+        let changed = || {
+            Err(Error::Unavailable(
+                "The selected USB receiver changed".into(),
+            ))
+        };
+        assert!(
+            pair(
+                &mut replaced,
+                &changed,
+                deadline(),
+                &cancel,
+                || unreachable!()
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("receiver changed")
+        );
+        assert!(replaced.exchanges.is_empty());
+    }
+
+    #[test]
+    fn cancellation_closes_the_window_and_reports_a_pairing_that_already_completed() {
+        for slot in [None, Some(3)] {
+            let mut endpoint = receiver(
+                sample_inventory(None)
+                    .into_iter()
+                    .chain([lock(1, Some(0)), lock(2, Some(0))])
+                    .chain(sample_inventory(slot)),
+            );
+            let cancel = AtomicBool::new(false);
+            let result = pair(&mut endpoint, &|| Ok(()), deadline(), &cancel, || {
+                cancel.store(true, Ordering::Relaxed);
+            });
+            if let Some(slot) = slot {
+                assert_eq!(result.unwrap().slot, slot);
+            } else {
+                assert!(result.unwrap_err().to_string().contains("cancelled"));
+            }
+            assert!(endpoint.exchanges.is_empty());
+        }
+    }
+
+    #[test]
+    fn acknowledgement_loss_never_reports_success_and_rejected_open_writes_nothing_else() {
+        for (set_commands, message) in [
+            (vec![lock(1, Some(7))], "rejected opening"),
+            (
+                vec![lock(1, None), lock(2, Some(0))],
+                "did not confirm opening",
+            ),
+            (
+                vec![lock(1, Some(0)), count(1), lock(2, None)],
+                "did not confirm closing",
+            ),
+        ] {
+            let mut endpoint = receiver(sample_inventory(None).into_iter().chain(set_commands));
+            assert!(
+                pair(
+                    &mut endpoint,
+                    &|| Ok(()),
+                    deadline(),
+                    &AtomicBool::new(false),
+                    || {}
+                )
+                .unwrap_err()
+                .to_string()
+                .contains(message)
+            );
+            assert!(endpoint.exchanges.is_empty());
+        }
     }
 
     #[test]

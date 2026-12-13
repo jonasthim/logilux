@@ -135,3 +135,31 @@ verify that reading is explicit, a failed read clears the displayed rows, and
 reconnecting the receiver requires a fresh read. The fixture makes no device
 writes.
 [Synthetic receiver screenshot](../images/pairing-inventory.png).
+
+
+## Pair one device to an empty receiver
+
+The legacy command `logilux pairing-start RECEIVER_ID --confirm` uses the
+same supported receiver list and interface checks as the legacy slot reader.
+It holds the receiver command lock across the full operation. A verified empty
+inventory is required before a write. It sends register `0xB2` action `1` with
+device parameter zero and a 15-second receiver timeout. It then polls the
+connection count, sends action `2` to close the window and rereads the full
+inventory. It returns one saved slot on the same connection. Cancellation
+also closes the window and checks for a pairing that finished concurrently.
+An unconfirmed write is reported as an error. If the receiver disappears,
+the program avoids sending any command to its replacement. The receiver
+can expire the original window even if the command is interrupted.
+[Logitech receiver register specification](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=12) ·
+[Solaar register flow](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L331-L336).
+
+The unprivileged CLI passed via real kernel hidraw in disposable CachyOS
+7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 guests with an emulated receiver and
+interface metadata. The guest rejected a missing confirmation and a wrong
+control interface. A cancelled attempt and one that reached the 15-second
+timeout each sent Open and Close and returned no slot. A successful attempt
+sent Open and Close, reported a newly stored mouse and returned the same slot
+from a separate inventory read. Trying to
+start again with the occupied receiver sent no write. The ordinary user
+required no service or profile database. Physical pairing behavior and the
+other pairing workflows remain open.
