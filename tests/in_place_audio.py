@@ -21,6 +21,7 @@ TARGETS = (
 )
 PLAYBACK_SINK = "logilux_dsp_test_sink"
 OTHER_SINK = "logilux_dsp_other_sink"
+OUTPUT_DISCONNECTED = "Selected PipeWire audio output disconnected"
 
 
 def command(*args):
@@ -200,7 +201,7 @@ def verify_replaced_sink(helper, graph_name):
                 ids.append(int(node_record(name)["info"]["props"]["object.serial"]))
                 if len(ids) == 2:
                     assert ids[0] != ids[1], ids
-                    native_gain(helper, name, ids[0], graph_name, 0.0, "sink disappeared")
+                    native_gain(helper, name, ids[0], graph_name, 0.0, OUTPUT_DISCONNECTED)
             finally:
                 command("pactl", "unload-module", module)
         return {"old_serial": ids[0], "replacement_serial": ids[1]}
@@ -396,7 +397,8 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
                 command("pactl", "unload-module", modules[0])
                 modules.pop(0)
                 assert lease.wait(timeout=4) == 1
-                assert "sink disappeared" in lease.stderr.read()
+                error = lease.stderr.read()
+                assert OUTPUT_DISCONNECTED in error, error
             report["lease_exited_on_sink_removal"] = True
         print(json.dumps(report), flush=True)
     finally:

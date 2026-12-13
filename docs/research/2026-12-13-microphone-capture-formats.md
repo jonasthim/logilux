@@ -43,9 +43,11 @@ original values. The equivalent checks passed with a 44.1 kHz source in a
 48 kHz graph and with both source and graph at 48 kHz. The recorder kept its
 stream identity and the device list and defaults stayed the same. The native
 service also started, updated and stopped saved microphone effects on the
-regular source at both rates. The stereo filter processes the channels
-independently. Linked gain, waveform equivalence at 44.1 kHz and physical
-speech verification remain open.
+regular source at both rates. The implementation measured here processed
+stereo channel dynamics independently. A later measurement traces the native
+linked stages and verifies the linked Linux path. Waveform equivalence at
+44.1 kHz and physical speech verification remain open.
+[Linked stereo microphone verification](2026-12-13-linked-stereo-microphone.md).
 
 The LADSPA tests check one-shot and irregular processing, frequency and gain,
 bypass, alias rejection and the existing 48 kHz signal path. The private

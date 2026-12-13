@@ -124,9 +124,26 @@ impl Kind {
         }
     }
 
+    fn endpoint(self) -> &'static str {
+        match self {
+            Self::Microphone(_) => "microphone input",
+            Self::Playback | Self::Surround { .. } => "audio output",
+        }
+    }
+
+    fn disconnected(self) -> Error {
+        unavailable(&format!(
+            "Selected PipeWire {} disconnected",
+            self.endpoint()
+        ))
+    }
+
     fn marker(self) -> &'static str {
         match self {
             Self::Playback => "logilux-in-place-eq-v1",
+            Self::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo) => {
+                "logilux-in-place-stereo-mic-v1"
+            }
             Self::Microphone(_) => "logilux-in-place-mic-v1",
             Self::Surround { .. } => "logilux-in-place-surround-v1",
         }
@@ -224,14 +241,30 @@ impl Effect {
     }
 
     fn microphone_parameters(&self, values: &[f32]) -> String {
-        serde_json::json!({ "nodes": [{
+        let name = pipewire::microphone_instance_name(self.graph);
+        let stereo = matches!(
+            self.kind,
+            Kind::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo)
+        );
+        let label = if stereo {
+            pipewire::STEREO_MICROPHONE_LABEL
+        } else {
+            pipewire::MICROPHONE_LABEL
+        };
+        let mut graph = serde_json::json!({ "nodes": [{
             "type": "ladspa",
-            "name": pipewire::microphone_instance_name(self.graph),
-            "label": pipewire::MICROPHONE_LABEL,
+            "name": name,
+            "label": label,
             "plugin": "liblogilux_pipewire_dsp",
             "control": pipewire::microphone_control_object(values)
-        }] })
-        .to_string()
+        }] });
+        if stereo {
+            graph["inputs"] =
+                serde_json::json!([format!("{name}:Left In"), format!("{name}:Right In")]);
+            graph["outputs"] =
+                serde_json::json!([format!("{name}:Left Out"), format!("{name}:Right Out")]);
+        }
+        graph.to_string()
     }
 }
 
@@ -267,10 +300,11 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             ("logilux.eq.serial", effect.serial.to_string()),
             ("logilux.eq.instance", effect.graph.simple().to_string()),
         ])?),
-        (true, Kind::Microphone(_)) => Some(Properties::new(&[
+        (true, Kind::Microphone(layout)) => Some(Properties::new(&[
             ("application.name", "Logilux microphone effects".into()),
             ("logilux.mic.source", effect.name.clone()),
             ("logilux.mic.serial", effect.serial.to_string()),
+            ("logilux.mic.channels", layout.channels().len().to_string()),
             ("logilux.mic.instance", effect.graph.simple().to_string()),
             (
                 "logilux.mic.controls",
@@ -800,11 +834,14 @@ impl Session {
         let (id, version) = self
             .state
             .target
-            .ok_or_else(|| unavailable("Selected PipeWire sink disappeared"))?;
+            .ok_or_else(|| self.state.effect.kind.disconnected())?;
         self.node =
             unsafe { ffi::bind(self.registry, id, c"PipeWire:Interface:Node", version)? }.cast();
         if self.node.is_null() {
-            return Err(unavailable("Could not bind the selected PipeWire sink"));
+            return Err(unavailable(&format!(
+                "Could not bind the selected PipeWire {}",
+                self.state.effect.kind.endpoint()
+            )));
         }
         ffi::checked(unsafe {
             ffi::node_listen(
@@ -1315,7 +1352,10 @@ unsafe extern "C" fn global(
     match unsafe { ffi::dictionary(props) } {
         Ok(props) if serial(&props) == Some(state.effect.serial) => {
             if state.target.is_some() {
-                state.error = Some(unavailable("Selected PipeWire sink identity is ambiguous"));
+                state.error = Some(unavailable(&format!(
+                    "Selected PipeWire {} identity is ambiguous",
+                    state.effect.kind.endpoint()
+                )));
             } else {
                 state.target = Some((id, version));
             }
@@ -1337,7 +1377,7 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     state.capture_links.remove(&id);
     state.setup_capture_nodes.remove(&id);
     if state.target.is_some_and(|(target, _)| target == id) {
-        state.error = Some(unavailable("Selected PipeWire sink disappeared"));
+        state.error = Some(state.effect.kind.disconnected());
     }
     if state.policy.is_some_and(|(policy, _, _)| policy == id) {
         state.policy = None;
@@ -1431,7 +1471,10 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
                 == Some("audioconvert/libspa-audioconvert")
         });
     } else {
-        state.error = Some(unavailable("Selected PipeWire sink identity changed"));
+        state.error = Some(unavailable(&format!(
+            "Selected PipeWire {} identity changed",
+            state.effect.kind.endpoint()
+        )));
     }
 }
 

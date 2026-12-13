@@ -158,10 +158,14 @@ struct Daemon {
 #[test]
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
-    verify_microphone_service_route(true, 48000);
+    for channels in [1, 2] {
+        verify_microphone_service_route(true, 48000, channels);
+    }
     // Use a private server clock so the 44.1 kHz DSP is actually instantiated.
     let _clock = PrivateGraphRate::set(44100);
-    verify_microphone_service_route(true, 44100);
+    for channels in [1, 2] {
+        verify_microphone_service_route(true, 44100, channels);
+    }
 }
 
 struct PrivateGraphRate;
@@ -193,10 +197,10 @@ impl Drop for PrivateGraphRate {
 #[test]
 #[ignore = "requires tests/private_audio.py without the direct audio component"]
 fn service_explains_virtual_microphone_when_direct_policy_is_missing() {
-    verify_microphone_service_route(false, 48000);
+    verify_microphone_service_route(false, 48000, 1);
 }
 
-fn verify_microphone_service_route(direct: bool, rate: u32) {
+fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
     assert_eq!(
         std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1"),
         direct
@@ -218,8 +222,12 @@ fn verify_microphone_service_route(direct: bool, rate: u32) {
         &format!("source_name={source}"),
         &format!("file={fifo}"),
         &format!("rate={rate}"),
-        "channels=1",
-        "channel_map=mono",
+        &format!("channels={channels}"),
+        if channels == 1 {
+            "channel_map=mono"
+        } else {
+            "channel_map=front-left,front-right"
+        },
         "source_properties=priority.session=-200 media.class=Audio/Source",
     ]);
     let _audio = Resources {

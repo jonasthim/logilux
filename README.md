@@ -293,15 +293,20 @@ If another app changes the level or the receiver reconnects, use
 
 On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
-WirePlumber component loaded, compatible 44.1 and 48 kHz PipeWire inputs process EQ,
-signal cleanup and character voices on the microphone already selected in
-your apps. **Waiting for audio** means the effects are ready. Start recording
-on your usual microphone. When the page says **Microphone effects are active on
-your selected input**, PipeWire has an active recording link. **Activity
-unknown** means the service could not verify recording activity. Stop is
-still available. Use **System default** if your headset is already the
-default input. **Bypassed** means
-apps receive the dry signal. After picking a different character voice, use
+WirePlumber component loaded, compatible 44.1 and 48 kHz PipeWire inputs run
+EQ, signal cleanup and character voices on the microphone already selected in
+your apps. Stereo cleanup links the gate, compressor and limiter across the
+two channels. If the current audio session still has an older WirePlumber
+component, stereo effects use the virtual input until the session loads the
+updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
+**Waiting for audio** means the effects are ready. Start recording on your
+usual microphone. When the page says **Microphone effects are active on your
+selected input**, PipeWire has an active recording link. **Activity unknown**
+means the service could not verify recording activity. Stop is still
+available. After reconnecting a disconnected microphone, choose **Start
+microphone** to apply effects to the new connection. Use **System default**
+if your headset is already the default input. **Bypassed** means apps receive
+the dry signal. After picking a different character voice, use
 **Save profile**, then **Restart microphone**. The calling app’s output can
 stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal

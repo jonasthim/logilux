@@ -13,7 +13,7 @@ struct Resampler {
     output_rate: usize,
     phase: usize,
     cursor: usize,
-    history: [f32; TAPS],
+    history: [[f32; TAPS]; 2],
     weights: Vec<[f32; TAPS]>,
 }
 
@@ -42,23 +42,27 @@ impl Resampler {
             output_rate,
             phase: 0,
             cursor: 0,
-            history: [0.0; TAPS],
+            history: [[0.0; TAPS]; 2],
             weights,
         }
     }
 
-    fn convert(&mut self, input: &[f32], output: &mut [f32]) -> usize {
+    fn convert(&mut self, channels: usize, input: &[f32], output: &mut [f32]) -> usize {
         let mut produced = 0;
-        for &sample in input {
-            self.history[self.cursor] = sample;
+        for frame in input.chunks_exact(channels) {
+            for (history, &sample) in self.history.iter_mut().zip(frame) {
+                history[self.cursor] = sample;
+            }
             self.phase += self.output_rate;
             while self.phase >= self.input_rate {
                 self.phase -= self.input_rate;
-                output[produced] = self.weights[self.phase]
-                    .iter()
-                    .enumerate()
-                    .map(|(tap, &weight)| weight * self.history[(self.cursor + TAPS - tap) % TAPS])
-                    .sum();
+                for (channel, history) in self.history[..channels].iter().enumerate() {
+                    output[produced * channels + channel] = self.weights[self.phase]
+                        .iter()
+                        .enumerate()
+                        .map(|(tap, &weight)| weight * history[(self.cursor + TAPS - tap) % TAPS])
+                        .sum();
+                }
                 produced += 1;
             }
             self.cursor = (self.cursor + 1) % TAPS;
@@ -69,45 +73,54 @@ impl Resampler {
 
 pub(super) struct ResampledVoice {
     voice: VoiceStream,
+    channels: usize,
     to_native: Resampler,
     to_graph: Resampler,
-    pending: Option<f32>,
+    pending: Option<[f32; 2]>,
 }
 
 impl ResampledVoice {
-    pub(super) fn new(voice: VoiceStream) -> Self {
+    pub(super) fn new(voice: VoiceStream, channels: usize) -> Self {
         Self {
             voice,
+            channels,
             to_native: Resampler::new(GRAPH_RATE, NATIVE_RATE),
             to_graph: Resampler::new(NATIVE_RATE, GRAPH_RATE),
             // Two rounded frame counts can leave one output frame pending.
-            pending: Some(0.0),
+            pending: Some([0.0; 2]),
         }
     }
 
     pub(super) fn process(&mut self, samples: &mut [f32]) -> Result<()> {
-        let mut native = [0.0; NATIVE_BLOCK];
-        let mut graph = [0.0; BLOCK + 1];
-        for samples in samples.chunks_mut(BLOCK) {
-            let native_frames = self.to_native.convert(samples, &mut native);
-            self.voice.process_samples(&mut native[..native_frames])?;
+        let channels = self.channels;
+        let mut native = [0.0; NATIVE_BLOCK * 2];
+        let mut graph = [0.0; (BLOCK + 1) * 2];
+        for samples in samples.chunks_mut(BLOCK * channels) {
+            let native_frames = self.to_native.convert(channels, samples, &mut native);
+            let native = &mut native[..native_frames * channels];
+            self.voice.process_samples(native)?;
             let prefix = if let Some(pending) = self.pending.take() {
-                graph[0] = pending;
-                1
+                graph[..channels].copy_from_slice(&pending[..channels]);
+                channels
             } else {
                 0
             };
-            let frames = prefix
+            let produced = prefix
                 + self
                     .to_graph
-                    .convert(&native[..native_frames], &mut graph[prefix..]);
-            // Exact rational clocks leave either no surplus or one queued sample.
-            debug_assert!((samples.len()..=samples.len() + 1).contains(&frames));
+                    .convert(channels, native, &mut graph[prefix..])
+                    * channels;
+            // Exact rational clocks leave either no surplus or one queued frame.
+            debug_assert!(produced == samples.len() || produced == samples.len() + channels);
             // Reconstruction can overshoot even when the voice chain is bounded.
             for (sample, &converted) in samples.iter_mut().zip(&graph) {
                 *sample = converted.clamp(-1.0, 1.0);
             }
-            self.pending = (frames > samples.len()).then(|| graph[samples.len()]);
+            self.pending = (produced > samples.len()).then(|| {
+                let mut pending = [0.0; 2];
+                pending[..channels].copy_from_slice(&graph[samples.len()..produced]);
+                pending
+            });
         }
         Ok(())
     }
@@ -125,7 +138,7 @@ mod tests {
                 .collect();
             let mut converter = Resampler::new(NATIVE_RATE, GRAPH_RATE);
             let mut output = [0.0; 4410];
-            assert_eq!(converter.convert(&input, &mut output), output.len());
+            assert_eq!(converter.convert(1, &input, &mut output), output.len());
             let analysis = &output[441..];
             let power: f64 = analysis
                 .iter()

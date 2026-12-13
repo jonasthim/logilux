@@ -7,6 +7,8 @@ PulseAudio, ALSA and Dilla mic tests verify the transitions without changing
 endpoints. X11 and Wayland both verified the updated controls.
 Only active recording links count as live. The status becomes unknown if an
 activity query expires, while saved updates and Stop remain available.
+A direct input disconnect reports which endpoint was lost. A synthetic
+replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
 ## Wait for current devices before hardware actions
@@ -48,6 +50,21 @@ matched the Rust chain at 0.000102 and 0.000088 RMS error after aligning the
 extra 352 application frames. Physical speech and wider preset coverage remain
 open. [Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md)
 · [Full preset captures](../tests/fixtures/native-cleanup-presets/README.md).
+
+## Share gate, compressor and limiter gain across stereo microphone channels
+
+Guarded Windows captures localized shared stereo dynamics to the gate and
+compressor and the limiter. The direct Rust stream now links those stages
+while keeping separate audio on both channels. Private recording tests verified
+shared limiter gain, channel separation and Stop on the same input at 44.1
+and 48 kHz. A full-preset synthetic comparison shows lower stereo waveform
+error. The existing mono reference fixtures pass. Distinct test tones check
+for channel mixing, and the complete stereo voice chain matches the gate
+and compressor block processor across irregular reads. The Arch package
+check exercises all four voices and Off over the original ALSA PipeWire
+input at both graph rates. A stale WirePlumber component no longer reports
+that linked stereo is available. The mono route can still use that component.
+[Stereo measurement and routing checks](research/2026-12-13-linked-stereo-microphone.md).
 
 ## Keep direct microphone effects on 44.1 kHz inputs
 

@@ -252,7 +252,7 @@ impl NativeLimiter {
     }
 }
 
-/// Mono arbitrary-read adapter adding an explicit 32-frame transport buffer.
+/// Mono/stereo arbitrary-read adapter adding an explicit 32-frame transport buffer.
 ///
 /// Enabled latency is 160 frames (128 native ring + 32 transport). Each complete
 /// input subblock is detected before its output is available. The final partial
@@ -260,33 +260,45 @@ impl NativeLimiter {
 /// Disabled processing bypasses both the core and buffer without changing bits.
 pub struct NativeLimiterStream {
     core: NativeLimiter,
-    pending: [f32; SUBBLOCK],
-    ready: [f32; SUBBLOCK],
+    pending: [f32; SUBBLOCK * 2],
+    ready: [f32; SUBBLOCK * 2],
     phase: usize,
 }
-
 impl NativeLimiterStream {
     pub fn new(rate: f32, config: &NativeLimiterConfig) -> Result<Self> {
+        Self::for_channels(rate, 1, config)
+    }
+
+    pub(super) fn for_channels(
+        rate: f32,
+        channels: usize,
+        config: &NativeLimiterConfig,
+    ) -> Result<Self> {
         Ok(Self {
-            core: NativeLimiter::new(rate, 1, config)?,
-            pending: [0.0; SUBBLOCK],
-            ready: [0.0; SUBBLOCK],
+            core: NativeLimiter::new(rate, channels, config)?,
+            pending: [0.0; SUBBLOCK * 2],
+            ready: [0.0; SUBBLOCK * 2],
             phase: 0,
         })
     }
 
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
+        let channels = self.core.channels;
+        if !samples.len().is_multiple_of(channels) {
+            return Err(Error::Protocol("Incomplete microphone frame".into()));
+        }
         self.core.validate_samples(samples)?;
         if !self.core.enabled {
             return Ok(());
         }
-        for sample in samples {
-            let input = *sample;
-            *sample = self.ready[self.phase];
-            self.pending[self.phase] = input;
-            self.phase += 1;
-            if self.phase == SUBBLOCK {
-                self.core.process_subblock(&mut self.pending);
+        let block = SUBBLOCK * channels;
+        for frame in samples.chunks_exact_mut(channels) {
+            let end = self.phase + channels;
+            self.pending[self.phase..end].copy_from_slice(frame);
+            frame.copy_from_slice(&self.ready[self.phase..end]);
+            self.phase = end;
+            if self.phase == block {
+                self.core.process_subblock(&mut self.pending[..block]);
                 self.ready = self.pending;
                 self.phase = 0;
             }
