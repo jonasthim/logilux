@@ -537,6 +537,8 @@ protect the service from automatic idle replacement. Native desktop acceptance
 uses generated moving video, separate from physical camera/driver acceptance.
 See the [preview acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md)
 and [service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
+A physical StreamCam restored its 15 fps baseline after Stop or a client
+close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
 write. Discard waits while operations are pending, so it cannot restore an old
@@ -665,7 +667,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.40.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.41.0 uses database and profile schema 11 and IPC 25. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

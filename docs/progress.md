@@ -1,3 +1,12 @@
+## Verify the published 0.40.0 packages and Dilla microphone
+
+All nine public downloads matched the release digests. The AppImage
+recognized an older staged policy, updated the three audio files and then
+removed the portable setup in a private home. The published build switched
+among the character voices and Off in Dilla at 48 and 96 kHz on the regular
+audio input and output.
+[Release verification](research/2026-12-13-0.40.0-release-acceptance.md).
+
 ## Verify cleanup when direct microphone startup fails
 
 A direct microphone helper can attach effects before sending readiness.
