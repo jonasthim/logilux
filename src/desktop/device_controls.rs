@@ -956,6 +956,7 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             LightingEffect::Static,
             LightingEffect::Breathing,
             LightingEffect::Cycle,
+            LightingEffect::Wave,
         ]
         .into_iter()
         .filter(|&effect| supported(effect))
@@ -1042,7 +1043,12 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                                 "Zero brightness requires Off support in every zone",
                             );
                         }
-                        if matches!(effect, LightingEffect::Breathing | LightingEffect::Cycle) {
+                        if matches!(
+                            effect,
+                            LightingEffect::Breathing
+                                | LightingEffect::Cycle
+                                | LightingEffect::Wave
+                        ) {
                             ui.label(label("PERIOD"));
                             *changed |= widgets::value_slider(
                                 ui,

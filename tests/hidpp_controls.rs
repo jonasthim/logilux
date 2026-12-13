@@ -285,6 +285,93 @@ fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
     );
 }
 #[test]
+fn wave_uses_the_advertised_rgb_slot_and_keeps_destination_in_ram() {
+    let mut device = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (6, 0, vec![255, 255, 0], vec![255, 255, 2, 0, 0, 0, 0]),
+        (6, 0, vec![0, 255, 0], vec![0, 255, 0, 2, 2, 0]),
+        (6, 0, vec![0, 0, 0], vec![0, 0, 0, 0, 0, 0, 0, 0]),
+        (6, 0, vec![0, 1, 0], vec![0, 1, 0, 0x16, 0, 0, 0, 0]),
+        (6, 0, vec![1, 255, 0], vec![1, 255, 0, 4, 1, 0]),
+        (6, 0, vec![1, 0, 0], vec![1, 0, 0, 0x16, 0, 0, 0, 0]),
+        (
+            6,
+            1,
+            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x13, 0x88, 42, 0, 1],
+            vec![],
+        ),
+        (
+            6,
+            1,
+            vec![1, 0, 0, 255, 0, 0, 0, 0, 0x13, 0x88, 42, 0, 1],
+            vec![],
+        ),
+    ]);
+    assert!(
+        !device
+            .set_lighting(&Lighting {
+                effect: LightingEffect::Wave,
+                color: [15, 30, 45],
+                brightness: 42,
+                period_ms: 5000,
+            })
+            .unwrap()
+    );
+}
+
+#[test]
+fn wave_on_readable_color_leds_checks_the_exact_readback() {
+    let mut steps = lighting_steps();
+    steps[5].3[3] = 0x16;
+    steps.extend([
+        (
+            6,
+            3,
+            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x01, 0xf4, 80, 0, 0],
+            vec![],
+        ),
+        (
+            6,
+            14,
+            vec![0],
+            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x01, 0xf4, 80, 0],
+        ),
+    ]);
+    assert!(
+        device(steps)
+            .set_lighting(&Lighting {
+                effect: LightingEffect::Wave,
+                brightness: 80,
+                period_ms: 500,
+                ..Lighting::default()
+            })
+            .unwrap()
+    );
+}
+
+#[test]
+fn wave_checks_each_zone_before_writing_and_does_not_use_base_wave() {
+    let mut steps = lighting_steps();
+    steps[2].3[0] = 2;
+    steps[5].3[3] = 0x16;
+    steps.extend([
+        (6, 1, vec![1], vec![1, 0, 4, 1, 0]),
+        (6, 2, vec![1, 0], vec![1, 0, 0, 4, 0, 0, 0, 0]),
+    ]);
+    let error = device(steps)
+        .set_lighting(&Lighting {
+            effect: LightingEffect::Wave,
+            ..Lighting::default()
+        })
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("not available on every lighting zone")
+    );
+}
+
+#[test]
 fn unavailable_lighting_effect_does_not_send_any_setter() {
     let mut d = device(lighting_steps());
     assert!(

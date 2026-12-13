@@ -71,6 +71,8 @@ pub struct LightingState {
     pub zones: Vec<LightingZone>,
 }
 
+const WAVE_EFFECT: u16 = 0x16;
+
 impl LightingEffect {
     pub(crate) fn hidpp_id(self) -> Option<u16> {
         match self {
@@ -78,6 +80,7 @@ impl LightingEffect {
             Self::Static => Some(1),
             Self::Cycle => Some(3),
             Self::Breathing => Some(10),
+            Self::Wave => Some(WAVE_EFFECT),
             _ => None,
         }
     }
@@ -552,6 +555,12 @@ impl<T: Transport> Hidpp<T> {
                     params[2..5].copy_from_slice(&lighting.color);
                     params[5..7].copy_from_slice(&period);
                     params[8] = lighting.brightness;
+                }
+                WAVE_EFFECT => {
+                    params[3] = 0xff; // Full saturation.
+                    params[8..10].copy_from_slice(&period);
+                    params[10] = lighting.brightness;
+                    params[11] = 0; // Cycle direction.
                 }
                 _ => {}
             }
