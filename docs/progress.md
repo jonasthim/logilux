@@ -1,3 +1,11 @@
+## Detect stale AppImage audio setup
+
+The 0.38.0 AppImage reported audio setup as installed after the staged
+module and policy were replaced with the older native files in an isolated
+home. Settings now identifies missing or different staged payloads and
+offers an update. It also identifies a different native policy in standard
+system locations. [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
+
 ## Allow time for the direct surround receipt
 
 The helper can acknowledge its lease while a separate PipeWire connection

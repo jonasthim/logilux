@@ -1161,7 +1161,7 @@ impl eframe::App for App {
         }
         self.reconcile_camera_preview(ui.ctx());
         self.poll_device_access();
-        self.poll_portable_audio();
+        self.poll_portable_audio(ui.ctx());
         if let Some(d) = self
             .editor
             .snapshot

@@ -66,6 +66,12 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
 
+The AppImage checks whether its staged LADSPA module, WirePlumber script
+and configuration match the running AppImage. Settings can identify a
+stale setup and a different native policy. The live audio route is
+reported separately by the Headphones and Microphone controls.
+[Portable setup checks](research/2026-12-13-portable-audio-setup.md).
+
 The direct surround startup tests cover a late audio helper, a temporarily
 missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.
