@@ -42,7 +42,8 @@ Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
 Existing preset values, saved settings and explicit microphone restart controls
 are retained. Full-chain buffering with noise reduction, gate/compressor and
-limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
+limiting enabled is about 31 ms in the development build, plus audio-server,
+device and character-voice latency.
 
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;
@@ -416,12 +417,14 @@ voice band. These original Logilux effects extend the existing Rust microphone p
 
 Character controls shown with synthetic fixture data.
 
-In the development build, noise reduction recovers more quickly from clear
-voiced onsets. The amount of reduction adapts to the learned background level
-to preserve quiet consonants. Maximum attenuation sets an upper limit.
-[Noise-reduction verification](docs/research/2026-12-13-native-voice-noise.md).
+The development build uses the measured 32-band noise model at 48 kHz mono.
+Maximum attenuation caps the reduction. Logilux keeps the saved Release
+control for gain recovery and preserves the room estimate during digital mute.
+[Noise-band verification](https://github.com/jonasthim/logilux/pull/139).
 
-Noise reduction, gate/compressor and limiting together add 20 ms of algorithmic/buffering delay, in addition to audio-server/device latency. With gating/compression disabled, noise reduction and limiting add 14 ms. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
+Noise reduction, gate/compressor and limiting add about 31 ms of buffering and
+processing delay. Noise reduction with limiting adds about 25 ms. Audio-server
+and device delay are additional. See the [preset notes](assets/bluevoice/README.md).
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 

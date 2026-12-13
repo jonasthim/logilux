@@ -1,3 +1,14 @@
+## Wire the recovered noise bands into microphone processing
+
+The development microphone path now uses the 32-band model. Falling-noise
+and zero-attenuation captures pass through the normal stream, and native
+tone and harmonic onsets match at their measured windows. The profile's
+Release value adjusts gain recovery. Digital mute preserves calibration,
+verified against the same amount of uninterrupted background noise. Noise
+reduction adds 1,024 samples of buffering. The desktop reports about 31 ms
+with gate/compression and limiting also enabled.
+[Native model research](https://github.com/jonasthim/logilux/pull/139).
+
 ## Keep pending microphone changes with the running session
 
 The service compares the microphone settings saved for the running profile

@@ -2,6 +2,7 @@
 //! The sample adapter buffers one 256-frame block beyond the reference delay.
 use super::NoiseReductionSettings;
 const SIZE: usize = 1024;
+pub(super) const BUFFERED_LATENCY: usize = SIZE;
 const HOP: usize = SIZE / 2;
 const BLOCK: usize = 256;
 const BANDS: usize = 32;
@@ -162,7 +163,9 @@ impl NoiseReducer {
             low_hold: Envelope::new(-60., 5000., 1250.),
             quick_fall: Envelope::new(-60., 5000., 50.),
             quick_gain: Envelope::new(1., 0., 100.),
-            slow_gain: Envelope::new(1., 100., 1000.),
+            // Keep the measured 100 ms opening time at the standard profile
+            // value. Logilux also lets a profile adjust the gain recovery.
+            slow_gain: Envelope::new(1., 100. * f64::from(settings.release) / 270., 1000.),
             last_limit: [0.; BANDS],
             sensitivity: f64::from(settings.sensitivity),
             bias: f64::from(settings.bias),
@@ -185,6 +188,13 @@ impl NoiseReducer {
     }
 
     fn frame(&mut self) {
+        // Flush the overlap without teaching the level trackers that a
+        // digitally muted input is a quieter room.
+        if self.input.iter().all(|&sample| sample == 0.) {
+            self.output.copy_from_slice(&self.overlap);
+            self.overlap.fill(0.);
+            return;
+        }
         for (i, bin) in self.spectrum.iter_mut().enumerate() {
             *bin = Complex {
                 re: self.input[i] * self.window[i],

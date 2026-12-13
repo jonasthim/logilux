@@ -213,6 +213,7 @@ pub struct BlueVoiceStream {
     active: bool,
 }
 impl BlueVoiceStream {
+    pub const MAX_LATENCY_MS: usize = (noise::BUFFERED_LATENCY + 288 + 160).div_ceil(48);
     pub fn new(rate: f32, settings: &BlueVoiceSettings) -> Result<Self> {
         settings.validate()?;
         if rate != 48000. {
