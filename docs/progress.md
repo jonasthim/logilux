@@ -125,6 +125,15 @@ in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
 
+## Publish and verify Logilux 0.36.0
+
+All nine downloads matched the stable release's asset digests and the
+packaging checks passed on four clean distributions. The public AppImage
+retained an active recorder through the 0.35.0 service handoff. It also
+processed the character voices on the original stereo input at 44.1 kHz.
+Physical speech and live calls remain open.
+[Release verification](research/2026-12-13-0.36.0-candidate-acceptance.md#stable-publication-and-downloads).
+
 ## Publish and verify Logilux 0.35.0
 
 The stable workflow passed its audio and clean-distribution tests.
