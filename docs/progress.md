@@ -2856,3 +2856,12 @@ Giant, Chipmunk, Robot and Radio, followed by Off. Each run kept its capture
 stream on the same generated 48 kHz AUX0 microphone. The audio defaults
 matched the fixture’s initial values after teardown.
 [Dilla mic test](research/2026-12-13-dilla-microphone-loopback.md).
+
+## Publish and verify Logilux 0.31.0
+
+The stable workflow produced the DEB, RPM, AppImage, portable archive and AUR
+recipe with authored release notes. The public asset digests and release tag
+match the hosted results. The downloaded AppImage repeats temporary-storage
+failure handling and background-service lifetime acceptance. Its audio helper
+and DSP match the files exercised in Dilla’s private mic test.
+[Public release verification](research/2026-12-12-0.31.0-candidate-acceptance.md#stable-release-verification).
