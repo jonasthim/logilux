@@ -2815,6 +2815,13 @@ X11 fixture now records the window manager's startup events and its final
 window inventory, including on failure. The seven pointer-driven checks
 and their existing time limits are unchanged.
 
+## Verify GNOME Wayland resizing and physical headset eligibility
+
+The 0.31.0 candidate passed pointer-driven resizing and title-bar button
+checks on private GNOME 46 and 50 Wayland at 100% and 125%. The packaged
+helper confirmed direct processing eligibility on the physical PRO X 2
+microphone and output. The headset kept the same default endpoint identities.
+[Desktop and device results](research/2026-12-13-gnome-resize-and-pro-x2-routing.md).
 
 ## Report incomplete AppImage extraction
 
