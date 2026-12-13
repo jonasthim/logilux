@@ -39,6 +39,12 @@ struct VoiceBinding {
     device_id: String,
 }
 
+struct HeadsetBattery {
+    connection: crate::devices::HidConnection,
+    percent: u8,
+    charging: bool,
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -48,7 +54,7 @@ pub struct Service {
     application_profiles: Vec<crate::model::Profile>,
     profile_devices: profile_device_settings::Controller,
     profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
-    headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
+    headset_batteries: BTreeMap<String, HeadsetBattery>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
@@ -210,7 +216,7 @@ impl Service {
             profile_cameras: Default::default(),
             observe_native_cameras: true,
             profile_connections: Default::default(),
-            headset_states: std::collections::BTreeMap::new(),
+            headset_batteries: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
@@ -1183,6 +1189,48 @@ impl Service {
         }
     }
 
+    fn remember_headset_battery(
+        &mut self,
+        connections: &crate::devices::Connections,
+        device: &crate::devices::Device,
+        state: &crate::devices::centurion::HeadsetState,
+    ) {
+        if let Some(connection) = connections.observed_hid(device) {
+            self.headset_batteries.insert(
+                device.id.clone(),
+                HeadsetBattery {
+                    connection: connection.clone(),
+                    percent: state.battery,
+                    charging: state.charging,
+                },
+            );
+        }
+    }
+
+    fn decorate_headset_batteries(
+        &mut self,
+        connections: &crate::devices::Connections,
+        devices: &mut [crate::devices::Device],
+    ) {
+        self.headset_batteries.retain(|id, battery| {
+            let Some(device) = devices.iter_mut().find(|device| &device.id == id) else {
+                return false;
+            };
+            if connections.observed_hid(device) != Some(&battery.connection)
+                || !connections.owns_hid(&self.sysfs, device)
+            {
+                return false;
+            }
+            device.battery = Some(battery.percent);
+            device.status = if battery.charging {
+                "Last reading: charging".into()
+            } else {
+                "Last battery reading".into()
+            };
+            true
+        });
+    }
+
     fn snapshot(&mut self) -> Result<Snapshot> {
         self.reap_macro();
         let mut voice = self.voice_status();
@@ -1245,16 +1293,7 @@ impl Service {
         {
             diagnostics.push(format!("Linked playback EQ: {error}"));
         }
-        for device in &mut devices {
-            if let Some(state) = self.headset_states.get(&device.id) {
-                device.battery = Some(state.battery);
-                device.status = if state.charging {
-                    "Last reading: charging".into()
-                } else {
-                    "Last battery reading".into()
-                };
-            }
-        }
+        self.decorate_headset_batteries(&connections, &mut devices);
         let profiles = self.store.profiles()?;
         if voice.running()
             && let (Some(job), Some(binding)) = (&self.voice_job, &self.voice_binding)
@@ -1612,32 +1651,37 @@ impl Service {
                             .push("Save a steering range for this wheel first.".into());
                     }
                 } else if device.has_pro_x2_hid() {
-                    let mut headset = crate::devices::centurion::Centurion::open(
-                        device
-                            .hid_path
-                            .as_deref()
-                            .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?,
+                    let state = crate::devices::centurion::Centurion::with_current(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        Instant::now() + Duration::from_secs(6),
+                        |headset| {
+                            match headset.set_sidetone(settings.headset.sidetone) {
+                                Ok(()) => {
+                                    report.applied.push("Sidetone (readback verified)".into())
+                                }
+                                Err(e) => report.errors.push(format!("Sidetone: {e}")),
+                            }
+                            match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
+                                Ok(()) => report
+                                    .applied
+                                    .push("Sleep timer (readback verified)".into()),
+                                Err(e) => report.errors.push(format!("Sleep timer: {e}")),
+                            }
+                            if let Some(gains) = settings.onboard_eq {
+                                match headset.set_equalizer(gains) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Onboard EQ (parameter readback verified)".into()),
+                                    Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
+                                }
+                            }
+                            Ok(headset.state().ok())
+                        },
                     )?;
-                    match headset.set_sidetone(settings.headset.sidetone) {
-                        Ok(()) => report.applied.push("Sidetone (readback verified)".into()),
-                        Err(e) => report.errors.push(format!("Sidetone: {e}")),
-                    }
-                    match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
-                        Ok(()) => report
-                            .applied
-                            .push("Sleep timer (readback verified)".into()),
-                        Err(e) => report.errors.push(format!("Sleep timer: {e}")),
-                    }
-                    if let Some(gains) = settings.onboard_eq {
-                        match headset.set_equalizer(gains) {
-                            Ok(()) => report
-                                .applied
-                                .push("Onboard EQ (parameter readback verified)".into()),
-                            Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
-                        }
-                    }
-                    if let Ok(state) = headset.state() {
-                        self.headset_states.insert(device_id, state);
+                    if let Some(state) = state {
+                        self.remember_headset_battery(&connections, &device, &state);
                     }
                 } else if device.hidpp.is_some() {
                     // Leave room in the eight-second IPC window for request handling.
@@ -1704,21 +1748,21 @@ impl Service {
                 ));
             }
             Request::ProbeDevice { device_id } => {
-                let devices = crate::devices::discover(&self.sysfs);
+                let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 if !device.has_pro_x2_hid() {
                     let entries = crate::devices::registry::probe(&device)?;
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
-                let mut headset = crate::devices::centurion::Centurion::open(
-                    device
-                        .hid_path
-                        .as_deref()
-                        .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?,
+                let state = crate::devices::centurion::Centurion::with_current(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    Instant::now() + Duration::from_secs(6),
+                    crate::devices::centurion::Centurion::state,
                 )?;
-                let state = headset.state()?;
-                self.headset_states.insert(device_id.clone(), state.clone());
+                self.remember_headset_battery(&connections, &device, &state);
                 return Ok(Response::HeadsetState { device_id, state });
             }
             Request::FirmwareVersions { device_id, .. } => {
@@ -3031,6 +3075,59 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(service.playback_follow_notice.is_some());
         service.stop_playback();
         assert_eq!(service.playback_status().phase, "Stopped");
+    }
+
+    #[test]
+    fn cached_headset_battery_is_cleared_on_same_id_reconnection() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let class = sysfs.join("class/hidraw/hidraw9999");
+        let original = sysfs.join("devices/receiver-a");
+        let replacement = sysfs.join("devices/receiver-b");
+        fs::create_dir_all(&class).unwrap();
+        for path in [&original, &replacement] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(
+                path.join("uevent"),
+                "HID_ID=0003:0000046D:00000AF7\nHID_PHYS=usb-fixture/input0\n",
+            )
+            .unwrap();
+        }
+        let endpoint = class.join("device");
+        symlink(original, &endpoint).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let (mut devices, connections) = crate::devices::discover_with_connections(&sysfs);
+        assert_eq!(devices.len(), 1);
+        let id = devices[0].id.clone();
+        service.remember_headset_battery(
+            &connections,
+            &devices[0],
+            &crate::devices::centurion::HeadsetState {
+                battery: 62,
+                charging: true,
+                sidetone: None,
+                sleep_minutes: None,
+                diagnostics: Vec::new(),
+                onboard_eq: None,
+            },
+        );
+        service.decorate_headset_batteries(&connections, &mut devices);
+        assert_eq!(devices[0].battery, Some(62));
+        assert_eq!(devices[0].status, "Last reading: charging");
+
+        fs::remove_file(&endpoint).unwrap();
+        symlink(replacement, &endpoint).unwrap();
+        let (mut devices, connections) = crate::devices::discover_with_connections(&sysfs);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].id, id);
+        service.decorate_headset_batteries(&connections, &mut devices);
+        assert_eq!(devices[0].battery, None);
+        assert!(service.headset_batteries.is_empty());
     }
 
     #[test]

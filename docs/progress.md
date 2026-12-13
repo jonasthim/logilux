@@ -1,6 +1,6 @@
 ## Publish and verify Logilux 0.35.0
 
-The stable workflow passed the audio checks and clean distributions tests.
+The stable workflow passed its audio and clean-distribution tests.
 All nine public downloads matched their digests, and the AppImage's binaries
 matched those tested in Dilla 0.2.0-alpha.36. Two isolated Dilla mic tests
 verified all four character voices and Off through the regular input and
@@ -8,6 +8,17 @@ output. The service saved each profile revision and restarted effects while
 Dilla kept both running streams. Separate tests with the downloaded AppImage
 verified the direct microphone route through PulseAudio and ALSA PipeWire PCM.
 [Release and audio verification](research/2026-12-13-0.35.0-release-acceptance.md).
+The synthetic camera reconnect check waits for the next desktop status and
+readback before checking that the draft survived.
+
+## Bind PRO X 2 commands and battery readings to the observed receiver
+
+Battery, firmware and saved headset settings use the same command lock and
+connection checks. A reused hidraw path cannot carry a previous observation
+or battery value. Synthetic tests cover lock timeout, replacement before and after a receiver
+command, and stale battery on same-ID reconnect.
+Read-only checks on the connected receiver and headset verify normal access.
+[Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
 
 ## Keep webcam preview running through a truncated payload
 
