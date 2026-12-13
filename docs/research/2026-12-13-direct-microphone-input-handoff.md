@@ -115,3 +115,11 @@ Generated helpers cover a startup timeout after reporting the server ID,
 a startup exit whose graph is confirmed detached, and a recovery exit whose
 new graph is still attached. The recovery test checks that no third lease is
 opened and only the unreleased graph is carried to the service.
+
+The microphone helper identifies its PipeWire server and records the graph
+in the service’s private state before it publishes the lease on that same
+connection. The record contains the graph identity, source and configuration.
+WirePlumber confirms retirement of the exact graph after its lease journal
+has cleared. Then the helper checks that the running adapter exposes no
+controls for that graph. A new service checks these records at startup and
+keeps unresolved entries available under **Stop microphone**.

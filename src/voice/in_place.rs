@@ -1,7 +1,7 @@
 //! Service worker for effects on the selected PipeWire microphone.
 use super::{
     FollowVoice, MIC_POLICY, MICROPHONE_ACTIVITY_UNKNOWN, MicrophoneActivity,
-    VIRTUAL_INPUT_REQUIRED, VoiceProfile, VoiceStatus,
+    VIRTUAL_INPUT_REQUIRED, VoiceProfile, VoiceStatus, direct_journal,
 };
 use crate::{
     audio_update::{self, FollowState, Update},
@@ -29,6 +29,7 @@ const HANDOFF_VERIFICATION_BUDGET: Duration = Duration::from_millis(1500);
 
 struct Route {
     helper: PathBuf,
+    journal: Option<PathBuf>,
     source: SourceTarget,
     graph: Uuid,
     server_cookie: Option<u32>,
@@ -47,6 +48,7 @@ pub(crate) struct DirectCleanup {
     pub(crate) graph: Uuid,
     pub(crate) server_cookie: Option<u32>,
     pub(crate) config: VoiceConfig,
+    pub(crate) journal: Option<PathBuf>,
 }
 
 impl DirectCleanup {
@@ -66,7 +68,11 @@ impl DirectCleanup {
             ),
             deadline,
             stop,
-        )
+        )?;
+        if let Some(state) = &self.journal {
+            direct_journal::remove(state, self.graph)?;
+        }
+        Ok(())
     }
 }
 
@@ -79,13 +85,16 @@ fn request(
     server_cookie: Option<u32>,
 ) -> Command {
     let mut command = Command::new(helper);
-    command.arg(action).arg(
-        json!({
-            "source": source, "graph": graph, "config": config, "server_cookie": server_cookie,
-            "report_cookie": matches!(action, "start-mic" | "start-mic-handoff"),
-        })
-        .to_string(),
-    );
+    command
+        .env_remove(direct_journal::STATE_ENV)
+        .arg(action)
+        .arg(
+            json!({
+                "source": source, "graph": graph, "config": config, "server_cookie": server_cookie,
+                "report_cookie": matches!(action, "start-mic" | "start-mic-handoff"),
+            })
+            .to_string(),
+        );
     command
 }
 
@@ -124,8 +133,9 @@ impl Route {
         deadline: Instant,
         stop: &AtomicBool,
         cleanup: &mut Vec<DirectCleanup>,
+        journal: Option<&Path>,
     ) -> Result<Self> {
-        let mut route = Self::spawn(helper, source, config, "start-mic", deadline, stop)?;
+        let mut route = Self::spawn(helper, source, config, "start-mic", deadline, stop, journal)?;
         if let Err(error) = route.wait_ready(deadline, stop) {
             route.discard_provisional(cleanup);
             return Err(error);
@@ -140,15 +150,17 @@ impl Route {
         action: &str,
         deadline: Instant,
         stop: &AtomicBool,
+        journal: Option<&Path>,
     ) -> Result<Self> {
         let graph = Uuid::new_v4();
-        let lease = AudioHelper::spawn(
-            request(helper, action, &source, graph, config, None),
-            deadline,
-            stop,
-        )?;
+        let mut command = request(helper, action, &source, graph, config, None);
+        if let Some(state) = journal {
+            command.env(direct_journal::STATE_ENV, state);
+        }
+        let lease = AudioHelper::spawn(command, deadline, stop)?;
         Ok(Self {
             helper: helper.to_owned(),
+            journal: journal.map(Path::to_owned),
             source,
             graph,
             server_cookie: None,
@@ -210,6 +222,7 @@ impl Route {
                 "start-mic-handoff",
                 ready_deadline,
                 stop,
+                self.journal.as_deref(),
             )?);
             replacement.wait_ready(ready_deadline, stop)?;
             if Instant::now() >= release_deadline || stop.load(Ordering::Acquire) {
@@ -296,6 +309,7 @@ impl Route {
             graph: self.graph,
             server_cookie: self.server_cookie,
             config: self.config.clone(),
+            journal: self.journal.clone(),
         }
     }
 
@@ -359,6 +373,7 @@ impl Route {
                     deadline,
                     stop,
                     cleanup,
+                    self.journal.as_deref(),
                 ) {
                     Err(error @ Error::Unavailable(_)) if cleanup.is_empty() => error,
                     result => return result,
@@ -474,6 +489,7 @@ impl Job {
         config: &VoiceConfig,
         deadline: Instant,
         pending_cleanup: &mut Vec<DirectCleanup>,
+        journal: Option<&Path>,
     ) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let (changes, requests) = mpsc::sync_channel::<Update<Change>>(1);
@@ -489,12 +505,13 @@ impl Job {
         let (cancel, shared) = (stop.clone(), status.clone());
         let helper = helper.to_owned();
         let settings = config.clone();
+        let journal = journal.map(Path::to_owned);
         let worker = thread::Builder::new()
             .name("microphone-effects".into())
             .spawn(move || {
                 let mut cleanup = Vec::new();
                 let mut route = match Route::open(
-                    &helper, source, &settings, deadline, &cancel, &mut cleanup,
+                    &helper, source, &settings, deadline, &cancel, &mut cleanup, journal.as_deref(),
                 ) {
                     Ok(route) => route,
                     Err(error) => {
@@ -863,6 +880,7 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
             &VoiceConfig::default(),
             Instant::now() + Duration::from_secs(3),
             &mut Vec::new(),
+            None,
         )
         .unwrap();
         (scratch, job)
@@ -929,6 +947,7 @@ sys.exit('fixture exited before readiness')
             &VoiceConfig::default(),
             Instant::now() + Duration::from_millis(750),
             &mut cleanup,
+            None,
         );
         assert!(matches!(result, Err(Error::Timeout)));
         let [retained] = cleanup.as_slice() else {
@@ -954,6 +973,7 @@ sys.exit('fixture exited before readiness')
             &VoiceConfig::default(),
             Instant::now() + Duration::from_secs(2),
             &mut cleanup,
+            None,
         );
         assert!(result.is_err());
         assert!(cleanup.is_empty());
@@ -972,6 +992,7 @@ sys.exit('fixture exited before readiness')
             &VoiceConfig::default(),
             Instant::now() + Duration::from_secs(3),
             &mut cleanup,
+            None,
         )
         .unwrap();
         assert!(cleanup.is_empty());
@@ -1257,6 +1278,7 @@ esac
             &VoiceConfig::default(),
             Instant::now() + Duration::from_secs(3),
             &mut Vec::new(),
+            None,
         )
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(6);

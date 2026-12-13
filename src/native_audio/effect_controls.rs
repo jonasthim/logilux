@@ -9,6 +9,7 @@ use logilux::{
     },
     error::{Error, Result},
     model::PlaybackLayout,
+    voice::direct_journal,
 };
 use pipewire_sys as pw;
 use serde::Deserialize;
@@ -33,7 +34,7 @@ pub(super) struct Spec {
     gains: [f32; 10],
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct MicrophoneSpec {
     source: SourceTarget,
@@ -198,6 +199,9 @@ struct Watch {
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
     policy: Option<(u32, u32, u64)>,
+    retirement_policy: Option<(u32, u32, u64)>,
+    retirement_key: Option<CString>,
+    retirement_confirmed: bool,
     settings: Option<(u32, u32, u64)>,
     profiler: Option<(u32, u32, u64)>,
     microphone_clock: MicrophoneClock,
@@ -308,6 +312,10 @@ impl Effect {
 }
 
 fn connect(effect: Effect, lease: bool) -> Result<Session> {
+    connect_effect(effect, lease, None)
+}
+
+fn connect_effect(effect: Effect, lease: bool, retirement: Option<Uuid>) -> Result<Session> {
     if effect.serial == 0
         || effect.graph.is_nil()
         || effect.name.is_empty()
@@ -331,25 +339,24 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
         .iter()
         .map(|name| CString::new(format!("{graph_name}:{name}")).unwrap())
         .collect();
-    let properties = match (lease, effect.kind) {
-        (false, _) => None,
-        (true, Kind::Playback) => Some(Properties::new(&[
+    let properties = match (lease, effect.kind, retirement) {
+        (false, Kind::Microphone(_), Some(token)) => Some(Properties::new(&[
+            (
+                "logilux.mic.retire-instance",
+                effect.graph.simple().to_string(),
+            ),
+            ("logilux.mic.retire-token", token.simple().to_string()),
+        ])?),
+        (false, _, _) => None,
+        (true, Kind::Playback, _) => Some(Properties::new(&[
             ("application.name", "Logilux playback EQ".into()),
             ("logilux.eq.sink", effect.name.clone()),
             ("logilux.eq.serial", effect.serial.to_string()),
             ("logilux.eq.instance", effect.graph.simple().to_string()),
         ])?),
-        (true, Kind::Microphone(layout)) => Some(Properties::new(&[
+        (true, Kind::Microphone(_), _) => Some(Properties::new(&[
             ("application.name", "Logilux microphone effects".into()),
-            ("logilux.mic.source", effect.name.clone()),
-            ("logilux.mic.serial", effect.serial.to_string()),
-            ("logilux.mic.channels", layout.channels().len().to_string()),
-            ("logilux.mic.instance", effect.graph.simple().to_string()),
-            (
-                "logilux.mic.controls",
-                serde_json::Value::Object(pipewire::microphone_control_object(&effect.expected))
-                    .to_string(),
-            ),
+            ("logilux.mic.pending", effect.graph.simple().to_string()),
         ])?),
         (
             true,
@@ -358,6 +365,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
                 request,
                 challenge: Some(challenge),
             },
+            _,
         ) => Some(Properties::new(&[
             ("application.name", "Logilux surround".into()),
             ("logilux.surround.sink", effect.name.clone()),
@@ -379,6 +387,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             Kind::Surround {
                 challenge: None, ..
             },
+            _,
         ) => {
             return Err(Error::Protocol(
                 "Missing direct surround lease challenge".into(),
@@ -398,6 +407,11 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             target: None,
             core_cookie: None,
             policy: None,
+            retirement_policy: None,
+            retirement_key: retirement.map(|token| {
+                CString::new(format!("logilux.mic.retired.{}", token.simple())).unwrap()
+            }),
+            retirement_confirmed: false,
             settings: None,
             profiler: None,
             microphone_clock: MicrophoneClock::default(),
@@ -468,12 +482,11 @@ pub(super) fn set(spec: Spec) -> Result<()> {
 }
 
 pub(super) fn start(spec: Spec) -> Result<()> {
-    start_effect(Effect::playback(spec)?, false, false)
+    start_effect(Effect::playback(spec)?, false, None)
 }
 
 pub(super) fn start_microphone(spec: MicrophoneSpec, handoff: bool) -> Result<()> {
-    let report_cookie = spec.report_cookie;
-    start_effect(Effect::microphone(spec)?, handoff, report_cookie)
+    start_effect(Effect::microphone(spec.clone())?, handoff, Some(&spec))
 }
 
 pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
@@ -586,15 +599,18 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     Ok(())
 }
 
-fn start_effect(effect: Effect, handoff: bool, report_cookie: bool) -> Result<()> {
+fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpec>) -> Result<()> {
     let mut session = connect(effect.clone(), true)?;
-    let server_cookie = if matches!(effect.kind, Kind::Microphone(_)) {
+    let journal = microphone
+        .and_then(|_| std::env::var_os(direct_journal::STATE_ENV))
+        .map(std::path::PathBuf::from);
+    let server_cookie = if let Some(spec) = microphone {
         session.sync()?;
         let cookie = session
             .state
             .core_cookie
             .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
-        if report_cookie {
+        if spec.report_cookie {
             let mut output = io::stdout();
             writeln!(output, "{cookie:08x}")?;
             output.flush()?;
@@ -604,13 +620,37 @@ fn start_effect(effect: Effect, handoff: bool, report_cookie: bool) -> Result<()
         None
     };
     session.bind_target()?;
-    if session.state.policy.is_none() {
+    if !session.policy_available() {
         return Err(unavailable(
             "WirePlumber in-place audio policy is unavailable",
         ));
     }
-    if matches!(effect.kind, Kind::Microphone(_)) && !session.verify_microphone_clock()? {
-        return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
+    if let Kind::Microphone(layout) = effect.kind {
+        if !session.verify_microphone_clock()? {
+            return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
+        }
+        if let (Some(state), Some(spec), Some(cookie)) = (&journal, microphone, server_cookie) {
+            direct_journal::Record {
+                source: spec.source.clone(),
+                graph: effect.graph,
+                server_cookie: cookie,
+                config: spec.config.clone(),
+            }
+            .write(state)?;
+        }
+        let properties = Properties::new(&[
+            ("logilux.mic.source", effect.name.clone()),
+            ("logilux.mic.serial", effect.serial.to_string()),
+            ("logilux.mic.channels", layout.channels().len().to_string()),
+            ("logilux.mic.instance", effect.graph.simple().to_string()),
+            (
+                "logilux.mic.controls",
+                serde_json::Value::Object(pipewire::microphone_control_object(&effect.expected))
+                    .to_string(),
+            ),
+        ])?;
+        // Publish on the same core only after reporting its cookie.
+        unsafe { properties.update_core(session.core)? };
     }
     let clock_generation = session.state.microphone_clock.generation;
     let missing = match effect.kind {
@@ -687,11 +727,17 @@ fn start_effect(effect: Effect, handoff: bool, report_cookie: bool) -> Result<()
     // be dropped while its PipeWire core is alive.
     drop(warmup);
     drop(session);
-    verify_detached(effect, server_cookie)
+    let graph = effect.graph;
+    verify_detached(effect, server_cookie)?;
+    if let Some(state) = journal {
+        direct_journal::remove(&state, graph)?;
+    }
+    Ok(())
 }
 
 fn verify_detached(effect: Effect, server_cookie: Option<u32>) -> Result<()> {
-    let mut detached = connect(effect, false)?;
+    let microphone = matches!(effect.kind, Kind::Microphone(_));
+    let mut detached = connect_effect(effect, false, microphone.then(Uuid::new_v4))?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
     if let Some(expected) = server_cookie {
@@ -703,11 +749,13 @@ fn verify_detached(effect: Effect, server_cookie: Option<u32>) -> Result<()> {
             return Ok(());
         }
     }
+    if microphone {
+        detached.verify_microphone_retirement()?;
+    }
     if detached.state.target.is_some() {
         detached.bind_target()?;
         // A suspended microphone can hide its controls even while it has a
         // configured effect. Use the actual running adapter for the readback.
-        let microphone = matches!(detached.state.effect.kind, Kind::Microphone(_));
         let mut warmup = None;
         loop {
             if !microphone || detached.state.playing {
@@ -741,6 +789,7 @@ fn verify_detached(effect: Effect, server_cookie: Option<u32>) -> Result<()> {
 
 const UNSUPPORTED_MICROPHONE_CLOCK: &str =
     "Direct microphone effects require a 32, 44.1, 48, or 96 kHz PipeWire graph";
+const MICROPHONE_RETIREMENT_MARKER: &str = "logilux-in-place-mic-retirement-v1";
 const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
 const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";
 
@@ -887,6 +936,27 @@ impl Session {
 
     fn policy_available(&self) -> bool {
         self.state.policy.is_some()
+            && (!matches!(self.state.effect.kind, Kind::Microphone(_))
+                || self.state.retirement_policy.is_some())
+    }
+
+    fn verify_microphone_retirement(&mut self) -> Result<()> {
+        const UNRETIRED: &str = "WirePlumber has not retired the Logilux microphone lease";
+        while Instant::now() < self.deadline {
+            self.watch_metadata(self.state.retirement_policy)?;
+            self.sync().map_err(|error| match error {
+                Error::Timeout => unavailable(UNRETIRED),
+                error => error,
+            })?;
+            if self.metadata_serial.is_some()
+                && self.metadata_serial == self.state.retirement_policy.map(|(_, _, serial)| serial)
+                && self.state.retirement_confirmed
+            {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        Err(unavailable(UNRETIRED))
     }
 
     fn connect(state: Watch, mut properties: Option<Properties>) -> Result<Self> {
@@ -1220,6 +1290,7 @@ impl Session {
         }
         self.metadata_serial = None;
         self.state.receipt = None;
+        self.state.retirement_confirmed = false;
         self.state.microphone_clock.update(None, None);
     }
 
@@ -1618,6 +1689,8 @@ unsafe extern "C" fn global(
             let name = values.get("metadata.name").and_then(|v| v.as_str());
             if name == Some(state.effect.kind.marker()) {
                 state.policy = Some((id, version, serial));
+            } else if name == Some(MICROPHONE_RETIREMENT_MARKER) {
+                state.retirement_policy = Some((id, version, serial));
             } else if name == Some("settings") && matches!(state.effect.kind, Kind::Microphone(_)) {
                 state.settings = Some((id, version, serial));
             }
@@ -1692,6 +1765,13 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
         }
     }
     if state
+        .retirement_policy
+        .is_some_and(|(policy, _, _)| policy == id)
+    {
+        state.retirement_policy = None;
+        state.retirement_confirmed = false;
+    }
+    if state
         .settings
         .is_some_and(|(settings, _, _)| settings == id)
     {
@@ -1715,7 +1795,17 @@ unsafe extern "C" fn metadata_property(
 ) -> i32 {
     if subject == pw::PW_ID_CORE {
         let state = unsafe { &mut *data.cast::<Watch>() };
-        if matches!(state.effect.kind, Kind::Microphone(_)) {
+        if let Some(retirement_key) = &state.retirement_key {
+            if key.is_null() || unsafe { CStr::from_ptr(key) } == retirement_key.as_c_str() {
+                state.retirement_confirmed = !key.is_null()
+                    && !value.is_null()
+                    && unsafe { CStr::from_ptr(value) }
+                        .to_str()
+                        .ok()
+                        .and_then(|value| Uuid::try_parse(value).ok())
+                        == Some(state.effect.graph);
+            }
+        } else if matches!(state.effect.kind, Kind::Microphone(_)) {
             let key = (!key.is_null()).then(|| unsafe { CStr::from_ptr(key) });
             let rate = (!value.is_null())
                 .then(|| unsafe { CStr::from_ptr(value) })

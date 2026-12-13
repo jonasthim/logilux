@@ -70,6 +70,7 @@ pub struct Service {
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
     voice_job: Option<crate::voice::SessionJob>,
     voice_cleanup: Vec<crate::voice::DirectCleanup>,
+    voice_recovery_unreadable: bool,
     voice_binding: Option<VoiceBinding>,
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
@@ -197,7 +198,7 @@ impl Service {
         let listener = UnixListener::bind(&socket)?;
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
-        Ok(Self {
+        let mut service = Self {
             listener,
             audio_helper: audio_helper.into(),
             sysfs,
@@ -233,6 +234,7 @@ impl Service {
             macro_output: Arc::new(Mutex::new(None)),
             voice_job: None,
             voice_cleanup: Vec::new(),
+            voice_recovery_unreadable: false,
             voice_binding: None,
             voice_follow_notice: None,
             last_voice_status: crate::voice::VoiceStatus {
@@ -251,7 +253,10 @@ impl Service {
                 error: playback_cleanup_error,
                 ..Default::default()
             },
-        })
+        };
+        service.read_voice_recovery();
+        service.verify_voice_recovery();
+        Ok(service)
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
         if let Err(error) = self.restore_button_diversions(|_| true) {
@@ -749,18 +754,57 @@ impl Service {
             false
         }
     }
+    fn voice_cleanup_pending(&self) -> bool {
+        !self.voice_cleanup.is_empty() || self.voice_recovery_unreadable
+    }
+    fn read_voice_recovery(&mut self) {
+        match crate::voice::direct_journal::load(&self.state_dir, &self.audio_helper) {
+            Ok(records) => {
+                self.voice_recovery_unreadable = false;
+                for record in records {
+                    if !self
+                        .voice_cleanup
+                        .iter()
+                        .any(|entry| entry.graph == record.graph)
+                    {
+                        self.voice_cleanup.push(record);
+                    }
+                }
+                if self.voice_cleanup_pending() {
+                    self.last_voice_status.in_place = true;
+                    self.last_voice_status.phase = "Failed".into();
+                    self.last_voice_status
+                        .error
+                        .get_or_insert_with(|| "Microphone cleanup is still unverified.".into());
+                }
+            }
+            Err(error) => {
+                self.voice_recovery_unreadable = true;
+                self.last_voice_status.in_place = true;
+                self.last_voice_status.phase = "Failed".into();
+                self.last_voice_status.error = Some(format!(
+                    "Could not read microphone cleanup records: {error}"
+                ));
+            }
+        }
+    }
+    fn verify_voice_recovery(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        self.voice_cleanup.retain(|graph| {
+            let check = (Instant::now() + Duration::from_millis(900)).min(deadline);
+            graph.verify(check).is_err()
+        });
+        if !self.voice_cleanup_pending() && self.last_voice_status.in_place {
+            self.last_voice_status.error = None;
+            self.last_voice_status.phase = "Stopped".into();
+        }
+    }
     fn stop_voice(&mut self) {
         let collected = self.collect_voice_job();
-        if !self.voice_cleanup.is_empty() {
-            self.voice_cleanup.retain(|graph| {
-                graph
-                    .verify(Instant::now() + Duration::from_millis(900))
-                    .is_err()
-            });
-            if self.voice_cleanup.is_empty() {
-                self.last_voice_status.error = None;
-                self.last_voice_status.phase = "Stopped".into();
-            }
+        let had_pending_cleanup = self.voice_cleanup_pending();
+        self.read_voice_recovery();
+        if had_pending_cleanup || self.voice_cleanup_pending() {
+            self.verify_voice_recovery();
         } else if !collected && self.last_voice_status.error.is_some() {
             match crate::voice::recover_orphans(&self.state_dir) {
                 Ok(()) => {
@@ -774,6 +818,7 @@ impl Service {
     fn collect_finished_voice(&mut self) {
         if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
             self.collect_voice_job();
+            self.read_voice_recovery();
         }
     }
     fn voice_status(&mut self) -> crate::voice::VoiceStatus {
@@ -1414,7 +1459,7 @@ impl Service {
             wheel_range_active: self.wheel_adjustment.active(),
             button_mapping_active: self.profile_mappings.has_recoveries(),
             pairing_active: self.pairing.active(),
-            voice_active: self.voice_job.is_some() || !self.voice_cleanup.is_empty(),
+            voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
             playback_active: self
                 .playback_job
                 .as_ref()
@@ -1483,7 +1528,7 @@ impl Service {
             }
             Request::Shutdown => {
                 self.stop_voice();
-                if !self.voice_cleanup.is_empty() {
+                if self.voice_cleanup_pending() {
                     return Err(Error::Unavailable(
                         "Microphone cleanup is still unverified. Keep the service open and retry Stop microphone.".into(),
                     ));
@@ -2068,7 +2113,8 @@ impl Service {
                         "Stop the running microphone processor first".into(),
                     ));
                 }
-                if !self.voice_cleanup.is_empty() {
+                self.read_voice_recovery();
+                if self.voice_cleanup_pending() {
                     return Err(Error::Unavailable(
                         "Choose Stop microphone to finish verifying the previous cleanup before starting again.".into(),
                     ));
@@ -2090,7 +2136,11 @@ impl Service {
                     &mut self.voice_cleanup,
                 ) {
                     Ok(job) => job,
-                    Err(error) if !self.voice_cleanup.is_empty() => {
+                    Err(error) => {
+                        self.read_voice_recovery();
+                        if !self.voice_cleanup_pending() {
+                            return Err(error);
+                        }
                         let message = format!("{error}. Microphone cleanup could not be verified.");
                         self.last_voice_status = crate::voice::VoiceStatus {
                             input: source.name().into(),
@@ -2102,7 +2152,6 @@ impl Service {
                         };
                         return Err(Error::Unavailable(message));
                     }
-                    Err(error) => return Err(error),
                 };
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
@@ -2415,6 +2464,7 @@ printf 'Detached\n'
                 graph: uuid::Uuid::new_v4(),
                 server_cookie: Some(0xabc12345),
                 config: crate::dsp::VoiceConfig::default(),
+                journal: None,
             });
         }
         service.last_voice_status.phase = "Failed".into();
@@ -2448,6 +2498,75 @@ printf 'Detached\n'
         assert_eq!(service.voice_status().phase, "Stopped");
         assert!(service.voice_status().error.is_none());
         assert!(service.info().idle());
+    }
+
+    #[test]
+    fn direct_microphone_recovery_survives_replacing_the_service() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let state = fixture.path().join("state");
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let helper = fixture.path().join("helper");
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+[ "$1" = verify-mic-detached ] || exit 2
+printf '%s\n' "$2" > "${0%/*}/verified"
+[ -e "${0%/*}/allow-detach" ] || exit 3
+printf 'Detached\n'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        let first = Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        let graph = uuid::Uuid::new_v4();
+        crate::voice::direct_journal::Record {
+            source: crate::capture::SourceTarget {
+                source: "fixture-input".into(),
+                node: "fixture-input".into(),
+                serial: 42,
+                monitor: false,
+                layout: crate::capture::SourceLayout::Mono,
+            },
+            graph,
+            server_cookie: 0xabc12345,
+            config: crate::dsp::VoiceConfig::default(),
+        }
+        .write(&state)
+        .unwrap();
+        drop(first);
+        let mut replacement =
+            Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        assert_eq!(replacement.last_voice_status.phase, "Failed");
+        assert!(replacement.info().voice_active);
+        assert!(replacement.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(
+            replacement
+                .dispatch(Request::StartMicrophone {
+                    source: "fixture-input".into(),
+                    device_id: "device".into(),
+                    profile_id: uuid::Uuid::nil(),
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("previous cleanup")
+        );
+        let verified: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture.path().join("verified")).unwrap()).unwrap();
+        assert_eq!(verified["graph"], graph.to_string());
+        assert_eq!(verified["server_cookie"], 0xabc12345u32);
+        fs::write(fixture.path().join("allow-detach"), "").unwrap();
+        replacement.stop_voice();
+        assert!(!replacement.info().voice_active);
+        assert_eq!(replacement.last_voice_status.phase, "Stopped");
+        assert!(
+            crate::voice::direct_journal::load(&state, &helper)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

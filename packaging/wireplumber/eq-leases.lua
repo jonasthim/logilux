@@ -55,6 +55,32 @@ end
 
 local nodes = {}
 local owners = {}
+local pending_microphones = {}
+local retirement_queries = {}
+local retirement_marker = ImplMetadata("logilux-in-place-mic-retirement-v1")
+
+local function confirm_retired_microphones()
+  local retiring = {}
+  for serial, lease in pairs(journal) do
+    if lease.retired then
+      retiring[serial] = lease
+      journal[serial] = nil
+    end
+  end
+  if next(retiring) and not save() then
+    for serial, lease in pairs(retiring) do journal[serial] = lease end
+  end
+  for _, query in pairs(retirement_queries) do
+    local retained = pending_microphones[query.instance] ~= nil
+    for _, lease in pairs(journal) do
+      retained = retained or lease.instance == query.instance
+    end
+    if not retained and not query.confirmed then
+      retirement_marker:set(0, query.key, nil, query.instance)
+      query.confirmed = true
+    end
+  end
+end
 local node_manager = ObjectManager {
   Interest {
     type = "node",
@@ -75,6 +101,14 @@ local client_manager = ObjectManager {
   Interest {
     type = "client",
     Constraint { "logilux.mic.instance", "+", type = "pw" },
+  },
+  Interest {
+    type = "client",
+    Constraint { "logilux.mic.pending", "+", type = "pw" },
+  },
+  Interest {
+    type = "client",
+    Constraint { "logilux.mic.retire-instance", "+", type = "pw" },
   },
 }
 -- Keep the managers and marker alive for the life of this component.
@@ -107,7 +141,7 @@ node_manager:connect("object-removed", function (_, node)
   end
 end)
 
-client_manager:connect("object-added", function (_, client)
+local function register_effect(client)
   local props = client.properties
   local owner = props["object.serial"]
   local microphone = props["logilux.mic.instance"] ~= nil
@@ -178,10 +212,49 @@ client_manager:connect("object-added", function (_, client)
     write_graph(node, instance, graph:get_data())
   end
   log:info(client, "registered Logilux effect lease")
+end
+
+client_manager:connect("object-added", function (_, client)
+  local props = client.properties
+  local owner = props["object.serial"]
+  local instance = props["logilux.mic.retire-instance"]
+  if instance ~= nil then
+    local token = props["logilux.mic.retire-token"]
+    if owner and valid_instance(instance) and valid_instance(token) then
+      retirement_queries[owner] = { instance = instance, key = "logilux.mic.retired." .. token }
+      Core.sync(confirm_retired_microphones)
+    end
+    return
+  end
+  local pending = props["logilux.mic.pending"]
+  if owner and valid_instance(pending) then
+    if pending_microphones[pending] then return end
+    pending_microphones[pending] = owner
+    client:connect("notify::properties", function ()
+      if client.properties["logilux.mic.instance"] == pending then
+        register_effect(client)
+      end
+    end)
+  end
+  if not pending or props["logilux.mic.instance"] == pending then
+    register_effect(client)
+  end
 end)
 
 client_manager:connect("object-removed", function (_, client)
-  local owner = client.properties["object.serial"]
+  local props = client.properties
+  local owner = props["object.serial"]
+  local query = retirement_queries[owner]
+  if query then
+    retirement_queries[owner] = nil
+    retirement_marker:set(0, query.key, nil, nil)
+    return
+  end
+  local pending = props["logilux.mic.pending"]
+  if pending and pending_microphones[pending] == owner then
+    pending_microphones[pending] = nil
+    Core.sync(confirm_retired_microphones)
+  end
   local serial = owners[owner]
   if not serial then
     return
@@ -193,8 +266,8 @@ client_manager:connect("object-removed", function (_, client)
     write_graph(node, lease.instance)
   end
   Core.sync(function ()
-    journal[serial] = nil
-    save()
+    lease.retired = true
+    confirm_retired_microphones()
   end)
 end)
 
@@ -216,6 +289,8 @@ node_manager:connect("installed", function ()
       logilux_eq_component[4] = microphone
       local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v1")
       logilux_eq_component[5] = stereo_microphone
+      logilux_eq_component[6] = retirement_marker
+      retirement_marker:activate(Features.ALL)
       client_manager:activate()
       marker:activate(Features.ALL)
       microphone:activate(Features.ALL)
