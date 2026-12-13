@@ -625,10 +625,10 @@ button checks at 100% and 125%. [GNOME resize evidence](research/2026-12-13-gnom
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
 
 At startup Logilux requests one paint even if eframe considers the window
-hidden. Eframe can then show the main window after rendering its first frame. If X11
-startup stays in the app’s logic loop for one second without reaching the
-first frame, Logilux asks the window manager to show it. This request is
-limited to startup and respects a minimize or close request.
+hidden. Eframe can then show the main window after rendering its first frame.
+After one second without a visible X11 window, Logilux checks whether its
+own window is still unmapped and retries the map once. The request respects
+minimize and close requests and leaves focus to the window manager.
 
 Device access setup appears in Gear when Logilux's own policy is missing or
 outdated, and always remains inspectable in Settings. **Set up device access**
