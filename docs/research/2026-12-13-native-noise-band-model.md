@@ -47,8 +47,13 @@ current and previous frame’s thresholds and two gain envelopes. At the
 standalone API boundary, the maximum attenuation scales the resulting wet
 reduction. The recovered parameter conversion reads sensitivity, bias,
 maximum attenuation and enable. The measured initial Release values
-0, 270 and 1,000 ms produced the same PCM. Runtime updates and the larger
-G HUB signal chain need separate verification.
+0, 270 and 1,000 ms produced the same PCM. A separate 6,000-call run
+changed Release to 0 and then 1,000 while processing the falling white-noise
+sequence. The native API read back both changes and all 307,200 output sample
+words matched the unchanged stream. Changing bias in a positive control
+changed the following output by up to 0.00651 sample amplitude. This tests
+one sequence on the standalone API. The larger G HUB signal chain remains
+open.
 
 | Observation | REA evidence ID |
 |---|---|
