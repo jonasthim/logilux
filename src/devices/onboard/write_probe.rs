@@ -1,7 +1,10 @@
 //! Exercise the flash transaction through an emulated format-7 endpoint.
 use super::{
     Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, check_crc, crc, current_profile,
-    editing::{G_SHIFT_ACTIONS, GShiftAction, decode_sector},
+    editing::{
+        ButtonLayer::{Alternate, Normal},
+        G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftAction, GShiftEdits, decode_sector,
+    },
     read_hidpp, read_sector,
 };
 use crate::{
@@ -28,7 +31,7 @@ fn write_spare_profile<T: Transport>(
     client: &mut Hidpp<T>,
     backup: &Backup,
     slot: u8,
-    actions: &BTreeMap<u8, GShiftAction>,
+    actions: &GShiftEdits,
     mut verify_connection: impl FnMut(&mut Hidpp<T>) -> Result<()>,
 ) -> Result<WriteOutcome> {
     let unsupported = || Error::Unavailable("Expected a wired format-7 PRO X Superlight 2.".into());
@@ -156,6 +159,7 @@ impl Default for Wire {
         directory[..8].copy_from_slice(&[0, 1, 1, 0xff, 0, 4, 0, 0xff]);
         checksum(&mut directory);
         let mut spare = [0xff; SECTOR_SIZE];
+        spare[0x30..0x34].copy_from_slice(&[0x80, 1, 0, 8]);
         spare[0x34..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0]);
         spare[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 2]);
         checksum(&mut spare);
@@ -273,15 +277,32 @@ fn session() -> (Hidpp<Wire>, Backup) {
     (client, backup)
 }
 
-fn alternate_action(label: &str) -> BTreeMap<u8, GShiftAction> {
-    BTreeMap::from([(
-        1,
-        G_SHIFT_ACTIONS
-            .iter()
-            .find(|(name, _)| *name == label)
-            .unwrap()
-            .1,
-    )])
+fn action(label: &str) -> GShiftAction {
+    G_SHIFT_ACTIONS
+        .iter()
+        .find(|(name, _)| *name == label)
+        .unwrap()
+        .1
+}
+
+fn alternate_action(label: &str) -> GShiftEdits {
+    BTreeMap::from([((Alternate, 1), action(label))])
+}
+
+fn move_trigger() -> GShiftEdits {
+    BTreeMap::from([
+        ((Normal, 1), G_SHIFT_TRIGGER),
+        ((Normal, 2), action("Right click")),
+        ((Alternate, 1), action("Left click")),
+    ])
+}
+
+fn restore_trigger() -> GShiftEdits {
+    BTreeMap::from([
+        ((Normal, 1), action("Back")),
+        ((Normal, 2), G_SHIFT_TRIGGER),
+        ((Alternate, 1), action("Right click")),
+    ])
 }
 
 #[test]
@@ -289,7 +310,7 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
     let (mut client, backup) = session();
     let original = client.transport.spare;
     let original_directory = client.transport.directory;
-    let edit = alternate_action("Left click");
+    let edit = move_trigger();
     let mut verified = 0;
     let apply = write_spare_profile(&mut client, &backup, 2, &edit, |client| {
         assert!(client.is_healthy());
@@ -302,6 +323,7 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
     assert_eq!(client.transport.frames.len(), 18);
 
     let mut expected = original;
+    expected[0x30..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0, 0x80, 1, 0, 2]);
     expected[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 1]);
     checksum(&mut expected);
     assert_eq!(client.transport.spare, expected);
@@ -309,11 +331,15 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
 
     let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
     assert_eq!(
+        updated.profiles[1].g_shift.as_ref().unwrap().trigger_slots,
+        [1]
+    );
+    assert_eq!(
         write_spare_profile(&mut client, &updated, 2, &edit, |_| Ok(())).unwrap(),
         WriteOutcome::Unchanged,
     );
     assert_eq!(client.transport.frames.len(), 18);
-    let restore = alternate_action("Right click");
+    let restore = restore_trigger();
     assert_eq!(
         write_spare_profile(&mut client, &updated, 2, &restore, |_| Ok(())).unwrap(),
         WriteOutcome::Verified,
@@ -522,22 +548,21 @@ fn replay_through_guest_hidraw() {
             &mut client,
             &backup,
             2,
-            &alternate_action("Left click"),
+            &move_trigger(),
             |_| verify_fixture()
         )
         .unwrap(),
         WriteOutcome::Verified,
     );
     let changed = read_hidpp(&mut client, MODEL, USB).unwrap().0;
-    assert_ne!(changed, backup);
     assert_eq!(
-        write_spare_profile(
-            &mut client,
-            &changed,
-            2,
-            &alternate_action("Right click"),
-            |_| verify_fixture()
-        )
+        changed.profiles[1].g_shift.as_ref().unwrap().trigger_slots,
+        [1]
+    );
+    assert_eq!(
+        write_spare_profile(&mut client, &changed, 2, &restore_trigger(), |_| {
+            verify_fixture()
+        })
         .unwrap(),
         WriteOutcome::Verified,
     );

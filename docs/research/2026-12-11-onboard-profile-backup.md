@@ -85,20 +85,25 @@ profile sectors are retained in the JSON copied to the clipboard.
 
 The editor uses the verified in-memory backup for one profile. It checks the
 sector length and checksum again, then compares the decoded G-SHIFT records
-with the raw bytes. The exported draft replaces only the chosen four-byte
-records and recalculates the sector checksum. The user directory, normal
-actions, triggers, other profiles and unedited bytes are preserved. A new read
+with the raw bytes. The exported draft replaces the selected four-byte
+records and recalculates the sector checksum. The editor uses the normal table for trigger changes
+and the alternate table for shifted actions. It keeps the user directory,
+other profiles and all unedited bytes. A new trigger uses `90 0b ff 00`.
+Selecting the stored trigger preserves its original bytes. To remove an
+existing trigger, choose a regular action for its slot. A new read
 or a changed connection for that mouse invalidates the draft. A desktop
 fixture verifies that the draft survives unrelated hotplug and is retired
-when the same mouse reconnects with its existing device ID. The original export remains available alongside
-the draft. The current action choices follow the pinned
+when the same mouse reconnects with its existing device ID. The original
+export remains available alongside the draft. The action choices follow the pinned
 Solaar encoding for click, media, firmware function and no-action records.
 [Reference encoding](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py).
 
-Rust fixtures check byte preservation and refuse a stale or malformed sector,
-an unsupported layout, or a button slot outside the advertised table.
-The desktop fixture independently recalculates the checksum and compares the
-entire draft and original clipboard exports. Physical write acceptance is
+Rust fixtures verify the sector checksum, exact unedited bytes and both
+button table layouts. They reject invalid slots, mismatched records and a
+trigger action assigned to the alternate table. Native desktop fixtures move
+the trigger to another slot and change an alternate action in one draft on
+X11 and Wayland. They independently recalculate the checksum and compare the
+complete draft and stored clipboard exports. Physical write acceptance is
 still open. A firmware commit uses a whole-sector transaction, even for one
 changed action. [Onboard write verification](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/docs/logitech-onboard-profiles.md#the-write-sequence-is-verified).
 
@@ -106,12 +111,13 @@ changed action. [Onboard write verification](https://github.com/OpenMouse-Projec
 
 A Rust development fixture exercises the published PRO X Superlight 2
 transaction against an emulated wired endpoint. It reads a checksum-valid
-backup and changes one alternate button action in a disabled profile. It
-compares the live directory and target sector with the backup and checks the
+backup, moves the trigger from slot 2 to slot 1 and changes one alternate
+action in a disabled profile. It compares the live directory and target sector with the backup and checks the
 current profile and connection before writing. The emulator checks the
 declared sector address and size, sixteen 16-byte chunks with an erased final
 padding byte, one commit, and checksum-valid whole-sector readback. A separate
-explicit edit restores the original action and verifies the original bytes.
+explicit edit restores the trigger and both affected actions and verifies the
+original bytes.
 
 The fixture verifies that matching settings skip the write. It rejects
 an enabled or current profile, an unknown current address, changed memory,
@@ -121,8 +127,8 @@ Silently ignored commits, corrupt readback, a changed directory and a
 connection that changes before verification also yield an unconfirmed
 outcome.
 
-The same edit and restore went through UHID and hidraw inside three
-disposable guests running CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 5.15.0.
+The trigger move and alternate action edit went through UHID and hidraw
+inside disposable CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 5.15.0 guests.
 The unprivileged Rust test sent 36 write reports per run, restored the
 whole backup exactly and removed the fixture on exit. The runner requires
 the verification message, so a binary that runs no matching test fails

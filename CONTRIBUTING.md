@@ -403,7 +403,7 @@ An emulated wired mouse exposes a hidraw node in the guest. The fixture
 checks its unique test identity before sending commands. The Rust test runs
 as an ordinary guest user and verifies the edit and restore byte for byte.
 
-From the checkout, set `app` to an extracted 0.28.0 AppImage binary beside
+From the checkout, set `app` to an extracted 0.31.0 AppImage binary beside
 its audio helper. Build the test and strip debug symbols from a separate
 copy to limit the size of the initramfs.
 
@@ -413,7 +413,7 @@ cargo test --locked --no-default-features --lib --no-run --message-format json \
   > "$qa_dir/build.jsonl"
 test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "logilux" and .executable != null) | .executable' "$qa_dir/build.jsonl")
 objcopy --strip-debug "$test_binary" "$qa_dir/onboard-shift-write-test"
-python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.28.0 --ipc 22 \
+python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.31.0 --ipc 24 \
   --onboard-shift-write-binary "$qa_dir/onboard-shift-write-test"
 ```
 
@@ -581,7 +581,10 @@ Use `QA_SHIFT_LAYOUT=1` with `QA_MODE=onboard_profiles` and
 records and the copied backup with synthetic sectors.
 
 Run the draft fixture on X11 and Wayland. The Wayland command uses format 7
-to check the alternate table at its newer sector offset.
+to check both button tables at their newer sector offsets. The fixture moves
+the trigger to another normal slot, switches layers using Tab and Enter,
+changes an alternate action, and compares
+the complete exported backup with an independently recalculated checksum.
 
 ```bash
 QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl

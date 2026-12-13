@@ -2872,6 +2872,22 @@ matched the fixture’s initial values after teardown.
 The stable workflow produced the DEB, RPM, AppImage, portable archive and AUR
 recipe with authored release notes. The public asset digests and release tag
 match the hosted results. The downloaded AppImage repeats temporary-storage
-failure handling and background-service lifetime acceptance. Its audio helper
-and DSP match the files exercised in Dilla’s private mic test.
+failure handling and background-service lifetime acceptance. Both Dilla mic
+loops passed using the published AppImage’s audio helper and DSP. The public
+Arch recipe produced a CachyOS package with the same audio helper and DSP,
+and its direct microphone and stereo EQ controls passed private Wayland
+fixtures. Physical speech and calls remain open.
 [Public release verification](research/2026-12-12-0.31.0-candidate-acceptance.md#stable-release-verification).
+
+## Assign G-SHIFT triggers in an onboard draft
+
+**Edit G-SHIFT** opens the trigger buttons and alternate actions for the same
+onboard profile. Assigning a trigger changes a selected normal button record.
+Replacing an existing trigger uses a standard action in that slot. The draft
+preview updates the trigger list as it changes. Copying the draft recalculates
+the sector checksum and preserves all other records. The private X11 and
+Wayland flows switch layers by keyboard, compare the complete exported and stored backups and verify zero
+hardware writes. The format-7 transaction also applied and restored both
+changes through guest hidraw on CachyOS, Debian and Ubuntu. Each guest
+verified 36 write reports and exact restoration of the original backup.
+[Onboard G-SHIFT draft](research/2026-12-11-onboard-profile-backup.md#stage-alternate-actions).
