@@ -33,6 +33,15 @@ still requires Update EQ. Stop cancels recovery. The private service
 fixture and desktop flow exercise the retained output and settings.
 [Stereo EQ recovery](research/2026-12-11-in-place-audio-processor.md#recover-after-a-wireplumber-restart).
 
+## Verify the public 0.39.0 AppImage audio routes
+
+The published AppImage reacquired direct stereo EQ after the isolated
+WirePlumber restart. It kept the original output and restored the applied
+6 dB curve while the saved 9 dB edit remained pending. Dilla kept its
+original input and output while measuring each character voice and Off.
+All nine public downloads matched the published digests.
+[Release verification](research/2026-12-13-0.39.0-release-acceptance.md).
+
 ## Report the executable build during upgrades
 
 `logilux --version` reports the executable's package version before state
