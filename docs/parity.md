@@ -62,19 +62,25 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Lua / SDK / integrations | Unfinished | Public desktop boundary and UI surface identified; Rust runtime/SDK integration needed |
 | Community / login / downloads | Unfinished | Local JSON sharing works; cloud auth/protocols/content integration unfinished |
 | AppImage fallback extraction | Published 0.13.1; actual released-image checks pass | Pinned source/patch/private builder; three observed writer overlaps, cold/warm concurrent help, separate held-helper roots and 11 boundary fixtures pass on both Ubuntu baselines. The published 0.31.0 AppImage detects short extraction writes before launching AppRun and cleans up its failed extraction. Owned cleanup, explicit failure reporting, nine actual-byte provenance regressions and native/AUR source/license staging are verified. Fedora and Arch container documentation exclusions are accounted for; actual RPM and generated AUR package install/verify/remove pass privately. One independent review and its correction pass are complete. Final CI/publication and all nine actual downloads pass; the released image repeats runtime ownership checks and four native camera/footer flows. An ordinary FUSE mount and cleanup also passed on both private desktops with the public 0.14.0 AppImage. [Published acceptance](research/2026-12-10-0.13.1-release-acceptance.md), [implementation evidence](research/2026-12-10-appimage-extraction-acceptance.md) |
-| Linux packaging | Implemented | GitHub Actions builds x86_64 Debian/RPM/AppImage/portable archives and an AUR recipe on Ubuntu 22.04 (glibc 2.35). Clean install/GUI/removal checks on Ubuntu 22.04/24.04, Fedora and Arch. Authored notes/checksums/provenance; AUR registry upload requires account/key configuration. Native hooks install and activate device policy. Startup remains opt-in. The AppStream candidate passes XML validation, repacked AppImage launch, DEB/RPM payload checks, AUR staging and portable installer removal. The public 0.36.0 AppImage metadata and DEB/RPM payloads passed independent verification. [0.37.0 public downloads](research/2026-12-13-0.37.0-candidate-acceptance.md#stable-publication-and-downloads). [Published package verification](research/2026-12-13-0.36.0-candidate-acceptance.md#stable-publication-and-downloads). |
+| Linux packaging | Implemented | GitHub Actions builds x86_64 Debian/RPM/AppImage/portable archives and an AUR recipe on Ubuntu 22.04 (glibc 2.35). Clean install/GUI/removal checks on Ubuntu 22.04/24.04, Fedora and Arch. Authored notes/checksums/provenance; AUR registry upload requires account/key configuration. Native hooks install and activate device policy. Startup remains opt-in. The AppStream candidate passes XML validation, repacked AppImage launch, DEB/RPM payload checks, AUR staging and portable installer removal. The public 0.36.0 AppImage metadata and DEB/RPM payloads passed independent verification. [0.38.0 public downloads](research/2026-12-13-0.38.0-candidate-acceptance.md#stable-publication-and-downloads). [0.37.0 public downloads](research/2026-12-13-0.37.0-candidate-acceptance.md#stable-publication-and-downloads). [Published package verification](research/2026-12-13-0.36.0-candidate-acceptance.md#stable-publication-and-downloads). |
 
 Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
 
-When a V4L2 driver refuses the first preview format change because the
-camera is busy, the error offers Retry preview with a concrete reason.
-The helper preserves restoration for formats it previously changed.
-[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+The AppImage checks whether its staged LADSPA module, WirePlumber script
+and configuration match the running AppImage. Settings can identify a
+stale setup and a different native policy. The live audio route is
+reported separately by the Headphones and Microphone controls.
+[Portable setup checks](research/2026-12-13-portable-audio-setup.md).
 
 The direct surround startup tests cover a late audio helper, a temporarily
 missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.
 [Startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
+When a V4L2 driver refuses the first preview format change because the
+camera is busy, the error offers Retry preview with a concrete reason.
+The helper preserves restoration for formats it previously changed.
+[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
 
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.

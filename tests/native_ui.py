@@ -481,6 +481,10 @@ try:
  if os.environ.get('QA_MODE')=='appimage_audio':
   fixture_home=state/'audio-fixture-home';fixture_home.mkdir(mode=0o700)
   env['HOME']=str(fixture_home)
+  binary=os.environ['LOGILUX_UI_BINARY']
+  subprocess.run([binary,'audio-setup','install'],env=env,check=True,capture_output=True,timeout=12)
+  staged=fixture_home/'.local/share/logilux/audio/current/share/wireplumber/scripts/logilux/eq-leases.lua'
+  staged.write_text('-- Older portable policy fixture\n')
  if os.environ.get('QA_MODE')=='steam_library':
   fixture_home=state/'steam-fixture-home';fixture_home.mkdir()
   env.update(HOME=str(fixture_home),SNAP_USER_DATA=str(fixture_home/'snap'))
@@ -928,6 +932,9 @@ try:
    xc.sync()
   elif action=='route':
    key(['Control_L','k']);time.sleep(.25);type_text(command['query']);time.sleep(.25);key(['Return'])
+  elif action=='external_remove_audio_setup':
+   assert os.environ.get('QA_MODE')=='appimage_audio'
+   subprocess.run([binary,'audio-setup','remove'],env=env,check=True,capture_output=True,timeout=12)
   elif action=='restart_reply_input':restart_reply_input=command['input']
   elif action=='firmware_update_state':
    firmware_update_state=command['value']

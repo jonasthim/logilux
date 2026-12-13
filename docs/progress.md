@@ -1,11 +1,10 @@
-## Report a busy webcam without restoring an untouched format
+## Detect stale AppImage audio setup
 
-A second preview opener could report pending cleanup after the driver had
-already refused the initial format change. The helper now reports the busy
-camera and skips restoration on that path. If an earlier negotiation
-changed the format, the helper still restores it. Kernel-boundary fixtures
-exercise both cases and retry.
-[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+The 0.38.0 AppImage reported audio setup as installed after the staged
+module and policy were replaced with the older native files in an isolated
+home. Settings now identifies missing or different staged payloads and
+offers an update. It also identifies a different native policy in standard
+system locations. [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
 
 ## Allow time for the direct surround receipt
 
@@ -106,6 +105,15 @@ command, and stale battery on same-ID reconnect.
 Read-only checks on the connected receiver and headset verify normal access.
 [Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
 
+## Report a busy webcam without restoring an untouched format
+
+A second preview opener could report pending cleanup after the driver had
+already refused the initial format change. The helper now reports the busy
+camera and skips restoration on that path. If an earlier negotiation
+changed the format, the helper still restores it. Kernel-boundary fixtures
+exercise both cases and retry.
+[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+
 ## Keep webcam preview running through a truncated payload
 
 An unflagged truncated MJPEG image or YUYV row now consumes the same discard
@@ -195,6 +203,15 @@ The hosted 0.32.0 AppImage preview passed the four character voices and Off
 in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
+## Publish and verify Logilux 0.38.0
+
+GitHub Actions published 0.38.0 after the clean distro checks. All nine
+public downloads matched the release-page digests. The AppImage version
+and runtime provenance passed, and the native packages, portable archive
+and AppImage contain matching audio components. The release includes the
+AUR recipe.
+[Release verification](research/2026-12-13-0.38.0-candidate-acceptance.md#stable-publication-and-downloads).
 
 ## Publish and verify Logilux 0.37.0
 
