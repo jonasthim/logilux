@@ -5,6 +5,7 @@ use crate::{
     protocol::{PairingPhase, PairingProgress},
 };
 use std::{
+    collections::{HashMap, hash_map::Entry},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU8, Ordering},
@@ -14,12 +15,12 @@ use std::{
 use uuid::Uuid;
 
 struct Approval {
-    device_id: String,
     token: Uuid,
     connection: ReceiverConnection,
     scope: ApprovalScope,
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) enum ApprovalScope {
     Pair,
     Remove(Vec<RemovalTarget>),
@@ -33,15 +34,15 @@ struct Job {
 
 #[derive(Default)]
 pub(super) struct Controller {
-    approval: Option<Approval>,
+    approvals: HashMap<String, Approval>,
     job: Option<Job>,
     progress: Option<PairingProgress>,
     progress_connection: Option<ReceiverConnection>,
 }
 
 impl Controller {
-    pub fn invalidate_approval(&mut self) {
-        self.approval = None;
+    pub fn invalidate_approval(&mut self, device_id: &str) {
+        self.approvals.remove(device_id);
     }
 
     pub fn approve(
@@ -50,13 +51,23 @@ impl Controller {
         connection: ReceiverConnection,
         scope: ApprovalScope,
     ) -> Uuid {
+        self.approvals
+            .retain(|_, approval| approval.connection.check().is_ok());
+        if let Some(approval) = self.approvals.get(&device_id)
+            && approval.connection == connection
+            && approval.scope == scope
+        {
+            return approval.token;
+        }
         let token = Uuid::new_v4();
-        self.approval = Some(Approval {
+        self.approvals.insert(
             device_id,
-            token,
-            connection,
-            scope,
-        });
+            Approval {
+                token,
+                connection,
+                scope,
+            },
+        );
         token
     }
 
@@ -129,15 +140,15 @@ impl Controller {
                 "A receiver pairing operation is already active".into(),
             ));
         }
-        self.approval
-            .take_if(|approval| {
-                approval.device_id == device_id
-                    && approval.token == token
-                    && permitted(&approval.scope)
-            })
-            .ok_or_else(|| {
-                Error::Unavailable("Read this receiver’s pairing inventory again".into())
-            })
+        if let Entry::Occupied(approval) = self.approvals.entry(device_id.to_owned())
+            && approval.get().token == token
+            && permitted(&approval.get().scope)
+        {
+            return Ok(approval.remove());
+        }
+        Err(Error::Unavailable(
+            "Refresh this receiver’s pairing inventory".into(),
+        ))
     }
 
     fn start_job(
@@ -323,5 +334,28 @@ mod tests {
         let error = controller.start(id, token).unwrap_err();
         assert!(error.to_string().contains("USB receiver changed"));
         assert!(!controller.active());
+    }
+
+    #[test]
+    fn refreshing_inventory_keeps_other_receivers_approved() {
+        let root = tempfile::tempdir().unwrap();
+        let (id, connection, _) = observed_receiver(root.path());
+        let other_root = tempfile::tempdir().unwrap();
+        let (_, other, _) = observed_receiver(other_root.path());
+        let mut controller = Controller::default();
+        let token = controller.approve(id.clone(), connection.clone(), ApprovalScope::Pair);
+        let other_token = controller.approve("other".into(), other, ApprovalScope::Pair);
+        assert_eq!(
+            controller.approve(id.clone(), connection, ApprovalScope::Pair),
+            token
+        );
+        controller.invalidate_approval("other");
+        assert!(
+            controller
+                .take_approval("other", other_token, |_| true)
+                .is_err()
+        );
+        assert!(controller.take_approval(&id, token, |_| true).is_ok());
+        assert!(controller.take_approval(&id, token, |_| true).is_err());
     }
 }

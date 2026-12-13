@@ -1,7 +1,5 @@
 {"action":"route","query":"fixture lightspeed receiver device"}
 {"action":"resize","width":940,"height":640}
-{"action":"assert_text","contains":["Paired devices","Read pairings"],"absent":["Pair a device","Start pairing"]}
-{"action":"click_text","text":"Read pairings"}
 {"action":"assert_text","contains":["No paired devices reported","Pair a device"]}
 {"action":"click_text","text":"Pair a"}
 {"action":"assert_text","contains":["15-second pairing window","Start pairing"]}
@@ -17,8 +15,8 @@
 {"action":"click_text","text":"Cancel pairing"}
 {"action":"assert_text","contains":["Closing the pairing window"]}
 {"action":"pairing_phase","phase":"cancelled"}
-{"action":"assert_text","contains":["Pairing cancelled","Read pairings"],"absent":["Fixture Mouse"]}
-{"action":"click_text","text":"Read pairings"}
+{"action":"assert_text","contains":["Pairing cancelled","Refresh pairings"],"absent":["Fixture Mouse"]}
+{"action":"click_text","text":"Refresh pairings"}
 {"action":"click_text","text":"Pair a"}
 {"action":"click_text","text":"Start pairing"}
 {"action":"assert_text","contains":["Checking that the receiver is empty"]}
@@ -28,7 +26,7 @@
 {"action":"assert_text","contains":["Verifying stored pairings"],"absent":["Pairing window open","Cancel pairing","Stop pairing"]}
 {"action":"pairing_phase","phase":"paired"}
 {"action":"assert_text","contains":["Pairing verified","Slot 2","Fixture Mouse","40ab"]}
-{"action":"click_text","text":"Read pairings"}
+{"action":"click_text","text":"Refresh pairings"}
 {"action":"assert_text","contains":["Slot 2","Fixture Mouse","40ab"],"absent":["Pair a device","Start pairing"]}
 {"action":"assert_ops","sequence":["PairingInventory","PairingStart","PairingCancel","PairingInventory","PairingStart","PairingInventory"],"counts":{"PairingInventory":3,"PairingStart":2,"PairingCancel":1,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"quit"}

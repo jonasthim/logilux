@@ -471,11 +471,12 @@ or why the device could not be matched. Firmware installation remains open.
 
 ## Stored receiver pairings
 
-Open a supported legacy LIGHTSPEED receiver in Gear, then choose **Device →
-Read pairings**. Each record shows the stored slot, the available name or
-reported device type, and its wireless product ID. An empty inventory reports
-**No paired devices reported**. A failed read or reconnect clears the old
-records. Use the same button to retry or refresh.
+Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.
+The page reads the pairings when it opens and after the receiver reconnects.
+Each record shows the stored slot, the available name or reported device
+type, and its wireless product ID. An empty inventory reports **No paired
+devices reported**. A failed read clears the old records. Use **Refresh
+pairings** to reread or retry.
 
 An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
 opening the 15-second window. Put the device into LIGHTSPEED pairing mode when

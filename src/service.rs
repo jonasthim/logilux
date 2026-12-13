@@ -1798,16 +1798,21 @@ impl Service {
                 return Ok(Response::FirmwareUpdates { device_id, updates });
             }
             Request::PairingInventory { device_id, .. } => {
-                self.pairing.invalidate_approval();
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
-                let device = self.device_registry.resolve(&physical, &device_id)?;
-                let receiver = crate::devices::pairing::ReceiverConnection::observe(
-                    &self.sysfs,
-                    &connections,
-                    &device,
-                )?;
-                let (slots, targets) = receiver.inspect_slots()?;
+                let (receiver, slots, targets) = self
+                    .device_registry
+                    .resolve(&physical, &device_id)
+                    .and_then(|device| {
+                        let receiver = crate::devices::pairing::ReceiverConnection::observe(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                        )?;
+                        let (slots, targets) = receiver.inspect_slots()?;
+                        Ok((receiver, slots, targets))
+                    })
+                    .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                 let removable_slots = targets.iter().map(|target| target.slot).collect();
                 let scope = if slots.is_empty() {
                     Some(pairing::ApprovalScope::Pair)
@@ -1816,8 +1821,12 @@ impl Service {
                 } else {
                     Some(pairing::ApprovalScope::Remove(targets))
                 };
-                let approval =
-                    scope.map(|scope| self.pairing.approve(device_id.clone(), receiver, scope));
+                let approval = if let Some(scope) = scope {
+                    Some(self.pairing.approve(device_id.clone(), receiver, scope))
+                } else {
+                    self.pairing.invalidate_approval(&device_id);
+                    None
+                };
                 return Ok(Response::PairingInventory {
                     device_id,
                     slots,

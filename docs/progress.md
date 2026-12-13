@@ -19,6 +19,14 @@ A direct input disconnect reports which endpoint was lost. A synthetic
 replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
+## Read receiver pairings when the Device page opens
+
+The Device page reads stored pairings on supported legacy LIGHTSPEED
+receivers on entry and after a reconnect. Read failure clears the rows
+and leaves **Refresh pairings** available. Pairing and removal still require
+confirmation. Refreshing another receiver preserves a current approval for
+the first one. [Receiver inventory checks](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
+
 ## Wait for current devices before hardware actions
 
 Apply and lighting mode controls wait for current inventory. The worker

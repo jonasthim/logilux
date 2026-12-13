@@ -46,7 +46,7 @@ pub(crate) enum PairingWindow {
     Closing,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ReceiverConnection {
     sysfs: PathBuf,
     hid_path: PathBuf,
