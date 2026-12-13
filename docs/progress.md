@@ -1,3 +1,11 @@
+## Wait for current devices before hardware actions
+
+Apply and lighting mode controls wait for current inventory. The worker
+rejects stale queued lighting changes and button-macro arming requests, and
+retires their replies when a connection changes mid-operation. The lighting
+service rechecks the selected HID++ connection before publishing readback.
+[Device refresh checks](research/2026-12-13-device-action-hotplug.md).
+
 ## Keep webcam preview running through a truncated payload
 
 An unflagged truncated MJPEG image or YUYV row now consumes the same discard

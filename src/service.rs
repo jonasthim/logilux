@@ -1908,13 +1908,27 @@ impl Service {
                 });
             }
             Request::SetHostControl { device_id, enabled } => {
-                let physical = crate::devices::discover(&self.sysfs);
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
+                let deadline = Instant::now() + Duration::from_secs(6);
                 {
-                    let mut client = crate::devices::registry::open_verified(&device)?;
+                    let mut client = crate::devices::registry::open_current_verified(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        deadline,
+                    )?;
                     client.set_host_mode(enabled)?;
                 }
-                let entries = crate::devices::registry::probe(&device)?;
+                let check_connection = || {
+                    connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
+                    Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
+                )
+                };
+                check_connection()?;
+                let entries = crate::devices::registry::probe_until(&device, deadline)?;
+                check_connection()?;
                 self.device_registry.replace(&device, entries.clone());
                 return Ok(Response::HidppStates(entries));
             }

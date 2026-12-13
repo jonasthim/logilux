@@ -182,6 +182,22 @@ pub fn run(state: PathBuf) -> Result<()> {
     .map_err(|e| Error::Unavailable(format!("Desktop window: {e}")))
 }
 impl App {
+    fn device_action_ready(&self, device_id: &str) -> bool {
+        self.connected
+            && !self.topology_pending
+            && self.pending == 0
+            && self
+                .editor
+                .snapshot
+                .devices
+                .iter()
+                .any(|device| device.id == device_id)
+    }
+
+    fn hardware_apply_ready(&self, device_id: &str) -> bool {
+        self.device_action_ready(device_id) && !self.editor.dirty && !self.camera_live.busy()
+    }
+
     fn send(&mut self, request: Request) {
         let pairing_cancel = if let Request::PairingCancel { job_id } = &request {
             if self.pairing_cancel_pending == Some(*job_id) {
