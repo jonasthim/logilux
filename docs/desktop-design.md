@@ -488,7 +488,8 @@ receiver and headset responses independently, including loss of headset
 contact. A connection change invalidates the displayed result.
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
-inventory and upgrade metadata. Cameras and audio devices can use this check
+inventory and upgrade metadata. The background service continues processing
+control requests while the lookup is pending. Cameras and audio devices can use this check
 without a HID interface. It shows available versions, an empty result, or why
 the device could not be matched. Firmware installation remains open.
 

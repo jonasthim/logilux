@@ -103,6 +103,11 @@ of the bound driver attribute. The service fixture covers focus loss and
 shutdown with a replacement before the next discovery scan.
 [Connection verification](research/2026-12-13-profile-restore-connection.md).
 
+The fwupd lookup runs off the daemon loop. A private D-Bus service and
+generated USB camera verify that macro cancellation completes while a
+lookup is waiting, and that a replacement at the same port invalidates
+the pending result. [Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
+
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.
 Those observations do not promote complete DSP equivalence or physical support.
