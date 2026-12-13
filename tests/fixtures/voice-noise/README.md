@@ -14,3 +14,11 @@ The Rust tests align the 512-frame streaming delay. They check established
 background attenuation, recovery over the first 10–30 ms of the burst and
 proportional scaling when the attenuation limit changes.
 [Reference method and provenance](../../../docs/research/2026-12-13-native-voice-noise.md#isolated-control-sweeps).
+
+The `fan-speech-clean.f32le` and `fan-speech-mix.f32le` fixtures each contain
+68,000 mono float32 little-endian frames at 48 kHz. The clean track contains
+the start of an original sentence spoken by eSpeak NG 1.50 with voice
+`en-gb+f2`. The mix adds seeded filtered noise and 132 Hz and 264 Hz tones.
+The sentence starts at frame 61,440. The test measures background attenuation
+before that frame and projects the first 80 ms of output onto the clean voice.
+[Speech fixture measurements](../../../docs/research/2026-12-13-native-voice-noise.md#generated-speech-and-background-levels).

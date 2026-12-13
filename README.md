@@ -417,8 +417,9 @@ voice band. These original Logilux effects extend the existing Rust microphone p
 Character controls shown with synthetic fixture data.
 
 In the development build, noise reduction recovers more quickly from clear
-voiced onsets. The maximum attenuation setting scales the amount of
-reduction. [Noise-reduction verification](docs/research/2026-12-13-native-voice-noise.md).
+voiced onsets. The amount of reduction adapts to the learned background level
+to preserve quiet consonants. Maximum attenuation sets an upper limit.
+[Noise-reduction verification](docs/research/2026-12-13-native-voice-noise.md).
 
 Noise reduction, gate/compressor and limiting together add 20 ms of algorithmic/buffering delay, in addition to audio-server/device latency. With gating/compression disabled, noise reduction and limiting add 14 ms. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
 

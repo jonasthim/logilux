@@ -2919,6 +2919,21 @@ regressions pass, the established background stays suppressed, and release
 still shapes ordinary fluctuations.
 [Native comparisons and Rust limits](research/2026-12-13-native-voice-noise.md).
 
+## Retain quiet speech during noise reduction
+
+Generated speech over fan-like noise exposed excessive attenuation of the
+first consonant. Scaling the reduction with learned background RMS brought
+that onset from −28.47 dB to −6.75 dB and kept about 6.85 dB of background
+suppression. The same stage matched the native stationary broadband reduction
+within 0.92 dB at five measured levels. Physical speech and native per-band
+behavior remain open.
+[Generated speech verification](research/2026-12-13-native-voice-noise.md#generated-speech-and-background-levels).
+
+Two sudden broadband increases also recover more gradually. The 30–80 ms
+reduction improved from about 0.6 dB to 4.7 dB. The three generated speech
+measurements stayed the same.
+[Broadband rise verification](research/2026-12-13-native-voice-noise.md#sudden-increases-in-broadband-noise).
+
 ## Publish and verify Logilux 0.31.0
 
 The stable workflow produced the DEB, RPM, AppImage, portable archive and AUR
