@@ -749,6 +749,13 @@ try:
    assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio','Activity unknown')
    snapshot['voice']['phase']={True:'Processing',False:'Waiting for audio',None:'Activity unknown'}[command['active']]
    continue
+  if action=='assert_voice_preset':
+   presets=json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text())
+   expected=next(p['settings'] for p in presets if p['name']==command['name'])
+   expected['noise_reduction']['release']=command['noise_release']
+   actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']['blue_voice']
+   assert actual==expected,actual
+   continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
    assert actual.get('character','off')==command['value'],actual

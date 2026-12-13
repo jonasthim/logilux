@@ -166,7 +166,7 @@ identical PCM with Release at 130 and 270 ms, both with the full chain and
 with only noise reduction enabled. Logilux uses Release to adjust gain
 recovery. At a comparison value of 270 ms, the isolated AM noise reducer
 matched within 0.00000048 peak error and the full-chain RMS error fell to
-0.000052. The saved AM preset stays at 130 ms.
+0.000052. The captured AM preset asset stores 130 ms.
 
 The full factory run's JSONL capture has SHA-256
 `ac6c522212c9763975ae3bef29cb0fbfa9883de3e3e95c229bd2f0eabf105807`.
@@ -176,3 +176,26 @@ and `32ee98a9cdf25287a141f7b7f8044b4cf80bf4f64221b24e4b339aea42ef68af`.
 Synthetic PCM fixtures for Warm and Vintage and Broadcaster 1 are part of
 the [application integration](https://github.com/jonasthim/logilux/pull/145).
 Physical speech, other input rates and live control transitions remain open.
+
+## AM factory noise recovery
+
+Logilux applies the measured recovery when loading a factory preset. In
+AM, this sets the adjustable noise-reduction Release to 270 ms. The two
+native AM configurations at 130 and 270 ms produced identical output.
+Loading a factory preset is an explicit action. To use the calibration
+in an earlier saved profile, select AM again and save.
+
+The same 48 kHz mono input and 12 native captures were replayed through
+the revised Rust chain. AM's full-window RMS error fell from 0.004089 to
+0.0000523 and its peak error from 0.05004 to 0.00203 sample amplitude.
+The other 11 outputs matched the earlier measurements. Across the 12
+presets, the largest RMS error was 0.000175 and the largest peak error
+was 0.002391. These metrics cover the generated comparison signal.
+
+The regression takes three 4,096-frame windows from the native AM
+capture. It renders all previous samples through the normal microphone
+processor before scoring those windows so the noise and compressor
+history is preserved. The first window failed on the previous build at
+0.04833 peak error. The revised build measured window RMS errors of
+0.000279, 0.0000355 and 0.00000942. Physical speech remains open.
+[AM fixture](../../tests/fixtures/native-cleanup-presets/README.md#am-factory-recovery).

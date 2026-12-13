@@ -54,7 +54,10 @@ coefficient or PCM equality.**
   reference. The adapter adds one 256-frame block of causal buffering to the
   native 768-frame delay, for **1,024 samples / 21.33 ms**. At the standard
   saved Release value of 270 ms, the slow gain envelope uses measured opening
-  timing. Other values adjust gain recovery in Logilux. Fully silent input
+  timing. Logilux uses that value when loading a factory preset. The recovered
+  AM asset stores 130 ms. Both values produced identical native PCM, and
+  270 ms gives the closer Logilux response. Custom Release values adjust gain
+  recovery. Fully silent input
   frames preserve the learned room estimate. See the
   [native model measurements](https://github.com/jonasthim/logilux/pull/139).
 - Gate/compressor processing uses measured per-stage peak histories shared across
@@ -105,6 +108,6 @@ impulse latency, parameter validation, bit-preserving disable and chunk invarian
 for all twelve presets. These tests do not capture physical microphones.
 The [gate/compressor native fixtures](../../tests/fixtures/gating/README.md) and
 standalone limiter fixtures cover individual stages. The [full preset captures](../../tests/fixtures/native-cleanup-presets/README.md)
-compare all cleanup stages for Warm and Vintage and Broadcaster 1 on generated
-48 kHz mono input after aligning the stream delays. Physical speech and wider
+compare all cleanup stages for Warm and Vintage, Broadcaster 1 and AM on
+generated 48 kHz mono input after aligning the stream delays. Physical speech and wider
 preset coverage remain open.

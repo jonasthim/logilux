@@ -682,6 +682,17 @@ the selected audio device.
 
 ![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
 
+## AM microphone preset
+
+**AM** loads the measured noise recovery in **Signal cleanup**. Open
+**More** on Noise reduction to see its 270 ms Release. Saving stores
+that value in the profile. The existing microphone restart applies the
+saved settings when processing is running. Native X11 and Wayland
+fixtures verified the displayed value and saved preset with generated
+device state.
+
+![AM noise reduction release](images/microphone-am-release.png)
+
 ## Measured voice-stage timing in 0.12.0
 
 The existing microphone transport note now states that noise reduction,
