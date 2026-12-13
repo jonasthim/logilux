@@ -79,6 +79,7 @@ pub(super) struct NoiseReducer {
     attenuation_depth: f64,
     release: f64,
     onset_release: f64,
+    broadband_release: f64,
     attack: f64,
     power_smoothing: f64,
     learn_down: f64,
@@ -110,6 +111,7 @@ impl NoiseReducer {
             attenuation_depth: 1. - 10f64.powf(f64::from(s.max_attenuation) / 20.),
             release: coefficient(f64::from(s.release)),
             onset_release: coefficient(f64::from(s.release).min(18.)),
+            broadband_release: coefficient(f64::from(s.release).min(100.)),
             attack: coefficient(10.),
             power_smoothing: coefficient(30.),
             learn_down: coefficient(200.),
@@ -139,6 +141,19 @@ impl NoiseReducer {
             .spectrum
             .iter()
             .any(|bin| bin.re * bin.re + bin.im * bin.im > 1e-20);
+        // A sharp rise across most frequencies opens the gain more
+        // gradually than a localized onset. Exclude DC and Nyquist so they
+        // do not influence the proportion of occupied bands.
+        let broadband_bins = self.spectrum[1..BINS - 1]
+            .iter()
+            .zip(&self.noise[1..BINS - 1])
+            .filter(|(bin, noise)| bin.re * bin.re + bin.im * bin.im > 6. * **noise)
+            .count();
+        let onset_release = if broadband_bins * 3 >= (BINS - 2) * 2 {
+            self.broadband_release
+        } else {
+            self.onset_release
+        };
         for i in 0..BINS {
             let bin = self.spectrum[i];
             let observed = bin.re * bin.re + bin.im * bin.im;
@@ -175,7 +190,7 @@ impl NoiseReducer {
             let c = if target < self.gain[i] {
                 self.attack
             } else if clear_onset {
-                self.onset_release
+                onset_release
             } else {
                 self.release
             };

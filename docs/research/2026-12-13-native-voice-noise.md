@@ -78,8 +78,9 @@ Init, with later updates still open.
 
 ## Preserve speech onsets in Logilux
 
-The Rust stage now limits recovery to 18 ms when both instantaneous and
-averaged spectral power clearly exceed learned background. The saved
+The first onset change uses a release time constant of at most 18 ms when
+both instantaneous and averaged spectral power clearly exceed learned
+background. The saved
 release setting still governs ordinary fluctuations and can request a
 faster recovery. The attenuation limit scales the resulting reduction
 without altering its timing. The stage still uses its existing 512-frame
@@ -163,6 +164,24 @@ optimized DSP checks passed. Private PipeWire tests also passed on both
 microphone routes. Background step transitions and native per-band
 attenuation still differ. The measurements do not establish matched behavior
 across presets, physical speech or the complete vendor chain.
+
+
+## Sudden increases in broadband noise
+
+When most frequencies rise together, the development build uses a release
+time constant of at most 100 ms for upward gain recovery. The existing per-band onset checks still
+apply and a shorter saved Release value takes precedence. The two measured
+white-noise level increases yielded the following reduction at 30–80 ms.
+
+| Rise | Native | Rust with level scaling | Rust with broadband recovery |
+|---|---:|---:|---:|
+| First increase | −4.39 dB | −0.58 dB | −4.71 dB |
+| Return to the louder level | −5.72 dB | −0.60 dB | −4.63 dB |
+
+All metrics in the three generated speech cases stayed the same after this
+change. A regression checks both the initial broadband suppression and later
+gain recovery on a separate noise sequence. Sustained changes in room noise,
+falling level transitions and physical speech remain open.
 
 
 ## Retained provenance

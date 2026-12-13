@@ -551,6 +551,37 @@ fn noise_reduction_tracks_background_level() {
 }
 
 #[test]
+fn noise_reduction_releases_more_gradually_on_a_broadband_rise() {
+    let mut settings = disabled();
+    let noise_settings = &mut settings.noise_reduction;
+    noise_settings.enabled = true;
+    noise_settings.sensitivity = 5.;
+    noise_settings.bias = 2.;
+    noise_settings.release = 270.;
+    noise_settings.max_attenuation = -30.;
+    let mut seed = 68;
+    let mut input = noise(96_000, &mut seed, 0.009);
+    input.extend(noise(48_000, &mut seed, 0.090));
+    let output = run(&settings, input.clone());
+    let gain = |start: usize, end: usize| {
+        let delay = 512;
+        let step = 96_000;
+        rms(&output[step + start + delay..step + end + delay])
+            / rms(&input[step + start..step + end])
+    };
+    let early = gain(1_440, 3_840);
+    let later = gain(4_800, 12_000);
+    assert!(
+        (0.52..0.70).contains(&early),
+        "early broadband rise gain {early}"
+    );
+    assert!(
+        (0.74..0.92).contains(&later),
+        "later broadband rise gain {later}"
+    );
+}
+
+#[test]
 fn noise_reduction_preserves_a_soft_speech_onset_over_fan_noise() {
     let mut settings = disabled();
     let noise_settings = &mut settings.noise_reduction;
