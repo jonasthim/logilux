@@ -140,8 +140,7 @@ def main(helper, auxiliary, alsa):
                 flat = rms_amplitude(flat_pcm)
                 assert 0.90 < flat / baseline < 1.10, (baseline, flat)
 
-                def capture_character(character):
-                    updated["config"]["character"] = character
+                def update_and_capture():
                     assert command(helper, "set-mic", json.dumps(updated)) == "Verified"
                     pcm = sample_pcm()
                     assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
@@ -149,6 +148,10 @@ def main(helper, auxiliary, alsa):
                     assert tuple(command("pactl", f"get-default-{kind}")
                                  for kind in ("sink", "source")) == defaults
                     return pcm
+
+                def capture_character(character):
+                    updated["config"]["character"] = character
+                    return update_and_capture()
 
                 carrier = tone_amplitude(flat_pcm, 375)
                 pitch_levels = {}
@@ -184,6 +187,21 @@ def main(helper, auxiliary, alsa):
                 for frequency in (50, 375, 12000):
                     restored_level = tone_amplitude(off_pcm, frequency) / tone_amplitude(flat_pcm, frequency)
                     assert .90 < restored_level < 1.10, (frequency, restored_level)
+                cleanup_levels = {}
+                for effect, frequency, target, reference, threshold, bounds in (
+                    ("de_popper", 375, 375, 12000, -30.0, (.20, .30)),
+                    ("de_esser", 10000, 12000, 375, -45.0, (.53, .72)),
+                ):
+                    band = updated["config"]["blue_voice"][effect]
+                    band.update(enabled=True, frequency=frequency, width=2.0, threshold=threshold,
+                                max_attenuation=-20.0, attack=1.0, release=80.0)
+                    cleaned = update_and_capture()
+                    target_gain = tone_amplitude(cleaned, target) / tone_amplitude(off_pcm, target)
+                    retained_gain = tone_amplitude(cleaned, reference) / tone_amplitude(off_pcm, reference)
+                    assert bounds[0] < target_gain < bounds[1], (effect, target_gain)
+                    assert .88 < retained_gain < 1.12, (effect, retained_gain)
+                    cleanup_levels[effect] = dict(target=target_gain, retained=retained_gain)
+                    band["enabled"] = False
                 wrong_identity = copy.deepcopy(spec)
                 wrong_identity["graph"] = uuid.uuid4().hex
                 rejected = subprocess.run([helper, "set-mic", json.dumps(wrong_identity)],
@@ -215,7 +233,8 @@ def main(helper, auxiliary, alsa):
         print(json.dumps(dict(layout=channel_map, client="ALSA PipeWire PCM" if alsa else "PulseAudio",
                               baseline=baseline, boosted=boosted, flat=flat, restored=restored,
                               pitch_levels=pitch_levels, robot_sidebands_hz=[305, 445], radio_levels=radio_levels,
-                              retained_capture=first_stream, unchanged_devices=True)))
+                              cleanup_levels=cleanup_levels, retained_capture=first_stream,
+                              unchanged_devices=True)))
 
 
 if __name__ == "__main__":
