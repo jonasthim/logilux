@@ -1,11 +1,3 @@
-## Read the full range on extended DPI mice
-
-Logilux now reads the complete advertised range stream for each supported
-axis. A generated wire test covers a range word split between replies and a
-DPI change that retains the High lift-off distance. The setter is withheld
-when a reply identifies another axis or page, or the stream has no terminator.
-[Verification and device reference](research/2026-12-13-extended-dpi-pages.md).
-
 ## Calibrate the AM factory preset
 
 The native AM capture was identical with Release at 130 and 270 ms. The
@@ -311,6 +303,14 @@ helper and DSP matched the preview used in Dilla’s private mic test. The
 public files passed all four character voices and Off on the original input
 with PulseAudio and ALSA PipeWire PCM recorders.
 [Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Read the full range on extended DPI mice
+
+Logilux now reads the complete advertised range stream for each supported
+axis. A generated wire test covers a range word split between replies and a
+DPI change that retains the High lift-off distance. The setter is withheld
+when a reply identifies another axis or page, or the stream has no terminator.
+[Verification and device reference](research/2026-12-13-extended-dpi-pages.md).
 
 ## Edit DPI using the mouse’s advertised steps
 
