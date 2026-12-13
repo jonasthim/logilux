@@ -157,9 +157,11 @@ The screenshot uses a synthetic receiver and source.
 
 With direct effects ready, the Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
-when PipeWire has an active recording link on the selected input. **Activity
-unknown** appears if the activity check times out. Stop stays available in
-all three states. The virtual route identifies **Logilux
+when the selected input has an active recording link and a verified effects
+graph. **Activity unknown** appears while Logilux checks the connection or
+restores the effects graph, including between recordings. Stop stays available
+in all three states.
+The virtual route identifies **Logilux
 Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the

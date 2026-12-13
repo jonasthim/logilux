@@ -91,7 +91,7 @@ impl App {
             } else if status.phase == "Waiting for audio" {
                 "Microphone effects are ready. Start recording with your usual microphone."
             } else if status.phase == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN {
-                "Microphone effects are enabled. Recording activity could not be verified."
+                "Checking the microphone effects and recording connection."
             } else {
                 "Microphone effects are active on your selected input."
             }
