@@ -107,6 +107,15 @@ and leaves **Refresh pairings** available. Pairing and removal still require
 confirmation. Refreshing another receiver preserves a current approval for
 the first one. [Receiver inventory checks](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
 
+## Keep automatic hardware restoration on its original connection
+
+A simulated wheel replacement kept the same saved device ID but received the
+old profile's fallback range. The service now retires that restore and checks
+the original HID++ connection or wheel driver attribute again before writing.
+The tests cover periodic discovery, immediate focus loss, shutdown, and retry
+after a temporary read failure on the same connection.
+[Connection verification](research/2026-12-13-profile-restore-connection.md).
+
 ## Wait for current devices before hardware actions
 
 Apply and lighting mode controls wait for current inventory. The worker

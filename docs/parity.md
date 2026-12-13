@@ -93,6 +93,12 @@ camera is busy, the error offers Retry preview with a concrete reason.
 The helper preserves restoration for formats it previously changed.
 [Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
 
+Automatic HID++ settings and steering range discard a pending restore when
+the original connection is replaced. Steering range also checks the identity
+of the bound driver attribute. The service fixture covers focus loss and
+shutdown with a replacement before the next discovery scan.
+[Connection verification](research/2026-12-13-profile-restore-connection.md).
+
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.
 Those observations do not promote complete DSP equivalence or physical support.

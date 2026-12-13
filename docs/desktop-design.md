@@ -886,7 +886,10 @@ in again. When the service detects foreground apps, the setup button is hidden.
 Linked profiles offer **Apply mouse and keyboard settings when active**. The checkbox
 edits the draft. Save the profile to enable automatic changes to supported
 HID++ mouse and keyboard settings. Both profiles need saved values for the
-device. A brief focus change leaves the hardware alone.
+device. A brief focus change leaves the hardware alone. HID++ settings and
+saved steering range restore the desktop profile on the connection that took
+the override. If that connection was replaced, an active linked profile can
+apply its saved values after verifying the new connection.
 
 **Use saved playback EQ when active** follows a linked profile on an already
 running playback route for the same device and format. The playback status
