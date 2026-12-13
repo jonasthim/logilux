@@ -71,25 +71,34 @@ impl HighPass {
             return Ok(());
         }
         for frame in samples.chunks_exact_mut(self.state.len()) {
-            for (sample, state) in frame.iter_mut().zip(&mut self.state) {
-                let x = sample.clamp(-1., 1.);
-                let y = self.b0 * x + *state;
-                *state = self.b1 * x + self.feedback * y;
-                *sample = y;
-            }
-            self.frames_in_block += 1;
-            if self.frames_in_block == 256 {
-                // The native state clamp runs after a configured block, not
-                // after arbitrary pipe reads. Preserve this phase across reads.
-                for state in &mut self.state {
-                    let wide = f64::from(*state);
-                    if -1e-15_f64 < wide && wide < 1e-15_f64 {
-                        *state = 0.;
-                    }
-                }
-                self.frames_in_block = 0;
-            }
+            self.process_frame(frame);
         }
         Ok(())
+    }
+
+    /// The caller has already checked the complete read for finite samples.
+    pub(super) fn process_frame(&mut self, frame: &mut [f32]) {
+        debug_assert_eq!(frame.len(), self.state.len());
+        if !self.enabled {
+            return;
+        }
+        for (sample, state) in frame.iter_mut().zip(&mut self.state) {
+            let x = sample.clamp(-1., 1.);
+            let y = self.b0 * x + *state;
+            *state = self.b1 * x + self.feedback * y;
+            *sample = y;
+        }
+        self.frames_in_block += 1;
+        if self.frames_in_block == 256 {
+            // The native state clamp runs after a configured block, not
+            // after arbitrary pipe reads. Preserve this phase across reads.
+            for state in &mut self.state {
+                let wide = f64::from(*state);
+                if -1e-15_f64 < wide && wide < 1e-15_f64 {
+                    *state = 0.;
+                }
+            }
+            self.frames_in_block = 0;
+        }
     }
 }

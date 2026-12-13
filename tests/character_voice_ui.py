@@ -11,7 +11,7 @@ def choose(name,value,saves,starts=0,restarts=0,stops=0):
     add('click_text',text=name,ignore_case=name=='Off');counts(saves-1,starts,restarts,stops)
     key('Control_L','s');add('assert_character',value=value);counts(saves,starts,restarts,stops)
 add('route',query='pro x 2 microphone');add('click_text',text='Character')
-add('assert_text',contains=['Character voice','Giant','Chipmunk','Robot','Radio']);counts(0)
+add('assert_text',contains=['Character voice','Giant','Chipmunk','Robot','Radio','31 ms']);counts(0)
 choose('Giant','giant',1)
 add('capture',path='character-giant-1280.png');add('resize',width=940,height=640)
 add('capture',path='character-giant-940.png');add('assert_text',contains=['Character voice','Giant','Radio']);add('resize',width=1280,height=800)

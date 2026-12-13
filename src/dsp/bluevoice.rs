@@ -1,6 +1,6 @@
 //! Independent Rust voice processing for recovered PRO X 2 preset parameters.
 //! High-pass, gating/compression, microphone EQ and the default limiter have native comparisons.
-//! Noise and band reduction are original algorithms. Full-chain equivalence remains open.
+//! Noise reduction uses the recovered band model. De-popping and de-essing are original algorithms. Full-chain equivalence remains open.
 mod dynamics;
 mod filters;
 mod noise;
@@ -197,10 +197,10 @@ impl BlueVoiceSettings {
     }
 }
 
-/// Mono 48 kHz processing. Noise reduction adds 512 samples of latency and the
+/// Mono 48 kHz processing. Noise reduction adds 1,024 samples of latency and the
 /// limiter adds 160 (128 core + 32 adapter). Gate/compressor add 288 together
-/// (256 core + 32 adapter), or 160 for one stage. All enabled total 960 samples
-/// / 20 ms. Disabled stages add no latency. State follows samples, never caller read
+/// (256 core + 32 adapter), or 160 for one stage. All enabled total 1,472 samples
+/// / about 31 ms. Disabled stages add no latency. State follows samples, never caller read
 /// boundaries. No device or audio-server I/O occurs.
 pub struct BlueVoiceStream {
     high_pass: HighPass,
@@ -213,6 +213,7 @@ pub struct BlueVoiceStream {
     active: bool,
 }
 impl BlueVoiceStream {
+    pub const MAX_LATENCY_MS: usize = (noise::BUFFERED_LATENCY + 288 + 160).div_ceil(48);
     pub fn new(rate: f32, settings: &BlueVoiceSettings) -> Result<Self> {
         settings.validate()?;
         if rate != 48000. {
@@ -282,11 +283,12 @@ impl BlueVoiceStream {
         if !self.active {
             return Ok(());
         }
-        self.high_pass.process(samples)?;
         for sample in samples {
+            let muted = *sample == 0.;
+            self.high_pass.process_frame(std::slice::from_mut(sample));
             let mut x = f64::from(sample.clamp(-1., 1.));
             if let Some(stage) = &mut self.noise {
-                x = stage.sample(x);
+                x = stage.sample(x, muted);
             }
             if let Some(stage) = &mut self.gating {
                 // Bound boosted upstream effects to the core's application

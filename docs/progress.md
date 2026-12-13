@@ -1,3 +1,16 @@
+## Wire the recovered noise bands into microphone processing
+
+The development microphone path now uses the 32-band model. Falling-noise
+and zero-attenuation captures pass through the normal stream, and native
+tone and harmonic onsets match at their measured windows. The profile's
+Release value adjusts gain recovery. Digital mute preserves calibration,
+verified against the same amount of uninterrupted background noise with and
+without high-pass filtering. Noise reduction adds 1,024 samples of buffering. The desktop reports about 31 ms
+with gate/compression and limiting also enabled.
+The full workspace passed 917 tests. Isolated PulseAudio and ALSA PipeWire
+clients verified the routed signal without changing the device list or defaults.
+[Native model research](https://github.com/jonasthim/logilux/pull/139).
+
 ## Recover the first X11 window when its map request is missed
 
 A private X11 window manager ignores the initial map request for Logilux.
@@ -177,6 +190,16 @@ seven-byte information boundary. Three Linux kernel guests verified both
 reads and rejection of a short reply through hidraw as an ordinary user.
 Slot enumeration, physical receiver acceptance and pairing changes remain
 open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
+
+## Verify the native microphone band model
+
+REA resolved the native 32-band weighting and separate level and gain
+trackers. An original Rust prototype reproduced 39 of 40 generated mono
+comparisons to within 3.04e-7 absolute sample amplitude. The remaining
+speech-over-fan case reached 4.56e-5. Its causal streaming adapter adds
+256 frames of buffering, and the shipping microphone path remains on its
+existing implementation while integration is verified.
+[Native band model verification](research/2026-12-13-native-noise-band-model.md).
 
 ## Verify character voices on the regular microphone
 

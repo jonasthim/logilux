@@ -137,7 +137,9 @@ Connecting or disconnecting other devices preserves it.
 
 ![Staged G-SHIFT trigger change in a synthetic onboard profile](images/onboard-g-shift-trigger-draft.png)
 
-The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. In 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control applies to ordinary background fluctuations. A clear voiced onset can recover earlier. A sharp rise with substantial energy across most frequencies recovers gradually. Reduction depth also follows the learned background level, so the maximum attenuation control sets a limit. [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
+The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Since 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control adjusts gain recovery around the measured reference. Maximum attenuation sets an upper limit. With noise reduction, gate/compressor and limiting enabled, the microphone transport shows up to 31 ms of buffering and processing delay. [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
+
+![Microphone delay shown on the Character panel](images/microphone-character-latency.png)
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and
 mute status alongside voice processing. **Apply input gain** sends the selected

@@ -2,6 +2,8 @@ use logilux::dsp::bluevoice::{BlueVoiceSettings, BlueVoiceStream, presets};
 use logilux::dsp::native_limiter::{NativeLimiterConfig, NativeLimiterStream};
 use logilux::dsp::{HighPass, HighPassConfig};
 
+const NOISE_STREAM_DELAY: usize = 1024;
+
 fn disabled() -> BlueVoiceSettings {
     let mut s = presets()
         .iter()
@@ -436,7 +438,7 @@ fn noise(count: usize, seed: &mut u32, amplitude: f32) -> Vec<f32> {
 }
 
 #[test]
-fn noise_reduction_recovers_clear_voice_onsets_while_reducing_background() {
+fn noise_reduction_matches_measured_onsets_while_reducing_background() {
     fn harmonic_amplitude(signal: &[f32], frequencies: &[f64]) -> f64 {
         frequencies
             .iter()
@@ -466,16 +468,18 @@ fn noise_reduction_recovers_clear_voice_onsets_while_reducing_background() {
     settings.noise_reduction.max_attenuation = -30.;
     settings.noise_reduction.release = 270.;
 
-    for (name, fixture, frequencies) in [
+    for (name, fixture, frequencies, reference_gain) in [
         (
             "broadband noise then a tone",
             include_bytes!("fixtures/voice-noise/white-onset.f32le").as_slice(),
             &[1000.][..],
+            0.665,
         ),
         (
             "fan-like noise then a harmonic onset",
             include_bytes!("fixtures/voice-noise/harmonic-onset.f32le").as_slice(),
             &[500., 1000., 1500.][..],
+            0.520,
         ),
     ] {
         let input = captured_pcm(fixture);
@@ -484,14 +488,17 @@ fn noise_reduction_recovers_clear_voice_onsets_while_reducing_background() {
         for block in output.chunks_mut(157) {
             stream.process(block).unwrap();
         }
-        let delay = 512;
+        let delay = NOISE_STREAM_DELAY;
         let noise_gain = rms(&output[48_000 + delay..57_600 + delay]) / rms(&input[48_000..57_600]);
         assert!(noise_gain < 0.75, "{name} background gain {noise_gain}");
         let start = 61_920;
         let end = 62_880;
         let onset_gain = harmonic_amplitude(&output[start + delay..end + delay], frequencies)
             / harmonic_amplitude(&input[start..end], frequencies);
-        assert!(onset_gain > 0.55, "{name} onset gain {onset_gain}");
+        assert!(
+            (onset_gain - reference_gain).abs() < 0.025,
+            "{name} onset gain {onset_gain} differs from native {reference_gain}"
+        );
     }
 }
 
@@ -525,6 +532,34 @@ fn noise_attenuation_cap_scales_the_same_reduction() {
 }
 
 #[test]
+fn native_noise_band_stream_matches_a_falling_background_across_reads() {
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 5.;
+    noise.bias = 2.;
+    noise.release = 270.;
+    noise.max_attenuation = -30.;
+    let mut input = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-input.f32le"
+    ));
+    let expected = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-native.f32le"
+    ));
+    // The sample-stream adapter holds one reference block before the first output.
+    let adapter = 256;
+    input.resize(input.len() + adapter, 0.);
+    let contiguous = run(&settings, input.clone());
+    let mut stream = BlueVoiceStream::new(48000., &settings).unwrap();
+    for block in input.chunks_mut(157) {
+        stream.process(block).unwrap();
+    }
+    assert_eq!(bits(&input), bits(&contiguous));
+    assert!(input[..adapter].iter().all(|sample| *sample == 0.));
+    compare_pcm(&input[adapter..], &expected, 1e-6);
+}
+
+#[test]
 fn noise_reduction_tracks_background_level() {
     let mut settings = disabled();
     let noise_settings = &mut settings.noise_reduction;
@@ -542,7 +577,8 @@ fn noise_reduction_tracks_background_level() {
     ] {
         let input = noise(96_000, &mut 42, amplitude);
         let output = run(&settings, input.clone());
-        let gain = rms(&output[72_512..91_712]) / rms(&input[72_000..91_200]);
+        let gain = rms(&output[72_000 + NOISE_STREAM_DELAY..91_200 + NOISE_STREAM_DELAY])
+            / rms(&input[72_000..91_200]);
         assert!(
             (minimum..maximum).contains(&gain),
             "background gain {gain} at amplitude {amplitude}"
@@ -551,7 +587,7 @@ fn noise_reduction_tracks_background_level() {
 }
 
 #[test]
-fn noise_reduction_recovers_a_tonal_onset_over_existing_hum() {
+fn noise_reduction_matches_the_native_tonal_onset_over_hum() {
     let mut settings = disabled();
     let noise = &mut settings.noise_reduction;
     noise.enabled = true;
@@ -566,12 +602,15 @@ fn noise_reduction_recovers_a_tonal_onset_over_existing_hum() {
         *sample += tone;
     }
     let output = run(&settings, input);
-    let delay = 512;
+    let delay = NOISE_STREAM_DELAY;
     let first = 960;
     let last = 1_920;
     let gain = amplitude_at(&output[start + first + delay..start + last + delay], 1500.)
         / amplitude_at(&foreground[first..last], 1500.);
-    assert!(gain >= 0.66, "localized onset gain over hum {gain}");
+    assert!(
+        (0.54..0.58).contains(&gain),
+        "localized onset gain over hum {gain}"
+    );
 }
 
 #[test]
@@ -588,7 +627,7 @@ fn noise_reduction_releases_more_gradually_on_a_broadband_rise() {
     input.extend(noise(48_000, &mut seed, 0.090));
     let output = run(&settings, input.clone());
     let gain = |start: usize, end: usize| {
-        let delay = 512;
+        let delay = NOISE_STREAM_DELAY;
         let step = 96_000;
         rms(&output[step + start + delay..step + end + delay])
             / rms(&input[step + start..step + end])
@@ -619,7 +658,7 @@ fn noise_reduction_preserves_a_soft_speech_onset_over_fan_noise() {
         "fixtures/voice-noise/fan-speech-clean.f32le"
     ));
     let output = run(&settings, mix.clone());
-    let delay = 512;
+    let delay = NOISE_STREAM_DELAY;
     let before = 46_080..57_600;
     let background_gain =
         rms(&output[before.start + delay..before.end + delay]) / rms(&mix[before]);
@@ -678,84 +717,72 @@ fn noise_estimation_can_start_after_initial_silence() {
     let mut seed = 21;
     x.extend(noise(96000, &mut seed, 0.02));
     let y = run(&s, x.clone());
-    let gain = rms(&y[120000..140000]) / rms(&x[120000..140000]);
+    let gain = rms(&y[120_000 + NOISE_STREAM_DELAY..140_000 + NOISE_STREAM_DELAY])
+        / rms(&x[120_000..140_000]);
     assert!(
-        gain < 0.60,
+        gain < 0.625,
         "startup silence prevented noise learning: {gain}"
     );
 }
 
 #[test]
-fn zero_noise_attenuation_reconstructs_every_sample_with_fixed_latency() {
-    let mut s = disabled();
-    s.noise_reduction.enabled = true;
-    s.noise_reduction.max_attenuation = 0.;
-    let mut seed = 25;
-    let input = noise(2000, &mut seed, 0.2);
-    let mut x = input.clone();
-    x.extend(vec![0.; 512]);
-    let y = run(&s, x);
-    assert!(
-        y[..512].iter().all(|v| v.abs() < 1e-7),
-        "spectral stage emitted before declared delay"
-    );
-    let error = y[512..]
-        .iter()
-        .zip(&input)
-        .map(|(a, b)| (a - b).abs())
-        .fold(0., f32::max);
-    assert!(
-        error < 1e-6,
-        "STFT did not reconstruct startup/tail, max error {error}"
-    );
+fn zero_noise_attenuation_matches_the_native_spectral_path() {
+    let mut settings = disabled();
+    settings.noise_reduction.enabled = true;
+    settings.noise_reduction.max_attenuation = 0.;
+    let expected = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-unity.f32le"
+    ));
+    let mut input = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-input.f32le"
+    ));
+    input.resize(expected.len(), 0.);
+    // The sample-stream adapter delays the native spectral output by a block.
+    let adapter = 256;
+    input.resize(input.len() + adapter, 0.);
+    let output = run(&settings, input);
+    assert!(output[..adapter].iter().all(|sample| *sample == 0.));
+    compare_pcm(&output[adapter..], &expected, 1e-6);
 }
 
 #[test]
 fn noise_sensitivity_bias_and_release_are_independent_controls() {
-    let mut s = disabled();
-    let nr = &mut s.noise_reduction;
-    nr.enabled = true;
-    nr.sensitivity = 0.;
-    nr.bias = 0.;
-    nr.max_attenuation = -30.;
-    nr.release = 0.;
-    let mut seed = 33;
-    let x = noise(96000, &mut seed, 0.02);
-    let mild = run(&s, x.clone());
-    s.noise_reduction.sensitivity = 40.;
-    let strong = run(&s, x.clone());
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 0.;
+    noise.bias = 2.;
+    noise.max_attenuation = -30.;
+    noise.release = 270.;
+    let input = captured_pcm(include_bytes!("fixtures/voice-noise/harmonic-onset.f32le"));
+    let background = 48_000 + NOISE_STREAM_DELAY..57_600 + NOISE_STREAM_DELAY;
+    let lower_sensitivity = run(&settings, input.clone());
+    settings.noise_reduction.sensitivity = 40.;
+    let higher_sensitivity = run(&settings, input.clone());
     assert!(
-        rms(&strong[72000..]) < rms(&mild[72000..]) * 0.8,
-        "sensitivity was ignored"
+        rms(&higher_sensitivity[background.clone()])
+            < rms(&lower_sensitivity[background.clone()]) * 0.87
     );
-    s.noise_reduction.sensitivity = 0.;
-    s.noise_reduction.bias = 5.;
-    let biased = run(&s, x.clone());
+
+    settings.noise_reduction.sensitivity = 5.;
+    settings.noise_reduction.bias = 0.;
+    let lower_bias = run(&settings, input.clone());
+    settings.noise_reduction.bias = 5.;
+    let higher_bias = run(&settings, input.clone());
+    assert!(rms(&higher_bias[background.clone()]) < rms(&lower_bias[background]) * 0.80);
+
+    // Logilux lets profiles vary gain opening around the measured reference timing.
+    settings.noise_reduction.bias = 2.;
+    settings.noise_reduction.release = 0.;
+    let fast = run(&settings, input.clone());
+    settings.noise_reduction.release = 1000.;
+    let slow = run(&settings, input);
+    let onset = 61_920 + NOISE_STREAM_DELAY..62_880 + NOISE_STREAM_DELAY;
+    let fast_gain = amplitude_at(&fast[onset.clone()], 500.);
+    let slow_gain = amplitude_at(&slow[onset], 500.);
     assert!(
-        rms(&biased[72000..]) < rms(&mild[72000..]) * 0.8,
-        "noise bias was ignored"
-    );
-    s.noise_reduction.sensitivity = 5.;
-    s.noise_reduction.bias = 0.;
-    let mut x = x;
-    x.extend(noise(24_000, &mut seed, 0.035));
-    let fast = run(&s, x.clone());
-    s.noise_reduction.release = 1000.;
-    let slow = run(&s, x.clone());
-    let delay = 512;
-    let window = 101_000..106_000;
-    let dry = &x[window.start - delay..window.end - delay];
-    let removed_rms = |signal: &[f32]| {
-        let removed = signal[window.clone()]
-            .iter()
-            .zip(dry)
-            .map(|(wet, dry)| wet - dry)
-            .collect::<Vec<_>>();
-        rms(&removed)
-    };
-    assert!(
-        removed_rms(&slow) > removed_rms(&fast) * 2.,
-        "noise release was ignored on a moderate rise in background power"
+        fast_gain > slow_gain * 1.08,
+        "fast release {fast_gain}, slow release {slow_gain}"
     );
 }
 
@@ -863,8 +890,18 @@ fn limiter_only_chain_has_the_adapters_160_sample_impulse_latency() {
     );
 }
 
+// The native spectral path emits small leading samples when it removes the
+// Nyquist bin. The position of the principal impulse marks its delay.
+fn impulse_peak(samples: &[f32]) -> Option<usize> {
+    samples
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
+        .map(|(index, _)| index)
+}
+
 #[test]
-fn noise_and_measured_limiting_add_672_samples_of_latency() {
+fn noise_and_measured_limiting_add_1184_samples_of_peak_latency() {
     let mut s = disabled();
     s.noise_reduction.enabled = true;
     s.noise_reduction.max_attenuation = 0.;
@@ -876,14 +913,14 @@ fn noise_and_measured_limiting_add_672_samples_of_latency() {
     input[0] = 0.5;
     let output = run(&s, input);
     assert_eq!(
-        output.iter().position(|sample| sample.abs() > 1e-8),
-        Some(672),
-        "512 sample spectral delay and 160 sample limiter delay must add"
+        impulse_peak(&output),
+        Some(NOISE_STREAM_DELAY + 160),
+        "spectral delay and limiter delay must add"
     );
 }
 
 #[test]
-fn noise_gating_compression_and_limiter_add_960_samples_of_latency() {
+fn noise_gating_compression_and_limiter_add_1472_samples_of_peak_latency() {
     let mut s = disabled();
     s.noise_reduction.enabled = true;
     s.noise_reduction.max_attenuation = 0.;
@@ -901,9 +938,9 @@ fn noise_gating_compression_and_limiter_add_960_samples_of_latency() {
     input[0] = 0.5;
     let output = run(&s, input);
     assert_eq!(
-        output.iter().position(|sample| sample.abs() > 1e-8),
-        Some(960),
-        "512 spectral + 288 gate/compressor + 160 limiter frames must add"
+        impulse_peak(&output),
+        Some(NOISE_STREAM_DELAY + 288 + 160),
+        "spectral, gate/compressor and limiter delays must add"
     );
 }
 
@@ -1109,20 +1146,31 @@ fn calibrated_noise_reduction_survives_mute_and_return_of_the_same_noise() {
     for _ in 0..4 {
         input.extend(&segment);
     }
-    let output = run(&s, input.clone());
-    let gain_at = |second: usize| {
+    let control = segment.repeat(5);
+    let gain_at = |wet: &[f32], dry: &[f32], second: usize| {
         let start = second * 48_000;
         let end = start + 24_000;
-        let delay = 512;
-        rms(&output[start + delay..end + delay]) / rms(&input[start..end])
+        rms(&wet[start + NOISE_STREAM_DELAY..end + NOISE_STREAM_DELAY]) / rms(&dry[start..end])
     };
-    let learned_gain = gain_at(1);
-    assert!(learned_gain < 0.60, "background was never learned");
-    for second in [6, 9, 12] {
-        let gain = gain_at(second);
+    for high_pass_enabled in [false, true] {
+        s.high_pass_filter.enabled = high_pass_enabled;
+        s.high_pass_filter.frequency = 20.;
+        let control_output = run(&s, control.clone());
+        let output = run(&s, input.clone());
         assert!(
-            (gain - learned_gain).abs() < 0.025,
-            "background gain at {second}s was {gain}, expected near {learned_gain}"
+            output[3 * 48_000..4 * 48_000]
+                .iter()
+                .all(|&sample| sample == 0.)
         );
+        for second in [6, 9, 12] {
+            let gain = gain_at(&output, &input, second);
+            // Compare equal amounts of active noise. The room estimate keeps
+            // adapting during non-silent input, so it need not match startup.
+            let control_gain = gain_at(&control_output, &control, second - 3);
+            assert!(
+                gain < 0.75 && (gain - control_gain).abs() < 0.025,
+                "high pass {high_pass_enabled}: resumed gain at {second}s was {gain}, uninterrupted gain was {control_gain}"
+            );
+        }
     }
 }
