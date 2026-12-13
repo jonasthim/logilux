@@ -739,20 +739,29 @@ impl Service {
             let _ = self.finish_macro(job);
         }
     }
-    fn stop_voice(&mut self) {
+    fn collect_voice_job(&mut self) -> bool {
         self.voice_binding = None;
         self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
             (self.last_voice_status, self.voice_cleanup) = job.stop();
-        } else if !self.voice_cleanup.is_empty() {
-            let deadline = Instant::now() + Duration::from_millis(1500);
-            self.voice_cleanup
-                .retain(|graph| graph.verify(deadline).is_err());
+            true
+        } else {
+            false
+        }
+    }
+    fn stop_voice(&mut self) {
+        let collected = self.collect_voice_job();
+        if !self.voice_cleanup.is_empty() {
+            self.voice_cleanup.retain(|graph| {
+                graph
+                    .verify(Instant::now() + Duration::from_millis(900))
+                    .is_err()
+            });
             if self.voice_cleanup.is_empty() {
                 self.last_voice_status.error = None;
                 self.last_voice_status.phase = "Stopped".into();
             }
-        } else if self.last_voice_status.error.is_some() {
+        } else if !collected && self.last_voice_status.error.is_some() {
             match crate::voice::recover_orphans(&self.state_dir) {
                 Ok(()) => {
                     self.last_voice_status.error = None;
@@ -764,7 +773,7 @@ impl Service {
     }
     fn collect_finished_voice(&mut self) {
         if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
-            self.stop_voice();
+            self.collect_voice_job();
         }
     }
     fn voice_status(&mut self) -> crate::voice::VoiceStatus {
@@ -1473,6 +1482,12 @@ impl Service {
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.stop_voice();
+                if !self.voice_cleanup.is_empty() {
+                    return Err(Error::Unavailable(
+                        "Microphone cleanup is still unverified. Keep the service open and retry Stop microphone.".into(),
+                    ));
+                }
                 self.pairing.stop();
                 self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
@@ -2354,7 +2369,22 @@ mod tests {
             Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
                 .unwrap();
         let helper = fixture.path().join("helper");
-        fs::write(&helper, "#!/bin/sh\n[ \"$1\" = verify-mic-detached ] || exit 2\ncase \"$2\" in\n  *first-input*) marker=first;;\n  *second-input*) marker=second;;\n  *) exit 2;;\nesac\n[ -e \"${0%/*}/$marker\" ] || exit 3\nprintf 'Detached\\n'\n").unwrap();
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+[ "$1" = verify-mic-detached ] || exit 2
+case "$2" in
+  *first-input*) marker=first;;
+  *second-input*) marker=second;;
+  *) exit 2;;
+esac
+touch "${0%/*}/$marker-checked"
+if [ "$marker" = first ] && [ ! -e "${0%/*}/first" ]; then sleep 10; fi
+[ -e "${0%/*}/$marker" ] || exit 3
+printf 'Detached\n'
+"#,
+        )
+        .unwrap();
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
         for (index, input) in [(1, "first-input"), (2, "second-input")] {
             service.voice_cleanup.push(crate::voice::DirectCleanup {
@@ -2367,6 +2397,7 @@ mod tests {
                     layout: crate::capture::SourceLayout::Mono,
                 },
                 graph: uuid::Uuid::new_v4(),
+                server_cookie: Some(0xabc12345),
                 config: crate::dsp::VoiceConfig::default(),
             });
         }
@@ -2375,6 +2406,9 @@ mod tests {
         service.last_voice_status.error = Some(warning.into());
         assert!(service.info().voice_active);
         assert!(service.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(service.dispatch(Request::Shutdown).is_err());
+        assert!(!service.shutdown_requested);
+        assert!(fixture.path().join("second-checked").is_file());
         assert!(
             service
                 .dispatch(Request::StartMicrophone {

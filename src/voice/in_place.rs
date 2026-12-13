@@ -31,6 +31,8 @@ struct Route {
     helper: PathBuf,
     source: SourceTarget,
     graph: Uuid,
+    server_cookie: Option<u32>,
+    cookie_prefix: Vec<u8>,
     lease: AudioHelper,
     config: VoiceConfig,
     unconfirmed: bool,
@@ -43,11 +45,16 @@ pub(crate) struct DirectCleanup {
     pub(crate) helper: PathBuf,
     pub(crate) source: SourceTarget,
     pub(crate) graph: Uuid,
+    pub(crate) server_cookie: Option<u32>,
     pub(crate) config: VoiceConfig,
 }
 
 impl DirectCleanup {
     pub(crate) fn verify(&self, deadline: Instant) -> Result<()> {
+        self.verify_until(deadline, &AtomicBool::new(false))
+    }
+
+    fn verify_until(&self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
         verify_detached(
             request(
                 &self.helper,
@@ -55,9 +62,10 @@ impl DirectCleanup {
                 &self.source,
                 self.graph,
                 &self.config,
+                self.server_cookie,
             ),
             deadline,
-            &AtomicBool::new(false),
+            stop,
         )
     }
 }
@@ -68,11 +76,16 @@ fn request(
     source: &SourceTarget,
     graph: Uuid,
     config: &VoiceConfig,
+    server_cookie: Option<u32>,
 ) -> Command {
     let mut command = Command::new(helper);
-    command
-        .arg(action)
-        .arg(json!({ "source": source, "graph": graph, "config": config }).to_string());
+    command.arg(action).arg(
+        json!({
+            "source": source, "graph": graph, "config": config, "server_cookie": server_cookie,
+            "report_cookie": matches!(action, "start-mic" | "start-mic-handoff"),
+        })
+        .to_string(),
+    );
     command
 }
 
@@ -91,7 +104,7 @@ pub(super) fn availability(
     stop: &AtomicBool,
 ) -> Result<Availability> {
     let reply = process::output(
-        request(helper, "probe-mic", source, Uuid::new_v4(), config),
+        request(helper, "probe-mic", source, Uuid::new_v4(), config, None),
         deadline.min(Instant::now() + Duration::from_secs(1)),
         stop,
     )?;
@@ -126,7 +139,7 @@ impl Route {
     ) -> Result<Self> {
         let graph = Uuid::new_v4();
         let lease = AudioHelper::spawn(
-            request(helper, action, &source, graph, config),
+            request(helper, action, &source, graph, config, None),
             deadline,
             stop,
         )?;
@@ -134,6 +147,8 @@ impl Route {
             helper: helper.to_owned(),
             source,
             graph,
+            server_cookie: None,
+            cookie_prefix: Vec::new(),
             lease,
             config: config.clone(),
             unconfirmed: false,
@@ -151,11 +166,20 @@ impl Route {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            if self.lease.is_ready()? {
+            self.read_cookie()?;
+            if self.server_cookie.is_some() && self.lease.is_ready()? {
                 return Ok(());
             }
+            self.lease.ensure_process_live()?;
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    fn read_cookie(&mut self) -> Result<()> {
+        if self.server_cookie.is_none() {
+            self.server_cookie = self.lease.read_microphone_cookie(&mut self.cookie_prefix)?;
+        }
+        Ok(())
     }
 
     fn prepare_change(
@@ -212,7 +236,14 @@ impl Route {
         // Retire the graph if that update cannot be confirmed.
         self.unconfirmed = true;
         let reply = process::output(
-            request(&self.helper, "set-mic", &self.source, self.graph, config),
+            request(
+                &self.helper,
+                "set-mic",
+                &self.source,
+                self.graph,
+                config,
+                None,
+            ),
             deadline,
             stop,
         )?;
@@ -251,17 +282,7 @@ impl Route {
     }
 
     fn verify_detached(&self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
-        verify_detached(
-            request(
-                &self.helper,
-                "verify-mic-detached",
-                &self.source,
-                self.graph,
-                &self.config,
-            ),
-            deadline,
-            stop,
-        )
+        self.cleanup().verify_until(deadline, stop)
     }
 
     fn cleanup(&self) -> DirectCleanup {
@@ -269,6 +290,7 @@ impl Route {
             helper: self.helper.clone(),
             source: self.source.clone(),
             graph: self.graph,
+            server_cookie: self.server_cookie,
             config: self.config.clone(),
         }
     }
@@ -301,12 +323,11 @@ impl Route {
 
     fn restore_graph(&mut self, stop: &AtomicBool) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(4);
-        match self.lease.release(deadline - Duration::from_secs(3)) {
-            // A release timeout has already stopped and reaped this helper.
-            // A replacement still has to claim the exact device and verify its graph.
-            Ok(()) | Err(Error::Timeout) => (),
-            Err(error) => return Err(error),
-        }
+        self.release_for_handoff(
+            deadline - Duration::from_secs(3),
+            deadline - Duration::from_secs(2),
+            stop,
+        )?;
         *self = self.reopen_graph(deadline, stop).map_err(|error| {
             Error::Unavailable(format!(
                 "Could not restore the PipeWire microphone effects ({error}). Start microphone again when the audio input is available."
@@ -359,6 +380,7 @@ impl Route {
             return Ok(());
         }
         self.lease.stop()?;
+        let _ = self.read_cookie();
         self.verify_detached(now + Duration::from_millis(1100), &AtomicBool::new(false))
     }
 }
@@ -788,7 +810,7 @@ first = source == 'first-input'
 if not first and fault == 'unconfirmed-replacement' and not allow_second.exists():
     sys.stdin.buffer.read()
     time.sleep(30)
-sys.stdout.write({ready:?})
+sys.stdout.write('abc12345\n' + {ready:?})
 sys.stdout.flush()
 release = root / 'releasing-first'
 while True:
@@ -1053,6 +1075,7 @@ case "$1" in
         ;;
     start-mic)
         state=${{0%/*}}
+        printf '%s\n' 'abc12345'
         if [ ! -e "$state/first" ]; then
             printf '%s' "$2" > "$state/first"
             printf '%s' '{ready}'
@@ -1063,6 +1086,7 @@ case "$1" in
         printf '%s' '{ready}'
         while [ "$(dd bs=1 count=1 2>/dev/null)" = '?' ]; do printf '1'; done
         ;;
+    verify-mic-detached) printf 'Detached\n';;
     *) exit 1 ;;
 esac
 "#,

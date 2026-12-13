@@ -70,7 +70,19 @@ changes, and only a fresh detach check can make another switch eligible.
 The worker returns unresolved graph identities to the service on exit.
 The service refuses a new Start and automatic idle replacement until Stop
 verifies those graphs. A service test clears two graph identities one at a
-time and checks that the warning remains until both are confirmed.
+time and checks that the warning remains until both are confirmed. Explicit
+Stop checks records it just collected, giving each graph its own deadline.
+An explicit service shutdown also checks those records before acknowledging
+the shutdown request. Automatic graph recovery uses the same detach check
+before it opens a replacement lease.
+
+Each direct helper reports the identity of the PipeWire core that owns the
+lease before announcing readiness. A later cleanup check compares that
+cookie before binding the old node serial. A different core cannot hold
+the old graph, even if it recycled the serial. The private test deliberately
+uses the serial of an existing node with a different name. The same core
+rejects the identity mismatch and a different cookie confirms the old graph
+is gone. [PipeWire core identity](https://docs.pipewire.org/structpw__core__info.html).
 A native helper lease test closed the prepared input before sending the
 verification query. The helper exited successfully and the audio endpoints
 stayed the same. A separate socket test rejected an earlier protocol before

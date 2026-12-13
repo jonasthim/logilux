@@ -172,6 +172,9 @@ def effect_lease(helper, mode, spec, crash=False, disconnected=False):
             ready, _, _ = select.select([client.stdout], [], [], 5)
             assert ready, "WirePlumber effect lease did not acknowledge Start"
             reply = client.stdout.readline().strip()
+            if spec.get("report_cookie"):
+                client.server_cookie = int(reply, 16)
+                reply = client.stdout.readline().strip()
             if reply != f"READY {version} 1":
                 client.wait(timeout=2)
                 raise AssertionError(f"WirePlumber effect lease failed: {client.stderr.read()}")

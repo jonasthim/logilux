@@ -39,6 +39,10 @@ pub(super) struct MicrophoneSpec {
     source: SourceTarget,
     graph: Uuid,
     config: VoiceConfig,
+    #[serde(default)]
+    report_cookie: bool,
+    #[serde(default)]
+    server_cookie: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -190,6 +194,7 @@ impl MicrophoneClock {
 
 struct Watch {
     effect: Effect,
+    core_cookie: Option<u32>,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
     policy: Option<(u32, u32, u64)>,
@@ -391,6 +396,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             effect,
             controls,
             target: None,
+            core_cookie: None,
             policy: None,
             settings: None,
             profiler: None,
@@ -462,15 +468,17 @@ pub(super) fn set(spec: Spec) -> Result<()> {
 }
 
 pub(super) fn start(spec: Spec) -> Result<()> {
-    start_effect(Effect::playback(spec)?, false)
+    start_effect(Effect::playback(spec)?, false, false)
 }
 
 pub(super) fn start_microphone(spec: MicrophoneSpec, handoff: bool) -> Result<()> {
-    start_effect(Effect::microphone(spec)?, handoff)
+    let report_cookie = spec.report_cookie;
+    start_effect(Effect::microphone(spec)?, handoff, report_cookie)
 }
 
 pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
-    verify_detached(Effect::microphone(spec)?)?;
+    let server_cookie = spec.server_cookie;
+    verify_detached(Effect::microphone(spec)?, server_cookie)?;
     println!("Detached");
     Ok(())
 }
@@ -578,8 +586,23 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     Ok(())
 }
 
-fn start_effect(effect: Effect, handoff: bool) -> Result<()> {
+fn start_effect(effect: Effect, handoff: bool, report_cookie: bool) -> Result<()> {
     let mut session = connect(effect.clone(), true)?;
+    let server_cookie = if matches!(effect.kind, Kind::Microphone(_)) {
+        session.sync()?;
+        let cookie = session
+            .state
+            .core_cookie
+            .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
+        if report_cookie {
+            let mut output = io::stdout();
+            writeln!(output, "{cookie:08x}")?;
+            output.flush()?;
+        }
+        Some(cookie)
+    } else {
+        None
+    };
     session.bind_target()?;
     if session.state.policy.is_none() {
         return Err(unavailable(
@@ -664,13 +687,22 @@ fn start_effect(effect: Effect, handoff: bool) -> Result<()> {
     // be dropped while its PipeWire core is alive.
     drop(warmup);
     drop(session);
-    verify_detached(effect)
+    verify_detached(effect, server_cookie)
 }
 
-fn verify_detached(effect: Effect) -> Result<()> {
+fn verify_detached(effect: Effect, server_cookie: Option<u32>) -> Result<()> {
     let mut detached = connect(effect, false)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
+    if let Some(expected) = server_cookie {
+        let actual = detached
+            .state
+            .core_cookie
+            .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
+        if expected != actual {
+            return Ok(());
+        }
+    }
     if detached.state.target.is_some() {
         detached.bind_target()?;
         // A suspended microphone can hide its controls even while it has a
@@ -886,6 +918,7 @@ impl Session {
             deadline: Instant::now() + Duration::from_secs(3),
         };
         client._core_events.done = Some(done);
+        client._core_events.info = Some(core_info);
         client._core_events.error = Some(error);
         client._registry_events.global = Some(global);
         client._registry_events.global_remove = Some(removed);
@@ -1531,6 +1564,13 @@ unsafe extern "C" fn discard(data: *mut c_void) {
     let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
     if !buffer.is_null() {
         unsafe { pw::pw_stream_queue_buffer(stream, buffer) };
+    }
+}
+
+unsafe extern "C" fn core_info(data: *mut c_void, info: *const pw::pw_core_info) {
+    if !info.is_null() {
+        let state = unsafe { &mut *data.cast::<Watch>() };
+        state.core_cookie = Some(unsafe { (*info).cookie });
     }
 }
 
