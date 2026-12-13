@@ -60,7 +60,13 @@ combined stereo processing across regular and irregular reads. Each case
 matches the stereo block processor after the 32-frame adapter delay. The
 private service started, restarted and stopped the direct
 route for mono and stereo at both rates. The packaged WirePlumber component
-must be loaded for new routes to select the stereo plugin.
+must be loaded for new routes to select the stereo plugin. A private test
+with the released 0.35.0 WirePlumber component reproduced an apparently
+successful stereo start with independent left and right gains of 1.092 and
+1.995. The stereo route now checks for the component's advertised stereo
+capability before starting. The existing mono policy remains usable with
+that older component. If Logilux cannot verify the stereo capability, it
+uses the virtual input and explains how to reload the audio session.
 
 ## Capture provenance
 

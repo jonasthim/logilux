@@ -214,9 +214,12 @@ node_manager:connect("installed", function ()
       logilux_eq_component[3] = marker
       local microphone = ImplMetadata("logilux-in-place-mic-v1")
       logilux_eq_component[4] = microphone
+      local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v1")
+      logilux_eq_component[5] = stereo_microphone
       client_manager:activate()
       marker:activate(Features.ALL)
       microphone:activate(Features.ALL)
+      stereo_microphone:activate(Features.ALL)
       log:info("Logilux EQ lease policy loaded")
     end
   end)

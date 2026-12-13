@@ -127,6 +127,9 @@ impl Kind {
     fn marker(self) -> &'static str {
         match self {
             Self::Playback => "logilux-in-place-eq-v1",
+            Self::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo) => {
+                "logilux-in-place-stereo-mic-v1"
+            }
             Self::Microphone(_) => "logilux-in-place-mic-v1",
             Self::Surround { .. } => "logilux-in-place-surround-v1",
         }
