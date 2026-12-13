@@ -25,7 +25,9 @@ The development build supports 96 kHz PipeWire graphs through the 48 kHz
 microphone processor. It checks the graph before reporting live processing
 and restores the last applied settings on the same input if the graph is lost.
 Private service and ALSA checks verified processed PCM, capture continuity,
-a reported failure at 32 kHz and recovery at a supported rate.
+a reported failure at 32 kHz during and between recordings, and recovery at
+a supported rate. The audio helper matches each control reply to its request
+so a delayed reply cannot affect the next graph check.
 [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
 
 ## Wait for current devices before hardware actions

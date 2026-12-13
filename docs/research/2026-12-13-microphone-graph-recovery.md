@@ -16,17 +16,27 @@ A clock change invalidates the previous graph observation because PipeWire
 can keep exposing its old control values. A brief loss shows **Activity
 unknown**. If the loss persists, the service opens a fresh effects lease
 on the same input with the last applied settings. It reports a failed
-restoration when the replacement graph cannot attach.
+restoration when the replacement graph cannot attach. The helper also checks
+for a verified clock when no recorder is connected. A suspended source can
+omit its controls while idle. The helper uses the native enumeration sequence
+to ignore Props replies from previous requests.
+[PipeWire node enumeration](https://docs.pipewire.org/group__pw__node.html).
 
 The private service test started Robot directly at 96 kHz, then applied the
 preset through a saved-profile restart at 48 kHz. It measured processed PCM
 after switching to 96 kHz and back to 48 kHz. A forced 32 kHz graph caused a
 reported failure and dry capture. The test switched to 48 kHz, started the
-effects again, and verified Stop restored the dry signal. The source and
-recording identities, device list and defaults stayed the same throughout.
-Mono AUX0 capture through the ALSA PipeWire PCM also passed the gain,
-character-preset and cleanup checks on a forced 96 kHz graph. Generated
-signals and private servers supplied the audio. Physical speech remains open.
+effects again, and verified Stop restored the dry signal. With the recorder
+closed, forcing the clock to 32 kHz reproduced the old helper getting stuck
+in **Waiting for audio**. The corrected helper reported the failed recovery.
+Deleting the effective clock setting during an active recording also produced
+a reported failure and dry capture. Restoring the setting allowed Start to
+process the original recording stream again.
+During the recording, the source and recording identities stayed the same.
+The device list and defaults stayed the same throughout. Mono AUX0 capture
+passed gain, all four character voices, bypass and cleanup checks at 44.1 kHz
+through PulseAudio and 96 kHz through the ALSA PipeWire PCM. Generated signals
+and private servers supplied the audio. Physical speech remains open.
 
 The installed Arch package checks exercise these paths with the packaged
 executable, audio helper, DSP module and WirePlumber script.
