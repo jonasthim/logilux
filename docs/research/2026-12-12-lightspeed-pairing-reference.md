@@ -209,10 +209,12 @@ receiver interface and checks the product and serial before issuing one
 Disconnect. Success requires the selected slot to disappear and the other
 slot records to match the inventory before the write. A timeout waiting for the
 acknowledgement never sends a second write. The serial is kept within the
-daemon.
+daemon. An armed macro or pending restoration of button reporting or a
+profile mapping blocks removal of that slot. The service defers new automatic
+button changes on a receiver with a pairing operation in progress.
 
 Generated frames cover acknowledgement loss, unchanged or unexpected
-readback, and failed identity checks. The unprivileged daemon ran through
+readback, failed identity checks and which slots qualify for removal. The unprivileged daemon ran through
 guest hidraw on CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 with two
 emulated slots. The first approval failed after the slot returned a new serial
 for the same model. An updated approval removed slot 2 with exactly one
