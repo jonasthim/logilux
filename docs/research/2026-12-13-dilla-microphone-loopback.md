@@ -31,6 +31,12 @@ Dilla capture stream and source throughout the setting changes. Dilla
 released the stream when the test ended. The private audio checks found no
 physical devices and verified the original defaults after cleanup.
 
+The downloaded 0.31.0 AppImage passed both loopback runs after its checksum
+was verified. Giant and Chipmunk again peaked at 250.28 Hz and 561.87 Hz.
+Robot again produced sidebands at 305 Hz and 445 Hz, and Radio reduced the
+12 kHz tone to 2.1% of the carrier amplitude. Dilla kept its original
+input through every change.
+
 The local test instance did not negotiate Dilla’s gateway version. These
 measurements cover the local microphone test. Voice calls, physical speech
 and listening remain open.

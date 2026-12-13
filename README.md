@@ -108,6 +108,9 @@ GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
 glibc 2.35 or newer and desktop graphics libraries. The workflow ships the
 AUR recipe and requires registry credentials to upload the package to AUR.
+On Arch-based distributions, when the current build is only on GitHub,
+extract its `-aur.tar.gz` recipe and run `makepkg -si` in the extracted
+directory. The recipe downloads and verifies the matching binary archive.
 [Release automation](docs/releases/README.md).
 
 AppImage extract-and-run launches use independent private directories. If
