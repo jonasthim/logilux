@@ -101,3 +101,13 @@ an actionable failure once the window expires. The private fixture checks
 Robot PCM after the rate returns, dry PCM after Stop and the retained stream
 and endpoint identities. A second check passed when PipeWire switched clocks
 with the configured default held at 48 kHz. Both checks use generated audio.
+
+If the helper stops answering activity queries, the service gives a late
+reply time to arrive before retiring the old helper. A verified replacement
+uses the same input and settings. The worker regression also checks the case
+where the first recovery probe times out and a later probe succeeds.
+
+A separate Dilla loopback exposed the unresponsive helper during a forced
+24-to-32 kHz change. The old helper was retired, but reattachment timed out
+while Dilla held the same recording open. An explicit Start also timed out in
+that fixture. Dilla recovery across this clock change remains open.

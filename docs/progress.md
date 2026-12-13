@@ -23,7 +23,8 @@ replacement with the same name keeps its dry signal until explicit Start.
 
 A brief incompatible rate used to stop the microphone worker even if the
 normal graph returned. The worker now retries within its existing recovery
-window on the original input. Stop cancels recovery. The private
+window on the original input and replaces an unresponsive effects helper.
+Stop cancels recovery. The private
 retained-recording check switches through an unsupported rate, restores the
 Robot effect automatically, then verifies an explicit Stop stays stopped
 when the graph returns.
