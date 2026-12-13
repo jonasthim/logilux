@@ -652,13 +652,19 @@ impl<T: Transport> Hidpp<T> {
         Ok(())
     }
 
-    fn restore_host_mode(&mut self, change: ModeChange) -> Result<()> {
+    fn restore_host_mode(
+        &mut self,
+        change: ModeChange,
+        verify_connection: &mut impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<()> {
         match change {
             ModeChange::Onboard { before, .. } => {
                 let feature = self
                     .feature(0x8100)?
                     .ok_or_else(|| unavailable("Onboard control is unavailable"))?;
-                if self.read_onboard_mode(feature)? != before {
+                let current = self.read_onboard_mode(feature)?;
+                verify_connection(self)?;
+                if current != before {
                     self.write_onboard_mode(feature, before)?;
                 }
             }
@@ -667,6 +673,7 @@ impl<T: Transport> Hidpp<T> {
                     .feature(0x8071)?
                     .ok_or_else(|| unavailable("RGB control is unavailable"))?;
                 let current = self.read_rgb_control(feature)?;
+                verify_connection(self)?;
                 self.write_rgb_clusters(feature, current, before[0] & SOFTWARE_CLUSTERS)?;
             }
             ModeChange::Legacy { .. } => {
@@ -682,7 +689,8 @@ impl<T: Transport> Hidpp<T> {
     pub fn set_host_mode(
         mut self,
         enabled: bool,
-        mut reopen: impl FnMut() -> Result<Self>,
+        mut reopen: impl FnMut(u8) -> Result<Self>,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<()> {
         let rgb = self.feature(0x8071)?;
         let legacy = if rgb.is_none() {
@@ -735,24 +743,48 @@ impl<T: Transport> Hidpp<T> {
             };
             if let Err(error) = result {
                 let mut problems = Vec::new();
+                // A late reply from the forward phase may arrive even on a new
+                // descriptor. Each recovery connection uses a different software ID.
+                drop(self);
+                let mut recovery = None;
+                let mut software_ids = 0x0d..=0x0f;
                 // Restore onboard mode before lighting. The mode setter can affect
                 // lighting ownership even when the lighting setter was not reached.
                 for (step, attempted) in changes.iter().copied().enumerate() {
                     if step > index && !matches!(attempted, ModeChange::Rgb { .. }) {
                         break;
                     }
-                    if !self.is_healthy() {
-                        drop(self);
-                        self = match reopen() {
-                            Ok(client) => client,
+                    if recovery
+                        .as_ref()
+                        .is_none_or(|client: &Self| !client.is_healthy())
+                    {
+                        drop(recovery.take());
+                        let software_id = software_ids
+                            .next()
+                            .expect("at most three restoration steps");
+                        match reopen(software_id) {
+                            Ok(client) => recovery = Some(client),
                             Err(error) => {
                                 problems.push(error.to_string());
                                 break;
                             }
-                        };
+                        }
                     }
-                    if let Err(error) = self.restore_host_mode(attempted) {
+                    let mut connection_failed = false;
+                    let mut verify = |client: &mut Self| {
+                        let result = verify_connection(client);
+                        connection_failed = result.is_err();
+                        result
+                    };
+                    if let Err(error) = recovery
+                        .as_mut()
+                        .unwrap()
+                        .restore_host_mode(attempted, &mut verify)
+                    {
                         problems.push(error.to_string());
+                    }
+                    if connection_failed {
+                        break;
                     }
                 }
                 return Err(unavailable(&if problems.is_empty() {

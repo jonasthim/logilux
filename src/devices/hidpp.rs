@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 // Avoid known IDs used by G HUB (D), Solaar (B), OpenRGB (7), LGSTrayEx (A).
-const SOFTWARE_ID: u8 = 0x0c;
+pub(super) const SOFTWARE_ID: u8 = 0x0c;
 pub(super) fn malformed(message: &str) -> Error {
     Error::Protocol(message.into())
 }
@@ -171,6 +171,7 @@ pub struct Hidpp<T: Transport> {
     healthy: bool,
     pub(super) bluetooth: bool,
     operation_deadline: Option<Instant>,
+    software_id: u8,
     pub protocol_version: (u8, u8),
 }
 impl<T: Transport> Hidpp<T> {
@@ -180,6 +181,16 @@ impl<T: Transport> Hidpp<T> {
     pub fn connect_bluetooth(transport: T, reports: ReportSupport) -> Result<Self> {
         Self::connect_bus(transport, 255, reports, true, None)
     }
+    #[doc(hidden)]
+    pub fn connect_with_software_id(
+        transport: T,
+        device: u8,
+        reports: ReportSupport,
+        software_id: u8,
+    ) -> Result<Self> {
+        Self::connect_bus_with_id(transport, device, reports, false, None, software_id)
+    }
+
     pub(super) fn connect_bus(
         transport: T,
         device: u8,
@@ -187,6 +198,27 @@ impl<T: Transport> Hidpp<T> {
         bluetooth: bool,
         operation_deadline: Option<Instant>,
     ) -> Result<Self> {
+        Self::connect_bus_with_id(
+            transport,
+            device,
+            reports,
+            bluetooth,
+            operation_deadline,
+            SOFTWARE_ID,
+        )
+    }
+
+    pub(super) fn connect_bus_with_id(
+        transport: T,
+        device: u8,
+        reports: ReportSupport,
+        bluetooth: bool,
+        operation_deadline: Option<Instant>,
+        software_id: u8,
+    ) -> Result<Self> {
+        if !(1..=15).contains(&software_id) {
+            return Err(malformed("Invalid HID++ software ID"));
+        }
         if device != 0xff && !(1..=6).contains(&device) {
             return Err(malformed("Invalid HID++ endpoint"));
         }
@@ -197,6 +229,7 @@ impl<T: Transport> Hidpp<T> {
             healthy: true,
             bluetooth,
             operation_deadline,
+            software_id,
             protocol_version: (0, 0),
         };
         let challenge = uuid::Uuid::new_v4().as_bytes()[0];
@@ -223,9 +256,9 @@ impl<T: Transport> Hidpp<T> {
             ));
         }
         // Validate before sending; transport failures cannot be retried on this handle.
-        let frame = self
-            .reports
-            .encode(self.device, feature, function, SOFTWARE_ID, params)?;
+        let frame =
+            self.reports
+                .encode(self.device, feature, function, self.software_id, params)?;
         let result = (|| {
             let deadline = Instant::now() + Duration::from_millis(350);
             let deadline = self
@@ -252,7 +285,7 @@ impl<T: Transport> Hidpp<T> {
                         self.device
                     },
                     feature,
-                    (function << 4) | SOFTWARE_ID,
+                    (function << 4) | self.software_id,
                 )? && challenge.is_none_or(|n| reply.get(2) == Some(&n))
                 {
                     return Ok(reply);

@@ -13,30 +13,60 @@ struct Wire {
     steps: VecDeque<(u8, u8, Vec<u8>, Vec<u8>)>,
     reply: Option<Vec<u8>>,
     timeout_at: Option<(u8, u8)>,
+    software_id: u8,
+    assert_consumed: bool,
+    late_write: Option<u8>,
+    late_reply: Option<Vec<u8>>,
+}
+impl Drop for Wire {
+    fn drop(&mut self) {
+        if self.assert_consumed && !std::thread::panicking() {
+            assert!(
+                self.steps.is_empty(),
+                "missing wire commands: {:?}",
+                self.steps
+            );
+            assert!(self.late_reply.is_none());
+            assert!(self.late_write.is_none());
+        }
+    }
 }
 impl Transport for Wire {
     fn send(&mut self, data: &[u8]) -> Result<()> {
-        if data[2] == 0 && data[3] == 28 {
-            self.reply = Some(vec![16, 255, 0, 28, 2, 0, data[6]]);
+        let ping = (1 << 4) | self.software_id;
+        if data[2] == 0 && data[3] == ping {
+            self.reply = Some(vec![16, 255, 0, ping, 2, 0, data[6]]);
             return Ok(());
         }
         let (feature, function, args, response) =
             self.steps.pop_front().expect("unexpected command");
-        assert_eq!(&data[1..4], &[255, feature, (function << 4) | 12]);
+        assert_eq!(
+            &data[1..4],
+            &[255, feature, (function << 4) | self.software_id]
+        );
         assert_eq!(&data[4..4 + args.len()], args);
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
-        if self.timeout_at == Some((feature, function)) {
+        if function == 5 && args == [0] && self.late_write == Some(feature) {
+            self.late_write = None;
+            let mut late = vec![0; 20];
+            late[..7].copy_from_slice(&[17, 255, feature, (function << 4) | 12, 1, 1, 0]);
+            self.late_reply = Some(late);
+        }
+        if self.timeout_at == Some((feature, function)) && self.steps.is_empty() {
             self.timeout_at = None;
             return Ok(());
         }
         let mut reply = vec![0; 20];
-        reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | 12]);
+        reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | self.software_id]);
         reply[4..4 + response.len()].copy_from_slice(&response);
         self.reply = Some(reply);
         Ok(())
     }
     fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
-        self.reply.take().ok_or(Error::Timeout)
+        self.late_reply
+            .take()
+            .or_else(|| self.reply.take())
+            .ok_or(Error::Timeout)
     }
 }
 type Step = (u8, u8, Vec<u8>, Vec<u8>);
@@ -44,11 +74,24 @@ fn device(steps: Vec<Step>) -> Hidpp<Wire> {
     device_with_timeout(steps, None)
 }
 fn device_with_timeout(steps: Vec<Step>, timeout_at: Option<(u8, u8)>) -> Hidpp<Wire> {
-    Hidpp::connect(
+    mock_device(steps, 12, timeout_at, false, None)
+}
+fn mock_device(
+    steps: Vec<Step>,
+    software_id: u8,
+    timeout_at: Option<(u8, u8)>,
+    assert_consumed: bool,
+    late_write: Option<u8>,
+) -> Hidpp<Wire> {
+    Hidpp::connect_with_software_id(
         Wire {
             steps: steps.into(),
             reply: None,
             timeout_at,
+            software_id,
+            assert_consumed,
+            late_write,
+            late_reply: None,
         },
         255,
         ReportSupport {
@@ -56,6 +99,7 @@ fn device_with_timeout(steps: Vec<Step>, timeout_at: Option<(u8, u8)>) -> Hidpp<
             long: true,
             very_long: false,
         },
+        software_id,
     )
     .unwrap()
 }
@@ -437,7 +481,7 @@ fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
         (10, 2, vec![], vec![2]),
         (6, 8, vec![1], vec![]),
     ]);
-    d.set_host_mode(true, || panic!("the first session succeeds"))
+    d.set_host_mode(true, |_| panic!("the first session succeeds"), |_| Ok(()))
         .unwrap();
 }
 
@@ -470,69 +514,138 @@ fn rgb_software_control_changes_only_cluster_ownership() {
             (6, 5, vec![1, after, 4], vec![1, after, 4]),
             (6, 5, vec![0], vec![0, after, 4]),
         ]);
-        d.set_host_mode(enabled, || panic!("the first session succeeds"))
-            .unwrap();
+        d.set_host_mode(
+            enabled,
+            |_| panic!("the first session succeeds"),
+            |_| Ok(()),
+        )
+        .unwrap();
     }
 }
 
 #[test]
 fn rejected_rgb_takeover_restores_the_original_onboard_mode() {
-    let d = device(vec![
-        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
-        (0, 0, vec![0x81, 0], vec![10, 0, 0]),
-        (10, 2, vec![], vec![1]),
-        (6, 5, vec![0], vec![0, 1, 0]),
-        (10, 1, vec![2], vec![]),
-        (10, 2, vec![], vec![2]),
-        (6, 5, vec![0], vec![0, 0, 4]),
-        (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
-        (6, 5, vec![0], vec![0, 0, 4]),
-        (0, 0, vec![0x81, 0], vec![10, 0, 0]),
-        (10, 2, vec![], vec![2]),
-        (10, 1, vec![1], vec![]),
-        (10, 2, vec![], vec![1]),
-        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
-        (6, 5, vec![0], vec![0, 0, 4]),
-        (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
-        (6, 5, vec![0], vec![0, 1, 4]),
-    ]);
-    let error = d
-        .set_host_mode(true, || panic!("the first session remains healthy"))
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("RGB control readback did not match"));
-    assert!(error.contains("Previous control restored"));
-}
-
-#[test]
-fn onboard_takeover_timeout_recovers_rgb_and_mode_on_a_fresh_verified_handle() {
-    let d = device_with_timeout(
+    let d = mock_device(
         vec![
             (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
             (0, 0, vec![0x81, 0], vec![10, 0, 0]),
             (10, 2, vec![], vec![1]),
-            (6, 5, vec![0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 1, 0]),
             (10, 1, vec![2], vec![]),
+            (10, 2, vec![], vec![2]),
+            (6, 5, vec![0], vec![0, 0, 4]),
+            (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
+            (6, 5, vec![0], vec![0, 0, 4]),
         ],
-        Some((10, 1)),
+        12,
+        None,
+        true,
+        None,
     );
+    let mut verified = 0;
     let error = d
-        .set_host_mode(true, || {
-            Ok(device(vec![
-                (0, 0, vec![0x81, 0], vec![11, 0, 0]),
-                (11, 2, vec![], vec![2]),
-                (11, 1, vec![1], vec![]),
-                (11, 2, vec![], vec![1]),
-                (0, 0, vec![0x80, 0x71], vec![7, 0, 4]),
-                (7, 5, vec![0], vec![0, 3, 4]),
-                (7, 5, vec![1, 2, 4], vec![1, 2, 4]),
-                (7, 5, vec![0], vec![0, 2, 4]),
-            ]))
-        })
+        .set_host_mode(
+            true,
+            |id| {
+                Ok(mock_device(
+                    vec![
+                        (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+                        (10, 2, vec![], vec![2]),
+                        (10, 1, vec![1], vec![]),
+                        (10, 2, vec![], vec![1]),
+                        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                        (6, 5, vec![0], vec![0, 0, 4]),
+                        (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
+                        (6, 5, vec![0], vec![0, 1, 4]),
+                    ],
+                    id,
+                    None,
+                    true,
+                    None,
+                ))
+            },
+            |_| {
+                verified += 1;
+                Ok(())
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert_eq!(verified, 2);
+    assert!(error.contains("RGB control readback did not match"));
+    assert!(error.contains("Previous control restored"));
+}
+
+fn timed_out_rgb_takeover() -> Hidpp<Wire> {
+    mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 0]),
+            (6, 5, vec![1, 1, 0], vec![]),
+        ],
+        12,
+        Some((6, 5)),
+        true,
+        None,
+    )
+}
+
+#[test]
+fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
+    let error = timed_out_rgb_takeover()
+        .set_host_mode(
+            true,
+            |id| {
+                assert_ne!(id, 12);
+                Ok(mock_device(
+                    vec![
+                        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                        (6, 5, vec![0], vec![0, 3, 4]),
+                        (6, 5, vec![1, 2, 4], vec![1, 2, 4]),
+                        (6, 5, vec![0], vec![0, 2, 4]),
+                    ],
+                    id,
+                    None,
+                    true,
+                    Some(6),
+                ))
+            },
+            |_| Ok(()),
+        )
         .unwrap_err()
         .to_string();
     assert!(error.contains("timed out"));
     assert!(error.contains("Previous control restored"));
+}
+
+#[test]
+fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
+    let error = timed_out_rgb_takeover()
+        .set_host_mode(
+            true,
+            |id| {
+                Ok(mock_device(
+                    vec![
+                        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                        (6, 5, vec![0], vec![0, 1, 0]),
+                    ],
+                    id,
+                    None,
+                    true,
+                    None,
+                ))
+            },
+            |_| {
+                Err(Error::Unavailable(
+                    "The original receiver unit changed".into(),
+                ))
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Could not confirm restoration"));
+    assert!(error.contains("The original receiver unit changed"));
 }
 
 #[test]
@@ -542,7 +655,7 @@ fn version_zero_led_control_is_rejected_before_any_mode_setter() {
         (0, 0, vec![0x80, 0x70], vec![6, 0, 0]),
     ]);
     assert!(
-        d.set_host_mode(true, || panic!("there were no writes"))
+        d.set_host_mode(true, |_| panic!("there were no writes"), |_| Ok(()))
             .is_err()
     );
 }

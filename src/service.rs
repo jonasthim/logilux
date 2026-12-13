@@ -2023,21 +2023,40 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let deadline = Instant::now() + Duration::from_secs(6);
-                let open = || {
-                    crate::devices::registry::open_current_verified(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                        deadline,
-                    )
-                };
-                open()?.set_host_mode(enabled, open)?;
+                let now = Instant::now();
+                let deadline = now + Duration::from_secs(6);
+                let forward = crate::devices::registry::open_current_verified(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    now + Duration::from_millis(3500),
+                )?;
                 let check_connection = || {
                     connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
                 )
                 };
+                let address = device
+                    .hidpp
+                    .as_ref()
+                    .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+                forward.set_host_mode(
+                    enabled,
+                    |software_id| {
+                        crate::devices::registry::open_recovery_verified(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                            deadline,
+                            software_id,
+                        )
+                    },
+                    |client| {
+                        check_connection()?;
+                        crate::devices::registry::verify_identity(client, address)?;
+                        check_connection()
+                    },
+                )?;
                 check_connection()?;
                 let entries = crate::devices::registry::probe_until(&device, deadline)?;
                 check_connection()?;
