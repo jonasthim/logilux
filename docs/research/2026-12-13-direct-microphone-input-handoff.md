@@ -119,7 +119,10 @@ opened and only the unreleased graph is carried to the service.
 The microphone helper identifies its PipeWire server and records the graph
 in the service’s private state before it publishes the lease on that same
 connection. The record contains the graph identity, source and configuration.
-WirePlumber confirms retirement of the exact graph after its lease journal
-has cleared. Then the helper checks that the running adapter exposes no
-controls for that graph. A new service checks these records at startup and
-keeps unresolved entries available under **Stop microphone**.
+WirePlumber confirms retirement of the exact graph after PipeWire acknowledges
+its removal and the microphone lease journal clears. Then the helper checks
+that the running adapter exposes no controls for that graph. Recovery connects
+to the recorded Unix socket even if the replacement service has a different
+PipeWire remote. A new service can verify readable records while it reports a
+separate warning for unreadable files. Legacy virtual microphone cleanup keeps
+its own result. **Stop microphone** retries both pending checks.

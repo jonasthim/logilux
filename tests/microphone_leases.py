@@ -152,10 +152,21 @@ def main(helper, auxiliary, alsa, graph_rate):
                                  capture_output=True, text=True, timeout=3)
         assert checked.returncode != 0, checked.stdout
         replaced["server_cookie"] = cookie ^ 1
-        assert command(helper, "verify-mic-detached", json.dumps(replaced)) == "Detached"
+        checked = subprocess.run([helper, "verify-mic-detached", json.dumps(replaced)],
+                                 capture_output=True, text=True, timeout=3)
+        assert checked.returncode != 0, checked.stdout
+        endpoint = Path(os.environ.get("PIPEWIRE_RUNTIME_DIR", os.environ["XDG_RUNTIME_DIR"])) / os.environ.get("PIPEWIRE_REMOTE", "pipewire-0")
+        assert command("env", f"LOGILUX_DIRECT_MICROPHONE_RECOVERY_SOCKET={endpoint}",
+                       helper, "verify-mic-detached", json.dumps(replaced)) == "Detached"
         # Closing before the handoff query must release the still-warm input.
         with effect_lease(helper, "start-mic-handoff", spec):
             assert endpoints() == devices
+        # The setup stream is not a recording client.
+        with effect_lease(helper, "start-mic-handoff", spec) as lease:
+            lease.stdin.write("!")
+            lease.stdin.flush()
+            ready, _, _ = select.select([lease.stdout], [], [], 2)
+            assert ready and lease.stdout.read(1) == "0", "The setup stream counted as a recorder"
         stream_name = "logilux_retained_capture_fixture"
         recorder = [*capture_command(source), f"--channel-map={channel_map}",
                     f"--property=node.name={stream_name}"]

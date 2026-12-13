@@ -3,8 +3,10 @@
 A direct microphone helper can attach effects before sending readiness.
 Start and automatic recovery now verify an unfinished graph has detached.
 The service keeps unresolved cleanup available under Stop microphone.
-The service verifies a retained graph after restarting. WirePlumber confirms
-retirement before an empty control read can clear the cleanup.
+The service verifies a retained graph on its original PipeWire socket after
+restarting. WirePlumber confirms retirement before an empty control read can
+clear the cleanup. Intact direct records and legacy exports are checked
+independently.
 [Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
 
 ## Keep a ready direct microphone during input handoff

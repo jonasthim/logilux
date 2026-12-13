@@ -362,7 +362,7 @@ releasing the previous input. If Restart fails after releasing that input,
 the app reports the failure while the service finishes cleanup. If the warning
 persists, choose **Stop microphone** to verify cleanup before starting again.
 This also applies when startup times out and effects may still be attached.
-Pending cleanup survives a service restart.
+Pending cleanup survives a service restart. The service checks the original PipeWire socket.
 Stop first when moving from direct processing to an input that needs the
 virtual route.
 

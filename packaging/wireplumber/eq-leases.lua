@@ -59,7 +59,8 @@ local pending_microphones = {}
 local retirement_queries = {}
 local retirement_marker = ImplMetadata("logilux-in-place-mic-retirement-v1")
 
-local function confirm_retired_microphones()
+local function confirm_retired_microphones(err)
+  if err then return end
   local retiring = {}
   for serial, lease in pairs(journal) do
     if lease.retired then
@@ -68,7 +69,9 @@ local function confirm_retired_microphones()
     end
   end
   if next(retiring) and not save() then
-    for serial, lease in pairs(retiring) do journal[serial] = lease end
+    for serial, lease in pairs(retiring) do
+      if lease.class == "Audio/Source" then journal[serial] = lease end
+    end
   end
   for _, query in pairs(retirement_queries) do
     local retained = pending_microphones[query.instance] ~= nil
@@ -265,9 +268,11 @@ client_manager:connect("object-removed", function (_, client)
   if node and not lease.pending_graph then
     write_graph(node, lease.instance)
   end
-  Core.sync(function ()
-    lease.retired = true
-    confirm_retired_microphones()
+  Core.sync(function (err)
+    if not err then
+      lease.retired = true
+      confirm_retired_microphones()
+    end
   end)
 end)
 
@@ -280,7 +285,8 @@ node_manager:connect("installed", function ()
       write_graph(node, lease.instance)
     end
   end
-  Core.sync(function ()
+  Core.sync(function (err)
+    if err then return end
     journal = {}
     if save() then
       local marker = ImplMetadata("logilux-in-place-eq-v1")

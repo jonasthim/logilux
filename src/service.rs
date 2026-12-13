@@ -77,6 +77,7 @@ pub struct Service {
     voice_job: Option<crate::voice::SessionJob>,
     voice_cleanup: Vec<crate::voice::DirectCleanup>,
     voice_recovery_unreadable: bool,
+    legacy_voice_cleanup_error: Option<String>,
     voice_binding: Option<VoiceBinding>,
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
@@ -245,9 +246,16 @@ impl Service {
             voice_job: None,
             voice_cleanup: Vec::new(),
             voice_recovery_unreadable: false,
+            legacy_voice_cleanup_error: cleanup_error.clone(),
             voice_binding: None,
             voice_follow_notice: None,
             last_voice_status: crate::voice::VoiceStatus {
+                phase: if cleanup_error.is_some() {
+                    "Failed"
+                } else {
+                    "Stopped"
+                }
+                .into(),
                 error: cleanup_error,
                 ..Default::default()
             },
@@ -754,48 +762,53 @@ impl Service {
             let _ = self.finish_macro(job);
         }
     }
-    fn collect_voice_job(&mut self) -> bool {
+    fn collect_voice_job(&mut self) {
         self.voice_binding = None;
         self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
             (self.last_voice_status, self.voice_cleanup) = job.stop();
-            true
-        } else {
-            false
+            if !self.last_voice_status.in_place {
+                self.legacy_voice_cleanup_error
+                    .clone_from(&self.last_voice_status.error);
+            }
         }
     }
     fn voice_cleanup_pending(&self) -> bool {
+        self.direct_voice_cleanup_pending() || self.legacy_voice_cleanup_error.is_some()
+    }
+    fn direct_voice_cleanup_pending(&self) -> bool {
         !self.voice_cleanup.is_empty() || self.voice_recovery_unreadable
     }
     fn read_voice_recovery(&mut self) {
-        match crate::voice::direct_journal::load(&self.state_dir, &self.audio_helper) {
-            Ok(records) => {
-                self.voice_recovery_unreadable = false;
-                for record in records {
-                    if !self
-                        .voice_cleanup
-                        .iter()
-                        .any(|entry| entry.graph == record.graph)
-                    {
-                        self.voice_cleanup.push(record);
-                    }
-                }
-                if self.voice_cleanup_pending() {
-                    self.last_voice_status.in_place = true;
-                    self.last_voice_status.phase = "Failed".into();
-                    self.last_voice_status
-                        .error
-                        .get_or_insert_with(|| "Microphone cleanup is still unverified.".into());
-                }
+        let (records, errors) =
+            crate::voice::direct_journal::load(&self.state_dir, &self.audio_helper)
+                .unwrap_or_else(|error| (Vec::new(), vec![error.to_string()]));
+        let was_unreadable = self.voice_recovery_unreadable;
+        self.voice_recovery_unreadable = !errors.is_empty();
+        for record in records {
+            if !self
+                .voice_cleanup
+                .iter()
+                .any(|entry| entry.graph == record.graph)
+            {
+                self.voice_cleanup.push(record);
             }
-            Err(error) => {
-                self.voice_recovery_unreadable = true;
-                self.last_voice_status.in_place = true;
-                self.last_voice_status.phase = "Failed".into();
+        }
+        if self.direct_voice_cleanup_pending() {
+            if self.voice_recovery_unreadable {
                 self.last_voice_status.error = Some(format!(
-                    "Could not read microphone cleanup records: {error}"
+                    "Could not read microphone cleanup records: {}",
+                    errors.join("; ")
                 ));
+            } else if was_unreadable
+                || self.last_voice_status.error.is_none()
+                || (!self.last_voice_status.in_place && self.legacy_voice_cleanup_error.is_some())
+            {
+                self.last_voice_status.error =
+                    Some("Microphone cleanup is still unverified.".into());
             }
+            self.last_voice_status.in_place = true;
+            self.last_voice_status.phase = "Failed".into();
         }
     }
     fn verify_voice_recovery(&mut self) {
@@ -804,25 +817,39 @@ impl Service {
             let check = (Instant::now() + Duration::from_millis(900)).min(deadline);
             graph.verify(check).is_err()
         });
-        if !self.voice_cleanup_pending() && self.last_voice_status.in_place {
-            self.last_voice_status.error = None;
-            self.last_voice_status.phase = "Stopped".into();
+        if !self.direct_voice_cleanup_pending() && self.last_voice_status.in_place {
+            self.update_legacy_voice_status();
         }
     }
+    fn update_legacy_voice_status(&mut self) {
+        self.last_voice_status
+            .error
+            .clone_from(&self.legacy_voice_cleanup_error);
+        self.last_voice_status.phase = if self.legacy_voice_cleanup_error.is_some() {
+            self.last_voice_status.in_place = false;
+            "Failed"
+        } else {
+            "Stopped"
+        }
+        .into();
+    }
     fn stop_voice(&mut self) {
-        let collected = self.collect_voice_job();
-        let had_pending_cleanup = self.voice_cleanup_pending();
+        self.collect_voice_job();
+        let had_pending_cleanup = self.direct_voice_cleanup_pending();
         self.read_voice_recovery();
-        if had_pending_cleanup || self.voice_cleanup_pending() {
+        if had_pending_cleanup || self.direct_voice_cleanup_pending() {
             self.verify_voice_recovery();
-        } else if !collected && self.last_voice_status.error.is_some() {
-            match crate::voice::recover_orphans(&self.state_dir) {
-                Ok(()) => {
-                    self.last_voice_status.error = None;
-                    self.last_voice_status.phase = "Stopped".into();
-                }
-                Err(error) => self.last_voice_status.error = Some(error.to_string()),
-            }
+        }
+        let had_legacy_cleanup = self.legacy_voice_cleanup_error.is_some();
+        if had_legacy_cleanup {
+            self.legacy_voice_cleanup_error = crate::voice::recover_orphans(&self.state_dir)
+                .err()
+                .map(|error| error.to_string());
+        }
+        if !self.direct_voice_cleanup_pending()
+            && (had_legacy_cleanup || self.last_voice_status.in_place)
+        {
+            self.update_legacy_voice_status();
         }
     }
     fn collect_finished_voice(&mut self) {
@@ -2590,6 +2617,7 @@ printf 'Detached\n'
             },
             graph,
             server_cookie: 0xabc12345,
+            socket: fixture.path().join("pipewire.sock"),
             config: crate::dsp::VoiceConfig::default(),
         }
         .write(&state)
@@ -2615,13 +2643,39 @@ printf 'Detached\n'
             serde_json::from_slice(&fs::read(fixture.path().join("verified")).unwrap()).unwrap();
         assert_eq!(verified["graph"], graph.to_string());
         assert_eq!(verified["server_cookie"], 0xabc12345u32);
+        let invalid = state.join("direct-mic-invalid.json");
+        fs::write(&invalid, "bad data").unwrap();
         fs::write(fixture.path().join("allow-detach"), "").unwrap();
+        replacement.stop_voice();
+        assert!(replacement.voice_recovery_unreadable);
+        assert!(
+            replacement
+                .last_voice_status
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("direct-mic-invalid.json")
+        );
+        assert!(
+            replacement.voice_cleanup.is_empty(),
+            "the intact record should be verified"
+        );
+        fs::remove_file(invalid).unwrap();
+        replacement.legacy_voice_cleanup_error = Some("Legacy FIFO cleanup is pending".into());
+        replacement.read_voice_recovery();
+        replacement.verify_voice_recovery();
+        assert_eq!(
+            replacement.last_voice_status.error.as_deref(),
+            Some("Legacy FIFO cleanup is pending")
+        );
+        assert!(replacement.info().voice_active);
         replacement.stop_voice();
         assert!(!replacement.info().voice_active);
         assert_eq!(replacement.last_voice_status.phase, "Stopped");
         assert!(
             crate::voice::direct_journal::load(&state, &helper)
                 .unwrap()
+                .0
                 .is_empty()
         );
     }

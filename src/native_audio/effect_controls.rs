@@ -15,11 +15,15 @@ use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
-    ffi::{CStr, CString, c_char, c_void},
+    ffi::{CStr, CString, OsStr, c_char, c_void},
     fs::File,
     io::{self, Read, Write},
     mem::zeroed,
-    os::fd::AsFd,
+    os::{
+        fd::{AsFd, IntoRawFd},
+        unix::{ffi::OsStrExt, net::UnixStream},
+    },
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
@@ -312,10 +316,15 @@ impl Effect {
 }
 
 fn connect(effect: Effect, lease: bool) -> Result<Session> {
-    connect_effect(effect, lease, None)
+    connect_effect(effect, lease, None, None)
 }
 
-fn connect_effect(effect: Effect, lease: bool, retirement: Option<Uuid>) -> Result<Session> {
+fn connect_effect(
+    effect: Effect,
+    lease: bool,
+    retirement: Option<Uuid>,
+    socket: Option<&Path>,
+) -> Result<Session> {
     if effect.serial == 0
         || effect.graph.is_nil()
         || effect.name.is_empty()
@@ -431,6 +440,7 @@ fn connect_effect(effect: Effect, lease: bool, retirement: Option<Uuid>) -> Resu
             error: None,
         },
         properties,
+        socket,
     )
 }
 
@@ -491,7 +501,8 @@ pub(super) fn start_microphone(spec: MicrophoneSpec, handoff: bool) -> Result<()
 
 pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
     let server_cookie = spec.server_cookie;
-    verify_detached(Effect::microphone(spec)?, server_cookie)?;
+    let socket = std::env::var_os(direct_journal::RECOVERY_SOCKET_ENV).map(PathBuf::from);
+    verify_detached(Effect::microphone(spec)?, server_cookie, socket.as_deref())?;
     println!("Detached");
     Ok(())
 }
@@ -634,6 +645,11 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
                 source: spec.source.clone(),
                 graph: effect.graph,
                 server_cookie: cookie,
+                socket: session
+                    .socket
+                    .as_ref()
+                    .ok_or_else(|| unavailable("PipeWire did not identify its audio endpoint"))?
+                    .clone(),
                 config: spec.config.clone(),
             }
             .write(state)?;
@@ -726,18 +742,23 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
     // EOF can arrive before handoff verification. The stream still has to
     // be dropped while its PipeWire core is alive.
     drop(warmup);
+    let socket = session.socket.clone();
     drop(session);
     let graph = effect.graph;
-    verify_detached(effect, server_cookie)?;
+    verify_detached(effect, server_cookie, socket.as_deref())?;
     if let Some(state) = journal {
         direct_journal::remove(&state, graph)?;
     }
     Ok(())
 }
 
-fn verify_detached(effect: Effect, server_cookie: Option<u32>) -> Result<()> {
+fn verify_detached(
+    effect: Effect,
+    server_cookie: Option<u32>,
+    socket: Option<&Path>,
+) -> Result<()> {
     let microphone = matches!(effect.kind, Kind::Microphone(_));
-    let mut detached = connect_effect(effect, false, microphone.then(Uuid::new_v4))?;
+    let mut detached = connect_effect(effect, false, microphone.then(Uuid::new_v4), socket)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
     if let Some(expected) = server_cookie {
@@ -746,7 +767,14 @@ fn verify_detached(effect: Effect, server_cookie: Option<u32>) -> Result<()> {
             .core_cookie
             .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
         if expected != actual {
-            return Ok(());
+            return if socket.is_some() {
+                // The original endpoint now identifies a different core.
+                Ok(())
+            } else {
+                Err(unavailable(
+                    "The original PipeWire endpoint could not be verified",
+                ))
+            };
         }
     }
     if microphone {
@@ -793,7 +821,7 @@ const MICROPHONE_RETIREMENT_MARKER: &str = "logilux-in-place-mic-retirement-v1";
 const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
 const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct CaptureLink {
     source: u32,
     version: u32,
@@ -879,6 +907,7 @@ struct Session {
     loop_: *mut pw::pw_loop,
     context: *mut pw::pw_context,
     core: *mut pw::pw_core,
+    socket: Option<PathBuf>,
     registry: *mut pw::pw_registry,
     node: *mut pw::pw_proxy,
     metadata: *mut pw::pw_proxy,
@@ -896,6 +925,34 @@ struct Session {
     metadata_events: Box<pw::pw_metadata_events>,
     entered: bool,
     deadline: Instant,
+}
+
+fn microphone_socket(context: *mut pw::pw_context) -> Result<PathBuf> {
+    let remote = std::env::var_os("PIPEWIRE_REMOTE")
+        .or_else(|| {
+            let properties = unsafe { pw::pw_context_get_properties(context) };
+            if properties.is_null() {
+                return None;
+            }
+            let value = unsafe { pw::pw_properties_get(properties, c"remote.name".as_ptr()) };
+            (!value.is_null())
+                .then(|| OsStr::from_bytes(unsafe { CStr::from_ptr(value) }.to_bytes()).to_owned())
+        })
+        .unwrap_or_else(|| "pipewire-0".into());
+    let remote = PathBuf::from(remote);
+    if remote.is_absolute() {
+        return Ok(remote);
+    }
+    let runtime = ["PIPEWIRE_RUNTIME_DIR", "XDG_RUNTIME_DIR", "USERPROFILE"]
+        .into_iter()
+        .find_map(std::env::var_os)
+        .ok_or_else(|| unavailable("PipeWire runtime directory is unavailable"))?;
+    let socket = PathBuf::from(runtime).join(remote);
+    if socket.is_absolute() {
+        Ok(socket)
+    } else {
+        Ok(std::env::current_dir()?.join(socket))
+    }
 }
 
 impl Session {
@@ -959,13 +1016,18 @@ impl Session {
         Err(unavailable(UNRETIRED))
     }
 
-    fn connect(state: Watch, mut properties: Option<Properties>) -> Result<Self> {
+    fn connect(
+        state: Watch,
+        mut properties: Option<Properties>,
+        socket: Option<&Path>,
+    ) -> Result<Self> {
         let mut client = Self {
             state: Box::new(state),
             main_loop: null_mut(),
             loop_: null_mut(),
             context: null_mut(),
             core: null_mut(),
+            socket: None,
             registry: null_mut(),
             node: null_mut(),
             metadata: null_mut(),
@@ -1018,11 +1080,32 @@ impl Session {
                 )
                 .is_null();
             }
-            client.core = pw::pw_context_connect(
-                client.context,
-                properties.as_mut().map_or_else(null_mut, Properties::take),
-                0,
-            );
+            client.socket = if let Some(socket) = socket {
+                if !socket.is_absolute() {
+                    return Err(unavailable("The saved PipeWire socket is not absolute"));
+                }
+                Some(socket.to_owned())
+            } else if client.state.lease && matches!(client.state.effect.kind, Kind::Microphone(_))
+            {
+                Some(microphone_socket(client.context)?)
+            } else {
+                None
+            };
+            if let Some(socket) = &client.socket {
+                let fd = UnixStream::connect(socket)?.into_raw_fd();
+                client.core = pw::pw_context_connect_fd(
+                    client.context,
+                    fd,
+                    properties.as_mut().map_or_else(null_mut, Properties::take),
+                    0,
+                );
+            } else {
+                client.core = pw::pw_context_connect(
+                    client.context,
+                    properties.as_mut().map_or_else(null_mut, Properties::take),
+                    0,
+                );
+            }
             if client.core.is_null() {
                 return Err(unavailable("PipeWire connection is unavailable"));
             }
@@ -1196,15 +1279,31 @@ impl Session {
         let _warmup = self.wait_for_graph("The replacement microphone graph is unavailable")?;
         self.wait_for_graph_clock()?;
         let playing_generation = self.state.playing_generation;
-        self.verify_values(&self.state.effect.expected.clone())?;
-        if !self.state.playing
-            || self.state.playing_generation != playing_generation
-            || self.state.microphone_clock.generation != clock_generation
-            || self.running_graph_generation() != Some(running_generation)
-        {
-            return Ok(b'2');
+        let source = self.state.target.map(|(source, _)| source);
+        let selected_links = |state: &Watch| {
+            state
+                .capture_links
+                .iter()
+                .filter(|(_, link)| Some(link.source) == source)
+                .map(|(&id, &link)| (id, link))
+                .collect::<HashMap<_, _>>()
+        };
+        while Instant::now() < self.deadline {
+            let links = selected_links(&self.state);
+            self.watch_capture_links();
+            self.verify_values(&self.state.effect.expected.clone())?;
+            if !self.state.playing
+                || self.state.playing_generation != playing_generation
+                || self.state.microphone_clock.generation != clock_generation
+                || self.running_graph_generation() != Some(running_generation)
+            {
+                return Ok(b'2');
+            }
+            if selected_links(&self.state) == links {
+                return Ok(if self.capture_linked() { b'1' } else { b'0' });
+            }
         }
-        Ok(if self.capture_linked() { b'1' } else { b'0' })
+        Ok(b'2')
     }
 
     fn microphone_clock_supported(&self) -> bool {

@@ -57,18 +57,31 @@ impl DirectCleanup {
     }
 
     fn verify_until(&self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
-        verify_detached(
-            request(
-                &self.helper,
-                "verify-mic-detached",
-                &self.source,
-                self.graph,
-                &self.config,
-                self.server_cookie,
-            ),
-            deadline,
-            stop,
-        )?;
+        let record = if let Some(state) = &self.journal {
+            let Some(record) = direct_journal::find(state, self.graph)? else {
+                // The helper records its lease before publishing it. A reaped
+                // helper with no file has either verified retirement or never published.
+                return Ok(());
+            };
+            Some(record)
+        } else {
+            None
+        };
+        let mut command = request(
+            &self.helper,
+            "verify-mic-detached",
+            &self.source,
+            self.graph,
+            &self.config,
+            record
+                .as_ref()
+                .map(|record| record.server_cookie)
+                .or(self.server_cookie),
+        );
+        if let Some(record) = record {
+            command.env(direct_journal::RECOVERY_SOCKET_ENV, record.socket);
+        }
+        verify_detached(command, deadline, stop)?;
         if let Some(state) = &self.journal {
             direct_journal::remove(state, self.graph)?;
         }
@@ -87,6 +100,7 @@ fn request(
     let mut command = Command::new(helper);
     command
         .env_remove(direct_journal::STATE_ENV)
+        .env_remove(direct_journal::RECOVERY_SOCKET_ENV)
         .arg(action)
         .arg(
             json!({
@@ -935,6 +949,23 @@ sys.exit('fixture exited before readiness')
         .unwrap();
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
         (scratch, helper)
+    }
+
+    #[test]
+    fn a_reaped_helper_without_a_record_does_not_hold_cleanup() {
+        let scratch = tempfile::tempdir().unwrap();
+        let missing_helper = scratch.path().join("no-verifier-needed");
+        let cleanup = DirectCleanup {
+            helper: missing_helper,
+            source: handoff_input("first-input", 42),
+            graph: Uuid::new_v4(),
+            server_cookie: Some(0xabc12345),
+            config: VoiceConfig::default(),
+            journal: Some(scratch.path().to_owned()),
+        };
+        cleanup
+            .verify(Instant::now() + Duration::from_secs(1))
+            .unwrap();
     }
 
     #[test]
