@@ -111,10 +111,10 @@ band detectors on the same input and applies their gains to a 128-frame
 delayed signal.
 
 A separate 1,728-call sweep combined a 1 kHz tone with isolated and
-overlapping 120 Hz and 6 kHz bursts. The existing Logilux output was
-aligned by 128 samples for comparison. With default controls, waveform
-RMS error against the native reference fell from 0.01777 to 0.01067 on the
-single-tone trajectory and from 0.02476 to 0.01537 on the mixed trajectory.
+overlapping 120 Hz and 6 kHz bursts. Both Rust outputs were
+aligned with the native output over the same 73,600 samples. With default controls, waveform
+RMS error against the native reference fell from 0.01777 to 0.01068 on the
+single-tone trajectory and from 0.02476 to 0.01538 on the mixed trajectory.
 Every attack and release variant also reduced error across both signals.
 The default 120 Hz onset still differed by 0.54 dB in the prototype at 25 ms,
 and the default 6 kHz onset differed by 0.45 dB. The prototype is an offline
