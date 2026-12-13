@@ -73,6 +73,7 @@ enum VoicePanel {
 }
 struct App {
     window_startup_pending: bool,
+    x11_map_deadline: Option<std::time::Instant>,
     editor: EditorState,
     page: Page,
     tab: DeviceTab,
@@ -167,7 +168,9 @@ pub fn run(state: PathBuf) -> Result<()> {
             configure(&cc.egui_ctx);
             window_chrome::initialize(&cc.egui_ctx);
             let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone())?;
-            Ok(Box::new(App::new(state, tx, rx)))
+            let mut app = App::new(state, tx, rx);
+            app.x11_map_deadline = window_chrome::x11_map_deadline(cc);
+            Ok(Box::new(app))
         }),
     )
     .map_err(|e| Error::Unavailable(format!("Desktop window: {e}")))
@@ -974,6 +977,11 @@ impl App {
 }
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        window_chrome::map_delayed_x11_window(
+            ctx,
+            &mut self.x11_map_deadline,
+            std::time::Instant::now(),
+        );
         let navigation = self.preview.client.navigation_guard();
         let _permission = navigation
             .lock()
@@ -995,6 +1003,7 @@ impl eframe::App for App {
         self.drive_camera_live(ctx, std::time::Instant::now());
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.x11_map_deadline = None;
         window_chrome::fit_startup_size(ui.ctx(), &mut self.window_startup_pending);
         // Keep subscription outside the entire route/snapshot mutation pass,
         // including its final reconciliation. The worker's Hello write is bounded.
