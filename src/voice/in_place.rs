@@ -122,14 +122,20 @@ impl Route {
             if availability(&self.helper, &input, config, deadline, stop)? != Availability::Ready {
                 return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
             }
-            let replacement = Self::open(
+            let mut replacement = Self::open(
                 &self.helper,
                 input,
                 config,
                 deadline - Duration::from_millis(300),
                 stop,
             )?;
-            self.lease.release(deadline)?;
+            match self.lease.release(deadline) {
+                // A timeout has already killed and reaped the previous helper.
+                // Its PipeWire client no longer owns the previous input lease.
+                Ok(()) | Err(Error::Timeout) => (),
+                Err(error) => return Err(error),
+            }
+            replacement.lease.ensure_process_live()?;
             *self = replacement;
             return Ok(());
         }
@@ -503,6 +509,87 @@ impl Drop for Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_microphones_keeps_the_ready_input_if_the_previous_helper_stalls() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        let scratch = tempfile::tempdir().unwrap();
+        let helper = scratch.path().join("helper");
+        fs::write(
+            &helper,
+            format!(
+                r#"#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+
+action, payload = sys.argv[1:]
+if action == 'probe-mic':
+    print({MIC_POLICY:?} + ' yes', flush=True)
+    sys.exit(0)
+assert action == 'start-mic'
+source = json.loads(payload)['source']['source']
+pathlib.Path(__file__).with_name(source).write_text(str(os.getpid()))
+sys.stdout.write({ready:?})
+sys.stdout.flush()
+while sys.stdin.buffer.read(1) == b'?':
+    print('1', end='', flush=True)
+if source == 'first-input':
+    time.sleep(30)
+"#,
+                ready = crate::playback::HELPER_READY,
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        let input = |name: &str, serial| SourceTarget {
+            source: name.into(),
+            node: name.into(),
+            serial,
+            monitor: false,
+            layout: crate::capture::SourceLayout::Mono,
+        };
+        let mut job = Job::start(
+            &helper,
+            input("first-input", 42),
+            &VoiceConfig::default(),
+            Instant::now() + Duration::from_secs(3),
+        )
+        .unwrap();
+        let first_pid = fs::read_to_string(scratch.path().join("first-input"))
+            .unwrap()
+            .parse()
+            .unwrap();
+
+        let config = VoiceConfig {
+            character: crate::dsp::character::CharacterVoice::Robot,
+            ..VoiceConfig::default()
+        };
+        let restart = job.restart(input("second-input", 43), &config);
+        assert!(scratch.path().join("second-input").exists());
+        assert_eq!(
+            process::exited(first_pid).unwrap_err().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+        restart.unwrap();
+        let status = job.status();
+        assert_eq!(status.input, "second-input");
+        assert_eq!(status.output, "second-input");
+        assert_eq!(job.baseline_config().character, config.character);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while job.status().phase != "Processing" {
+            assert!(Instant::now() < deadline, "{:?}", job.status());
+            thread::sleep(Duration::from_millis(10));
+        }
+        let second_pid = fs::read_to_string(scratch.path().join("second-input"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(job.stop().phase, "Stopped");
+        assert_eq!(
+            process::exited(second_pid).unwrap_err().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+    }
 
     #[test]
     fn a_stalled_microphone_helper_is_replaced_on_the_same_input() {

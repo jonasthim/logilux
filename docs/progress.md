@@ -1,3 +1,12 @@
+## Keep a ready direct microphone during input handoff
+
+Restart timed out after starting the new input when the previous helper
+stalled while closing. The worker now keeps the verified new input after it
+reaps the old helper and checks that the replacement is still live. A private
+PipeWire session confirmed Robot moved to the new input while both recording
+clients and the default audio routes stayed in place.
+[Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
+
 ## Calibrate the AM factory preset
 
 The native AM capture was identical with Release at 130 and 270 ms. The

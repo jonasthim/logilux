@@ -349,8 +349,10 @@ If the service reports a different input, **Restart microphone** retries
 the originally requested input. You can also choose another input.
 **Stop microphone** removes the effects or virtual source and keeps
 your default input. Reopening the window uses the active input. To switch
-to another compatible microphone, select it and choose Restart. Stop first
-when moving from direct processing to an input that needs the virtual route.
+to another compatible microphone, select it and choose Restart. Logilux can
+finish switching direct inputs after it stops a helper that stalls while
+releasing the previous input. Stop first when moving from direct processing to
+an input that needs the virtual route.
 
 If the page says direct audio was unavailable at startup after a new install,
 reload the audio session, then stop and start the microphone to check again.
