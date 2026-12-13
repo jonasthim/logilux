@@ -429,10 +429,18 @@ impl App {
                         if (self.voice_running() || self.mic_start_pending)
                             && ui
                                 .button(
-                                    RichText::new(if self.voice_running() {
-                                        "● Mic live  Stop"
-                                    } else {
+                                    RichText::new(if !self.voice_running() {
                                         "Mic starting  Stop"
+                                    } else if self.editor.snapshot.voice.in_place
+                                        && self.editor.snapshot.voice.phase == "Waiting for audio"
+                                    {
+                                        "Mic ready  Stop"
+                                    } else if self.editor.snapshot.voice.phase
+                                        == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN
+                                    {
+                                        "Mic status unknown  Stop"
+                                    } else {
+                                        "● Mic live  Stop"
                                     })
                                     .color(ACCENT),
                                 )
@@ -894,11 +902,13 @@ impl App {
                                         {
                                             self.request_playback_eq();
                                         }
-                                        if pending && device.as_ref().is_some_and(|d| d.usb_id == "046d:0af7")
-                                            && ui.add_enabled(!self.editor.dirty && self.pending == 0, egui::Button::new("Apply hardware")).on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.").clicked()
-                                            && let Some(device) = &device
+                                        if pending
+                                            && let Some(device) = device.as_ref().filter(|d| d.has_pro_x2_hid())
+                                            && ui.add_enabled(self.hardware_apply_ready(&device.id), egui::Button::new("Apply hardware"))
+                                                .on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.")
+                                                .clicked()
                                         {
-                                            self.send(Request::ApplyDevice {device_id:device.id.clone(),profile_id:profile.id, expected_revision: profile.revision });
+                                            self.send(Request::ApplyDevice { device_id: device.id.clone(), profile_id: profile.id, expected_revision: profile.revision });
                                         }
                                     } else if self.page == Page::Profiles {
                                         if ui
@@ -921,24 +931,15 @@ impl App {
                                                     &self.editor.snapshot,
                                                 ) != Support::Recognised
                                             }) && !matches!(self.tab, DeviceTab::Assignments);
-                                        let allowed = device.as_ref().is_some_and(|d| {
-                                            self.editor
-                                                .snapshot
-                                                .devices
-                                                .iter()
-                                                .any(|connected| connected.id == d.id)
-                                        }) && adapter
-                                            && !self.editor.dirty
-                                            && self.pending == 0
-                                            && !self.camera_live.busy()
-                                            && device.as_ref().is_some_and(|d| {
-                                                profile.devices.get(&d.id).is_some_and(|settings| {
+                                        let allowed = adapter && device.as_ref().is_some_and(|d| {
+                                            self.hardware_apply_ready(&d.id)
+                                                && profile.devices.get(&d.id).is_some_and(|settings| {
                                                     !crate::devices::wheel::supported(d)
                                                         || settings.wheel_range.is_some()
                                                             && self.editor.snapshot.wheels.get(&d.id)
                                                                 .is_some_and(|live| live.range_control.is_some())
                                                 })
-                                            });
+                                        });
                                         if ui
                                             .add_enabled(
                                                 allowed,
@@ -1097,6 +1098,38 @@ mod tests {
     fn set_microphone_update_pending(voice: &mut crate::voice::VoiceStatus, value: bool) {
         voice.settings.as_mut().unwrap().update_pending = value;
     }
+    #[test]
+    fn hardware_apply_requires_a_current_device_and_a_clean_draft() {
+        let (mut app, _, _, _root) = app();
+        app.editor.snapshot.devices.push(crate::devices::Device {
+            id: "headset".into(),
+            model_id: String::new(),
+            name: "Fixture headset".into(),
+            kind: "HEADSET".into(),
+            usb_id: "046d:0af7".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        assert!(!app.hardware_apply_ready("headset"));
+        app.connected = true;
+        assert!(app.hardware_apply_ready("headset"));
+        app.topology_pending = true;
+        assert!(!app.hardware_apply_ready("headset"));
+        app.topology_pending = false;
+        app.pending = 1;
+        assert!(!app.hardware_apply_ready("headset"));
+        app.pending = 0;
+        app.editor.dirty = true;
+        assert!(!app.hardware_apply_ready("headset"));
+        app.editor.dirty = false;
+        assert!(app.hardware_apply_ready("headset"));
+        app.editor.snapshot.devices.clear();
+        assert!(!app.hardware_apply_ready("headset"));
+    }
+
     #[test]
     fn camera_footer_apply_text_stays_fixed_when_preview_pending_changes() {
         let (mut app, _, _, _root) = app();

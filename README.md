@@ -46,10 +46,12 @@ enabled, Logilux adds about 34 ms of buffering, plus audio-server,
 device and character-voice latency. Two [synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
 verify the combined stages on generated 48 kHz mono input.
 
-Since 0.11.0, hardware Apply is bound to the saved profile
-revision you selected. A conflicting save is rejected before device access;
-older completions preserve newer saved settings and unsaved edits as pending.
+Hardware Apply uses the saved profile revision you selected. The development
+build waits for a connected service and fresh inventory before enabling Apply.
+The service rejects a conflicting save before accessing the device. Older
+completions preserve newer saved settings and unsaved edits as pending.
 The desktop and background service use matching builds for profile writes.
+[Device refresh checks](docs/research/2026-12-13-device-action-hotplug.md).
 See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
 for the current protocol and saved-data versions.
 
@@ -295,9 +297,12 @@ WirePlumber component loaded, compatible 44.1 and 48 kHz PipeWire inputs run
 EQ, signal cleanup and character voices on the microphone already selected in
 your apps. Stereo cleanup links the gate, compressor and limiter across the
 two channels. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
-When the page says **Microphone effects are active on your selected
-input**, keep using your regular microphone in those apps. Use **System
-default** if your headset is already the default input. **Bypassed** means
+**Waiting for audio** means the effects are ready. Start recording on your
+usual microphone. When the page says **Microphone effects are active on your
+selected input**, PipeWire has an active recording link. **Activity unknown**
+means the service could not verify recording activity. Stop is still
+available. Use **System default** if your headset is already the default
+input. **Bypassed** means
 apps receive the dry signal. After picking a different character voice, use
 **Save profile**, then **Restart microphone**. The calling app’s output can
 stay on its existing playback device.

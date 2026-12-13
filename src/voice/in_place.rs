@@ -1,5 +1,8 @@
 //! Service worker for effects on the selected PipeWire microphone.
-use super::{FollowVoice, MIC_POLICY, VIRTUAL_INPUT_REQUIRED, VoiceProfile, VoiceStatus};
+use super::{
+    FollowVoice, MIC_POLICY, MICROPHONE_ACTIVITY_UNKNOWN, VIRTUAL_INPUT_REQUIRED, VoiceProfile,
+    VoiceStatus,
+};
 use crate::{
     audio_update::{self, FollowState, Update},
     capture::SourceTarget,
@@ -27,6 +30,7 @@ struct Route {
     graph: Uuid,
     lease: AudioHelper,
     unconfirmed: bool,
+    activity: ActivityQuery,
 }
 
 fn request(
@@ -99,6 +103,7 @@ impl Route {
             graph,
             lease,
             unconfirmed: false,
+            activity: ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL),
         })
     }
 
@@ -126,7 +131,7 @@ impl Route {
             *self = replacement;
             return Ok(());
         }
-        self.lease.ensure_live()?;
+        self.lease.ensure_process_live()?;
         // A killed helper can have written new controls before the reply.
         // Retire the graph if that update cannot be confirmed.
         self.unconfirmed = true;
@@ -138,9 +143,52 @@ impl Route {
         if reply != b"Verified\n" {
             return Err(Error::Protocol("Unexpected microphone readback".into()));
         }
-        self.lease.ensure_live()?;
+        self.lease.ensure_process_live()?;
         self.unconfirmed = false;
         Ok(())
+    }
+}
+
+const ACTIVITY_INTERVAL: Duration = Duration::from_millis(250);
+const ACTIVITY_REPLY_TIMEOUT: Duration = Duration::from_millis(750);
+
+enum ActivityQuery {
+    Scheduled(Instant),
+    Awaiting(Instant),
+    Draining,
+}
+
+impl ActivityQuery {
+    fn poll(&mut self, lease: &mut AudioHelper, now: Instant) -> Result<Option<&'static str>> {
+        match *self {
+            Self::Scheduled(due) if now >= due => {
+                lease.request_microphone_activity()?;
+                *self = Self::Awaiting(now + ACTIVITY_REPLY_TIMEOUT);
+            }
+            Self::Awaiting(deadline) if now >= deadline => {
+                *self = Self::Draining;
+                return Ok(Some(MICROPHONE_ACTIVITY_UNKNOWN));
+            }
+            Self::Awaiting(_) => {
+                if let Some(active) = lease.read_microphone_activity()? {
+                    *self = Self::Scheduled(now + ACTIVITY_INTERVAL);
+                    return Ok(Some(if active {
+                        "Processing"
+                    } else {
+                        "Waiting for audio"
+                    }));
+                }
+            }
+            Self::Draining => {
+                // The old reply belongs to an expired observation. Drain exactly
+                // one reply before issuing a fresh query on the same connection.
+                if lease.read_microphone_activity()?.is_some() {
+                    *self = Self::Scheduled(now);
+                }
+            }
+            Self::Scheduled(_) => (),
+        }
+        Ok(None)
     }
 }
 
@@ -172,7 +220,7 @@ impl Job {
         let status = Arc::new(Mutex::new(VoiceStatus {
             input: source.source.clone(),
             output: source.source.clone(),
-            phase: "Processing".into(),
+            phase: "Waiting for audio".into(),
             in_place: true,
             effects_bypassed: config.bypass,
             ..Default::default()
@@ -203,12 +251,27 @@ impl Job {
                             "Microphone settings could not be verified. Processing stopped.".into(),
                         ));
                     }
-                    if let Err(error) = route.lease.ensure_live() {
+                    if let Err(error) = route.lease.ensure_process_live() {
                         break Err(error);
+                    }
+                    // The status query shares the lease without delaying a saved
+                    // update or Stop when PipeWire takes longer to reply.
+                    match route.activity.poll(&mut route.lease, Instant::now()) {
+                        Ok(Some(phase)) => {
+                            if let Ok(mut status) = shared.lock() {
+                                status.phase = phase.into();
+                            }
+                        }
+                        Ok(None) => (),
+                        Err(error) => break Err(error),
                     }
                     match requests.recv_timeout(Duration::from_millis(20)) {
                         Ok(change) => {
                             change.execute_bounded(Duration::from_secs(4), |change, deadline| {
+                                let source_changed = change
+                                    .source
+                                    .as_ref()
+                                    .is_some_and(|source| source != &route.source);
                                 route.configure(
                                     change.source,
                                     &change.config,
@@ -218,6 +281,9 @@ impl Job {
                                 let mut status = shared.lock().map_err(|_| {
                                     Error::Unavailable("Microphone status is unavailable".into())
                                 })?;
+                                if source_changed {
+                                    status.phase = "Waiting for audio".into();
+                                }
                                 status.input.clone_from(&route.source.source);
                                 status.output.clone_from(&route.source.source);
                                 status.effects_bypassed = change.config.bypass;
@@ -281,7 +347,7 @@ impl Job {
 
     pub(super) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
         let status = self.status();
-        let needs_update = status.phase == "Processing"
+        let needs_update = status.running()
             && status.followed_profile.as_ref() != desired.as_ref().map(|voice| &voice.profile);
         self.follow
             .reconcile(desired, now, needs_update, |desired| {
@@ -342,5 +408,66 @@ impl Job {
 impl Drop for Job {
     fn drop(&mut self) {
         self.finish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_activity_reply_is_drained_before_asking_again() {
+        let scratch = tempfile::tempdir().unwrap();
+        let release_reply = scratch.path().join("release-reply");
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            r#"
+                printf '%s' "$1"
+                [ "$(dd bs=1 count=1 2>/dev/null)" = '?' ] || exit 1
+                while [ ! -e "$2" ]; do sleep .01; done
+                printf '1'
+                [ "$(dd bs=1 count=1 2>/dev/null)" = '?' ] || exit 1
+                printf '0'
+                cat >/dev/null
+            "#,
+            "activity-helper",
+            crate::playback::HELPER_READY,
+        ]);
+        command.arg(&release_reply);
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(3);
+        let stop = AtomicBool::new(false);
+        let mut lease = AudioHelper::spawn(command, deadline, &stop).unwrap();
+        while !lease.is_ready().unwrap() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let mut query = ActivityQuery::Scheduled(now);
+        assert_eq!(query.poll(&mut lease, now).unwrap(), None);
+        let expired = now + ACTIVITY_REPLY_TIMEOUT;
+        assert_eq!(
+            query.poll(&mut lease, expired).unwrap(),
+            Some(MICROPHONE_ACTIVITY_UNKNOWN)
+        );
+        assert_eq!(query.poll(&mut lease, expired).unwrap(), None);
+        std::fs::write(&release_reply, b"").unwrap();
+        loop {
+            assert_eq!(query.poll(&mut lease, expired).unwrap(), None);
+            if matches!(query, ActivityQuery::Scheduled(_)) {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        loop {
+            if let Some(phase) = query.poll(&mut lease, expired).unwrap() {
+                assert_eq!(phase, "Waiting for audio");
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        lease.release(deadline).unwrap();
     }
 }
