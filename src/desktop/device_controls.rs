@@ -6,6 +6,11 @@ use presentation::Feature;
 
 type ReadResult<T> = std::result::Result<T, String>;
 
+pub(super) struct PairingInventory {
+    pub slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
+    pub approval: Option<uuid::Uuid>,
+}
+
 pub(super) struct GShiftDraft {
     device_id: String,
     epoch: u64,
@@ -153,6 +158,22 @@ impl<T> ConnectionRead<T> {
     }
 }
 
+fn pairing_slot(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("Slot {}", slot.slot));
+        ui.label(slot.name.as_deref().unwrap_or(match slot.device_type {
+            1 => "Keyboard",
+            2 => "Mouse",
+            3 => "Numpad",
+            4 => "Presenter",
+            8 => "Trackball",
+            9 => "Touchpad",
+            _ => "Unnamed device",
+        }));
+        ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
+    });
+}
+
 impl App {
     fn feature_badge(&self, ui: &mut egui::Ui, d: &crate::devices::Device, f: Feature) {
         widgets::badge(
@@ -214,13 +235,17 @@ impl App {
     }
 
     fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::protocol::PairingPhase;
+
         if !crate::devices::pairing::legacy_supported(device) {
             return;
         }
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
-        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let progress = self.editor.snapshot.pairing.as_ref();
+        let active = progress.is_some_and(|job| job.phase.active());
+        let ready = self.connected && !self.topology_pending && self.pending == 0 && !active;
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
             ui.label("Paired devices");
@@ -228,26 +253,84 @@ impl App {
                 .add_enabled(ready, egui::Button::new("Read pairings"))
                 .clicked();
         });
-        match self.pairing_inventory.result(&device.id, epoch) {
-            Some(Ok(slots)) if slots.is_empty() => {
-                ui.label("No paired devices reported");
+        let result = self.pairing_inventory.result(&device.id, epoch);
+        let matching_job = progress.filter(|job| job.device_id == device.id);
+        if let Some(job) = matching_job.filter(|job| job.phase.active() || result.is_none()) {
+            match &job.phase {
+                PairingPhase::Preparing => {
+                    ui.label("Checking that the receiver is empty…");
+                }
+                PairingPhase::Open => {
+                    ui.label(
+                        "Pairing window open. Put the device into LIGHTSPEED pairing mode now.",
+                    );
+                }
+                PairingPhase::Cancelling => {
+                    ui.label("Closing the pairing window…");
+                }
+                PairingPhase::Paired(slot) => {
+                    ui.colored_label(OK, "Pairing verified");
+                    pairing_slot(ui, slot);
+                }
+                PairingPhase::Cancelled => {
+                    ui.label("Pairing cancelled. Read pairings to try again.");
+                }
+                PairingPhase::Failed(message) => {
+                    ui.colored_label(CAUTION, message);
+                }
             }
-            Some(Ok(slots)) => {
-                for slot in slots {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(format!("Slot {}", slot.slot));
-                        let name = slot.name.as_deref().unwrap_or(match slot.device_type {
-                            1 => "Keyboard",
-                            2 => "Mouse",
-                            3 => "Numpad",
-                            4 => "Presenter",
-                            8 => "Trackball",
-                            9 => "Touchpad",
-                            _ => "Unnamed device",
+            if job.phase.active() {
+                let job_id = job.job_id;
+                if ui
+                    .add_enabled(
+                        self.connected
+                            && self.pending == 0
+                            && job.phase != PairingPhase::Cancelling,
+                        egui::Button::new("Cancel pairing"),
+                    )
+                    .clicked()
+                {
+                    self.send(Request::PairingCancel { job_id });
+                }
+                ui.separator();
+                return;
+            }
+        }
+        let mut start = None;
+        match result {
+            Some(Ok(inventory)) if inventory.slots.is_empty() => {
+                ui.label("No paired devices reported");
+                if let Some(approval) = inventory.approval {
+                    let confirmation =
+                        self.pairing_confirmation
+                            .as_ref()
+                            .is_some_and(|(id, seen, token)| {
+                                *id == device.id && *seen == epoch && *token == approval
+                            });
+                    if confirmation {
+                        ui.label("Open a 15-second pairing window on this receiver.");
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(ready, widgets::primary("Start pairing"))
+                                .clicked()
+                            {
+                                start = Some(approval);
+                            }
+                            if ui.button("Back").clicked() {
+                                self.pairing_confirmation = None;
+                            }
                         });
-                        ui.label(name);
-                        ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
-                    });
+                    } else if ui
+                        .add_enabled(ready, egui::Button::new("Pair a device…"))
+                        .clicked()
+                    {
+                        self.pairing_confirmation = Some((device.id.clone(), epoch, approval));
+                    }
+                }
+            }
+            Some(Ok(inventory)) => {
+                for slot in &inventory.slots {
+                    pairing_slot(ui, slot);
                 }
             }
             Some(Err(issue)) => {
@@ -257,9 +340,20 @@ impl App {
         }
         ui.separator();
         if refresh {
+            self.pairing_confirmation = None;
             self.send(Request::PairingInventory {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
+            });
+        }
+        if let Some(approval) = start {
+            self.pairing_confirmation = None;
+            self.pairing_inventory = Default::default();
+            self.editor.snapshot.pairing = None;
+            self.send(Request::PairingStart {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                approval,
             });
         }
     }
@@ -767,6 +861,9 @@ impl App {
                 ("Firmware updates", Feature::Firmware),
                 ("Pairing changes", Feature::Pairing),
             ] {
+                if f == Feature::Pairing && crate::devices::pairing::legacy_supported(d) {
+                    continue;
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.label(name);
                     self.feature_badge(ui, d, f);

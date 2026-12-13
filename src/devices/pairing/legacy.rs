@@ -2,14 +2,14 @@
 use super::super::{
     Device,
     hidpp::{ReportSupport, malformed},
-    observation::Connections,
+    observation::{Connections, Hid},
     transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -24,7 +24,7 @@ const RECEIVER_INFO: u8 = 0xb5;
 const LAST_SLOT: u8 = 7;
 const PAIRING_WINDOW_SECONDS: u8 = 15;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LegacyPairedSlot {
     pub slot: u8,
     pub wireless_pid: String,
@@ -32,74 +32,97 @@ pub struct LegacyPairedSlot {
     pub name: Option<String>,
 }
 
-pub(super) fn read_slots(
-    sysfs: &Path,
-    connections: &Connections,
-    device: &Device,
-) -> Result<Vec<LegacyPairedSlot>> {
-    with_receiver(sysfs, connections, device, |transport, verify, deadline| {
-        let slots = read_inventory(transport, deadline)?;
-        verify()?;
-        Ok(slots)
-    })
+#[derive(Clone)]
+pub(crate) struct ReceiverConnection {
+    sysfs: PathBuf,
+    hid_path: PathBuf,
+    observed: Hid,
 }
 
-pub(super) fn pair_empty(
-    sysfs: &Path,
-    connections: &Connections,
-    device: &Device,
-    cancel: &AtomicBool,
-    opened: impl FnOnce(),
-) -> Result<LegacyPairedSlot> {
-    with_receiver(sysfs, connections, device, |transport, verify, deadline| {
-        pair(transport, verify, deadline, cancel, opened)
-    })
-}
-
-fn with_receiver<R>(
-    sysfs: &Path,
-    connections: &Connections,
-    device: &Device,
-    operation: impl FnOnce(&mut Hidraw, &dyn Fn() -> Result<()>, Instant) -> Result<R>,
-) -> Result<R> {
-    if !supported(device) {
-        return Err(Error::Unavailable(
-            "Select a supported register-based Logitech LIGHTSPEED receiver".into(),
-        ));
+impl ReceiverConnection {
+    pub(crate) fn observe(
+        sysfs: &Path,
+        connections: &Connections,
+        device: &Device,
+    ) -> Result<Self> {
+        if !supported(device) {
+            return Err(Error::Unavailable(
+                "Select a supported register-based Logitech LIGHTSPEED receiver".into(),
+            ));
+        }
+        let mut interfaces = connections
+            .physical_interfaces(&device.id)
+            .filter(|(_, observed)| {
+                let endpoint = observed.path();
+                // Legacy LIGHTSPEED receivers expose their HID++ reports on USB interface 2.
+                observed.usb_path().is_some()
+                    && endpoint
+                        .parent()
+                        .and_then(|path| fs::read_to_string(path.join("bInterfaceNumber")).ok())
+                        .is_some_and(|number| number.trim() == "02")
+                    && fs::read(endpoint.join("report_descriptor"))
+                        .map(|bytes| ReportSupport::from_descriptor(&bytes))
+                        .is_ok_and(|reports| reports.short && reports.long)
+            });
+        let Some((path, observed)) = interfaces.next().filter(|_| interfaces.next().is_none())
+        else {
+            return Err(Error::Unavailable(
+                "Expected one HID++ control interface on the selected receiver".into(),
+            ));
+        };
+        Ok(Self {
+            sysfs: sysfs.to_path_buf(),
+            hid_path: path.to_path_buf(),
+            observed: observed.clone(),
+        })
     }
-    let mut interfaces = connections
-        .physical_interfaces(&device.id)
-        .filter(|(_, observed)| {
-            let endpoint = observed.path();
-            // Legacy LIGHTSPEED receivers expose their HID++ reports on USB interface 2.
-            observed.usb_path().is_some()
-                && endpoint
-                    .parent()
-                    .and_then(|path| fs::read_to_string(path.join("bInterfaceNumber")).ok())
-                    .is_some_and(|number| number.trim() == "02")
-                && fs::read(endpoint.join("report_descriptor"))
-                    .map(|bytes| ReportSupport::from_descriptor(&bytes))
-                    .is_ok_and(|reports| reports.short && reports.long)
-        });
-    let Some((path, _)) = interfaces.next().filter(|_| interfaces.next().is_none()) else {
-        return Err(Error::Unavailable(
-            "Expected one HID++ control interface on the selected receiver".into(),
-        ));
-    };
-    let mut device = device.clone();
-    device.hid_path = Some(path.to_path_buf());
-    let verify = || {
-        connections
-            .owns_hid(sysfs, &device)
-            .then_some(())
-            .ok_or_else(|| Error::Unavailable("The selected USB receiver changed".into()))
-    };
-    let deadline = Instant::now() + Duration::from_secs(5);
-    verify()?;
-    let mut transport = Hidraw::open_command(path, deadline, true)?;
-    verify()?;
-    transport.discard_pending_reports(deadline)?;
-    operation(&mut transport, &verify, deadline)
+
+    pub(crate) fn check(&self) -> Result<()> {
+        let endpoint = self
+            .sysfs
+            .join("class/hidraw")
+            .join(
+                self.hid_path
+                    .file_name()
+                    .ok_or_else(|| malformed("Receiver path has no device name"))?,
+            )
+            .join("device");
+        if Hid::read(&self.sysfs, &endpoint).as_ref() != Some(&self.observed) {
+            return Err(Error::Unavailable(
+                "The selected USB receiver changed".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn open(&self, deadline: Instant, wait: bool) -> Result<Hidraw> {
+        self.check()?;
+        let mut transport = Hidraw::open_command(&self.hid_path, deadline, wait)?;
+        self.check()?;
+        transport.discard_pending_reports(deadline)?;
+        Ok(transport)
+    }
+
+    pub(crate) fn read_slots(&self) -> Result<Vec<LegacyPairedSlot>> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut transport = self.open(deadline, true)?;
+        let slots = read_inventory(&mut transport, deadline)?;
+        self.check()?;
+        Ok(slots)
+    }
+
+    pub(crate) fn pair_empty(
+        &self,
+        cancel: &AtomicBool,
+        opened: impl FnOnce(),
+    ) -> Result<Option<LegacyPairedSlot>> {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut transport = self.open(deadline, false)?;
+        pair(&mut transport, &|| self.check(), deadline, cancel, opened)
+    }
 }
 
 pub(super) fn supported(device: &Device) -> bool {
@@ -126,10 +149,9 @@ fn pair(
     deadline: Instant,
     cancel: &AtomicBool,
     opened: impl FnOnce(),
-) -> Result<LegacyPairedSlot> {
-    let cancelled = || Error::Unavailable("Pairing cancelled".into());
+) -> Result<Option<LegacyPairedSlot>> {
     if cancel.load(Ordering::Relaxed) {
-        return Err(cancelled());
+        return Ok(None);
     }
     if !read_inventory(transport, deadline)?.is_empty() {
         return Err(Error::Unavailable(
@@ -138,7 +160,7 @@ fn pair(
     }
     verify()?;
     if cancel.load(Ordering::Relaxed) {
-        return Err(cancelled());
+        return Ok(None);
     }
     let started = Instant::now();
     match write_lock(transport, deadline, 1, PAIRING_WINDOW_SECONDS) {
@@ -172,11 +194,11 @@ fn pair(
         })?;
     verify()?;
     match <[LegacyPairedSlot; 1]>::try_from(inventory) {
-        Ok([slot]) => Ok(slot),
+        Ok([slot]) => Ok(Some(slot)),
         Err(slots) if slots.is_empty() => {
             observed?;
             if cancel.load(Ordering::Relaxed) {
-                Err(cancelled())
+                Ok(None)
             } else {
                 Err(Error::Unavailable(
                     "The pairing window closed without a saved device".into(),
@@ -516,6 +538,7 @@ mod tests {
                 opened = true;
             },
         )
+        .unwrap()
         .unwrap();
         assert!(opened);
         assert_eq!((slot.slot, slot.wireless_pid.as_str()), (4, "40ab"));
@@ -575,9 +598,9 @@ mod tests {
                 cancel.store(true, Ordering::Relaxed);
             });
             if let Some(slot) = slot {
-                assert_eq!(result.unwrap().slot, slot);
+                assert_eq!(result.unwrap().unwrap().slot, slot);
             } else {
-                assert!(result.unwrap_err().to_string().contains("cancelled"));
+                assert!(result.unwrap().is_none());
             }
             assert!(endpoint.exchanges.is_empty());
         }

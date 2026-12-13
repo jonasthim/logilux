@@ -163,3 +163,26 @@ from a separate inventory read. Trying to
 start again with the occupied receiver sent no write. The ordinary user
 required no service or profile database. Physical pairing behavior and the
 other pairing workflows remain open.
+
+
+## Desktop and daemon pairing
+
+A successful empty inventory yields a one-use approval bound to the receiver’s
+observed sysfs interface. Start checks that connection before launching the
+worker and the worker checks again before writing. The UI shows preparation,
+the open window, cancellation and the stored slot when verified. The window
+runs independently of ordinary service requests. Idle shutdown refuses an
+active session. Explicit service shutdown requests closure and reaps the
+worker. A disconnected receiver’s result is cleared instead of being shown
+on a replacement with the same USB product and port.
+
+Private X11 and Weston Wayland fixtures at 940×640 confirmed opening the
+confirmation controls, backing out, starting, cancelling, retrying and
+showing the stored result with no profile writes. A QEMU fixture on CachyOS
+7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 ran the ordinary user daemon against an
+emulated hidraw receiver. It rejected stale approval after replacing the
+interface metadata, a duplicate start, mismatched cancellation and idle
+shutdown during pairing. The same daemon accepted the correct cancellation,
+then completed pairing and returned the same slot from a fresh inventory.
+Physical receiver operation remains open.
+[Synthetic pairing window](../images/pairing-window.png).

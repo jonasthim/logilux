@@ -239,6 +239,8 @@ jobs:
         run: |
           QA_MODE=pairing_inventory LOGILUX_UI_OUT="$PWD/target/pairing-inventory-x11" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
           QA_MODE=pairing_inventory LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-inventory-wayland" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
+          QA_MODE=pairing_session LOGILUX_UI_OUT="$PWD/target/pairing-session-x11" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
+          QA_MODE=pairing_session LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-session-wayland" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
       - name: Exercise foreground camera editing and restoration
         run: |
           QA_MODE=camera_profile LOGILUX_UI_OUT="$PWD/target/camera-profile-x11" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl

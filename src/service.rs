@@ -24,6 +24,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod pairing;
 mod profile_buttons;
 mod profile_mappings;
 type MacroJob = (
@@ -51,6 +52,7 @@ pub struct Service {
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
+    pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
     button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
     profile_buttons: profile_buttons::ProfileButtons,
@@ -212,6 +214,7 @@ impl Service {
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
+            pairing: Default::default(),
             assignment_observation: None,
             button_macros: BTreeMap::new(),
             profile_buttons: Default::default(),
@@ -279,6 +282,7 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.pairing.stop();
         self.restore_profile_cameras();
         self.restore_profile_devices();
         if let Some(monitor) = self.application_focus.take() {
@@ -1301,6 +1305,7 @@ impl Service {
                         })
                 })
                 .collect(),
+            pairing: self.pairing.progress(),
             button_restore_pending: self.store.button_diversions()?.iter().any(|stored| {
                 let (device_id, control_id) = stored.recovery.target();
                 self.button_macros
@@ -1318,6 +1323,7 @@ impl Service {
             headset_mic_active: self.headset_mic.active(),
             wheel_range_active: self.wheel_adjustment.active(),
             button_mapping_active: self.profile_mappings.has_recoveries(),
+            pairing_active: self.pairing.active(),
             voice_active: self
                 .voice_job
                 .as_ref()
@@ -1334,6 +1340,24 @@ impl Service {
         }
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
+        let target = match &request {
+            Request::AutomaticReadDevice { device_id, .. }
+            | Request::ProbeDevice { device_id }
+            | Request::FirmwareVersions { device_id, .. }
+            | Request::PairingInventory { device_id, .. }
+            | Request::OnboardProfiles { device_id, .. }
+            | Request::AssignmentControls { device_id, .. }
+            | Request::AssignmentReporting { device_id, .. }
+            | Request::ApplyDevice { device_id, .. }
+            | Request::SetHostControl { device_id, .. }
+            | Request::ApplyButtonMappings { device_id, .. } => Some(device_id),
+            _ => None,
+        };
+        if target.is_some_and(|device_id| self.pairing.blocks(device_id)) {
+            return Err(Error::Unavailable(
+                "Finish pairing before using other controls on this receiver".into(),
+            ));
+        }
         match request {
             Request::CameraEditing { session, devices } => {
                 if session.is_nil()
@@ -1364,12 +1388,13 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, a profile button mapping, camera work or a headset microphone adjustment reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, a profile button mapping, camera work a headset microphone adjustment or a receiver pairing reserved. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.pairing.stop();
                 self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
                 self.previews.stop_all(Duration::from_secs(1))?;
@@ -1694,12 +1719,36 @@ impl Service {
                 });
             }
             Request::PairingInventory { device_id, .. } => {
+                self.pairing.invalidate_approval();
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let slots =
-                    crate::devices::pairing::read_legacy_slots(&self.sysfs, &connections, &device)?;
-                return Ok(Response::PairingInventory { device_id, slots });
+                let receiver = crate::devices::pairing::ReceiverConnection::observe(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                )?;
+                let slots = receiver.read_slots()?;
+                let approval = slots
+                    .is_empty()
+                    .then(|| self.pairing.approve(device_id.clone(), receiver));
+                return Ok(Response::PairingInventory {
+                    device_id,
+                    slots,
+                    approval,
+                });
+            }
+            Request::PairingStart {
+                device_id,
+                approval,
+                ..
+            } => {
+                return Ok(Response::PairingProgress(
+                    self.pairing.start(device_id, approval)?,
+                ));
+            }
+            Request::PairingCancel { job_id } => {
+                return Ok(Response::PairingProgress(self.pairing.cancel(job_id)?));
             }
             Request::OnboardProfiles { device_id, .. } => {
                 let (physical, connections) =
@@ -2118,6 +2167,7 @@ fn boot_id() -> Result<String> {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        self.pairing.stop();
         let _ = self.stop_button_macro();
         self.release_profile_mappings(Instant::now() + Duration::from_secs(2));
         let _ = self.camera_controls.shutdown();

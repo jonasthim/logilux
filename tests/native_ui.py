@@ -55,7 +55,10 @@ snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
-if os.environ.get('QA_MODE')=='pairing_inventory':
+pairing_session=os.environ.get('QA_MODE')=='pairing_session'
+pairing_approval=None
+pairing_slots=[]
+if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session:
  snapshot.update(devices=[headset,receiver])
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
@@ -168,6 +171,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
 def serve():
+ global pairing_approval
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  while not stop.is_set():
   try:c,_=listener.accept()
@@ -221,9 +225,26 @@ def serve():
        {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
-     result={'PairingInventory':{'device_id':receiver['id'],'slots':[
-      {'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'},
-      {'slot':7,'wireless_pid':'4028','device_type':1,'name':None}]}}
+     if pairing_session:
+      pairing_approval=str(uuid.uuid4()) if not pairing_slots else None
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval}}
+     else:
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':[
+       {'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'},
+       {'slot':7,'wireless_pid':'4028','device_type':1,'name':None}]}}
+    elif op=='PairingStart':
+     target=req['request']['data']
+     assert pairing_session and target['device_id']==receiver['id'] and target['connection_epoch']>0
+     assert pairing_approval and target['approval']==pairing_approval
+     assert not pairing_slots
+     pairing_approval=None
+     snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'preparing'}
+     result={'PairingProgress':snapshot['pairing']}
+    elif op=='PairingCancel':
+     target=req['request']['data']
+     assert pairing_session and target['job_id']==snapshot['pairing']['job_id']
+     snapshot['pairing']['phase']='cancelling'
+     result={'PairingProgress':snapshot['pairing']}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
@@ -881,6 +902,14 @@ try:
    assert keys==command['keys'],(keys,command['keys'])
    assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
+  elif action=='pairing_phase':
+   assert pairing_session and snapshot.get('pairing')
+   phase=command['phase']
+   if phase=='paired':
+    pairing_slots[:]=[{'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}]
+    snapshot['pairing']['phase']={'paired':pairing_slots[0]}
+   else:
+    snapshot['pairing']['phase']=phase
   elif action=='devices':
    snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel,receiver] if d['id'] in command['ids']];time.sleep(2.5)
   elif action=='profile_add':

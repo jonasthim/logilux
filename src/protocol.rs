@@ -48,7 +48,33 @@ pub struct Snapshot {
     pub button_macros: Vec<ArmedButtonMacro>,
     #[serde(default)]
     pub button_restore_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing: Option<PairingProgress>,
 }
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairingPhase {
+    Preparing,
+    Open,
+    Cancelling,
+    Paired(crate::devices::pairing::LegacyPairedSlot),
+    Cancelled,
+    Failed(String),
+}
+
+impl PairingPhase {
+    pub fn active(&self) -> bool {
+        matches!(self, Self::Preparing | Self::Open | Self::Cancelling)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PairingProgress {
+    pub job_id: Uuid,
+    pub device_id: String,
+    pub phase: PairingPhase,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ArmedButtonMacro {
     pub device_id: String,
@@ -124,6 +150,14 @@ pub enum Request {
     PairingInventory {
         device_id: String,
         connection_epoch: u64,
+    },
+    PairingStart {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+    },
+    PairingCancel {
+        job_id: Uuid,
     },
     OnboardProfiles {
         device_id: String,
@@ -241,6 +275,8 @@ pub struct ServiceInfo {
     pub wheel_range_active: bool,
     #[serde(default)]
     pub button_mapping_active: bool,
+    #[serde(default)]
+    pub pairing_active: bool,
 }
 impl ServiceInfo {
     pub fn idle(&self) -> bool {
@@ -252,6 +288,7 @@ impl ServiceInfo {
             && !self.headset_mic_active
             && !self.wheel_range_active
             && !self.button_mapping_active
+            && !self.pairing_active
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -276,7 +313,10 @@ pub enum Response {
     PairingInventory {
         device_id: String,
         slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval: Option<Uuid>,
     },
+    PairingProgress(PairingProgress),
     OnboardProfiles {
         device_id: String,
         backup: crate::devices::onboard::Backup,

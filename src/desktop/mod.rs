@@ -116,8 +116,8 @@ struct App {
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
-    pairing_inventory:
-        device_controls::ConnectionRead<Vec<crate::devices::pairing::LegacyPairedSlot>>,
+    pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
+    pairing_confirmation: Option<(String, u64, uuid::Uuid)>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
     onboard_shift_draft: Option<device_controls::GShiftDraft>,
     assignment_inventory:
@@ -353,7 +353,11 @@ impl App {
                         Ok(Response::PairingInventory {
                             device_id: returned,
                             slots,
-                        }) if returned == device_id => Ok(slots.clone()),
+                            approval,
+                        }) if returned == device_id => Ok(device_controls::PairingInventory {
+                            slots: slots.clone(),
+                            approval: *approval,
+                        }),
                         Ok(_) => Err("The pairing response did not match this receiver".into()),
                         Err(error) => Err(error.message.clone()),
                     };
@@ -363,6 +367,22 @@ impl App {
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
                 }
+            }
+            if let Ok(Response::PairingProgress(progress)) = &result {
+                let requested = match &request {
+                    Some(Request::PairingStart { device_id, .. }) => {
+                        progress.device_id == *device_id
+                    }
+                    Some(Request::PairingCancel { job_id }) => progress.job_id == *job_id,
+                    _ => false,
+                };
+                if requested {
+                    self.editor.snapshot.pairing = Some(progress.clone());
+                } else {
+                    self.notice =
+                        Some(("The pairing reply did not match the request".into(), true));
+                }
+                continue;
             }
             if let Some(Request::OnboardProfiles {
                 device_id,
@@ -664,6 +684,7 @@ impl App {
                         Response::ServiceInfo(_)
                         | Response::FirmwareVersions { .. }
                         | Response::PairingInventory { .. }
+                        | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
                         | Response::OnboardProfiles { .. }
