@@ -876,6 +876,14 @@ A second playing sink stays at the same level. The active stream, device
 list, independent graph and session defaults survive the changes.
 [In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
 
+## Keep playback EQ active at lower graph rates
+
+The published playback EQ lost processing at 32 kHz and stayed dry when
+the graph returned to 48 kHz. The updated equalizer retains all settings
+and applies the bands allowed by the running sample rate. The private
+PipeWire fixture verifies live updates and a 48→32→48 kHz transition with
+the same output, playback stream and defaults. [Playback rate evidence](research/2026-12-11-in-place-audio-processor.md#playback-eq-on-a-lower-rate-graph).
+
 ## In-place audio package payloads
 
 The release packager requires the Rust LADSPA build alongside the app and

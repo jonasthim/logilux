@@ -190,11 +190,12 @@ pub struct Equalizer {
     bypass: bool,
 }
 impl Equalizer {
+    pub fn supports_rate(rate: f64) -> bool {
+        (8000.0..=192000.0).contains(&rate)
+    }
+
     pub fn new(rate: f64, channels: usize, gains: [f32; 10]) -> Result<Self> {
-        if !rate.is_finite()
-            || !(44100.0..=192000.0).contains(&rate)
-            || !(1..=8).contains(&channels)
-            || !Self::valid_gains(&gains)
+        if !Self::supports_rate(rate) || !(1..=8).contains(&channels) || !Self::valid_gains(&gains)
         {
             return Err(Error::Protocol(
                 "Invalid equalizer sample rate, channels or gains".into(),
@@ -213,7 +214,17 @@ impl Equalizer {
     }
 
     fn filters(rate: f64, gains: [f32; 10]) -> [Biquad; 10] {
-        std::array::from_fn(|i| Biquad::peaking(rate, FREQUENCIES[i], f64::from(gains[i])))
+        std::array::from_fn(|i| {
+            let frequency = FREQUENCIES[i];
+            if frequency >= rate / 2.0 {
+                // This band has no representable centre at the current rate.
+                return Biquad {
+                    b: [1., 0., 0.],
+                    a: [0.; 2],
+                };
+            }
+            Biquad::peaking(rate, frequency, f64::from(gains[i]))
+        })
     }
 
     fn prepare_curve(&mut self, rate: f64, gains: [f32; 10]) {

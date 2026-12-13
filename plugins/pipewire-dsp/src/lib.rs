@@ -4,7 +4,7 @@ mod voice_rate;
 use libc::{c_char, c_int, c_ulong, c_void};
 use logilux::{
     dsp::{
-        SmoothEqualizer, VoiceStream,
+        Equalizer, SmoothEqualizer, VoiceStream,
         pipewire::{EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT, voice_config},
     },
     model::PlaybackLayout,
@@ -246,7 +246,7 @@ unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -
         VOICE_ID
     } else if ptr::eq(descriptor, &STEREO_VOICE) && matches!(rate, 44100 | 48000) {
         STEREO_VOICE_ID
-    } else if ptr::eq(descriptor, &EQ) && (44100..=192000).contains(&rate) {
+    } else if ptr::eq(descriptor, &EQ) && Equalizer::supports_rate(rate as f64) {
         EQ_ID
     } else if ptr::eq(descriptor, &SURROUND_51) && rate == 48000 {
         SURROUND_51_ID
@@ -531,6 +531,23 @@ mod tests {
         let mut samples = tone();
         render(VOICE_ID, &mut invalid, &mut samples);
         assert_eq!(samples, tone());
+    }
+
+    #[test]
+    fn equalizer_keeps_available_bands_and_bypasses_the_nyquist_band() {
+        for rate in [8000, 16000, 32000] {
+            let mut in_band = [0.; 10];
+            in_band[5] = 6.;
+            let mut curve = in_band;
+            curve[9] = -12.;
+            let mut adjusted = tone();
+            let mut without_high_band = adjusted.clone();
+            render_at_rate(EQ_ID, rate, 157, &mut curve, &mut adjusted);
+            render_at_rate(EQ_ID, rate, 157, &mut in_band, &mut without_high_band);
+            assert_eq!(adjusted, without_high_band);
+            assert_ne!(adjusted, tone());
+            assert!(adjusted.iter().all(|sample| sample.is_finite()));
+        }
     }
 
     #[test]

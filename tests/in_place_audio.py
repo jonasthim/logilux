@@ -209,6 +209,23 @@ def verify_replaced_sink(helper, graph_name):
         assert name not in endpoints()["sinks"]
 
 
+def force_playback_clock(sink, rate):
+    command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(rate))
+    deadline = time.monotonic() + 6
+    while True:
+        output = command("pw-top", "-b", "-n", "2")
+        driver_rate = None
+        for line in output.splitlines():
+            fields = line.split()
+            if len(fields) < 9 or not fields[1].isdigit():
+                continue
+            if not any(marker in fields for marker in ("+", "=")):
+                driver_rate = fields[3]
+            if fields[0] == "R" and fields[-1] == sink and driver_rate == str(rate):
+                return
+        assert time.monotonic() < deadline, output
+
+
 def measure_policy(direction, target, source, policy_client, graph_name, eq_helper, eq_leases):
     playback = direction == "playback"
     if playback:
@@ -289,6 +306,24 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                     set_gain(6.0)
                     boosted = sample(recording, sample_window)
                     assert 0.90 < boosted / both_effects < 1.10, (source, both_effects, boosted)
+                    low_rate = {}
+                    if eq_leases:
+                        try:
+                            force_playback_clock(target, 32000)
+                            retained = sample(recording, sample_window)
+                            assert 0.90 < retained / boosted < 1.10, (retained, boosted)
+                            set_gain(0.0)
+                            low_flat = sample(recording, sample_window)
+                            assert 0.90 < low_flat / flat < 1.10, (low_flat, flat)
+                            set_gain(6.0)
+                            assert 0.90 < sample(recording, sample_window) / boosted < 1.10
+                            force_playback_clock(target, 48000)
+                            restored_rate = sample(recording, sample_window)
+                            assert 0.90 < restored_rate / boosted < 1.10, (restored_rate, boosted)
+                            low_rate = {"clock_switch_rms": retained, "clock_switch_flat_rms": low_flat,
+                                        "clock_return_rms": restored_rate}
+                        finally:
+                            command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
                     other_current = amplitude(f"{OTHER_SINK}.monitor")
                     assert other_baseline > 2000 and 0.90 < other_current / other_baseline < 1.10
                     assert node_id(OTHER_SINK) == other_device["id"]
@@ -296,7 +331,7 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                             "live_boosted_rms": boosted,
                             "other_device_baseline_rms": other_baseline,
                             "other_device_current_rms": other_current,
-                            "native_control_identity_checks": bool(eq_helper)}
+                            "native_control_identity_checks": bool(eq_helper), **low_rate}
             restored_other = sample(recording, sample_window)
             assert 0.90 < restored_other / other_effect < 1.10, (source, other_effect, restored_other)
             if playback and eq_leases:
