@@ -157,8 +157,9 @@ The screenshot uses a synthetic receiver and source.
 
 With direct effects ready, the Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
-when PipeWire is running the selected input with a capture link. Stop stays
-available while the input waits. The virtual route identifies **Logilux
+when PipeWire has an active recording link on the selected input. **Activity
+unknown** appears if the activity check times out. Stop stays available in
+all three states. The virtual route identifies **Logilux
 Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the
@@ -170,6 +171,8 @@ settings. **Stop microphone** ends either route from the same controls.
 ![Synthetic direct microphone ready for a recording app](images/in-place-microphone/microphone-waiting-for-audio.png)
 
 ![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+
+![Synthetic microphone activity status after the check times out](images/in-place-microphone/microphone-activity-unknown.png)
 
 ![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
 

@@ -435,6 +435,10 @@ impl App {
                                         && self.editor.snapshot.voice.phase == "Waiting for audio"
                                     {
                                         "Mic ready  Stop"
+                                    } else if self.editor.snapshot.voice.phase
+                                        == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN
+                                    {
+                                        "Mic status unknown  Stop"
                                     } else {
                                         "● Mic live  Stop"
                                     })

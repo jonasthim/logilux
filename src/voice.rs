@@ -61,11 +61,15 @@ pub struct VoiceSettingsStatus {
 
 impl VoiceStatus {
     pub(crate) fn running(&self) -> bool {
-        matches!(self.phase.as_str(), "Processing" | "Waiting for audio")
+        matches!(
+            self.phase.as_str(),
+            "Processing" | "Waiting for audio" | MICROPHONE_ACTIVITY_UNKNOWN
+        )
     }
 }
 
-pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
+pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 2");
+pub(crate) const MICROPHONE_ACTIVITY_UNKNOWN: &str = "Activity unknown";
 pub const MICROPHONE_ACTIVITY_QUERY: u8 = b'?';
 const VIRTUAL_INPUT_REQUIRED: &str =
     "This input uses the virtual microphone. Stop the current processor before switching inputs.";

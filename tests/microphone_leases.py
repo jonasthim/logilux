@@ -98,6 +98,26 @@ def expect_activity(lease, active):
 def verify_activity(helper, spec, recorder, recorder_env, endpoints_before):
     with effect_lease(helper, 'start-mic', spec) as lease:
         expect_activity(lease, False)
+        setup_name = 'logilux_microphone_setup'
+        source = spec['source']['source']
+        setup = [*capture_command(source), f'--property=node.name={setup_name}']
+        with running_client(setup, stdout=subprocess.DEVNULL):
+            deadline = time.monotonic() + 4
+            while True:
+                rows = json.loads(command('pw-dump'))
+                node_ids = {row['info']['props'].get('node.name'): row['id']
+                            for row in rows if row['type'] == 'PipeWire:Interface:Node'}
+                if any(row['info']['state'] == 'active'
+                       and row['info']['output-node-id'] == node_ids.get(source)
+                       and row['info']['input-node-id'] == node_ids.get(setup_name)
+                       for row in rows if row['type'] == 'PipeWire:Interface:Link'):
+                    break
+                assert time.monotonic() < deadline, 'Setup stream never acquired an active link'
+                time.sleep(.025)
+            # Keep the setup stream attached across several activity observations.
+            for _ in range(3):
+                time.sleep(.075)
+                expect_activity(lease, False)
         with running_client(recorder, env=recorder_env, stdout=subprocess.DEVNULL):
             expect_activity(lease, True)
             assert endpoints() == endpoints_before
@@ -118,7 +138,7 @@ def main(helper, auxiliary, alsa):
                     graph=uuid.uuid4().hex, config=voice_config(6.))
         devices = endpoints()
         defaults = tuple(command("pactl", f"get-default-{kind}") for kind in ("sink", "source"))
-        assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 1 yes")
+        assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes")
         with effect_lease(helper, "start-mic", spec):
             assert endpoints() == devices
         stream_name = "logilux_retained_capture_fixture"
@@ -254,7 +274,7 @@ def main(helper, auxiliary, alsa):
                     Path(restart_request).touch(exist_ok=False)
                     assert lease.wait(timeout=5) == 1
                     deadline = time.monotonic() + 6
-                    while not command(helper, "probe-mic", json.dumps(spec)).endswith(" 1 yes"):
+                    while not command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes"):
                         assert time.monotonic() < deadline, "WirePlumber did not restore the policy"
                         time.sleep(.025)
                 assert 0.90 < sample() / baseline < 1.10

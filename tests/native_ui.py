@@ -418,7 +418,13 @@ def serve():
       restart_reply_input=None
      else:
       voice_baseline=copy.deepcopy(saved['devices'][data['device_id']]['voice'])
-      snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
+      phase='Processing'
+      if in_place:
+       if op=='RestartMicrophone' and snapshot['voice']['input']==source:
+        phase=snapshot['voice']['phase']
+       else:
+        phase='Waiting for audio'
+      snapshot['voice'].update(phase=phase,input=source,output=source if in_place else 'Logilux Microphone',
                                effects_bypassed=voice_baseline['bypass'],
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                                started_without_direct_policy=mode=='missing_microphone_policy',
@@ -738,8 +744,8 @@ try:
    if 'button_mappings' in command:assert profile.get('follow_button_mappings',False)==command['button_mappings'],profile
    continue
   if action=='microphone_activity':
-   assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio')
-   snapshot['voice']['phase']='Processing' if command['active'] else 'Waiting for audio'
+   assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio','Activity unknown')
+   snapshot['voice']['phase']={True:'Processing',False:'Waiting for audio',None:'Activity unknown'}[command['active']]
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
