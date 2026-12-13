@@ -2832,3 +2832,12 @@ private file-size limit, the old runtime reported success and started the
 fixture. The rebuilt runtime returned a write error, skipped the fixture and
 removed the extraction directory. The rebuilt image repeated the result
 under the local quota and launched from temporary storage with space available.
+
+## Measure Logilux character voices in Dilla’s mic test
+
+Dilla 0.2.0-alpha.35 used its **System default** input in a private audio
+session. Two runs through the app’s actual **Let’s check** loopback measured
+Giant, Chipmunk, Robot and Radio, followed by Off. Each run kept its capture
+stream on the same generated 48 kHz AUX0 microphone. The audio defaults
+matched the fixture’s initial values after teardown.
+[Dilla mic test](research/2026-12-13-dilla-microphone-loopback.md).

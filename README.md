@@ -291,7 +291,8 @@ Audio effects change what other apps capture from the microphone.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
 the PipeWire filters.
-[Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md)
+[Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
+[Dilla mic test](docs/research/2026-12-13-dilla-microphone-loopback.md)
 
 After installing Logilux in an existing desktop session, sign out and back in
 to load the direct-audio component. If your audio session stays running
