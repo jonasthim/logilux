@@ -32,6 +32,8 @@ struct Spec {
 struct CaptureSpec {
     target: logilux::capture::SourceTarget,
     name: String,
+    #[serde(default)]
+    preserve_channels: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -296,7 +298,7 @@ fn capture(spec: CaptureSpec) -> Result<()> {
         || !valid(&spec.target.node)
         || !valid(&spec.target.source)
         || spec.target.serial == 0
-        || spec.target.layout.is_surround()
+        || (spec.preserve_channels || spec.target.layout.is_surround())
             && (!spec.target.monitor
                 || !spec.target.node.starts_with("logilux_headphones_")
                 || spec.target.source != format!("{}.monitor", spec.target.node))
@@ -380,7 +382,11 @@ fn capture(spec: CaptureSpec) -> Result<()> {
                     CapturePlan::from_dump(&dump, &spec.target, &spec.name, std::process::id())
             {
                 native.create_links(current.port_pairs())?;
-                native.state_mut().capture_gate = Some(CaptureGate::new(current.clone()));
+                native.state_mut().capture_gate = Some(if spec.preserve_channels {
+                    CaptureGate::preserving_channels(current.clone())
+                } else {
+                    CaptureGate::new(current.clone())
+                });
                 plan = Some(current);
             }
         }

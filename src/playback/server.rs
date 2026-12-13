@@ -174,6 +174,34 @@ mod tests {
         assert!(directory.records().unwrap().is_empty());
         assert!(server.0.is_empty());
     }
+
+    #[test]
+    fn recovery_accepts_the_exact_previous_priority_without_confirming_it_as_a_new_export() {
+        let (_root, directory, record) = setup();
+        let previous = String::from_utf8(own(&record, 7))
+            .unwrap()
+            .replace("priority.session=-10000", "priority.session=0");
+        let unrelated = previous
+            .replace("7\t", "8\t")
+            .replace("priority.session=0", "priority.session=-200");
+        let inventory = format!("{previous}{unrelated}");
+        assert!(
+            record
+                .plan
+                .matching_modules(inventory.as_bytes())
+                .unwrap()
+                .is_empty()
+        );
+        let mut server = Script(VecDeque::from([
+            step(&["list", "short", "modules"], inventory.as_bytes()),
+            step(&["unload-module", "7"], b""),
+            step(&["list", "short", "modules"], unrelated.as_bytes()),
+        ]));
+        recover(&directory, &mut server, end()).unwrap();
+        assert!(!record.plan.fifo.exists());
+        assert!(directory.records().unwrap().is_empty());
+        assert!(server.0.is_empty());
+    }
     // A successful CLI exit is insufficient when the server still advertises the export.
     #[test]
     fn failed_or_unconfirmed_unload_keeps_both_resources_for_next_start() {

@@ -392,6 +392,10 @@ expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
 backend when available so it can enumerate server sources and sinks by name.
 The native virtual microphone keeps queued audio when PipeWire changes buffer
 sizes during a recording, as long as it has enough samples for the next request.
+The virtual headphone output has low automatic routing priority so an available
+regular output stays the default under ordinary WirePlumber settings, including
+on Ubuntu 22.04. Apps can still select **Logilux Headphones** for stereo, 5.1
+or 7.1 playback.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same

@@ -395,7 +395,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -509,7 +509,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -597,7 +597,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             "rate=48000",
             "channels=1",
             "channel_map=mono",
-            "sink_properties=priority.session=0",
+            "sink_properties=priority.session=-300",
         ]);
         let mut resources = Resources {
             module: Some(module),
@@ -773,7 +773,7 @@ fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
             "rate=48000",
             "channels=1",
             "channel_map=mono",
-            "sink_properties=priority.session=0",
+            "sink_properties=priority.session=-300",
         ]);
         let mut play = raw_player(&name).spawn().unwrap();
         let mut writer = play.stdin.take().unwrap();
@@ -929,7 +929,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -1282,11 +1282,14 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
         logilux::voice::recover_orphans(other.path()).unwrap();
         assert!(!inactive.exists());
         let state = root.keep();
+        // The release runs this case in a separate owned session on 1.6.2.
+        // Keep its incumbent source selected while the real old export lives.
+        let default = pactl(&["get-default-source"]);
+        pactl(&["set-default-source", &default]);
         let (source, fifo, mut guard) = create(&state, "logilux_microphone_", "Logilux Microphone");
         // The entire runtime belongs to the outer private session. Leave the
         // live export and its FIFO together until that session shuts down.
         let module = guard.module.take().unwrap();
-        let default = pactl(&["get-default-source"]);
         let error = logilux::voice::recover_orphans(&state).unwrap_err();
         assert!(error.to_string().contains("sign out"), "{error}");
         assert!(fifo.exists());

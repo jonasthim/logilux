@@ -511,7 +511,7 @@ if [ -e "$LOGILUX_QA_ARMED" ]; then
     fi
   fi
 fi
-if [ "$1" = load-module ] && [ "$2" = module-pipe-sink ]; then
+if [ "$1" = load-module ] && [ "$2" = module-null-sink ]; then
   printf 'allocation attempted\n' >> "$LOGILUX_QA_ALLOCATION"
   if [ "$LOGILUX_QA_PREFLIGHT" = deadline ]; then sleep 60; fi
 fi
@@ -632,7 +632,7 @@ fn failed_start_exposes_pending_cleanup_and_stop_retries_without_stopping_microp
         &wrapper,
         r#"#!/bin/sh
 if [ -e "$LOGILUX_FAULT_ACTIVE" ]; then
-  if [ "$1" = load-module ] && [ "$2" = module-pipe-sink ]; then
+  if [ "$1" = load-module ] && [ "$2" = module-null-sink ]; then
     "$LOGILUX_REAL_PACTL" "$@" || exit
     printf 'invalid-ack\n'; exit 0
   fi
@@ -691,20 +691,16 @@ exec "$LOGILUX_REAL_PACTL" "$@"
             .unwrap()
             .filter(|entry| {
                 let path = entry.as_ref().unwrap().path();
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("playback-")
-                    && path
-                        .extension()
-                        .is_some_and(|ext| ext == "owner" || ext == "fifo")
+                path.file_name().unwrap().to_str().is_some_and(|name| {
+                    name.starts_with("playback-") && name.ends_with("-monitor.owner")
+                })
             })
             .count()
     };
     assert_eq!(
         leftovers(),
-        2,
-        "unconfirmed cleanup must retain its owner and FIFO"
+        1,
+        "unconfirmed cleanup must retain its monitor owner"
     );
     let failed = snapshot(&client);
     assert_eq!(failed.playback.phase, "Failed");
@@ -933,6 +929,14 @@ exec "$folder/real-helper" "$@"
         names
     };
     let before = outputs();
+    let assert_default_output = || {
+        let result = Command::new("pactl")
+            .arg("get-default-sink")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"logilux_qa_baseline\n");
+    };
     let associated_sink = direct.then(|| {
         let result = Command::new("pactl")
             .args(["--format=json", "list", "sinks"])
@@ -969,6 +973,9 @@ exec "$folder/real-helper" "$@"
             fs::File::create(&path).unwrap();
             path
         });
+        if !direct {
+            assert_default_output();
+        }
         let export = (!direct)
             .then(|| playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap()));
         if let Some(path) = helper_order {
@@ -1116,6 +1123,9 @@ exec "$folder/real-helper" "$@"
             }
         };
         let (_, initial_level) = measure(0, None);
+        if !direct {
+            assert_default_output();
+        }
         if direct {
             profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
             profile = save(&client, profile);
@@ -1188,6 +1198,8 @@ exec "$folder/real-helper" "$@"
         assert_eq!(outputs(), before);
         if direct {
             assert_eq!(Some(wait_for_stream()), original_stream);
+        } else {
+            assert_default_output();
         }
     }
 }

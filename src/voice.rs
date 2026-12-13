@@ -412,7 +412,7 @@ impl CaptureStream {
     fn from_command(command: Command, deadline: Instant) -> Result<Self> {
         Self::spawn(command, None, deadline, &AtomicBool::new(false))
     }
-    pub(crate) fn surround_monitor(
+    pub(crate) fn playback_monitor(
         input: &crate::capture::SourceTarget,
         helper: &Path,
         deadline: Instant,
@@ -421,12 +421,13 @@ impl CaptureStream {
         // A 2048-frame 7.1 period occupies 64 KiB. Use a socket pair for the
         // helper handoff so it can buffer an entire period on small-pipe hosts.
         let (reader, writer) = UnixStream::pair()?;
-        let name = format!("logilux_surround_{}", uuid::Uuid::new_v4().simple());
+        let name = format!("logilux_playback_monitor_{}", uuid::Uuid::new_v4().simple());
         let mut command = Command::new(helper);
         command
             .args([
                 "capture",
-                &serde_json::json!({"target":input,"name":name}).to_string(),
+                &serde_json::json!({"target":input,"name":name,"preserve_channels":true})
+                    .to_string(),
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::from(OwnedFd::from(writer)))

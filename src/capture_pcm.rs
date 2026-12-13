@@ -1,6 +1,6 @@
 //! Capture-to-parent PCM stays private until a live incoming-route proof exists.
 use crate::{
-    capture::{CapturePlan, ReadyCapture, SourceLayout},
+    capture::{CapturePlan, ReadyCapture},
     error::{Error, Result},
 };
 use std::io::{self, Write};
@@ -10,14 +10,23 @@ pub struct CaptureGate {
     ready: Option<ReadyCapture>,
     failure: Option<String>,
     pending: Vec<u8>,
+    preserve_channels: bool,
 }
 impl CaptureGate {
     pub fn new(plan: CapturePlan) -> Self {
+        let preserve_channels = plan.layout().is_surround();
+        Self::with_channel_mode(plan, preserve_channels)
+    }
+    pub fn preserving_channels(plan: CapturePlan) -> Self {
+        Self::with_channel_mode(plan, true)
+    }
+    fn with_channel_mode(plan: CapturePlan, preserve_channels: bool) -> Self {
         Self {
             plan,
             ready: None,
             failure: None,
             pending: Vec::with_capacity(MAX_BYTES),
+            preserve_channels,
         }
     }
     fn healthy(&self) -> Result<()> {
@@ -62,31 +71,24 @@ impl CaptureGate {
             )));
         }
         let frames = input.len() / stride;
-        let added = if self.plan.layout().is_surround() {
-            input.len()
-        } else {
-            frames * 4
-        };
+        let downmix = !self.preserve_channels && stride == 8;
+        let added = if downmix { frames * 4 } else { input.len() };
         if self.pending.len() + added > MAX_BYTES {
             return Err(self.latch(Error::Unavailable(
                 "Capture output is not accepting audio".into(),
             )));
         }
-        match self.plan.layout() {
-            SourceLayout::Mono
-            | SourceLayout::AuxMono
-            | SourceLayout::Surround51
-            | SourceLayout::Surround71 => self.pending.extend_from_slice(input),
-            SourceLayout::Stereo | SourceLayout::AuxStereo => {
-                for f in input.as_chunks::<8>().0 {
-                    let l = f32::from_le_bytes(f[..4].try_into().unwrap());
-                    let r = f32::from_le_bytes(f[4..].try_into().unwrap());
-                    // Use one final rounding and avoid overflow when finite channels have
-                    // headroom near f32::MAX. Identical subnormal inputs remain representable.
-                    let mono = ((f64::from(l) + f64::from(r)) * 0.5) as f32;
-                    self.pending.extend_from_slice(&mono.to_le_bytes());
-                }
+        if downmix {
+            for f in input.as_chunks::<8>().0 {
+                let l = f32::from_le_bytes(f[..4].try_into().unwrap());
+                let r = f32::from_le_bytes(f[4..].try_into().unwrap());
+                // Use one final rounding and avoid overflow when finite channels have
+                // headroom near f32::MAX. Identical subnormal inputs remain representable.
+                let mono = ((f64::from(l) + f64::from(r)) * 0.5) as f32;
+                self.pending.extend_from_slice(&mono.to_le_bytes());
             }
+        } else {
+            self.pending.extend_from_slice(input);
         }
         if !self.pending.is_empty() {
             match output.write(&self.pending) {

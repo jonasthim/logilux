@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 import subprocess
 
+LEGACY_MICROPHONE = 'legacy_export_recovery_does_not_depend_on_optional_source_properties'
+
 # Explicit functional contract: no guarded child entry and no zero-test successes.
 EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stereo_as_raw_mono',
                            'capture_sources_keep_channel_mapping_and_stop_on_source_replacement',
@@ -44,7 +46,7 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                  'restart_keeps_one_consumer_and_rejects_bad_replacements',
                  'service_restart_tracks_saved_profile_and_preserves_output_on_rejection',
                  'native_source_loss_fails_the_job_and_backpressure_stop_reaps_both_helpers',
-                 'legacy_export_recovery_does_not_depend_on_optional_source_properties',
+                 LEGACY_MICROPHONE,
                  'blocked_control_server_keeps_voice_stop_bounded_and_removes_native_source'],
  'linked_audio_profiles': [
     'service::tests::linked_microphone_changes_processing_without_replacing_capture_or_source',
@@ -76,7 +78,11 @@ def main():
     parser.add_argument('--build-root', type=Path, default=Path('/build'))
     parser.add_argument('--compare-receipt', type=Path, help='Require identical old-stack inputs before execution')
     parser.add_argument('--in-place', action='store_true', help='Run the service tests that need Logilux WirePlumber policy')
+    parser.add_argument('--legacy-microphone', choices=('all', 'skip', 'only'), default='all',
+                        help='Run the retained legacy microphone fixture in a separate private server')
     args = parser.parse_args()
+    if args.in_place and args.legacy_microphone != 'all':
+        parser.error('--legacy-microphone requires the fallback suite')
     assert os.environ.get('LOGILUX_PRIVATE_AUDIO') == '1', 'Use tests/private_audio.py'
     assert os.environ.get('XDG_RUNTIME_DIR', '').startswith('/tmp/logilux-audio-qa-')
     assert (os.environ.get('LOGILUX_PRIVATE_EQ_LEASES') == '1') == args.in_place, (
@@ -113,16 +119,23 @@ def main():
     results = []
     args.receipt.parent.mkdir(parents=True, exist_ok=True)
     expected = EXPECTED_IN_PLACE if args.in_place else EXPECTED
+    if args.legacy_microphone == 'only':
+        expected = {'voice_route': [LEGACY_MICROPHONE]}
+    elif args.legacy_microphone == 'skip':
+        expected = dict(EXPECTED, voice_route=[name for name in EXPECTED['voice_route']
+                                               if name != LEGACY_MICROPHONE])
     for name, test_names in expected.items():
         command = [str(binaries[name]), '--ignored']
         env = os.environ.copy()
-        if args.in_place:
+        if args.in_place or args.legacy_microphone == 'only':
             command += ['--exact', *test_names]
         elif name == 'linked_audio_profiles':
             command += ['service::tests::linked_']
             env['LOGILUX_QA_PLAYBACK_HELPER'] = inputs['logilux-audio']['path']
         else:
             command += ['--skip', 'embedded_audio_service_entry']
+            if name == 'voice_route' and args.legacy_microphone == 'skip':
+                command += ['--skip', LEGACY_MICROPHONE]
             for in_place_test in EXPECTED_IN_PLACE.get(name, []):
                 command += ['--skip', in_place_test]
         listing = subprocess.run(command + ['--list', '--format', 'terse'], capture_output=True, text=True, check=True, env=env)

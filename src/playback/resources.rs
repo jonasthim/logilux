@@ -3,15 +3,11 @@ use super::export::{ExportPlan, InputLayout};
 use crate::error::{Error, Result};
 use std::{
     collections::HashSet,
-    ffi::CString,
     fs::{self, File, Metadata, OpenOptions},
     io,
     os::{
         fd::AsRawFd,
-        unix::{
-            ffi::OsStrExt,
-            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
-        },
+        unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
 };
@@ -172,15 +168,19 @@ impl RouteDirectory {
             if !seen.insert(id) {
                 return Err(invalid("Playback recovery marker is ambiguous"));
             }
-            let plan = match monitor_suffix {
+            let mut plan = match monitor_suffix {
                 Some(_) => ExportPlan::for_monitor(&self.root, id, layout)?,
                 None => ExportPlan::new(&self.root, id, layout)?,
             };
+            plan.recovering = true;
             records.push(self.record(id, plan)?);
         }
         Ok(records)
     }
+    #[cfg(test)]
     pub(super) fn create(&self, layout: InputLayout) -> Result<(ExportRecord, File)> {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
         let id = uuid::Uuid::new_v4();
         let plan = ExportPlan::new(&self.root, id, layout)?;
         self.create_marker(id, &plan)?;

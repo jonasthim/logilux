@@ -110,6 +110,7 @@ def tool_version(tool, env):
 
 
 def session_outcome(call, before, servers):
+    after = None
     unchanged = None
     error = None
     try:
@@ -117,7 +118,8 @@ def session_outcome(call, before, servers):
         unchanged = before == after
     except (OSError, subprocess.SubprocessError) as exc:
         error = str(exc)
-    return dict(defaults_unchanged=unchanged, defaults_error=error,
+    return dict(defaults_before=before, defaults_after=after,
+                defaults_unchanged=unchanged, defaults_error=error,
                 server_exit_codes={name: process.poll() for name, process in servers.items()})
 
 
@@ -218,9 +220,12 @@ def main():
             pulse = spawn(["pipewire-pulse"])
             env["LOGILUX_PRIVATE_PULSE_PID"] = str(pulse.pid)
             wait_socket(root / "runtime/pulse/native")
+            # Only fallback tests need a weak automatic output. Direct-policy
+            # fixtures also use this sink as an explicit stream-move target.
+            baseline_priority = 0 if use_eq_policy else -200
             call("pactl", "load-module", "module-null-sink", "sink_name=logilux_qa_baseline",
                  "rate=48000", "channels=2", "channel_map=front-left,front-right",
-                 "sink_properties=priority.session=0")
+                 f"sink_properties=priority.session={baseline_priority}")
             end = time.monotonic() + 5
             while True:
                 nodes = json.loads(call("pw-dump"))

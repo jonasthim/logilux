@@ -62,6 +62,33 @@ preserved the existing recording route on generated Mono and AUX0 input,
 and the public recipe built the package on CachyOS.
 [Release verification](research/2026-12-12-0.29.0-release-acceptance.md).
 
+## Keep the normal default when the virtual headphones start
+
+In a private PipeWire graph, WirePlumber assigned default playback to the
+optional Logilux Headphones when the existing sink had lower priority. The
+stereo and surround exports now use low automatic routing priority. They
+remain selectable by application. Playback recovery still recognizes the
+complete module arguments used by earlier releases when it has the matching
+private owner record.
+The playback regression uses a regular output with a lower priority than
+the old exports. It checks automatic output selection before, during and
+after stereo, 5.1 and 7.1 playback through explicitly selected exports.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
+
+The stronger fixture reproduced a stereo failure on PipeWire 0.3.48.
+Its pipe sink does not apply the requested sink properties. Stereo now uses
+the same monitor transport as 5.1 and 7.1. The native helper keeps both stereo
+channels separate for EQ. Recovery still recognizes previously owned pipe
+sinks.
+[PipeWire 0.3.48 pipe sink](https://github.com/PipeWire/pipewire/blob/0.3.48/src/modules/module-protocol-pulse/modules/module-pipe-sink.c).
+
+Ubuntu 26.04 reproduced a separate packaging-test failure after all 39
+audio cases passed. The deliberately retained old PipeWire 1.6.2 export
+took over the shared fixture's default input. Its test now has a separate
+private server, so the ordinary suite still exercises automatic selection.
+Failure receipts include both default device snapshots.
+[Hosted package check](https://github.com/jonasthim/logilux/actions/runs/49041798900).
+
 ## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument
