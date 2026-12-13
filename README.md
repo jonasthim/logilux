@@ -43,7 +43,8 @@ and mono buffering adapter, checked against [synthetic native fixtures](tests/fi
 Existing preset values, saved settings and explicit microphone restart controls
 are retained. With noise reduction, gate/compressor, band cleanup and limiting
 enabled, the development build adds about 34 ms of buffering, plus audio-server,
-device and character-voice latency.
+device and character-voice latency. Two [synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
+verify the combined stages on generated 48 kHz mono input.
 
 Since 0.11.0, hardware Apply is bound to the saved profile
 revision you selected. A conflicting save is rejected before device access;

@@ -199,8 +199,9 @@ impl BlueVoiceSettings {
 
 /// Mono 48 kHz processing. Noise reduction adds 1,024 samples of latency and the
 /// limiter adds 160 (128 core + 32 adapter). Gate/compressor add 288 together
-/// (256 core + 32 adapter), or 160 for one stage. All enabled total 1,472 samples
-/// / about 31 ms. Disabled stages add no latency. State follows samples, never caller read
+/// (256 core + 32 adapter), or 160 for one stage. The band cleanup stage adds
+/// 160 when either band is enabled. All enabled stages total 1,632 samples
+/// (34 ms). Disabled stages add no latency. State persists across caller read
 /// boundaries. No device or audio-server I/O occurs.
 pub struct BlueVoiceStream {
     high_pass: HighPass,

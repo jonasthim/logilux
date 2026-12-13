@@ -8,8 +8,11 @@ bands and two timing changes. All 919 workspace tests passed. Private
 PulseAudio and ALSA PipeWire PCM clients verified both bands on the same
 synthetic microphone stream while preserving the other tone and audio
 defaults. The Character page reported the new delay in both desktop
-fixtures. Physical speech and complete chain equivalence remain open.
-[Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md).
+fixtures. Across 2,880 guarded native calls, the two full preset captures
+matched the Rust chain at 0.000102 and 0.000088 RMS error after aligning the
+extra 352 application frames. Physical speech and wider preset coverage remain
+open. [Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md)
+· [Full preset captures](../tests/fixtures/native-cleanup-presets/README.md).
 
 ## Wire the recovered noise bands into microphone processing
 

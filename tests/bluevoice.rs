@@ -366,6 +366,46 @@ fn multiband_cleanup_matches_guarded_native_mixed_transients_across_reads() {
 }
 
 #[test]
+fn complete_cleanup_matches_two_guarded_native_preset_captures() {
+    // The delay difference is one noise input block and one block in each
+    // of the gate/compressor, band cleanup and limiter adapters.
+    const ADAPTER_FRAMES: usize = 256 + 3 * 32;
+    let input = captured_pcm(include_bytes!("fixtures/native-cleanup-presets/dry.f32le"));
+    for (name, native) in [
+        (
+            "Warm and Vintage",
+            include_bytes!("fixtures/native-cleanup-presets/warm.f32le"),
+        ),
+        (
+            "Broadcaster 1",
+            include_bytes!("fixtures/native-cleanup-presets/broadcaster.f32le"),
+        ),
+    ] {
+        let settings = &presets()
+            .iter()
+            .find(|preset| preset.name == name)
+            .unwrap()
+            .settings;
+        let output = run(settings, input.clone());
+        let expected = captured_pcm(native);
+        let output = &output[ADAPTER_FRAMES..];
+        let expected = &expected[..expected.len() - ADAPTER_FRAMES];
+        compare_pcm(output, expected, 0.0022);
+
+        let error_energy = output
+            .iter()
+            .zip(expected)
+            .map(|(&actual, &reference)| (f64::from(actual) - f64::from(reference)).powi(2))
+            .sum::<f64>();
+        let error_rms = (error_energy / expected.len() as f64).sqrt();
+        assert!(
+            error_rms < 0.00015,
+            "{name} RMS error {error_rms} exceeded the captured reference range"
+        );
+    }
+}
+
+#[test]
 fn either_cleanup_band_or_both_add_one_160_frame_delay() {
     for (low, high) in [(true, false), (false, true), (true, true)] {
         let mut settings = disabled();

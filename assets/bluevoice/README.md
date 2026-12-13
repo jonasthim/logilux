@@ -104,5 +104,7 @@ exact captured component integration with arbitrary reads, 160/672/960-sample
 impulse latency, parameter validation, bit-preserving disable and chunk invariance
 for all twelve presets. These tests do not capture physical microphones.
 The [gate/compressor native fixtures](../../tests/fixtures/gating/README.md) and
-standalone limiter fixtures are synthetic component evidence, not complete
-preset-chain equivalence.
+standalone limiter fixtures cover individual stages. The [full preset captures](../../tests/fixtures/native-cleanup-presets/README.md)
+compare all cleanup stages for Warm and Vintage and Broadcaster 1 on generated
+48 kHz mono input after aligning the stream delays. Physical speech and wider
+preset coverage remain open.
