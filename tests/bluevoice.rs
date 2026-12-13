@@ -1,8 +1,9 @@
 use logilux::dsp::bluevoice::{
     BandCompressorSettings, BlueVoiceSettings, BlueVoiceStream, presets,
 };
+use logilux::dsp::native_gating::NativeGatingCompressor;
 use logilux::dsp::native_limiter::{NativeLimiterConfig, NativeLimiterStream};
-use logilux::dsp::{HighPass, HighPassConfig};
+use logilux::dsp::{HighPass, HighPassConfig, VoiceConfig, VoiceStream};
 
 const NOISE_STREAM_DELAY: usize = 1024;
 
@@ -60,6 +61,71 @@ fn compare_pcm(actual: &[f32], expected: &[f32], tolerance: f32) {
         worst <= tolerance,
         "worst error {worst}, tolerance {tolerance}"
     );
+}
+
+#[test]
+fn stereo_voice_chain_matches_gating_core_across_read_boundaries() {
+    let input: Vec<f32> = (0..32768)
+        .flat_map(|frame| {
+            let left = if frame % 8192 < 6144 { 0.45 } else { 0.001 };
+            let right = if frame % 16384 < 12288 { 0.001 } else { 0.12 };
+            [
+                if frame % 32 < 16 { left } else { -left },
+                if frame % 50 < 25 { right } else { -right },
+            ]
+        })
+        .collect();
+    const ADAPTER_SAMPLES: usize = 32 * 2;
+    for (gate, compressor) in [(true, false), (false, true), (true, true)] {
+        let mut settings = disabled();
+        settings.gating_compressor.noise_gate_enabled = gate;
+        settings.gating_compressor.compressor_enabled = compressor;
+        let mut core = NativeGatingCompressor::new(48000., 2, &settings.gating_compressor).unwrap();
+        let mut expected = input.clone();
+        core.process_blocks(&mut expected).unwrap();
+
+        let mut independent_right: Vec<_> = input.iter().copied().skip(1).step_by(2).collect();
+        NativeGatingCompressor::new(48000., 1, &settings.gating_compressor)
+            .unwrap()
+            .process_blocks(&mut independent_right)
+            .unwrap();
+        assert!(
+            expected
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .zip(independent_right)
+                .any(|(linked, independent)| (linked - independent).abs() > 0.0001)
+        );
+
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..VoiceConfig::default()
+        };
+        for chunk_sizes in [&[input.len() / 2][..], &[1, 17, 63, 31, 255, 13][..]] {
+            let mut stream = VoiceStream::for_channels(&config, 2).unwrap();
+            let mut actual = input.clone();
+            let mut offset = 0;
+            for frames in chunk_sizes.iter().cycle() {
+                let end = (offset + frames * 2).min(actual.len());
+                stream.process_samples(&mut actual[offset..end]).unwrap();
+                offset = end;
+                if offset == actual.len() {
+                    break;
+                }
+            }
+            assert!(
+                actual[..ADAPTER_SAMPLES]
+                    .iter()
+                    .all(|sample| sample.to_bits() == 0)
+            );
+            compare_pcm(
+                &actual[ADAPTER_SAMPLES..],
+                &expected[..expected.len() - ADAPTER_SAMPLES],
+                0.,
+            );
+        }
+    }
 }
 
 #[test]

@@ -605,12 +605,13 @@ mod tests {
             ..VoiceConfig::default()
         };
         let stereo = &STEREO_VOICE;
+        let tones = [(375.0, 0.75), (1650.0, 0.05)];
         for rate in [44100, 48000] {
-            let mut channels = [0.75f32, 0.05].map(|level| {
-                (0..rate / 2)
-                    .map(|frame| {
-                        level * (std::f32::consts::TAU * 375.0 * frame as f32 / rate as f32).sin()
-                    })
+            let phase =
+                |hz: f64, frame: usize| std::f64::consts::TAU * hz * frame as f64 / rate as f64;
+            let mut channels = tones.map(|(hz, level)| {
+                (0..rate as usize / 2)
+                    .map(|frame| (level * phase(hz, frame).sin()) as f32)
                     .collect::<Vec<_>>()
             });
             let mut controls = voice_controls(&config);
@@ -637,13 +638,27 @@ mod tests {
                 }
                 (stereo.cleanup)(handle);
             }
-            let peak = channels.map(|samples| {
-                samples[samples.len() / 2..]
-                    .iter()
-                    .map(|sample| sample.abs())
-                    .fold(0.0, f32::max)
-            });
-            let [left, right] = [peak[0] / 0.75, peak[1] / 0.05];
+            let amplitude = |channel: usize, hz| {
+                let samples = &channels[channel][channels[channel].len() - rate as usize / 5..];
+                let (mut real, mut imaginary) = (0., 0.);
+                for (frame, sample) in samples.iter().enumerate() {
+                    let (sin, cos) = phase(hz, frame).sin_cos();
+                    real += f64::from(*sample) * cos;
+                    imaginary += f64::from(*sample) * sin;
+                }
+                2. * real.hypot(imaginary) / samples.len() as f64
+            };
+            let [(left_hz, left_level), (right_hz, right_level)] = tones;
+            let left = amplitude(0, left_hz) / left_level;
+            let right = amplitude(1, right_hz) / right_level;
+            assert!(
+                amplitude(0, right_hz) < 0.001,
+                "{rate}: right leaked into left"
+            );
+            assert!(
+                amplitude(1, left_hz) < 0.001,
+                "{rate}: left leaked into right"
+            );
             assert!(
                 (0.9..1.25).contains(&left) && (left - right).abs() < 0.02,
                 "{rate}: {left} vs {right}"

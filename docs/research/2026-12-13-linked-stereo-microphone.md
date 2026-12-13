@@ -53,8 +53,12 @@ tones. Off and Stop restored the original signal. The recorder kept its
 stream identity and the device list and defaults stayed the same. The clean
 Arch package check now exercises this route at both rates.
 
-The Rust fixture exercised eight LADSPA tests and 55 native stage and
-combined tests. The private service started, restarted and stopped the direct
+Eight LADSPA tests include distinct left and right tones at both graph
+rates. They verify shared gain, channel order and cross-channel leakage.
+The 56 Rust stage and chain tests include gate-only, compressor-only and
+combined stereo processing across regular and irregular reads. Each case
+matches the stereo block processor after the 32-frame adapter delay. The
+private service started, restarted and stopped the direct
 route for mono and stereo at both rates. The packaged WirePlumber component
 must be loaded for new routes to select the stereo plugin.
 
