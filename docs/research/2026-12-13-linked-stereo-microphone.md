@@ -68,6 +68,12 @@ capability before starting. The existing mono policy remains usable with
 that older component. If Logilux cannot verify the stereo capability, it
 uses the virtual input and explains how to reload the audio session.
 
+The private playback regression also verifies the output-specific disconnect
+message. Recreating a sink under the same name rejects an update addressed to
+the old serial. Removing the active sink exits the EQ helper while its owner
+pipe is still open. Both checks passed with the updated helper and synthetic
+devices after the Arch package run found assertions for the older wording.
+
 ## Capture provenance
 
 | Capture | SHA-256 |
