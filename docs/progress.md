@@ -1,3 +1,12 @@
+## Recover the first X11 window when its map request is missed
+
+A private X11 window manager ignores the initial map request for Logilux.
+The previous build stayed hidden. The recovery checks actual X11 map and
+minimize state, confirms the window belongs to Logilux and retries once.
+The fixture also holds an iconic window unmapped through the recovery deadline.
+The intermittent
+Openbox startup in the hosted desktop check has no confirmed cause.
+
 ## Keep pending microphone changes with the running session
 
 The service compares the microphone settings saved for the running profile

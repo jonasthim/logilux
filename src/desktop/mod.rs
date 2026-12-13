@@ -73,7 +73,7 @@ enum VoicePanel {
 }
 struct App {
     window_startup_pending: bool,
-    x11_map_deadline: Option<std::time::Instant>,
+    x11_startup_map: Option<window_chrome::X11StartupMap>,
     editor: EditorState,
     page: Page,
     tab: DeviceTab,
@@ -175,7 +175,7 @@ pub fn run(state: PathBuf) -> Result<()> {
             window_chrome::initialize(&cc.egui_ctx);
             let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone())?;
             let mut app = App::new(state, tx, rx);
-            app.x11_map_deadline = window_chrome::x11_map_deadline(cc);
+            app.x11_startup_map = window_chrome::x11_startup_map(cc);
             Ok(Box::new(app))
         }),
     )
@@ -1094,11 +1094,13 @@ impl App {
 }
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        window_chrome::map_delayed_x11_window(
+        if let Some(window) = window_chrome::map_delayed_x11_window(
             ctx,
-            &mut self.x11_map_deadline,
+            &mut self.x11_startup_map,
             std::time::Instant::now(),
-        );
+        ) {
+            window_chrome::retry_x11_startup_map(window);
+        }
         let navigation = self.preview.client.navigation_guard();
         let _permission = navigation
             .lock()
@@ -1121,7 +1123,12 @@ impl eframe::App for App {
         self.drive_camera_live(ctx, std::time::Instant::now());
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.x11_map_deadline = None;
+        if ui
+            .ctx()
+            .input(|input| input.viewport().visible() == Some(true))
+        {
+            self.x11_startup_map = None;
+        }
         window_chrome::fit_startup_size(ui.ctx(), &mut self.window_startup_pending);
         // Keep subscription outside the entire route/snapshot mutation pass,
         // including its final reconciliation. The worker's Hello write is bounded.
