@@ -56,9 +56,11 @@ Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
 effect appear in the editor. The device illustration shows the colour and
-brightness for Static and Breathing. Off and Cycle use neutral artwork.
+brightness for Static and Breathing. Off, Cycle and Wave use neutral artwork.
+Wave shows brightness and period when every zone supports the same variant.
 The preview gets shorter at the minimum window width to keep the controls in
-view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png)
+view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
+[Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
 the available height. Scroll the model list to reach the final entry. Search

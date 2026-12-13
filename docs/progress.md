@@ -44,6 +44,16 @@ unrelated settings when the effect changes. The compact layout keeps the
 zone count and the active controls visible.
 [Lighting verification](research/device-families.md#lighting-effect-availability)
 
+## Apply the advertised LIGHTSYNC Wave variant
+
+The Lighting menu can stage Wave with brightness and period when all returned
+zones advertise effect `0x16`. The service checks each zone again and uses
+its runtime index with a RAM-only destination. The mixed-zone test verifies
+that a zone with `0x04` alone prevents the entire operation. The synthetic
+desktop flows verify saving Wave and preserving an unavailable saved effect
+on X11 and Wayland. Physical lighting acceptance remains open.
+[Lighting verification](research/device-families.md#lighting-effect-availability).
+
 ## Publish and verify the 0.30.0 downloads
 
 All nine downloads matched their recorded digests. The public AppImage passed

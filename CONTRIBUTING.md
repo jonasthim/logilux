@@ -555,6 +555,17 @@ cargo test --locked --lib saved_wheel_range_applies_manually
 QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```
 
+The Lighting fixtures use two synthetic zones. Run with `QA_LIGHTING_WAVE=1`
+to test saving an advertised Wave, or use the mixed-zone fixture to check
+that an unavailable saved Wave stays visible. Repeat both commands with
+`LOGILUX_UI_BACKEND=wayland` for Wayland.
+
+```bash
+cargo test --locked --test hidpp_controls
+QA_MODE=lighting_effects QA_LIGHTING_WAVE=1 python3 tests/native_ui.py < tests/lighting_wave_ui.jsonl
+QA_MODE=lighting_effects python3 tests/native_ui.py < tests/lighting_effects_ui.jsonl
+```
+
 Run the onboard profile reader and desktop export against generated HID++
 sectors and a private service. The UI case checks the clipboard JSON and
 retires the result after a read failure or reconnect.
