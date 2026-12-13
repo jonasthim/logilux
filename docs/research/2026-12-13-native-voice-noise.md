@@ -101,6 +101,36 @@ open.
 
 [Generated fixtures](../../tests/fixtures/voice-noise/README.md).
 
+## Background level and changes
+
+A separate run applied five amplitudes to the same stationary white-noise
+sequence. The native harness started three configurations at each amplitude
+and checked 9,000 guarded Process calls. Sensitivity was 5, bias was 2 and
+release was 270 ms. Each result compares an attenuation limit of −30 dB with
+an enabled run at zero attenuation. The table measures the 1.5–1.9 second
+window after aligning the native 768-frame and Rust 512-frame delays.
+
+| White-noise peak amplitude | Native RMS change | Rust RMS change after the onset fix |
+|---:|---:|---:|
+| 0.003 | −21.29 dB | −29.98 dB |
+| 0.009 | −11.17 dB | −29.98 dB |
+| 0.030 | −3.25 dB | −29.98 dB |
+| 0.090 | −1.32 dB | −29.98 dB |
+| 0.150 | −0.89 dB | −29.98 dB |
+
+Two more runs changed the same broadband noise between peaks of 0.009 and
+0.090 at two-second boundaries. Each completed 3,600 guarded calls. In the
+30–80 ms after a level rise, native reduction was 4.39 or 5.72 dB. The Rust
+stage reduced the same windows by 0.82 or 0.86 dB. On the first sustained
+lower-level window, native attenuation depended on the preceding signal.
+For a quiet start it was 11.17 dB, and for quiet following loud noise it was
+20.96 dB. The Rust result was about 30 dB in both cases.
+
+The native results depend on both absolute signal level and input history.
+The current Rust noise estimate and fast onset recovery still need separate
+verification for steady noise, jumps in room noise and physical speech.
+
+
 ## Retained provenance
 
 The original analysis harnesses, synthetic PCM, parameter readback and raw
@@ -123,5 +153,7 @@ No vendor binary or decompiled implementation is distributed.
 | Fan-like noise sweep stream | `5433d559ffd9d79ac2bae7354cf4fb474761fde03e3dd1e1ade865065b9c742c` |
 | White-noise onset fixture | `86a4d86cd837ba33a67062d34e516f8aa97dfb09bb5159fdb2e7a684cb40137d` |
 | Harmonic onset fixture | `e2e1655da1baee2fcf1d07f21a1817bb33e69d070d08860e65ed52a0b9593444` |
+| Background steps harness C | `10738e100e7f90e4efa46c9e362fe7f33b94fccf0213311150e56e270a8a5038` |
+| Stationary levels harness C | `a9b960be706e244c04bfc44333efa4a81253df3efd214c5c72b765c9a2431cda` |
 
 [Verified microphone EQ and gate order](2026-12-13-native-voice-eq.md).
