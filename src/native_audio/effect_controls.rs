@@ -202,6 +202,7 @@ struct Watch {
     bound: bool,
     audio_convert: bool,
     playing: bool,
+    playing_generation: u64,
     capture_links: HashMap<u32, CaptureLink>,
     capture_link_resources: HashSet<u32>,
     setup_capture_nodes: HashSet<u32>,
@@ -400,6 +401,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             bound: false,
             audio_convert: false,
             playing: false,
+            playing_generation: 0,
             capture_links: HashMap::new(),
             capture_link_resources: HashSet::new(),
             setup_capture_nodes: HashSet::new(),
@@ -676,23 +678,28 @@ fn verify_detached(effect: Effect) -> Result<()> {
         let microphone = matches!(detached.state.effect.kind, Kind::Microphone(_));
         let mut warmup = None;
         loop {
-            detached.read_curve()?;
-            if (!microphone || detached.state.playing)
-                && detached.state.values.iter().all(Option::is_none)
-            {
-                break;
+            if !microphone || detached.state.playing {
+                let generation = detached.state.playing_generation;
+                detached.read_curve()?;
+                if (!microphone || detached.state.playing_generation == generation)
+                    && detached.state.values.iter().all(Option::is_none)
+                {
+                    break;
+                }
+            } else {
+                if warmup.is_none() {
+                    warmup = Some(WarmupStream::start(
+                        detached.core,
+                        detached.state.effect.serial,
+                        detached.state.effect.kind,
+                    )?);
+                }
+                detached.sync()?;
             }
             if Instant::now() >= detached.deadline {
                 return Err(unavailable(
                     "WirePlumber did not release the Logilux audio graph",
                 ));
-            }
-            if microphone && !detached.state.playing && warmup.is_none() {
-                warmup = Some(WarmupStream::start(
-                    detached.core,
-                    detached.state.effect.serial,
-                    detached.state.effect.kind,
-                )?);
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -1728,7 +1735,11 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
         return;
     };
     if info.change_mask & u64::from(pw::PW_NODE_CHANGE_MASK_STATE) != 0 {
-        state.playing = info.state == pw::pw_node_state_PW_NODE_STATE_RUNNING;
+        let playing = info.state == pw::pw_node_state_PW_NODE_STATE_RUNNING;
+        if state.playing != playing {
+            state.playing = playing;
+            state.playing_generation = state.playing_generation.wrapping_add(1);
+        }
     }
     if info.change_mask & u64::from(pw::PW_NODE_CHANGE_MASK_PROPS) == 0 {
         return;

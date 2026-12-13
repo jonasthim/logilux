@@ -285,7 +285,7 @@ impl AudioHelper {
         self.acknowledgement.clear();
         self.wait_ready(deadline, cancel)
     }
-    pub(super) fn stop(&mut self) -> Result<()> {
+    pub(crate) fn stop(&mut self) -> Result<()> {
         if self.process.0.is_some() {
             self.process.finish()?;
         }

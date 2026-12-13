@@ -7,8 +7,8 @@ dropped the ready replacement, ending microphone processing on both inputs.
 
 The restart preserves the existing readiness and graceful release windows
 and reserves up to 1.5 seconds to verify the transfer. It checks the old
-graph's controls on a running adapter, warming an idle input if necessary
-so that suspended controls cannot look like removal. It checks the new
+graph's controls on a running adapter. It warms an idle input if necessary
+and repeats the read if the adapter suspends or resumes during it. It checks the new
 adapter's clock and effect values and then uses real capture links to report
 waiting or processing. A temporary setup stream keeps the replacement adapter
 running through the handoff even if no user recorder is connected. Closing the
@@ -30,6 +30,10 @@ configuration in its status. When the old lease has closed, the worker keeps
 the reason the handoff failed in the terminal status. A separate acknowledgement
 test finishes preparation after the waiter times out and verifies that the
 prepared state is never published.
+If the handoff is abandoned, the provisional input gets a bounded release.
+The worker verifies detachment when the helper needs to be stopped forcibly.
+The cleanup regression reports a failed detachment together with the original
+restart error and confirms that both helper processes are reaped.
 These are worker and process checks with generated helper replies.
 
 ```sh
@@ -50,6 +54,10 @@ A second run began with both inputs idle and no recorder connected. Restart
 reported waiting on the new input. Recorders opened afterward measured dry
 audio on the previous input and Robot on the new input. Stop also returned
 the second input to dry audio.
+A forced failure during Restart kept the provisional replacement helper
+open past its release deadline. The daemon stopped that helper and verified
+its detachment. Both recorders measured dry audio afterward and stayed
+connected to their original inputs.
 A native helper lease test closed the prepared input before sending the
 verification query. The helper exited successfully and the audio endpoints
 stayed the same. A separate socket test rejected an earlier protocol before

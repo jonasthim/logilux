@@ -431,7 +431,7 @@ def serve():
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                                started_without_direct_policy=mode=='missing_microphone_policy',
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],update_pending=False))
-     result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' else {'Snapshot':snapshot}
+     result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' and protocol_version>=25 else {'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])

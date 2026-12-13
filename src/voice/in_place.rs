@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 const CHANGE_BUDGET: Duration = Duration::from_secs(4);
 const HANDOFF_VERIFICATION_BUDGET: Duration = Duration::from_millis(1500);
+type CleanupReport = Arc<Mutex<Option<String>>>;
 
 struct Route {
     helper: PathBuf,
@@ -35,6 +36,7 @@ struct Route {
     config: VoiceConfig,
     unconfirmed: bool,
     handoff_failure: Option<String>,
+    cleanup_report: Option<CleanupReport>,
     activity: ActivityQuery,
 }
 
@@ -84,34 +86,22 @@ impl Route {
         helper: &Path,
         source: SourceTarget,
         config: &VoiceConfig,
-        handoff: bool,
+        cleanup_report: Option<CleanupReport>,
         deadline: Instant,
         stop: &AtomicBool,
     ) -> Result<Self> {
         let graph = Uuid::new_v4();
-        let action = if handoff {
+        let action = if cleanup_report.is_some() {
             "start-mic-handoff"
         } else {
             "start-mic"
         };
-        let mut lease = AudioHelper::spawn(
+        let lease = AudioHelper::spawn(
             request(helper, action, &source, graph, config),
             deadline,
             stop,
         )?;
-        loop {
-            if stop.load(Ordering::Acquire) {
-                return Err(Error::Unavailable("Microphone setup cancelled".into()));
-            }
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            if lease.is_ready()? {
-                break;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        Ok(Self {
+        let mut route = Self {
             helper: helper.to_owned(),
             source,
             graph,
@@ -119,14 +109,28 @@ impl Route {
             config: config.clone(),
             unconfirmed: false,
             handoff_failure: None,
+            cleanup_report,
             activity: ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL),
-        })
+        };
+        loop {
+            if stop.load(Ordering::Acquire) {
+                return Err(Error::Unavailable("Microphone setup cancelled".into()));
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            if route.lease.is_ready()? {
+                return Ok(route);
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn prepare_change(
         &mut self,
         input: Option<SourceTarget>,
         config: &VoiceConfig,
+        cleanup_report: Option<CleanupReport>,
         deadline: Instant,
         stop: &AtomicBool,
     ) -> Result<Option<(Self, &'static str)>> {
@@ -141,7 +145,7 @@ impl Route {
                 &self.helper,
                 input,
                 config,
-                true,
+                cleanup_report,
                 release_deadline - Duration::from_millis(300),
                 stop,
             )?;
@@ -185,6 +189,10 @@ impl Route {
             Err(Error::Timeout) => (),
             Err(error) => return Err(error),
         }
+        self.verify_detached(deadline, stop)
+    }
+
+    fn verify_detached(&self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
         // The client is reaped, but WirePlumber may still be removing its graph.
         let reply = process::output(
             request(
@@ -256,7 +264,7 @@ impl Route {
                     &self.helper,
                     self.source.clone(),
                     &self.config,
-                    false,
+                    None,
                     deadline,
                     stop,
                 ) {
@@ -284,6 +292,40 @@ impl Route {
             thread::sleep(RETRY_INTERVAL);
         }
     }
+}
+
+impl Drop for Route {
+    fn drop(&mut self) {
+        let Some(report) = self.cleanup_report.take() else {
+            return;
+        };
+        // A provisional route has no published owner. Release it even if
+        // the request timed out or the previous input could not detach.
+        let now = Instant::now();
+        if self
+            .lease
+            .release(now + Duration::from_millis(350))
+            .is_err()
+            && let Err(error) = self.lease.stop().and_then(|()| {
+                self.verify_detached(now + Duration::from_millis(1100), &AtomicBool::new(false))
+            })
+            && let Ok(mut report) = report.lock()
+        {
+            *report = Some(format!(
+                "Replacement microphone cleanup could not be verified. {error}"
+            ));
+        }
+    }
+}
+
+fn with_cleanup_error(error: Error, report: Option<&CleanupReport>) -> Error {
+    if let Some(report) = report
+        && let Ok(cleanup) = report.lock()
+        && let Some(cleanup) = cleanup.as_ref()
+    {
+        return Error::Unavailable(format!("{error}. {cleanup}"));
+    }
+    error
 }
 
 const ACTIVITY_INTERVAL: Duration = Duration::from_millis(250);
@@ -369,7 +411,7 @@ impl Job {
             .name("microphone-effects".into())
             .spawn(move || {
                 let mut route =
-                    match Route::open(&helper, source, &settings, false, deadline, &cancel) {
+                    match Route::open(&helper, source, &settings, None, deadline, &cancel) {
                         Ok(route) => route,
                         Err(error) => {
                             let _ = ready.send(Err(error));
@@ -447,22 +489,30 @@ impl Job {
                                 CHANGE_BUDGET
                             };
                             let current_route = &mut route;
+                            let cleanup_report =
+                                switching_input.then(|| Arc::new(Mutex::new(None)));
                             let graph_missing_since = &mut graph_missing_since;
                             let shared = &shared;
                             change.execute_prepared(budget, |change, deadline| {
-                                let replacement = current_route.prepare_change(
-                                    change.source,
-                                    &change.config,
-                                    deadline,
-                                    &cancel,
-                                )?;
+                                let replacement = current_route
+                                    .prepare_change(
+                                        change.source,
+                                        &change.config,
+                                        cleanup_report.clone(),
+                                        deadline,
+                                        &cancel,
+                                    )
+                                    .map_err(|error| {
+                                        with_cleanup_error(error, cleanup_report.as_ref())
+                                    })?;
                                 Ok(move || {
                                     let mut status = shared.lock().map_err(|_| {
                                         Error::Unavailable(
                                             "Microphone status is unavailable".into(),
                                         )
                                     })?;
-                                    if let Some((replacement, phase)) = replacement {
+                                    if let Some((mut replacement, phase)) = replacement {
+                                        replacement.cleanup_report = None;
                                         *current_route = replacement;
                                         *graph_missing_since = None;
                                         status.phase = phase.into();
@@ -477,7 +527,10 @@ impl Job {
                                 })
                             });
                             if let Some(error) = route.handoff_failure.take() {
-                                break Err(Error::Unavailable(error));
+                                break Err(with_cleanup_error(
+                                    Error::Unavailable(error),
+                                    cleanup_report.as_ref(),
+                                ));
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
@@ -620,8 +673,11 @@ if action == 'probe-mic':
     print({MIC_POLICY:?} + ' yes', flush=True)
     sys.exit(0)
 if action == 'verify-mic-detached':
-    if fault == 'old-graph-retained':
+    source = json.loads(payload)['source']['source']
+    if source == 'first-input' and fault == 'old-graph-retained':
         sys.exit('fixture old graph still attached')
+    if source == 'second-input' and fault == 'replacement-cleanup-stalls':
+        sys.exit('fixture replacement graph still attached')
     print('Detached', flush=True)
     sys.exit(0)
 assert action in ('start-mic', 'start-mic-handoff')
@@ -644,9 +700,12 @@ while True:
         if not first:
             with (root / 'replacement-queries').open('a') as queries:
                 queries.write(query.decode() + '\n')
-        print('2' if first or fault == 'replacement-graph-missing' else '1', end='', flush=True)
+        graph_missing = first or fault in ('replacement-graph-missing', 'replacement-cleanup-stalls')
+        print('2' if graph_missing else '1', end='', flush=True)
 if first:
     release.touch()
+    time.sleep(30)
+elif fault == 'replacement-cleanup-stalls':
     time.sleep(30)
 "#,
                 ready = crate::playback::HELPER_READY,
@@ -752,6 +811,14 @@ if first:
     #[test]
     fn a_handoff_requires_confirmation_that_the_previous_graph_is_detached() {
         assert_handoff_fails("old-graph-retained", "fixture old graph still attached");
+    }
+
+    #[test]
+    fn a_failed_handoff_reports_replacement_cleanup_alongside_the_graph_error() {
+        assert_handoff_fails(
+            "replacement-cleanup-stalls",
+            "replacement microphone graph is unavailable. Replacement microphone cleanup could not be verified",
+        );
     }
 
     fn assert_handoff_fails(fault: &str, message: &str) {
