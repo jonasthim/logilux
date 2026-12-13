@@ -462,7 +462,39 @@ fn direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart() {
                 .collect::<Vec<_>>()
         })
     };
-    let server = RunningService::start();
+    let fixture = tempfile::tempdir_in(&runtime).unwrap();
+    let helper = fixture.path().join("helper");
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_logilux-audio"),
+        fixture.path().join("native"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&restart, fixture.path().join("private-restart")).unwrap();
+    fs::write(
+        &helper,
+        r#"#!/bin/sh
+root=${0%/*}
+case "$1" in
+    start-eq)
+        "$root/native" "$@"
+        result=$?
+        if [ "$result" -ne 0 ]; then sleep 0.1; fi
+        exit "$result"
+        ;;
+    set-eq)
+        if [ -f "$root/interrupt-update" ]; then
+            touch "$root/private-restart"
+            printf 'fixture EQ update interrupted by policy restart\n' >&2
+            exit 1
+        fi
+        ;;
+esac
+exec "$root/native" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    let server = RunningService::start_with_helper(&helper);
     let pipewire = |kind: &str, key: &str, value: &str, field: &str| {
         let output = Command::new("pw-dump").output().unwrap();
         assert!(output.status.success());
@@ -544,18 +576,23 @@ fn direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart() {
     let applied = playback(update(&client, &profile, DEVICE_ID).unwrap());
     assert_eq!(applied.gains[5], 6.);
     profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
-    let _ = save(&client, profile);
+    let updated = save(&client, profile);
+    fs::File::create(fixture.path().join("interrupt-update")).unwrap();
+    let error = update(&client, &updated, DEVICE_ID).unwrap_err();
+    assert!(
+        error.to_string().contains("fixture EQ update interrupted"),
+        "{error}"
+    );
+    assert!(restart.is_file());
 
-    fs::File::options()
-        .write(true)
-        .create_new(true)
-        .open(restart)
-        .unwrap();
     let until = Instant::now() + Duration::from_secs(8);
     loop {
         let status = snapshot(&client).playback;
         assert_ne!(status.phase, "Failed", "{:?}", status.error);
-        if status.phase == "Running" && lease().is_some_and(|current| current != previous_lease) {
+        if status.phase == "Running"
+            && lease().is_some_and(|current| current != previous_lease)
+            && player_route().as_ref() == Some(&initial_player)
+        {
             assert!(status.in_place);
             assert_eq!(status.target, applied.target);
             assert_eq!(status.owner, applied.owner);

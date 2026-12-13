@@ -230,9 +230,22 @@ impl InPlaceRoute {
         Ok(())
     }
 
-    pub(super) fn stereo_helper_ended(&mut self) -> bool {
-        self.surround.is_none()
-            && matches!(self.child.ensure_process_live(), Err(Error::Unavailable(_)))
+    pub(super) fn stereo_helper_ended(&mut self, deadline: Instant, cancel: &AtomicBool) -> bool {
+        if self.surround.is_some() {
+            return false;
+        }
+        loop {
+            match self.child.ensure_process_live() {
+                Err(Error::Unavailable(_)) => return true,
+                Err(_) => return false,
+                Ok(()) => {}
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || cancel.load(Ordering::Acquire) {
+                return false;
+            }
+            thread::sleep(remaining.min(Duration::from_millis(10)));
+        }
     }
 
     pub(super) fn restore_stereo(&mut self, gains: [f32; 10], cancel: &AtomicBool) -> Result<()> {

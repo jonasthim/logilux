@@ -280,8 +280,19 @@ fn run_loop(
         }
         match route {
             Route::InPlace(route) => {
+                // A failed control write can observe a policy restart before
+                // the lease process receives the matching removal event.
+                let grace = if update.is_err() {
+                    Duration::from_millis(250)
+                } else {
+                    Duration::ZERO
+                };
                 if let Err(error) = update.and_then(|()| route.tick()) {
-                    if !route.stereo_helper_ended() {
+                    let ended = route.stereo_helper_ended(Instant::now() + grace, &shared.cancel);
+                    if shared.cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if !ended {
                         return Err(error);
                     }
                     let gains = {
