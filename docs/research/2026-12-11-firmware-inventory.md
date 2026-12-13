@@ -74,11 +74,14 @@ from fwupd’s current metadata without refreshing or installing anything.
 [GUID generation](https://github.com/fwupd/fwupd/blob/2.1.10/libfwupd/fwupd-common.c#L421-L446).
 
 An isolated D-Bus peer presented a matching GUID and a different USB model.
-The CLI queried upgrades for the matched ID only. The missing and ambiguous
-cases sent no upgrade request. An empty upgrade response and a malformed
-version produced distinct results. The actual host's fwupd 2.1.10 returned
-**not listed** for the connected PRO X 2. No hardware writes or metadata
-refreshes took place.
+The CLI queried upgrades for the matched ID only. Repository regression tests
+exercise that exact D-Bus query, the empty-inventory and empty-upgrade
+`NothingToDo` responses, missing and ambiguous matches, and malformed IDs or
+versions. Missing or ambiguous matches send no upgrade request. The Device
+page uses the observed USB identity even if the device has no HID++ address.
+The actual host's fwupd 2.1.10 returned **not listed** for the connected
+PRO X 2. No hardware writes or metadata refreshes took place.
+[fwupd empty-inventory response](https://github.com/fwupd/fwupd/blob/0d723778367b71dae69c403fe9d361017a2eb54f/src/fu-engine.c#L5678-L5697).
 
 The X11 and Wayland fixtures passed the explicit check, error and retry,
 ambiguous match and empty-result scenarios. [Synthetic firmware updates

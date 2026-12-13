@@ -57,8 +57,9 @@ on X11 and Wayland. Physical lighting acceptance remains open.
 ## Check what Linux offers for firmware updates
 
 The Device page and CLI query fwupd for a unique model match to a connected
-Logitech USB HID device. Private D-Bus tests checked available, empty,
-missing and ambiguous results and rejected a malformed version. The local
+Logitech USB HID device. Private D-Bus regressions cover empty inventories
+and upgrade lists, missing and ambiguous results, and malformed replies.
+Bluetooth HID devices without HID++ reports stay ineligible. The local
 fwupd service did not list the connected PRO X 2. The X11 and Wayland
 fixtures verified the explicit check and permission-error recovery.
 [Update discovery](research/2026-12-11-firmware-inventory.md#linux-update-discovery).

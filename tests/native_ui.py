@@ -32,7 +32,8 @@ def device(usb,kind,name):
  m=next((m for m in models if usb in m['usb_ids']),None)
  return {'id':'qa-'+kind.lower(),'model_id':m['model_id'] if m else 'fixture','name':name,'kind':kind,'usb_id':usb,'hid_path':'/dev/fixture-only','capabilities':m['capabilities'] if m else [],'status':'Receiver detected' if kind=='HEADSET' else 'Detected','battery':None}
 headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
-if os.environ.get('QA_MODE')=='firmware_updates':headset['name']='Fixture USB Headset'
+if os.environ.get('QA_MODE')=='firmware_updates':
+ headset.update(id='046d:0af7:usb-path::devices/fixture',name='Fixture USB Headset')
 mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
