@@ -579,6 +579,8 @@ KWin's private Wayland session also passed pointer-driven resizing and the
 title-bar actions at 100% and 125%. At fractional scale the window waits
 for logical monitor dimensions before correcting its startup size. The
 correction runs once, before ordinary manual resizing. [KWin resize evidence](research/2026-12-12-kwin-fractional-resize.md).
+Private GNOME 46 and 50 Wayland sessions also passed the resize and title-bar
+button checks at 100% and 125%. [GNOME resize evidence](research/2026-12-13-gnome-resize-and-pro-x2-routing.md#gnome-wayland-resizing).
 
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
 
