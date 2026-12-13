@@ -7,6 +7,8 @@ Release value adjusts gain recovery. Digital mute preserves calibration,
 verified against the same amount of uninterrupted background noise. Noise
 reduction adds 1,024 samples of buffering. The desktop reports about 31 ms
 with gate/compression and limiting also enabled.
+The full workspace passed 916 tests. Isolated PulseAudio and ALSA PipeWire
+clients verified the routed signal without changing the device list or defaults.
 [Native model research](https://github.com/jonasthim/logilux/pull/139).
 
 ## Keep pending microphone changes with the running session
