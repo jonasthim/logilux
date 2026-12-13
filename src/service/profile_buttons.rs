@@ -177,6 +177,9 @@ impl Service {
             .selected_button_profile(persistent, foreground)?
             .and_then(|profile| {
                 profile.button_macros.iter().find_map(|(id, controls)| {
+                    if self.pairing.blocks(id) {
+                        return None;
+                    }
                     let group = self.button_macros.get(id);
                     let retries = self.profile_buttons.retries.get(id);
                     controls.iter().find_map(|(&control, &macro_id)| {

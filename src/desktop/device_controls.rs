@@ -9,6 +9,15 @@ type ReadResult<T> = std::result::Result<T, String>;
 pub(super) struct PairingInventory {
     pub slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
     pub approval: Option<uuid::Uuid>,
+    pub removable_slots: Vec<u8>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct PairingConfirmation {
+    device_id: String,
+    epoch: u64,
+    approval: uuid::Uuid,
+    slot: Option<u8>,
 }
 
 pub(super) struct GShiftDraft {
@@ -158,20 +167,26 @@ impl<T> ConnectionRead<T> {
     }
 }
 
+fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
+    slot.name.as_deref().unwrap_or(match slot.device_type {
+        1 => "Keyboard",
+        2 => "Mouse",
+        3 => "Numpad",
+        4 => "Presenter",
+        8 => "Trackball",
+        9 => "Touchpad",
+        _ => "Unnamed device",
+    })
+}
+
+fn pairing_slot_labels(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+    ui.label(format!("Slot {}", slot.slot));
+    ui.label(pairing_name(slot));
+    ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
+}
+
 fn pairing_slot(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(format!("Slot {}", slot.slot));
-        ui.label(slot.name.as_deref().unwrap_or(match slot.device_type {
-            1 => "Keyboard",
-            2 => "Mouse",
-            3 => "Numpad",
-            4 => "Presenter",
-            8 => "Trackball",
-            9 => "Touchpad",
-            _ => "Unnamed device",
-        }));
-        ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
-    });
+    ui.horizontal_wrapped(|ui| pairing_slot_labels(ui, slot));
 }
 
 impl App {
@@ -329,6 +344,15 @@ impl App {
                 PairingPhase::Verifying => {
                     ui.label("Verifying stored pairings…");
                 }
+                PairingPhase::Removing => {
+                    ui.label("Removing pairing…");
+                }
+                PairingPhase::Removed { slot, remaining } => {
+                    ui.colored_label(OK, format!("Pairing removed from slot {slot}"));
+                    for entry in remaining {
+                        pairing_slot(ui, entry);
+                    }
+                }
                 PairingPhase::Paired(slot) => {
                     ui.colored_label(OK, "Pairing verified");
                     pairing_slot(ui, slot);
@@ -342,7 +366,7 @@ impl App {
             }
             if job.phase.active() {
                 let job_id = job.job_id;
-                if job.phase != PairingPhase::Verifying
+                if !matches!(job.phase, PairingPhase::Removing | PairingPhase::Verifying)
                     && ui
                         .add_enabled(
                             self.connected
@@ -358,25 +382,29 @@ impl App {
                 return;
             }
         }
-        let mut start = None;
+        let mut action = None;
         match result {
             Some(Ok(inventory)) if inventory.slots.is_empty() => {
                 ui.label("No paired devices reported");
                 if let Some(approval) = inventory.approval {
-                    let confirmation =
-                        self.pairing_confirmation
-                            .as_ref()
-                            .is_some_and(|(id, seen, token)| {
-                                *id == device.id && *seen == epoch && *token == approval
-                            });
-                    if confirmation {
+                    let confirmation = PairingConfirmation {
+                        device_id: device.id.clone(),
+                        epoch,
+                        approval,
+                        slot: None,
+                    };
+                    if self.pairing_confirmation.as_ref() == Some(&confirmation) {
                         ui.label("Open a 15-second pairing window on this receiver.");
                         ui.horizontal_wrapped(|ui| {
                             if ui
                                 .add_enabled(ready, widgets::primary("Start pairing"))
                                 .clicked()
                             {
-                                start = Some(approval);
+                                action = Some(Request::PairingStart {
+                                    device_id: device.id.clone(),
+                                    connection_epoch: epoch,
+                                    approval,
+                                });
                             }
                             if ui.button("Back").clicked() {
                                 self.pairing_confirmation = None;
@@ -386,13 +414,56 @@ impl App {
                         .add_enabled(ready, egui::Button::new("Pair a device…"))
                         .clicked()
                     {
-                        self.pairing_confirmation = Some((device.id.clone(), epoch, approval));
+                        self.pairing_confirmation = Some(confirmation);
                     }
                 }
             }
             Some(Ok(inventory)) => {
                 for slot in &inventory.slots {
-                    pairing_slot(ui, slot);
+                    let confirmation = inventory
+                        .approval
+                        .filter(|_| inventory.removable_slots.contains(&slot.slot))
+                        .map(|approval| PairingConfirmation {
+                            device_id: device.id.clone(),
+                            epoch,
+                            approval,
+                            slot: Some(slot.slot),
+                        });
+                    let confirming =
+                        confirmation.is_some() && self.pairing_confirmation == confirmation;
+                    ui.horizontal_wrapped(|ui| {
+                        pairing_slot_labels(ui, slot);
+                        if !confirming
+                            && let Some(confirmation) = confirmation
+                            && ui
+                                .add_enabled(ready, egui::Button::new("Unpair…"))
+                                .clicked()
+                        {
+                            self.pairing_confirmation = Some(confirmation);
+                        }
+                    });
+                    if confirming && let Some(approval) = inventory.approval {
+                        ui.label(format!(
+                            "{} will disconnect from this receiver.",
+                            pairing_name(slot)
+                        ));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(ready, egui::Button::new("Confirm unpair"))
+                                .clicked()
+                            {
+                                action = Some(Request::PairingRemove {
+                                    device_id: device.id.clone(),
+                                    connection_epoch: epoch,
+                                    approval,
+                                    slot: slot.slot,
+                                });
+                            }
+                            if ui.button("Back").clicked() {
+                                self.pairing_confirmation = None;
+                            }
+                        });
+                    }
                 }
             }
             Some(Err(issue)) => {
@@ -408,15 +479,11 @@ impl App {
                 connection_epoch: epoch,
             });
         }
-        if let Some(approval) = start {
+        if let Some(action) = action {
             self.pairing_confirmation = None;
             self.pairing_inventory = Default::default();
             self.editor.snapshot.pairing = None;
-            self.send(Request::PairingStart {
-                device_id: device.id.clone(),
-                connection_epoch: epoch,
-                approval,
-            });
+            self.send(action);
         }
     }
 

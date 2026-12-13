@@ -351,7 +351,11 @@ impl App {
                     .as_ref()
                     .filter(|progress| {
                         progress.phase.active()
-                            && progress.phase != crate::protocol::PairingPhase::Verifying
+                            && !matches!(
+                                progress.phase,
+                                crate::protocol::PairingPhase::Removing
+                                    | crate::protocol::PairingPhase::Verifying
+                            )
                     })
                     .map(|progress| {
                         (
