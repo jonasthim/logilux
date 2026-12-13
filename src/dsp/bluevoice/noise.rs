@@ -79,6 +79,7 @@ pub(super) struct NoiseReducer {
     attenuation_depth: f64,
     release: f64,
     onset_release: f64,
+    broadband_release: f64,
     attack: f64,
     power_smoothing: f64,
     learn_down: f64,
@@ -110,6 +111,7 @@ impl NoiseReducer {
             attenuation_depth: 1. - 10f64.powf(f64::from(s.max_attenuation) / 20.),
             release: coefficient(f64::from(s.release)),
             onset_release: coefficient(f64::from(s.release).min(18.)),
+            broadband_release: coefficient(f64::from(s.release).min(100.)),
             attack: coefficient(10.),
             power_smoothing: coefficient(30.),
             learn_down: coefficient(200.),
@@ -135,10 +137,28 @@ impl NoiseReducer {
             };
         }
         fft(&mut self.spectrum, false);
-        let has_signal = self
-            .spectrum
+        let peak_power = self.spectrum[..BINS]
             .iter()
-            .any(|bin| bin.re * bin.re + bin.im * bin.im > 1e-20);
+            .map(|bin| bin.re * bin.re + bin.im * bin.im)
+            .fold(0., f64::max);
+        let has_signal = peak_power > 1e-20;
+        // A sharp rise across most frequencies opens the gain gradually.
+        // Ignore small FFT sidelobes so a single strong tone cannot be
+        // counted as a broadband rise in otherwise quiet frequencies.
+        let meaningful_power = peak_power * 0.01;
+        let broadband_bins = self.spectrum[1..BINS - 1]
+            .iter()
+            .zip(&self.noise[1..BINS - 1])
+            .filter(|(bin, noise)| {
+                let power = bin.re * bin.re + bin.im * bin.im;
+                power >= meaningful_power && power > 6. * **noise
+            })
+            .count();
+        let onset_release = if broadband_bins * 3 >= (BINS - 2) * 2 {
+            self.broadband_release
+        } else {
+            self.onset_release
+        };
         for i in 0..BINS {
             let bin = self.spectrum[i];
             let observed = bin.re * bin.re + bin.im * bin.im;
@@ -175,14 +195,24 @@ impl NoiseReducer {
             let c = if target < self.gain[i] {
                 self.attack
             } else if clear_onset {
-                self.onset_release
+                onset_release
             } else {
                 self.release
             };
             self.gain[i] = target + c * (self.gain[i] - target);
-            // Scale the resulting reduction without changing the estimator
-            // or its timing when only the attenuation limit is different.
-            let gain = 1. - self.attenuation_depth * (1. - self.gain[i]);
+        }
+        // Convert the learned spectrum to RMS using both halves of the FFT
+        // and the square-root Hann window's mean power of one half.
+        let noise_energy =
+            self.noise[0] + self.noise[BINS - 1] + 2. * self.noise[1..BINS - 1].iter().sum::<f64>();
+        let background_rms = (2. * noise_energy).sqrt() / SIZE as f64;
+        // A soft knee keeps a louder background from remaining pinned to the
+        // maximum cut. Weak speech can then emerge before a band exceeds the
+        // fast onset threshold. The saved limit still scales the wet depth.
+        let knee = 0.007 * background_rms + 0.000022;
+        let depth = self.attenuation_depth * knee / (background_rms.powi(2) + knee);
+        for i in 0..BINS {
+            let gain = 1. - depth * (1. - self.gain[i]);
             self.spectrum[i].re *= gain;
             self.spectrum[i].im *= gain;
             if i > 0 && i < SIZE / 2 {
