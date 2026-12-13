@@ -32,8 +32,10 @@ shutdown, the service checks the live DPI and polling rate on the same
 locked HID++ connection before restoring the saved fallback. It preserves
 a changed value, including an independently changed Y axis. After an
 ambiguous write it can restore a matching attempted value or a preceding
-readback already owned by the profile. A saved lighting fallback follows
-the separate zone write path.
+readback already owned by the profile. The service rechecks the physical
+connection and paired unit immediately before each numeric write and
+before each lighting zone. An unreadable identity defers the write. A
+confirmed replacement releases the displaced unit's control record.
 
 A service fixture with a recording backend verifies that rapid focus
 changes cause zero writes, a settled focus sends a single DPI change, and
@@ -60,4 +62,13 @@ receive no restore packets.
 
 ```sh
 cargo test --locked --lib foreground_mouse_restores_only_still_owned_axes_and_polling_rate
+```
+
+A second simulated receiver changes its unit after the DPI or polling-rate
+read and between two lighting zone writes. The replacement receives no
+setter. The fixture checks the guard after the current-value read and again
+before sending the second zone.
+
+```sh
+cargo test --locked --lib automatic_mouse_profile_checks_the_paired_unit_after_reads_and_between_zones
 ```

@@ -1127,8 +1127,9 @@ impl Service {
                 &device,
                 deadline,
             )?;
-            let kind = client.device_kind()?.unwrap_or(device.kind);
-            if !matches!(kind.as_str(), "MOUSE" | "KEYBOARD")
+            let observed_kind = client.device_kind()?;
+            let kind = observed_kind.as_deref().unwrap_or(&device.kind);
+            if !matches!(kind, "MOUSE" | "KEYBOARD")
                 || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
             {
                 return Err(Error::Unavailable(
@@ -1147,25 +1148,53 @@ impl Service {
         if !self.track_profile_connection(id, ProfileConnection::Hid(connection.clone())) {
             return Outcome::ConnectionChanged;
         }
-        Self::apply_profile_hidpp(&mut client, action)
+        let address = device.hidpp.as_ref().unwrap();
+        Self::apply_profile_hidpp(&mut client, action, |client| {
+            if !connections.owns_hid(&self.sysfs, &device) {
+                return Ok(false);
+            }
+            if address.parent_id.is_none() {
+                return Ok(true);
+            }
+            let actual = client.identity()?.ok_or_else(|| {
+                Error::Unavailable("Receiver could not verify the paired device".into())
+            })?;
+            Ok(address.identity.as_deref() == Some(actual.as_str())
+                && connections.owns_hid(&self.sysfs, &device))
+        })
     }
 
     fn apply_profile_hidpp<T: crate::devices::transport::Transport>(
         client: &mut crate::devices::hidpp::Hidpp<T>,
         action: &profile_device_settings::Action,
+        mut check_connection: impl FnMut(&mut crate::devices::hidpp::Hidpp<T>) -> Result<bool>,
     ) -> profile_device_settings::Outcome {
         use profile_device_settings::{LiveValue, Outcome, Value};
-        let mut attempted = None;
-        let mut permit = |before, requested| {
-            if !action.permits_write(before, requested) {
-                return false;
+
+        let mut connection_changed = false;
+        let mut write_started = false;
+        let mut verify = |client: &mut crate::devices::hidpp::Hidpp<T>| {
+            if !check_connection(client)? {
+                connection_changed = true;
+                return Err(Error::Unavailable("HID++ device connection changed".into()));
             }
+            write_started = true;
+            Ok(())
+        };
+
+        let mut attempted = None;
+        let mut permit = |client: &mut crate::devices::hidpp::Hidpp<T>, before, requested| {
+            if !action.permits_write(before, requested) {
+                return Ok(false);
+            }
+            verify(client)?;
             attempted = Some((before, requested));
-            true
+            Ok(true)
         };
         let result = match &action.value {
-            Value::Dpi(dpi) => client.set_dpi_if(*dpi, |info| {
+            Value::Dpi(dpi) => client.set_dpi_if(*dpi, |client, info| {
                 permit(
+                    client,
                     LiveValue::Dpi {
                         x: info.current,
                         y: info.y_current,
@@ -1176,32 +1205,35 @@ impl Service {
                     },
                 )
             }),
-            Value::ReportRate(rate) => client.set_report_rate_if(*rate, |info| {
+            Value::ReportRate(rate) => client.set_report_rate_if(*rate, |client, info| {
                 permit(
+                    client,
                     LiveValue::ReportRate(info.current),
                     LiveValue::ReportRate(*rate),
                 )
             }),
             Value::Lighting(lighting) => {
-                return match client.set_lighting(lighting) {
-                    Ok(_) => Outcome::Applied,
-                    Err(error) => Outcome::WriteFailed(format!("Lighting: {error}")),
-                };
+                client.set_lighting_guarded(lighting, verify).map(|_| true)
             }
             Value::WheelRange(_) => unreachable!("wheel adjustments use the wheel driver"),
         };
+        if connection_changed {
+            return Outcome::ConnectionChanged;
+        }
+        let label = action.value.label();
         match (result, attempted) {
             (Ok(true), Some((_, requested))) => Outcome::Verified(requested),
             (Ok(false), _) => Outcome::Relinquished,
+            (Ok(true), None) => Outcome::Applied,
             (Err(error), Some((before, requested))) => Outcome::WriteUncertain {
                 before,
                 requested,
-                error: format!("{}: {error}", action.value.label()),
+                error: format!("{label}: {error}"),
             },
-            (Err(error), None) => {
-                Outcome::Unavailable(format!("{}: {error}", action.value.label()))
+            (Err(error), None) if write_started => {
+                Outcome::WriteFailed(format!("{label}: {error}"))
             }
-            (Ok(true), None) => unreachable!("a verified HID++ write passed its preflight"),
+            (Err(error), None) => Outcome::Unavailable(format!("{label}: {error}")),
         }
     }
 
@@ -2429,17 +2461,22 @@ mod tests {
     struct MouseHid {
         settings: std::rc::Rc<std::cell::Cell<MouseSettings>>,
         reply: Option<Vec<u8>>,
+        unit: u8,
+        replace_at: Option<(u8, u8)>,
     }
 
     impl crate::devices::transport::Transport for MouseHid {
         fn send(&mut self, data: &[u8]) -> Result<()> {
             let mut s = self.settings.get();
-            let payload = match (data[2], data[3] >> 4) {
+            let request = (data[2], data[3] >> 4);
+            let payload = match request {
                 (0, 1) => vec![2, 0, data[6]],
                 (0, 0) => match &data[4..6] {
                     [0x22, 0x02] => vec![6, 0, 0],
                     [0x80, 0x60] => vec![7, 0, 0],
-                    [0x80, 0x61] => vec![0, 0, 0],
+                    [0x80, 0x61] | [0x80, 0x71] => vec![0, 0, 0],
+                    [0x80, 0x70] => vec![10, 0, 1],
+                    [0, 3] => vec![8, 0, 0],
                     id => panic!("unexpected feature request {id:?}"),
                 },
                 (6, 1) => vec![0, 0, 1],
@@ -2462,8 +2499,20 @@ mod tests {
                     s.writes += 1;
                     vec![]
                 }
+                (8, 0) => vec![0, self.unit, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                (10, 0) => vec![2, 0, 0, 0, 0],
+                (10, 1) => vec![data[4], 0, 1, 1, 0],
+                (10, 2) => vec![data[4], data[5], 0, 0, 0, 0, 0, 0],
+                (10, 3) => {
+                    s.writes += 1;
+                    vec![]
+                }
                 _ => panic!("unexpected HID++ request {data:?}"),
             };
+            if self.replace_at == Some(request) {
+                self.unit = 2;
+                self.replace_at = None;
+            }
             self.settings.set(s);
             let mut reply = vec![0; 20];
             reply[0] = 17;
@@ -2478,9 +2527,30 @@ mod tests {
         }
     }
 
+    fn mouse_fixture(
+        settings: &std::rc::Rc<std::cell::Cell<MouseSettings>>,
+        replace_at: Option<(u8, u8)>,
+    ) -> crate::devices::hidpp::Hidpp<MouseHid> {
+        use crate::devices::hidpp::{Hidpp, ReportSupport};
+        Hidpp::connect(
+            MouseHid {
+                settings: settings.clone(),
+                reply: None,
+                unit: 1,
+                replace_at,
+            },
+            255,
+            ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+        )
+        .unwrap()
+    }
+
     #[test]
     fn foreground_mouse_restores_only_still_owned_axes_and_polling_rate() {
-        use crate::devices::hidpp::{Hidpp, ReportSupport};
         use crate::model::{DeviceSettings, Profile};
         use profile_device_settings::{Controller, Outcome};
         for external_change in [false, true] {
@@ -2490,19 +2560,7 @@ mod tests {
                 period: 1,
                 writes: 0,
             }));
-            let mut client = Hidpp::connect(
-                MouseHid {
-                    settings: hardware.clone(),
-                    reply: None,
-                },
-                255,
-                ReportSupport {
-                    short: true,
-                    long: true,
-                    very_long: false,
-                },
-            )
-            .unwrap();
+            let mut client = mouse_fixture(&hardware, None);
             let mut baseline = Profile::new("Desktop").unwrap();
             baseline.devices.insert(
                 "mouse".into(),
@@ -2527,7 +2585,7 @@ mod tests {
             controller.update(Some(&game), Some(&baseline), tick);
             for _ in 0..2 {
                 let action = controller.next(settled).unwrap();
-                let result = Service::apply_profile_hidpp(&mut client, &action);
+                let result = Service::apply_profile_hidpp(&mut client, &action, |_| Ok(true));
                 assert!(matches!(result, Outcome::Verified(_)));
                 controller.record(action, result, settled);
             }
@@ -2553,7 +2611,7 @@ mod tests {
             let released = settled + Duration::from_secs(1);
             for _ in 0..2 {
                 let action = controller.next(released).unwrap();
-                let result = Service::apply_profile_hidpp(&mut client, &action);
+                let result = Service::apply_profile_hidpp(&mut client, &action, |_| Ok(true));
                 if external_change {
                     assert!(matches!(result, Outcome::Relinquished));
                 } else {
@@ -2569,6 +2627,52 @@ mod tests {
                 (800, 800, 1, 4)
             };
             assert_eq!((live.x, live.y, live.period, live.writes), expected);
+        }
+    }
+
+    #[test]
+    fn automatic_mouse_profile_checks_the_paired_unit_after_reads_and_between_zones() {
+        use crate::model::{DeviceSettings, LightingEffect, Profile};
+        use profile_device_settings::{Control, Controller, Outcome};
+        for (control, replace_at, allowed_writes) in [
+            (Control::Dpi, (6, 5), 0),
+            (Control::ReportRate, (7, 1), 0),
+            (Control::Lighting, (10, 3), 1),
+        ] {
+            let hardware = std::rc::Rc::new(std::cell::Cell::new(MouseSettings {
+                x: 800,
+                y: 800,
+                period: 1,
+                writes: 0,
+            }));
+            let mut client = mouse_fixture(&hardware, Some(replace_at));
+            let original_unit = client.identity().unwrap().unwrap();
+            let mut baseline = Profile::new("Desktop").unwrap();
+            let original = DeviceSettings {
+                report_rate: 1000,
+                ..Default::default()
+            };
+            baseline.devices.insert("mouse".into(), original.clone());
+            let mut linked = Profile::new("Game").unwrap();
+            let mut changed = original;
+            match control {
+                Control::Dpi => changed.active_dpi = 2,
+                Control::ReportRate => changed.report_rate = 500,
+                Control::Lighting => changed.lighting.effect = LightingEffect::Off,
+                Control::WheelRange => unreachable!(),
+            }
+            linked.devices.insert("mouse".into(), changed);
+            linked.apply_on_activation = true;
+            let tick = Instant::now();
+            let mut controller = Controller::default();
+            controller.update(Some(&linked), Some(&baseline), tick);
+            let action = controller.next(tick + Duration::from_secs(1)).unwrap();
+            assert!(action.key.control == control);
+            let outcome = Service::apply_profile_hidpp(&mut client, &action, |client| {
+                Ok(client.identity()?.as_deref() == Some(original_unit.as_str()))
+            });
+            assert!(matches!(outcome, Outcome::ConnectionChanged));
+            assert_eq!(hardware.get().writes, allowed_writes);
         }
     }
 

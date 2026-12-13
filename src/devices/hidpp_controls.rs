@@ -347,12 +347,12 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.dpi_info()?.map(|(_, state)| state))
     }
     pub fn set_dpi(&mut self, value: u16) -> Result<u16> {
-        self.set_dpi_if(value, |_| true).map(|_| value)
+        self.set_dpi_if(value, |_, _| Ok(true)).map(|_| value)
     }
     pub(crate) fn set_dpi_if(
         &mut self,
         value: u16,
-        permit: impl FnOnce(&DpiState) -> bool,
+        permit: impl FnOnce(&mut Self, &DpiState) -> Result<bool>,
     ) -> Result<bool> {
         let (f, info) = self
             .dpi_info()?
@@ -367,7 +367,7 @@ impl<T: Transport> Hidpp<T> {
                 "Selected DPI is outside the Y sensor's advertised values",
             ));
         }
-        if !permit(&info) {
+        if !permit(self, &info)? {
             return Ok(false);
         }
         let [hi, lo] = value.to_be_bytes();
@@ -458,12 +458,12 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.rate_info()?.map(|(_, state)| state))
     }
     pub fn set_report_rate(&mut self, hz: u16) -> Result<u16> {
-        self.set_report_rate_if(hz, |_| true).map(|_| hz)
+        self.set_report_rate_if(hz, |_, _| Ok(true)).map(|_| hz)
     }
     pub(crate) fn set_report_rate_if(
         &mut self,
         hz: u16,
-        permit: impl FnOnce(&RateState) -> bool,
+        permit: impl FnOnce(&mut Self, &RateState) -> Result<bool>,
     ) -> Result<bool> {
         let (f, info) = self
             .rate_info()?
@@ -473,7 +473,7 @@ impl<T: Transport> Hidpp<T> {
                 "Selected report rate is not advertised by this device",
             ));
         }
-        if !permit(&info) {
+        if !permit(self, &info)? {
             return Ok(false);
         }
         let selector = if info.extended {
@@ -555,6 +555,14 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.lighting_info()?.map(|(_, state)| state))
     }
     pub fn set_lighting(&mut self, lighting: &Lighting) -> Result<bool> {
+        self.set_lighting_guarded(lighting, |_| Ok(()))
+    }
+
+    pub(crate) fn set_lighting_guarded(
+        &mut self,
+        lighting: &Lighting,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<bool> {
         let (f, info) = self
             .lighting_info()?
             .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
@@ -606,6 +614,7 @@ impl<T: Transport> Hidpp<T> {
             commands.push(params);
         }
         for params in commands {
+            verify_connection(self)?;
             self.request(
                 f.index,
                 if info.feature_id == 0x8071 { 1 } else { 3 },
