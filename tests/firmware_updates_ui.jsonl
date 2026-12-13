@@ -1,0 +1,20 @@
+{"action":"route","query":"fixture usb headset device"}
+{"action":"assert_text","contains":["Installed firmware","Check for updates"],"absent":["Available 1.43"]}
+{"action":"assert_ops","sequence":[],"counts":{"FirmwareUpdates":0}}
+{"action":"click_text","text":"Check for updates"}
+{"action":"assert_text","contains":["Installed 1.42","Available 1.43","Available 1.44"]}
+{"action":"move","x":931,"y":743}
+{"action":"scroll","count":3}
+{"action":"capture","path":"firmware-updates.png"}
+{"action":"fail","ops":["FirmwareUpdates"]}
+{"action":"click_text","text":"Check for updates"}
+{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Available 1.43"]}
+{"action":"fail","ops":[]}
+{"action":"firmware_update_state","value":{"state":"ambiguous"}}
+{"action":"click_text","text":"Check for updates"}
+{"action":"assert_text","contains":["More than one USB device"],"absent":["Available 1.43"]}
+{"action":"firmware_update_state","value":{"state":"no_upgrades","installed":"1.44"}}
+{"action":"click_text","text":"Check for updates"}
+{"action":"assert_text","contains":["Installed 1.44","No upgrades reported by fwupd"]}
+{"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":4,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"quit"}

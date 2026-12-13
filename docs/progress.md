@@ -12,6 +12,11 @@ and device list. X11 and Weston Wayland fixtures passed for profile
 switching, character presets, input selection and restart recovery.
 [Microphone while editing another profile](images/microphone-restart/other-profile-no-restart.png)
 
+The hosted 0.32.0 AppImage preview passed the four character voices and Off
+in Dilla’s private mic test. A read-only check on the connected PRO X 2
+confirmed that both its original input and output support direct processing.
+[Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
 ## Edit DPI using the mouse’s advertised steps
 
 Sensitivity now uses the same discrete values for the slider and number field
@@ -53,6 +58,16 @@ that a zone with `0x04` alone prevents the entire operation. The synthetic
 desktop flows verify saving Wave and preserving an unavailable saved effect
 on X11 and Wayland. Physical lighting acceptance remains open.
 [Lighting verification](research/device-families.md#lighting-effect-availability).
+
+## Check what Linux offers for firmware updates
+
+The Device page and CLI query fwupd for a unique model match to a connected
+Logitech USB HID device. Private D-Bus regressions cover empty inventories
+and upgrade lists, missing and ambiguous results, and malformed replies.
+Bluetooth HID devices without HID++ reports stay ineligible. The local
+fwupd service did not list the connected PRO X 2. The X11 and Wayland
+fixtures verified the explicit check and permission-error recovery.
+[Update discovery](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
 
 ## Publish and verify the 0.30.0 downloads
 
@@ -2921,6 +2936,11 @@ regular audio defaults. X11 and Weston Wayland passed Wave, G-SHIFT draft and
 window-management checks.
 [0.32.0 rehearsal](research/2026-12-13-0.32.0-candidate-acceptance.md).
 
+GitHub published 0.32.0 after the clean distro package checks. All nine public
+asset digests matched, and the downloaded AppImage’s audio helper and DSP
+matched the Dilla-tested preview. The public helper also passed the generated
+AUX0 PulseAudio check for the four character voices and Off.
+[Stable publication](research/2026-12-13-0.32.0-candidate-acceptance.md#stable-publication).
 
 ## Pair one device to an empty LIGHTSPEED receiver
 

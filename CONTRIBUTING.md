@@ -941,6 +941,11 @@ versions must unload the exact owned modules and preserve unrelated exports.
 
 ### Installed firmware
 
+For fwupd update discovery, run `cargo test --locked --lib devices::firmware::updates`.
+The native fixture in `tests/firmware_updates_ui.jsonl` checks the update list,
+permission errors and ambiguous matches. Use `QA_MODE=firmware_updates` with
+`tests/native_ui.py` and an isolated display, as in the firmware commands below.
+
 ```sh
 cargo test --locked --lib devices::firmware
 cargo build --locked --bin logilux

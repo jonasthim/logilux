@@ -289,9 +289,12 @@ On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
 WirePlumber component loaded, compatible 48 kHz PipeWire inputs process EQ,
 signal cleanup and character voices on the microphone already selected in
-your apps. The page shows **Bypassed** when the current session carries
-unprocessed audio. Save and restart to apply a changed processing setting.
-Audio effects change what other apps capture from the microphone.
+your apps. When the page says **Microphone effects are active on your selected
+input**, keep using your regular microphone in those apps. Use **System
+default** if your headset is already the default input. **Bypassed** means
+apps receive the dry signal. After picking a different character voice, use
+**Save profile**, then **Restart microphone**. The calling app’s output can
+stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
 the PipeWire filters.
@@ -613,6 +616,7 @@ logilux devices
 logilux doctor
 logilux probe
 logilux firmware DEVICE_ID
+logilux firmware-updates DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
 logilux pairing-receiver RECEIVER_ID
 logilux pairing-slot RECEIVER_ID SLOT
@@ -658,6 +662,13 @@ pairing action, adding to occupied receivers and removing pairings remain open.
 Use the camera ID from `logilux devices` to read that camera's controls.
 You can omit the ID when a single camera is detected. The camera command
 opens the selected device read-only and runs without the background service.
+
+For a direct Logitech USB device with a HID interface, **Device → Check for
+updates** shows the versions offered by the system’s `fwupd` service. The
+optional service uses its current metadata. The CLI equivalent is
+`logilux firmware-updates DEVICE_ID`. Firmware installation from Logilux
+remains open.
+[Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 

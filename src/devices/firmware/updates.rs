@@ -1,0 +1,404 @@
+//! Match a connected USB model to fwupd's inventory before querying upgrades.
+use super::super::{Connections, Device, usb::UsbIdentity};
+use crate::error::{Error, Result};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, fs, path::Path, time::Duration};
+use uuid::Uuid;
+use zbus::{
+    blocking::{Connection, Proxy, connection::Builder},
+    zvariant::{Array, OwnedValue},
+};
+
+const SERVICE: &str = "org.freedesktop.fwupd";
+const NOTHING_TO_DO: &str = "org.freedesktop.fwupd.NothingToDo";
+type Row = HashMap<String, OwnedValue>;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum UpdateCheck {
+    NotListed,
+    Ambiguous,
+    NoUpgrades {
+        installed: Option<String>,
+    },
+    Available {
+        installed: Option<String>,
+        versions: Vec<String>,
+    },
+}
+
+pub fn supported(device: &Device) -> bool {
+    device.hid_path.is_some()
+        && device.usb_id.starts_with("046d:")
+        // Discovery uses this prefix only with an observed sysfs USB parent.
+        && device
+            .id
+            .strip_prefix(&device.usb_id)
+            .is_some_and(|location| location.starts_with(":usb-path:"))
+        && device.hidpp.as_ref().is_none_or(|address| {
+            !address.bluetooth && address.index == 0xff && address.parent_id.is_none()
+        })
+}
+
+pub(crate) fn check(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<UpdateCheck> {
+    let changed =
+        || Error::Unavailable("Device connection changed during the firmware check".into());
+    if !supported(device) {
+        return Err(Error::Unavailable(
+            "Firmware update checks require a direct Logitech USB device".into(),
+        ));
+    }
+    let path = connections
+        .observed_hid(device)
+        .and_then(|hid| hid.usb_path())
+        .ok_or_else(|| Error::Unavailable("No USB connection found for this device".into()))?;
+    if !connections.owns_usb(sysfs, device, path) {
+        return Err(changed());
+    }
+    if !unique_usb_model(sysfs, path, &device.usb_id)? {
+        return Ok(UpdateCheck::Ambiguous);
+    }
+    let guid = model_guid(&device.usb_id).ok_or_else(changed)?;
+    let connection = Builder::system()
+        .and_then(|builder| builder.method_timeout(Duration::from_secs(3)).build())
+        .map_err(|_| {
+            Error::Unavailable("Could not connect to the system firmware service".into())
+        })?;
+    let updates = query(&connection, guid)?;
+    if !connections.owns_usb(sysfs, device, path) {
+        return Err(changed());
+    }
+    if !unique_usb_model(sysfs, path, &device.usb_id)? {
+        return Ok(UpdateCheck::Ambiguous);
+    }
+    Ok(updates)
+}
+
+fn unique_usb_model(sysfs: &Path, selected: &Path, usb_id: &str) -> Result<bool> {
+    let root = fs::canonicalize(sysfs)?.join("devices");
+    let list = fs::read_dir(sysfs.join("bus/usb/devices"))?;
+    let mut matched = false;
+    for entry in list {
+        let entry = entry?;
+        let Ok(path) = entry.path().canonicalize() else {
+            continue;
+        };
+        if !path.starts_with(&root) {
+            continue;
+        }
+        if UsbIdentity::read(path.clone()).is_some_and(|identity| identity.usb_id == usb_id) {
+            if path != selected {
+                return Ok(false);
+            }
+            matched = true;
+        }
+    }
+    if matched {
+        Ok(true)
+    } else {
+        Err(Error::Unavailable(
+            "The selected USB device is no longer listed".into(),
+        ))
+    }
+}
+
+fn model_guid(usb_id: &str) -> Option<Uuid> {
+    let (vid, pid) = usb_id.split_once(':')?;
+    let vid = u16::from_str_radix(vid, 16).ok()?;
+    let pid = u16::from_str_radix(pid, 16).ok()?;
+    let instance = format!(r"USB\VID_{vid:04X}&PID_{pid:04X}");
+    Some(Uuid::new_v5(&Uuid::NAMESPACE_DNS, instance.as_bytes()))
+}
+
+fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
+    let proxy = Proxy::new(connection, SERVICE, "/", SERVICE)
+        .map_err(|_| Error::Unavailable("The system firmware service is unavailable".into()))?;
+    let devices: Vec<Row> = match proxy.call("GetDevices", &()) {
+        Ok(devices) => devices,
+        Err(error) if nothing_to_do(&error) => return Ok(UpdateCheck::NotListed),
+        Err(_) => {
+            return Err(Error::Unavailable(
+                "Could not read the fwupd device list. Check that fwupd is running.".into(),
+            ));
+        }
+    };
+    let mut matches = devices.iter().filter(|row| matches_guid(row, guid));
+    let Some(row) = matches.next() else {
+        return Ok(UpdateCheck::NotListed);
+    };
+    if matches.next().is_some() {
+        return Ok(UpdateCheck::Ambiguous);
+    }
+    let id = string(row, "DeviceId")
+        .filter(|id| id.len() == 40 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| Error::Protocol("fwupd reported an invalid device ID".into()))?;
+    let installed = version(row);
+    let rows: Vec<Row> = match proxy.call("GetUpgrades", &(id,)) {
+        Ok(rows) => rows,
+        Err(error) if nothing_to_do(&error) => Vec::new(),
+        Err(_) => {
+            return Err(Error::Unavailable(
+                "fwupd could not check upgrades for the matched device".into(),
+            ));
+        }
+    };
+    let mut versions = Vec::new();
+    for row in &rows {
+        let upgrade = version(row)
+            .ok_or_else(|| Error::Protocol("fwupd reported an invalid upgrade version".into()))?;
+        if !versions.contains(&upgrade) {
+            versions.push(upgrade);
+        }
+    }
+    if versions.is_empty() {
+        Ok(UpdateCheck::NoUpgrades { installed })
+    } else {
+        Ok(UpdateCheck::Available {
+            installed,
+            versions,
+        })
+    }
+}
+
+fn nothing_to_do(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::MethodError(name, _, _) if name.as_str() == NOTHING_TO_DO)
+}
+
+fn matches_guid(row: &Row, guid: Uuid) -> bool {
+    row.get("Guid")
+        .and_then(|value| <&Array>::try_from(value).ok())
+        .is_some_and(|values| {
+            values.iter().any(|value| {
+                <&str>::try_from(value)
+                    .ok()
+                    .and_then(|value| Uuid::parse_str(value).ok())
+                    == Some(guid)
+            })
+        })
+}
+
+fn string<'a>(row: &'a Row, key: &str) -> Option<&'a str> {
+    row.get(key).and_then(|value| <&str>::try_from(value).ok())
+}
+
+fn version(row: &Row) -> Option<String> {
+    string(row, "Version")
+        .filter(|value| {
+            !value.trim().is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
+        })
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        os::unix::{fs::symlink, net::UnixStream},
+        sync::{Arc, Mutex},
+    };
+    use zbus::zvariant::Value;
+
+    #[test]
+    fn check_requires_observed_usb_even_without_hidpp() {
+        let mut device: Device = serde_json::from_value(serde_json::json!({
+            "id": "046d:0af7:bluetooth-address",
+            "model_id": "fixture", "name": "Fixture", "kind": "HEADSET",
+            "usb_id": "046d:0af7", "hid_path": "/dev/hidraw1",
+            "capabilities": [], "status": "Connected", "battery": null,
+        }))
+        .unwrap();
+        assert!(!supported(&device));
+        device.id = "046d:0af7:usb-path::devices/fixture".into();
+        assert!(supported(&device));
+        device.hid_path = None;
+        assert!(!supported(&device));
+    }
+
+    #[derive(Debug, zbus::DBusError)]
+    #[zbus(prefix = "org.freedesktop.fwupd")]
+    enum FwupdError {
+        NothingToDo(String),
+    }
+
+    struct FirmwareService {
+        devices: std::result::Result<Vec<Row>, FwupdError>,
+        upgrades: std::result::Result<Vec<Row>, FwupdError>,
+        requested: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.fwupd")]
+    impl FirmwareService {
+        fn get_devices(&mut self) -> std::result::Result<Vec<Row>, FwupdError> {
+            std::mem::replace(&mut self.devices, Ok(Vec::new()))
+        }
+
+        fn get_upgrades(&mut self, device: &str) -> std::result::Result<Vec<Row>, FwupdError> {
+            self.requested.lock().unwrap().push(device.to_owned());
+            std::mem::replace(&mut self.upgrades, Ok(Vec::new()))
+        }
+    }
+
+    fn usb_row(guid: Uuid, id: &str) -> Row {
+        let mut row = version_row("1.42");
+        row.insert("Guid".into(), owned(Value::from(vec![guid.to_string()])));
+        row.insert("DeviceId".into(), owned(Value::from(id)));
+        row
+    }
+
+    fn version_row(version: &str) -> Row {
+        [("Version".into(), owned(Value::from(version)))].into()
+    }
+
+    fn owned(value: Value<'_>) -> OwnedValue {
+        OwnedValue::try_from(value).unwrap()
+    }
+
+    #[test]
+    fn queries_a_unique_match_and_handles_fwupd_dbus_results() {
+        let guid = model_guid("046d:0af7").unwrap();
+        let unrelated = model_guid("046d:0af8").unwrap();
+        let selected = "1".repeat(40);
+        let foreign = "2".repeat(40);
+        let matched = || usb_row(guid, &selected);
+        let nothing = || FwupdError::NothingToDo("empty".into());
+        let cases = [
+            (
+                Ok(vec![usb_row(unrelated, &foreign), matched()]),
+                Ok(vec![
+                    version_row("1.43"),
+                    version_row("1.43"),
+                    version_row("1.44"),
+                ]),
+                Ok(UpdateCheck::Available {
+                    installed: Some("1.42".into()),
+                    versions: vec!["1.43".into(), "1.44".into()],
+                }),
+                true,
+            ),
+            (
+                Err(nothing()),
+                Ok(vec![]),
+                Ok(UpdateCheck::NotListed),
+                false,
+            ),
+            (
+                Ok(vec![usb_row(unrelated, &foreign)]),
+                Ok(vec![]),
+                Ok(UpdateCheck::NotListed),
+                false,
+            ),
+            (
+                Ok(vec![matched(), usb_row(guid, &foreign)]),
+                Ok(vec![]),
+                Ok(UpdateCheck::Ambiguous),
+                false,
+            ),
+            (
+                Ok(vec![matched()]),
+                Err(nothing()),
+                Ok(UpdateCheck::NoUpgrades {
+                    installed: Some("1.42".into()),
+                }),
+                true,
+            ),
+            (
+                Ok(vec![matched()]),
+                Ok(vec![version_row("\n")]),
+                Err("fwupd reported an invalid upgrade version"),
+                true,
+            ),
+            (
+                Ok(vec![usb_row(guid, "malformed")]),
+                Ok(vec![]),
+                Err("fwupd reported an invalid device ID"),
+                false,
+            ),
+        ];
+        for (devices, upgrades, expected, expect_query) in cases {
+            let requested = Arc::new(Mutex::new(Vec::new()));
+            let service = FirmwareService {
+                devices,
+                upgrades,
+                requested: requested.clone(),
+            };
+            let (a, b) = UnixStream::pair().unwrap();
+            let server = std::thread::spawn(move || {
+                Builder::async_io_unix_stream(a)
+                    .server(zbus::Guid::generate())
+                    .unwrap()
+                    .p2p()
+                    .name(SERVICE)
+                    .unwrap()
+                    .serve_at("/", service)
+                    .unwrap()
+                    .build()
+                    .unwrap()
+            });
+            let client = Builder::async_io_unix_stream(b)
+                .p2p()
+                .method_timeout(Duration::from_secs(3))
+                .build()
+                .unwrap();
+            let _server = server.join().unwrap();
+            match expected {
+                Ok(expected) => assert_eq!(query(&client, guid).unwrap(), expected),
+                Err(expected) => assert!(
+                    query(&client, guid)
+                        .unwrap_err()
+                        .to_string()
+                        .contains(expected)
+                ),
+            }
+            let expected = if expect_query {
+                std::slice::from_ref(&selected)
+            } else {
+                &[]
+            };
+            assert_eq!(requested.lock().unwrap().as_slice(), expected);
+        }
+    }
+
+    #[test]
+    fn matching_uses_the_exact_fwupd_usb_model_guid() {
+        let expected = Uuid::parse_str("bdf4954c-5264-598a-8c9d-12b9dc5e1df1").unwrap();
+        assert_eq!(model_guid("046d:0af7"), Some(expected));
+        assert_eq!(model_guid("046D:0AF7"), Some(expected));
+        assert_ne!(model_guid("046d:0af8"), Some(expected));
+        let row: Row = [(
+            "Guid".into(),
+            OwnedValue::try_from(Value::from(vec![expected.to_string()])).unwrap(),
+        )]
+        .into();
+        assert!(matches_guid(&row, expected));
+        assert!(!matches_guid(&row, model_guid("046d:0af8").unwrap()));
+        assert!(!matches_guid(&Row::new(), expected));
+    }
+
+    #[test]
+    fn usb_model_must_be_present_and_unambiguous() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let bus = root.join("bus/usb/devices");
+        fs::create_dir_all(&bus).unwrap();
+        let add = |name: &str, pid: &str| {
+            let path = root.join("devices").join(name);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("idVendor"), "046d\n").unwrap();
+            fs::write(path.join("idProduct"), pid).unwrap();
+            symlink(&path, bus.join(name)).unwrap();
+            path
+        };
+        let selected = add("3-1", "0af7\n");
+        add("3-2", "0af8\n");
+        assert!(unique_usb_model(root, &selected, "046d:0af7").unwrap());
+        let duplicate = add("3-3", "0af7\n");
+        assert!(!unique_usb_model(root, &selected, "046d:0af7").unwrap());
+        fs::remove_dir_all(duplicate).unwrap();
+        fs::remove_dir_all(&selected).unwrap();
+        assert!(unique_usb_model(root, &selected, "046d:0af7").is_err());
+    }
+}
