@@ -65,3 +65,5 @@ rates, runtime EQ transition matching and physical speech acceptance remain open
 | Combined gate-order PCM | `8060e1e5448f9f29a55f6ad5f3da3ba015b06981428cb07e8e9fb3eb1d3172b0` |
 
 [Fixture format and test setup](../../tests/fixtures/voice-eq/README.md).
+
+[Native de-popper and de-esser isolation measurements](2026-12-13-native-voice-multiband.md).
