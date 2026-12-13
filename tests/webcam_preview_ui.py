@@ -64,9 +64,10 @@ elif args.case=='compact-controls':
  ]
 elif args.case=='recovery':
  commands += [
-  {'action':'preview_fixture','mode':'error'},
+  {'action':'preview_fixture','mode':'busy'},
   {'action':'click_text','text':'Start preview'},
-  {'action':'assert_text','contains':['Retry preview','Fixture camera unavailable']},
+  {'action':'assert_text','contains':['Retry preview','Camera is busy','Close other apps']},
+  {'action':'capture','path':'preview-busy.png'},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'active':0}},
   {'action':'preview_fixture','mode':'normal'},
   {'action':'click_text','text':'Retry preview'},

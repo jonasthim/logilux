@@ -83,6 +83,11 @@ missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.
 [Startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
 
+When a V4L2 driver refuses the first preview format change because the
+camera is busy, the error offers Retry preview with a concrete reason.
+The helper preserves restoration for formats it previously changed.
+[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.
 Those observations do not promote complete DSP equivalence or physical support.

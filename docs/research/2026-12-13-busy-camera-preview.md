@@ -1,0 +1,31 @@
+# Busy camera preview
+
+V4L2 gives the file handle that allocates streaming buffers ownership.
+An unrelated file handle trying to set a format can get `EBUSY`. The
+first rejected format change has no rollback to perform. A later
+busy failure can arrive after a previous negotiation changed the format,
+so the helper still retains that rollback.
+[Linux V4L2 format ioctl](https://docs.kernel.org/userspace-api/media/v4l/vidioc-g-fmt.html) ·
+[V4L2 stream ownership](https://docs.kernel.org/userspace-api/media/v4l/open.html#multiple-opens).
+
+With a physical StreamCam (`046d:0893`), a temporary handle allocated a
+V4L2 buffer without queueing it or starting a stream. The downloaded
+0.38.0 AppImage helper attempted preview and reported both “Device or
+resource busy” and “capture cleanup pending”. Releasing the temporary
+handle left the original format and frame interval intact. Neither
+process captured a frame.
+
+Scripted native tests reproduce the extra format and timing writes on
+0.38.0's code path. They verify that the candidate avoids both writes
+after the first busy rejection, succeeds on retry, and preserves the
+restoration owed by a previously accepted format change.
+
+With the revised helper, the physical test returned “Camera is busy” and
+the retry instruction without a cleanup error. The original format and
+interval matched the pre-test values. Both file handles closed and the
+helper sent one terminal error packet with no image data.
+
+Camera-specific unit and integration tests passed 88 cases. The native
+X11 and Wayland recovery flows displayed the busy message and confirmed
+that retry could show generated frames. The compact-controls flow still
+exercised the generic error and retry path on both desktops.

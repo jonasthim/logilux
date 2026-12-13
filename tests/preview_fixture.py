@@ -52,6 +52,7 @@ class PreviewFixture:
                 if kind!=1:return
                 self.increment('opens');opened=True
                 if mode=='error':stream.sendall(packet(5,session,payload=b'Fixture camera unavailable. Retry preview.'));return
+                if mode=='busy':stream.sendall(packet(5,session,payload=b'Camera is busy. Close other apps using it and retry preview.'));return
                 sequence=0;next_frame=time.monotonic()+(3 if mode=='delay' else 0)
                 while not self.stop.is_set():
                     readable,_,_=select.select([stream],[],[],.01)

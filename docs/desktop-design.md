@@ -352,8 +352,13 @@ The card appears even without a profile, successful control read or any returned
 controls. Ordinary settings operations do not queue preview Start/Stop.
 
 Start begins one owned session. Starting and Live expose Stop; Stopping disables
-another Start until the worker has joined. Off/Error exposes Start/Retry. Each
-new attempt uses a new UUID and generation. Only a complete validated latest RGB
+another Start until the worker has joined. Off/Error exposes Start/Retry.
+When the driver says the camera is busy, the preview explains that another
+app may be using it. Close that app and choose **Retry preview**.
+
+![Busy preview with Retry preview on a synthetic StreamCam](images/camera-preview-busy.png)
+
+Each new attempt uses a new UUID and generation. Only a complete validated latest RGB
 frame reaches an egui texture; errors, Stop and navigation clear it. Subscription
 waits until a route/snapshot change and its preview reconciliation finish, so a
 delayed response cannot start capture midway through navigation. The device
