@@ -83,6 +83,8 @@ the old graph, even if it recycled the serial. The private test deliberately
 uses the serial of an existing node with a different name. The same core
 rejects the identity mismatch and a different cookie confirms the old graph
 is gone. [PipeWire core identity](https://docs.pipewire.org/structpw__core__info.html).
+The private fixture uses one deadline for the cookie and readiness reply. A
+helper that stalls after reporting its cookie still reaches fixture cleanup.
 A native helper lease test closed the prepared input before sending the
 verification query. The helper exited successfully and the audio endpoints
 stayed the same. A separate socket test rejected an earlier protocol before
