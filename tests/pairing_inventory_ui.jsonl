@@ -1,0 +1,18 @@
+{"action":"route","query":"fixture lightspeed receiver device"}
+{"action":"assert_text","contains":["Paired devices","Read pairings"],"absent":["Fixture Mouse"]}
+{"action":"assert_ops","sequence":[],"counts":{"PairingInventory":0}}
+{"action":"click_text","text":"Read pairings"}
+{"action":"assert_text","contains":["Slot 2","Fixture Mouse","Slot 7","Keyboard","4028"]}
+{"action":"capture","path":"pairing-inventory.png"}
+{"action":"fail","ops":["PairingInventory"]}
+{"action":"click_text","text":"Read pairings"}
+{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Fixture Mouse","4028"]}
+{"action":"fail","ops":[]}
+{"action":"click_text","text":"Read pairings"}
+{"action":"assert_text","contains":["Fixture Mouse","4028"]}
+{"action":"devices","ids":["qa-headset"]}
+{"action":"assert_text","contains":["Device disconnected"],"timeout_seconds":8}
+{"action":"devices","ids":["qa-headset","qa-receiver"]}
+{"action":"assert_text","contains":["Read pairings"],"absent":["Fixture Mouse","4028"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":["PairingInventory","PairingInventory","PairingInventory"],"counts":{"PairingInventory":3,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"quit"}

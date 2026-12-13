@@ -99,6 +99,19 @@ private server, so the ordinary suite still exercises automatic selection.
 Failure receipts include both default device snapshots.
 [Hosted package check](https://github.com/jonasthim/logilux/actions/runs/49041798900).
 
+## List paired slots on legacy LIGHTSPEED receivers
+
+The Device page and unprivileged CLI list reported slot numbers, wireless
+product IDs, device types and available names on supported register-based receivers.
+The operation uses the observed HID++ control interface. It checks the count
+before and after the slot reads and rejects duplicate interfaces. Emulated
+receivers with real hidraw passed through the CLI and service on CachyOS,
+Debian and Ubuntu. Those guests also checked that a read waiting on the same
+HID lock discards replies from the previous reader. X11 and Wayland fixtures
+passed reading, permission-error recovery and invalidation on reconnect.
+Physical receiver acceptance remains open.
+[LIGHTSPEED pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
+
 ## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument

@@ -953,6 +953,16 @@ failed refresh followed by recovery. Use `logilux devices` and
 `logilux firmware DEVICE_ID` for a physical read. Record the component,
 protocol and result when adding hardware acceptance.
 
+### Receiver pairing inventory
+
+Check receiver pairing inventory with `cargo test --locked --lib devices::pairing`.
+The desktop fixture covers reading, permission-error recovery and reconnect.
+Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
+
+```bash
+QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
+```
+
 ### Foreground camera controls
 
 ```sh

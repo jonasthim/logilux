@@ -1693,6 +1693,14 @@ impl Service {
                     versions,
                 });
             }
+            Request::PairingInventory { device_id, .. } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                let slots =
+                    crate::devices::pairing::read_legacy_slots(&self.sysfs, &connections, &device)?;
+                return Ok(Response::PairingInventory { device_id, slots });
+            }
             Request::OnboardProfiles { device_id, .. } => {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
