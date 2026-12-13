@@ -525,6 +525,34 @@ fn noise_attenuation_cap_scales_the_same_reduction() {
 }
 
 #[test]
+fn native_noise_band_stream_matches_a_falling_background_across_reads() {
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 5.;
+    noise.bias = 2.;
+    noise.release = 270.;
+    noise.max_attenuation = -30.;
+    let mut input = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-input.f32le"
+    ));
+    let expected = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-native.f32le"
+    ));
+    // The sample-stream adapter holds one reference block before the first output.
+    let adapter = 256;
+    input.resize(input.len() + adapter, 0.);
+    let contiguous = run(&settings, input.clone());
+    let mut stream = BlueVoiceStream::new(48000., &settings).unwrap();
+    for block in input.chunks_mut(157) {
+        stream.process(block).unwrap();
+    }
+    assert_eq!(bits(&input), bits(&contiguous));
+    assert!(input[..adapter].iter().all(|sample| *sample == 0.));
+    compare_pcm(&input[adapter..], &expected, 1e-6);
+}
+
+#[test]
 fn noise_reduction_tracks_background_level() {
     let mut settings = disabled();
     let noise_settings = &mut settings.noise_reduction;

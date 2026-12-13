@@ -1,11 +1,11 @@
-//! Original streaming spectral subtraction with a stationary-noise estimator.
-//! 512 point sqrt-Hann STFT, 128 sample hop, fixed 512 sample algorithmic delay.
-//! This is not a native ClearVoice2 algorithm reconstruction.
+//! Original streaming implementation of the measured 48 kHz noise band model.
+//! The sample adapter buffers one 256-frame block beyond the reference delay.
 use super::NoiseReductionSettings;
-const SIZE: usize = 512;
-const HOP: usize = 128;
-const BINS: usize = SIZE / 2 + 1;
-
+const SIZE: usize = 1024;
+const HOP: usize = SIZE / 2;
+const BLOCK: usize = 256;
+const BANDS: usize = 32;
+const RATE: usize = 48_000;
 #[derive(Clone, Copy, Default)]
 struct Complex {
     re: f64,
@@ -64,168 +64,178 @@ fn fft(data: &mut [Complex; SIZE], inverse: bool) {
         }
     }
 }
-pub(super) struct NoiseReducer {
-    input: [f64; SIZE],
-    output: [f64; SIZE],
-    window: [f64; SIZE],
-    spectrum: [Complex; SIZE],
-    noise: [f64; BINS],
-    power: [f64; BINS],
-    gain: [f64; BINS],
-    position: usize,
-    samples: usize,
-    frames: usize,
-    subtraction: f64,
-    attenuation_depth: f64,
-    release: f64,
-    onset_release: f64,
-    broadband_release: f64,
-    attack: f64,
-    power_smoothing: f64,
-    learn_down: f64,
-    learn_up: f64,
+
+#[derive(Clone, Copy)]
+struct Weight {
+    lower: usize,
+    upper: usize,
+    above: f64,
 }
-impl NoiseReducer {
-    pub fn new(rate: f32, s: &NoiseReductionSettings) -> Self {
+
+fn make_weights() -> [Weight; HOP] {
+    let centers: [f64; BANDS] = std::array::from_fn(|i| {
+        SIZE as f64 * 700. / 44_100.
+            * ((i + 1) as f64 / 33. * (22_050.0_f64 / 700.).ln_1p()).exp_m1()
+    });
+    std::array::from_fn(|bin| {
+        let position = bin as f64;
+        let upper = centers.partition_point(|center| *center < position);
+        let lower = upper.saturating_sub(1);
+        let upper = upper.min(BANDS - 1);
+        let above = if lower == upper {
+            0.
+        } else {
+            (position - centers[lower]) / (centers[upper] - centers[lower])
+        };
+        Weight {
+            lower,
+            upper,
+            above,
+        }
+    })
+}
+
+struct Envelope {
+    values: [f64; BANDS],
+    up: f64,
+    down: f64,
+}
+
+impl Envelope {
+    fn new(initial: f64, up_ms: f64, down_ms: f64) -> Self {
+        let frame_rate = (RATE / SIZE * 2) as f64;
         let coefficient = |ms: f64| {
             if ms == 0. {
-                0.
+                1.
             } else {
-                (-(HOP as f64) * 1000. / (f64::from(rate) * ms)).exp()
+                -(-1000. / (frame_rate * ms)).exp_m1()
             }
         };
         Self {
+            values: [initial; BANDS],
+            up: coefficient(up_ms),
+            down: coefficient(down_ms),
+        }
+    }
+
+    fn advance(&mut self, band: usize, target: f64) -> f64 {
+        let value = &mut self.values[band];
+        let coefficient = if target > *value { self.up } else { self.down };
+        *value += coefficient * (target - *value);
+        *value
+    }
+}
+
+pub(super) struct NoiseReducer {
+    input: [f64; SIZE],
+    window: [f64; SIZE],
+    spectrum: [Complex; SIZE],
+    output: [f64; HOP],
+    overlap: [f64; HOP],
+    weights: [Weight; HOP],
+    written: usize,
+    read: usize,
+    low_hold: Envelope,
+    quick_fall: Envelope,
+    quick_gain: Envelope,
+    slow_gain: Envelope,
+    last_limit: [f64; BANDS],
+    sensitivity: f64,
+    bias: f64,
+    depth: f64,
+}
+
+impl NoiseReducer {
+    pub fn new(rate: f32, settings: &NoiseReductionSettings) -> Self {
+        debug_assert_eq!(rate, RATE as f32);
+        Self {
             input: [0.; SIZE],
-            output: [0.; SIZE],
             window: std::array::from_fn(|i| {
-                (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / SIZE as f64).cos()).sqrt()
+                (std::f64::consts::PI * (i as f64 + 0.5) / SIZE as f64).sin()
             }),
             spectrum: [Complex::default(); SIZE],
-            noise: [0.; BINS],
-            power: [0.; BINS],
-            gain: [1.; BINS],
-            position: 0,
-            samples: 0,
-            frames: 0,
-            subtraction: 10f64.powf(f64::from(s.sensitivity) / 20. + f64::from(s.bias) / 10.),
-            attenuation_depth: 1. - 10f64.powf(f64::from(s.max_attenuation) / 20.),
-            release: coefficient(f64::from(s.release)),
-            onset_release: coefficient(f64::from(s.release).min(18.)),
-            broadband_release: coefficient(f64::from(s.release).min(100.)),
-            attack: coefficient(10.),
-            power_smoothing: coefficient(30.),
-            learn_down: coefficient(200.),
-            learn_up: coefficient(2000.),
+            output: [0.; HOP],
+            overlap: [0.; HOP],
+            weights: make_weights(),
+            written: SIZE - BLOCK,
+            read: HOP,
+            low_hold: Envelope::new(-60., 5000., 1250.),
+            quick_fall: Envelope::new(-60., 5000., 50.),
+            quick_gain: Envelope::new(1., 0., 100.),
+            slow_gain: Envelope::new(1., 100., 1000.),
+            last_limit: [0.; BANDS],
+            sensitivity: f64::from(settings.sensitivity),
+            bias: f64::from(settings.bias),
+            depth: 1. - 10_f64.powf(f64::from(settings.max_attenuation) / 20.),
         }
     }
-    pub fn sample(&mut self, x: f64) -> f64 {
-        let y = self.output[self.position];
-        self.output[self.position] = 0.;
-        self.input[self.position] = x;
-        self.position = (self.position + 1) % SIZE;
-        self.samples += 1;
-        if self.samples.is_multiple_of(HOP) {
+
+    pub fn sample(&mut self, value: f64) -> f64 {
+        let output = self.output.get(self.read).copied().unwrap_or_default();
+        self.read = (self.read + 1).min(HOP);
+        self.input[self.written] = value;
+        self.written += 1;
+        if self.written == SIZE {
             self.frame();
+            self.input.copy_within(HOP.., 0);
+            self.written = HOP;
+            self.read = 0;
         }
-        y
+        output
     }
+
     fn frame(&mut self) {
-        for i in 0..SIZE {
-            self.spectrum[i] = Complex {
-                re: self.input[(self.position + i) % SIZE] * self.window[i],
+        for (i, bin) in self.spectrum.iter_mut().enumerate() {
+            *bin = Complex {
+                re: self.input[i] * self.window[i],
                 im: 0.,
             };
         }
         fft(&mut self.spectrum, false);
-        let peak_power = self.spectrum[..BINS]
-            .iter()
-            .map(|bin| bin.re * bin.re + bin.im * bin.im)
-            .fold(0., f64::max);
-        let has_signal = peak_power > 1e-20;
-        // A sharp rise across most frequencies opens the gain gradually.
-        // Ignore small FFT sidelobes so a single strong tone cannot be
-        // counted as a broadband rise in otherwise quiet frequencies.
-        let meaningful_power = peak_power * 0.01;
-        let broadband_bins = self.spectrum[1..BINS - 1]
-            .iter()
-            .zip(&self.noise[1..BINS - 1])
-            .filter(|(bin, noise)| {
-                let power = bin.re * bin.re + bin.im * bin.im;
-                power >= meaningful_power && power > 6. * **noise
-            })
-            .count();
-        let onset_release = if broadband_bins * 3 >= (BINS - 2) * 2 {
-            self.broadband_release
-        } else {
-            self.onset_release
-        };
-        for i in 0..BINS {
-            let bin = self.spectrum[i];
-            let observed = bin.re * bin.re + bin.im * bin.im;
-            if self.frames == 0 {
-                self.power[i] = observed;
-                self.noise[i] = observed;
+        let mut band_energy = [0.; BANDS];
+        for (bin, weight) in self.spectrum.iter().zip(&self.weights) {
+            let energy = bin.re * bin.re + bin.im * bin.im;
+            band_energy[weight.lower] += (1. - weight.above) * energy;
+            band_energy[weight.upper] += weight.above * energy;
+        }
+        let normalization = f64::from(20_f32 * (HOP as f32).log10());
+        let mut gains = [0.; BANDS];
+        for (band, energy) in band_energy.into_iter().enumerate() {
+            let level =
+                (10. * energy.max(f64::from(f32::MIN_POSITIVE)).log10() - normalization).max(-144.);
+            let held = self.low_hold.advance(band, level);
+            let quick = self.quick_fall.advance(band, level);
+            let threshold = quick + ((held - quick) * self.bias).min(self.sensitivity);
+            let delta = if level > threshold {
+                threshold - 1. - level
             } else {
-                self.power[i] = observed + self.power_smoothing * (self.power[i] - observed);
-                // Digital mute must not erase the noise profile: otherwise
-                // resumed noise is rejected as a large spectral speech rise.
-                if has_signal {
-                    if self.frames < 32 {
-                        // Brief noise-only calibration; later large spectral rises
-                        // are treated as speech and do not enter the noise profile.
-                        self.noise[i] += (observed - self.noise[i]) / (self.frames + 1) as f64;
-                    } else if self.power[i] < self.noise[i] {
-                        self.noise[i] =
-                            self.power[i] + self.learn_down * (self.noise[i] - self.power[i]);
-                    } else if self.power[i] < self.noise[i] * 4. {
-                        self.noise[i] =
-                            self.power[i] + self.learn_up * (self.noise[i] - self.power[i]);
-                    }
-                }
-            }
-            let target = (1. - self.subtraction * self.noise[i] / self.power[i].max(1e-30))
-                .max(0.)
-                .sqrt();
-            // Recover a clear foreground band quickly after learning the
-            // room noise. Use both the instantaneous and averaged power
-            // so that ordinary background fluctuations use the saved release.
-            let clear_onset = self.frames >= 32
-                && observed > 12. * self.noise[i]
-                && self.power[i] > 5. * self.noise[i];
-            let c = if target < self.gain[i] {
-                self.attack
-            } else if clear_onset {
-                onset_release
-            } else {
-                self.release
+                0.
             };
-            self.gain[i] = target + c * (self.gain[i] - target);
+            let depth = self.depth * 10_f64.powf(delta.min(self.last_limit[band]) / 20.);
+            self.last_limit[band] = delta;
+            let target = 1. - depth;
+            gains[band] = self
+                .quick_gain
+                .advance(band, target)
+                .min(self.slow_gain.advance(band, target));
         }
-        // Convert the learned spectrum to RMS using both halves of the FFT
-        // and the square-root Hann window's mean power of one half.
-        let noise_energy =
-            self.noise[0] + self.noise[BINS - 1] + 2. * self.noise[1..BINS - 1].iter().sum::<f64>();
-        let background_rms = (2. * noise_energy).sqrt() / SIZE as f64;
-        // A soft knee keeps a louder background from remaining pinned to the
-        // maximum cut. Weak speech can then emerge before a band exceeds the
-        // fast onset threshold. The saved limit still scales the wet depth.
-        let knee = 0.007 * background_rms + 0.000022;
-        let depth = self.attenuation_depth * knee / (background_rms.powi(2) + knee);
-        for i in 0..BINS {
-            let gain = 1. - depth * (1. - self.gain[i]);
-            self.spectrum[i].re *= gain;
-            self.spectrum[i].im *= gain;
-            if i > 0 && i < SIZE / 2 {
-                self.spectrum[SIZE - i].re *= gain;
-                self.spectrum[SIZE - i].im *= gain;
+        for (i, weight) in self.weights.iter().enumerate() {
+            let scale =
+                (1. - weight.above) * gains[weight.lower] + weight.above * gains[weight.upper];
+            self.spectrum[i].re *= scale;
+            self.spectrum[i].im *= scale;
+            if i > 0 {
+                self.spectrum[SIZE - i] = Complex {
+                    re: self.spectrum[i].re,
+                    im: -self.spectrum[i].im,
+                };
             }
         }
+        self.spectrum[HOP] = Complex::default();
         fft(&mut self.spectrum, true);
-        for i in 0..SIZE {
-            self.output[(self.position + i) % SIZE] += self.spectrum[i].re * self.window[i] * 0.5;
-        }
-        if has_signal {
-            self.frames += 1;
+        for i in 0..HOP {
+            self.output[i] = self.overlap[i] + self.spectrum[i].re * self.window[i];
+            self.overlap[i] = self.spectrum[HOP + i].re * self.window[HOP + i];
         }
     }
 }
