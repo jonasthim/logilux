@@ -98,13 +98,24 @@ def verify(binary):
                     levels = measure()
                     assert levels["375.00"] > 3200 and max(levels["305.00"], levels["445.00"]) < 100, levels
 
-                def processed():
+                def processed(previous_lease=None):
                     def observe():
                         status = request("Snapshot")["voice"]
                         assert status["phase"] != "Failed", status
                         levels = measure()
-                        return status["phase"] == "Processing" and min(levels["305.00"], levels["445.00"]) > 600
-                    wait_for(observe, "Robot audio and processing status did not recover")
+                        if status["phase"] == "Processing" and min(levels["305.00"], levels["445.00"]) > 600:
+                            instance = lease_instance()
+                            if instance != previous_lease:
+                                return instance
+                    return wait_for(observe, "Robot audio and processing status did not recover")
+
+                def lease_instance():
+                    clients = [row["info"]["props"] for row in json.loads(command("pw-dump"))
+                               if row["type"] == "PipeWire:Interface:Client"]
+                    instances = [client["logilux.mic.instance"] for client in clients
+                                 if client.get("logilux.mic.source") == source]
+                    assert len(instances) <= 1, instances
+                    return next(iter(instances), None)
 
                 graph_rate(96000)
                 dry()
@@ -119,11 +130,11 @@ def verify(binary):
                 dry()
                 save("robot")
                 start("RestartMicrophone")
-                processed()
+                initial_lease = processed()
                 graph_rate(96000)
-                processed()
+                high_rate_lease = processed(initial_lease)
                 graph_rate(48000)
-                processed()
+                assert processed(high_rate_lease) != initial_lease
 
                 graph_rate(32000)
                 def failed():

@@ -12,9 +12,11 @@ The development processor keeps its DSP stages at 48 kHz and converts samples
 from a 96 kHz PipeWire graph in both directions. Its stereo limiter shares
 gain without mixing the channels. The helper checks the PipeWire clock
 settings and verifies the effects controls before reporting live processing.
-A brief loss shows **Activity unknown**. If the loss persists, the service
-reopens the effects lease on the same input with the last applied settings.
-It reports a failed restoration when the replacement graph cannot attach.
+A clock change invalidates the previous graph observation because PipeWire
+can keep exposing its old control values. A brief loss shows **Activity
+unknown**. If the loss persists, the service opens a fresh effects lease
+on the same input with the last applied settings. It reports a failed
+restoration when the replacement graph cannot attach.
 
 The private service test started Robot directly at 96 kHz, then applied the
 preset through a saved-profile restart at 48 kHz. It measured processed PCM
@@ -28,3 +30,11 @@ signals and private servers supplied the audio. Physical speech remains open.
 
 The installed Arch package checks exercise these paths with the packaged
 executable, audio helper, DSP module and WirePlumber script.
+
+The mixed-version test loaded the published 0.36.0 DSP module and WirePlumber
+policy with the development service. A change from 48 to 96 kHz initially
+left the recorder dry while PipeWire still exposed the old effects controls.
+The clock check replaced that stale processing state with **Activity
+unknown**, then **Failed** when the old module could not attach at 96 kHz.
+After replacing the DSP file in the private session with the development
+module, another Start restored Robot at 96 kHz on the original recorder.
