@@ -1078,6 +1078,15 @@ impl Service {
             {
                 return Outcome::ConnectionChanged;
             }
+            let before = change.expected_degrees;
+            if action.releases_wheel_range() {
+                if before == change.degrees {
+                    return Outcome::Applied;
+                }
+                if !action.owns_live_wheel_range(before) {
+                    return Outcome::WheelRangeRelinquished;
+                }
+            }
             return match self.wheel_adjustment.request_until(
                 self.sysfs.clone(),
                 id.clone(),
@@ -1085,7 +1094,10 @@ impl Service {
                 deadline,
             ) {
                 (Ok(_), _) => Outcome::Applied,
-                (Err(error), true) => Outcome::WriteFailed(format!("Steering range: {error}")),
+                (Err(error), true) => Outcome::WheelWriteUncertain {
+                    before,
+                    error: format!("Steering range: {error}"),
+                },
                 (Err(error), false) => Outcome::Unavailable(format!("Steering range: {error}")),
             };
         }
@@ -3447,6 +3459,21 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             tick(&mut service, None, 1500);
             tick(&mut service, None, 1900);
             assert_eq!(fs::read_to_string(&range).unwrap(), "540\n");
+
+            // A different tool can change the range on the very same connection.
+            tick(&mut service, Some(game.id), 1950);
+            tick(&mut service, Some(game.id), 2350);
+            tick(&mut service, Some(game.id), 2400);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "720\n");
+            fs::write(&range, "650\n").unwrap();
+            if shutdown {
+                service.restore_profile_devices();
+            } else {
+                tick(&mut service, None, 2450);
+                tick(&mut service, None, 2850);
+            }
+            assert_eq!(fs::read_to_string(&range).unwrap(), "650\n");
+            assert!(!service.profile_devices.owns_wheel_range(&id));
         }
     }
 

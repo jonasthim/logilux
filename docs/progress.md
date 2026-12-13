@@ -1,3 +1,10 @@
+## Preserve outside wheel range changes
+
+Leaving a linked game or stopping the service preserves a steering range
+changed by another tool. The restoration checks both the connection and the
+range the profile could have written before applying the fallback.
+[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+
 ## Calibrate the AM factory preset
 
 The native AM capture was identical with Release at 130 and 270 ms. The
