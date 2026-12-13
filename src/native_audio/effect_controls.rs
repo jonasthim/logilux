@@ -13,6 +13,7 @@ use logilux::{
 use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
+    collections::{HashMap, HashSet},
     ffi::{CStr, CString, c_char, c_void},
     fs::File,
     io::{self, Read, Write},
@@ -123,6 +124,20 @@ impl Kind {
         }
     }
 
+    fn endpoint(self) -> &'static str {
+        match self {
+            Self::Microphone(_) => "microphone input",
+            Self::Playback | Self::Surround { .. } => "audio output",
+        }
+    }
+
+    fn disconnected(self) -> Error {
+        unavailable(&format!(
+            "Selected PipeWire {} disconnected",
+            self.endpoint()
+        ))
+    }
+
     fn marker(self) -> &'static str {
         match self {
             Self::Playback => "logilux-in-place-eq-v1",
@@ -155,6 +170,9 @@ struct Watch {
     bound: bool,
     audio_convert: bool,
     playing: bool,
+    capture_links: HashMap<u32, CaptureLink>,
+    capture_link_resources: HashSet<u32>,
+    setup_capture_nodes: HashSet<u32>,
     values: Vec<Option<f32>>,
     done: Option<i32>,
     error: Option<Error>,
@@ -346,6 +364,9 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             bound: false,
             audio_convert: false,
             playing: false,
+            capture_links: HashMap::new(),
+            capture_link_resources: HashSet::new(),
+            setup_capture_nodes: HashSet::new(),
             values: vec![None; names.len()],
             done: None,
             error: None,
@@ -526,7 +547,26 @@ fn start_effect(effect: Effect) -> Result<()> {
     drop(warmup);
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    session.hold_lease(|_| Ok(true))?;
+    if matches!(effect.kind, Kind::Microphone(_)) {
+        let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+        let mut output = io::stdout();
+        session.hold_lease(|session| {
+            let mut query = [0];
+            match input.read(&mut query) {
+                Ok(0) => Ok(true),
+                Ok(1) if query[0] == logilux::voice::MICROPHONE_ACTIVITY_QUERY => {
+                    output.write_all(&[if session.capture_linked() { b'1' } else { b'0' }])?;
+                    output.flush()?;
+                    Ok(false)
+                }
+                Ok(_) => Err(Error::Protocol("Invalid microphone activity query".into())),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(false),
+                Err(error) => Err(error.into()),
+            }
+        })?;
+    } else {
+        session.hold_lease(|_| Ok(true))?;
+    }
     drop(session);
     let mut detached = connect(effect, false)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
@@ -549,6 +589,89 @@ fn start_effect(effect: Effect) -> Result<()> {
     Ok(())
 }
 
+const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
+const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";
+
+#[derive(Clone, Copy)]
+struct CaptureLink {
+    source: u32,
+    version: u32,
+    serial: u64,
+}
+
+struct CaptureLinkState {
+    source: u32,
+    active_destination: Option<u32>,
+}
+
+struct CaptureLinkBinding {
+    proxy: *mut pw::pw_proxy,
+    hook: Box<spa::spa_hook>,
+    state: Box<CaptureLinkState>,
+    serial: u64,
+}
+
+static CAPTURE_LINK_EVENTS: pw::pw_link_events = pw::pw_link_events {
+    version: pw::PW_VERSION_LINK_EVENTS,
+    info: Some(capture_link_info),
+};
+
+impl CaptureLinkBinding {
+    fn new(registry: *mut pw::pw_registry, id: u32, link: CaptureLink) -> Result<Self> {
+        let proxy = unsafe {
+            ffi::bind(
+                registry,
+                id,
+                c"PipeWire:Interface:Link",
+                link.version.min(pw::PW_VERSION_LINK),
+            )?
+        };
+        if proxy.is_null() {
+            return Err(unavailable(
+                "Could not observe the selected PipeWire capture link",
+            ));
+        }
+        let mut binding = Self {
+            proxy: proxy.cast(),
+            hook: Box::new(unsafe { zeroed() }),
+            state: Box::new(CaptureLinkState {
+                source: link.source,
+                active_destination: None,
+            }),
+            serial: link.serial,
+        };
+        ffi::checked(unsafe {
+            ffi::link_listen(
+                proxy,
+                &mut *binding.hook,
+                &CAPTURE_LINK_EVENTS,
+                (&mut *binding.state as *mut CaptureLinkState).cast(),
+            )?
+        })?;
+        Ok(binding)
+    }
+}
+
+impl Drop for CaptureLinkBinding {
+    fn drop(&mut self) {
+        unsafe {
+            ffi::remove_hook(&mut self.hook);
+            pw::pw_proxy_destroy(self.proxy);
+        }
+    }
+}
+
+unsafe extern "C" fn capture_link_info(data: *mut c_void, info: *const pw::pw_link_info) {
+    if let Some(info) = unsafe { info.as_ref() }
+        && info.change_mask & u64::from(pw::PW_LINK_CHANGE_MASK_STATE) != 0
+    {
+        let state = unsafe { &mut *data.cast::<CaptureLinkState>() };
+        state.active_destination = (info.output_node_id == state.source
+            && info.state == pw::pw_link_state_PW_LINK_STATE_ACTIVE)
+            .then_some(info.input_node_id);
+    }
+}
+
 struct Session {
     state: Box<Watch>,
     main_loop: *mut pw::pw_main_loop,
@@ -559,6 +682,7 @@ struct Session {
     node: *mut pw::pw_proxy,
     metadata: *mut pw::pw_proxy,
     metadata_serial: Option<u64>,
+    capture_bindings: HashMap<u32, CaptureLinkBinding>,
     core_hook: Box<spa::spa_hook>,
     registry_hook: Box<spa::spa_hook>,
     node_hook: Box<spa::spa_hook>,
@@ -572,6 +696,41 @@ struct Session {
 }
 
 impl Session {
+    fn capture_linked(&self) -> bool {
+        self.state.playing
+            && self.capture_bindings.values().any(|binding| {
+                binding.state.active_destination.is_some_and(|destination| {
+                    !self.state.setup_capture_nodes.contains(&destination)
+                })
+            })
+    }
+
+    fn watch_capture_links(&mut self) {
+        let links = &self.state.capture_links;
+        self.capture_bindings.retain(|id, previous| {
+            links
+                .get(id)
+                .is_some_and(|link| link.serial == previous.serial)
+        });
+        if let Some((source, _)) = self.state.target {
+            for (&id, &link) in links {
+                if link.source == source
+                    && let std::collections::hash_map::Entry::Vacant(slot) =
+                        self.capture_bindings.entry(id)
+                    && let Ok(binding) = CaptureLinkBinding::new(self.registry, id, link)
+                {
+                    slot.insert(binding);
+                }
+            }
+        }
+        self.state.capture_link_resources.clear();
+        self.state.capture_link_resources.extend(
+            self.capture_bindings
+                .values()
+                .map(|binding| unsafe { pw::pw_proxy_get_id(binding.proxy) }),
+        );
+    }
+
     fn policy_available(&self) -> bool {
         self.state.policy.is_some()
     }
@@ -587,6 +746,7 @@ impl Session {
             node: null_mut(),
             metadata: null_mut(),
             metadata_serial: None,
+            capture_bindings: HashMap::new(),
             core_hook: Box::new(unsafe { zeroed() }),
             registry_hook: Box::new(unsafe { zeroed() }),
             node_hook: Box::new(unsafe { zeroed() }),
@@ -674,11 +834,14 @@ impl Session {
         let (id, version) = self
             .state
             .target
-            .ok_or_else(|| unavailable("Selected PipeWire sink disappeared"))?;
+            .ok_or_else(|| self.state.effect.kind.disconnected())?;
         self.node =
             unsafe { ffi::bind(self.registry, id, c"PipeWire:Interface:Node", version)? }.cast();
         if self.node.is_null() {
-            return Err(unavailable("Could not bind the selected PipeWire sink"));
+            return Err(unavailable(&format!(
+                "Could not bind the selected PipeWire {}",
+                self.state.effect.kind.endpoint()
+            )));
         }
         ffi::checked(unsafe {
             ffi::node_listen(
@@ -850,6 +1013,9 @@ impl Session {
             if let Some(error) = self.state.error.take() {
                 return Err(error);
             }
+            if matches!(self.state.effect.kind, Kind::Microphone(_)) {
+                self.watch_capture_links();
+            }
             if control_ready()? && input(self)? {
                 return Ok(());
             }
@@ -950,6 +1116,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.capture_bindings.clear();
         self.unbind_metadata();
         unsafe {
             ffi::remove_hook(&mut self.node_hook);
@@ -997,7 +1164,7 @@ impl WarmupStream {
             ),
             Kind::Microphone(layout) => (
                 "Capture",
-                c"Logilux microphone setup",
+                MICROPHONE_SETUP_MEDIA,
                 layout,
                 spa::SPA_DIRECTION_INPUT,
                 discard as unsafe extern "C" fn(*mut c_void),
@@ -1006,7 +1173,7 @@ impl WarmupStream {
                 return Err(unavailable("Surround does not open a setup stream"));
             }
         };
-        let mut properties = Properties::new(&[
+        let mut properties = vec![
             ("media.type", "Audio".into()),
             ("media.category", category.into()),
             ("media.name", name.to_str().unwrap().into()),
@@ -1015,7 +1182,11 @@ impl WarmupStream {
             ("node.dont-reconnect", "true".into()),
             ("node.dont-move", "true".into()),
             ("node.follow-default-target", "false".into()),
-        ])?;
+        ];
+        if matches!(kind, Kind::Microphone(_)) {
+            properties.push(("node.name", MICROPHONE_SETUP_NODE.into()));
+        }
+        let mut properties = Properties::new(&properties)?;
         let stream = unsafe { pw::pw_stream_new(core, name.as_ptr(), properties.take()) };
         if stream.is_null() {
             return Err(unavailable("Cannot prepare the selected PipeWire device"));
@@ -1115,10 +1286,14 @@ unsafe extern "C" fn done(data: *mut c_void, id: u32, seq: i32) {
     }
 }
 
-unsafe extern "C" fn error(data: *mut c_void, _id: u32, _seq: i32, status: i32, _: *const c_char) {
-    unsafe { &mut *data.cast::<Watch>() }.error = Some(Error::Unavailable(format!(
-        "PipeWire EQ operation failed ({status})"
-    )));
+unsafe extern "C" fn error(data: *mut c_void, id: u32, _seq: i32, status: i32, _: *const c_char) {
+    let state = unsafe { &mut *data.cast::<Watch>() };
+    // A recorder can disconnect while its activity-only link is being bound.
+    if !state.capture_link_resources.contains(&id) {
+        state.error = Some(Error::Unavailable(format!(
+            "PipeWire EQ operation failed ({status})"
+        )));
+    }
 }
 
 unsafe extern "C" fn global(
@@ -1144,15 +1319,52 @@ unsafe extern "C" fn global(
         }
         return;
     }
+    if kind == c"PipeWire:Interface:Link"
+        && state.lease
+        && matches!(state.effect.kind, Kind::Microphone(_))
+    {
+        if let Ok(properties) = unsafe { ffi::dictionary(props) }
+            && let Some(source) = properties
+                .get("link.output.node")
+                .and_then(|value| value.as_str()?.parse::<u32>().ok())
+            && let Some(serial) = serial(&properties)
+        {
+            if state.capture_links.len() >= 4096 && !state.capture_links.contains_key(&id) {
+                state.error = Some(unavailable(
+                    "PipeWire capture link inventory exceeds its limit",
+                ));
+                return;
+            }
+            state.capture_links.insert(
+                id,
+                CaptureLink {
+                    source,
+                    version,
+                    serial,
+                },
+            );
+        }
+        return;
+    }
     if kind != c"PipeWire:Interface:Node" {
         return;
     }
     match unsafe { ffi::dictionary(props) } {
         Ok(props) if serial(&props) == Some(state.effect.serial) => {
             if state.target.is_some() {
-                state.error = Some(unavailable("Selected PipeWire sink identity is ambiguous"));
+                state.error = Some(unavailable(&format!(
+                    "Selected PipeWire {} identity is ambiguous",
+                    state.effect.kind.endpoint()
+                )));
             } else {
                 state.target = Some((id, version));
+            }
+        }
+        Ok(props) if state.lease && matches!(state.effect.kind, Kind::Microphone(_)) => {
+            if props.get("node.name").and_then(|value| value.as_str())
+                == Some(MICROPHONE_SETUP_NODE)
+            {
+                state.setup_capture_nodes.insert(id);
             }
         }
         Ok(_) => {}
@@ -1162,8 +1374,10 @@ unsafe extern "C" fn global(
 
 unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     let state = unsafe { &mut *data.cast::<Watch>() };
+    state.capture_links.remove(&id);
+    state.setup_capture_nodes.remove(&id);
     if state.target.is_some_and(|(target, _)| target == id) {
-        state.error = Some(unavailable("Selected PipeWire sink disappeared"));
+        state.error = Some(state.effect.kind.disconnected());
     }
     if state.policy.is_some_and(|(policy, _, _)| policy == id) {
         state.policy = None;
@@ -1257,7 +1471,10 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
                 == Some("audioconvert/libspa-audioconvert")
         });
     } else {
-        state.error = Some(unavailable("Selected PipeWire sink identity changed"));
+        state.error = Some(unavailable(&format!(
+            "Selected PipeWire {} identity changed",
+            state.effect.kind.endpoint()
+        )));
     }
 }
 
@@ -1316,4 +1533,37 @@ unsafe extern "C" fn param(
 
 fn serial(props: &serde_json::Map<String, serde_json::Value>) -> Option<u64> {
     props.get("object.serial")?.as_str()?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_uses_only_an_active_link_from_the_selected_source() {
+        let mut capture = CaptureLinkState {
+            source: 11,
+            active_destination: None,
+        };
+        let mut info: pw::pw_link_info = unsafe { zeroed() };
+        info.output_node_id = 11;
+        info.input_node_id = 20;
+        info.state = pw::pw_link_state_PW_LINK_STATE_ACTIVE;
+        let data = (&mut capture as *mut CaptureLinkState).cast();
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, None);
+
+        info.change_mask = u64::from(pw::PW_LINK_CHANGE_MASK_STATE);
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, Some(20));
+
+        info.state = pw::pw_link_state_PW_LINK_STATE_PAUSED;
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, None);
+
+        info.output_node_id = 12;
+        info.state = pw::pw_link_state_PW_LINK_STATE_ACTIVE;
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, None);
+    }
 }

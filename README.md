@@ -46,10 +46,12 @@ enabled, Logilux adds about 34 ms of buffering, plus audio-server,
 device and character-voice latency. Two [synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
 verify the combined stages on generated 48 kHz mono input.
 
-Since 0.11.0, hardware Apply is bound to the saved profile
-revision you selected. A conflicting save is rejected before device access;
-older completions preserve newer saved settings and unsaved edits as pending.
+Hardware Apply uses the saved profile revision you selected. The development
+build waits for a connected service and fresh inventory before enabling Apply.
+The service rejects a conflicting save before accessing the device. Older
+completions preserve newer saved settings and unsaved edits as pending.
 The desktop and background service use matching builds for profile writes.
+[Device refresh checks](docs/research/2026-12-13-device-action-hotplug.md).
 See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
 for the current protocol and saved-data versions.
 
@@ -297,17 +299,21 @@ your apps. Stereo cleanup links the gate, compressor and limiter across the
 two channels. If the current audio session still has an older WirePlumber
 component, stereo effects use the virtual input until the session loads the
 updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
-When the page says **Microphone effects are active on your selected
-input**, keep using your regular microphone in those apps. Use **System
-default** if your headset is already the default input. **Bypassed** means
-apps receive the dry signal. After picking a different character voice, use
+**Waiting for audio** means the effects are ready. Start recording on your
+usual microphone. When the page says **Microphone effects are active on your
+selected input**, PipeWire has an active recording link. **Activity unknown**
+means the service could not verify recording activity. Stop is still
+available. After reconnecting a disconnected microphone, choose **Start
+microphone** to apply effects to the new connection. Use **System default**
+if your headset is already the default input. **Bypassed** means apps receive
+the dry signal. After picking a different character voice, use
 **Save profile**, then **Restart microphone**. The calling app’s output can
 stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
 the PipeWire filters.
 [Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
-[Dilla mic test](docs/research/2026-12-13-dilla-microphone-loopback.md)
+[Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
 
 After installing Logilux in an existing desktop session, sign out and back in
 to load the direct-audio component. If your audio session stays running

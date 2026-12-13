@@ -88,6 +88,10 @@ impl App {
         } else if status.in_place {
             if status.effects_bypassed {
                 "Microphone effects are bypassed on your selected input."
+            } else if status.phase == "Waiting for audio" {
+                "Microphone effects are ready. Start recording with your usual microphone."
+            } else if status.phase == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN {
+                "Microphone effects are enabled. Recording activity could not be verified."
             } else {
                 "Microphone effects are active on your selected input."
             }

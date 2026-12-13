@@ -4,7 +4,7 @@ The native Rust desktop follows the project owner's supplied [design handoff](su
 
 The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar, 68 px global rail and 232 px device pane stay fixed while content panes scroll. Profiles and macros use a 300 px list pane. The theme uses near-black chrome, layered dark cards and a lime accent. Inter and JetBrains Mono fonts, original device SVGs and icons are bundled; runtime loading does not require a CDN.
 
-Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart retains the exported input. The desktop checks that the worker reports an active session on the requested input before clearing the pending changes. A different input or an unsuccessful replacement leaves the saved changes available for retry. Automatic input keeps the requested source after a mismatch. A successful Start clears an earlier Start error. The service reports pending microphone settings for the running profile and device, so the same Restart action appears after reopening the window. Another profile can be edited and saved while the current session runs. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture. An automatic device read keeps Restart available and the restart runs when the read finishes.
+Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Hardware Apply waits for a current device and a completed inventory refresh. The same device check covers lighting control mode changes. [Device refresh checks](research/2026-12-13-device-action-hotplug.md). Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart retains the exported input. The desktop checks that the worker reports an active session on the requested input before clearing the pending changes. A different input or an unsuccessful replacement leaves the saved changes available for retry. Automatic input keeps the requested source after a mismatch. A successful Start clears an earlier Start error. The service reports pending microphone settings for the running profile and device, so the same Restart action appears after reopening the window. Another profile can be edited and saved while the current session runs. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture. An automatic device read keeps Restart available and the restart runs when the read finishes.
 
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
@@ -155,8 +155,11 @@ visible if disconnected, and a running input stays selected during processing.
 The screenshot uses a synthetic receiver and source.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png)
 
-When direct processing is active, the Microphone page confirms that effects
-are running on the selected input. The virtual route identifies **Logilux
+With direct effects ready, the Microphone page shows **Waiting for audio**
+and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
+when PipeWire has an active recording link on the selected input. **Activity
+unknown** appears if the activity check times out. Stop stays available in
+all three states. The virtual route identifies **Logilux
 Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the
@@ -165,7 +168,11 @@ direct processing. When a running session carries unprocessed audio, its
 status shows **Bypassed** until the worker applies updated processing
 settings. **Stop microphone** ends either route from the same controls.
 
+![Synthetic direct microphone ready for a recording app](images/in-place-microphone/microphone-waiting-for-audio.png)
+
 ![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+
+![Synthetic microphone activity status after the check times out](images/in-place-microphone/microphone-activity-unknown.png)
 
 ![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
 

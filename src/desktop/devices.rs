@@ -267,7 +267,10 @@ self.page=Page::Catalogue;
                         ("Return control to device", false),
                     ] {
                         if ui
-                            .add_enabled(self.pending == 0, egui::Button::new(label))
+                            .add_enabled(
+                                self.device_action_ready(&device.id),
+                                egui::Button::new(label),
+                            )
                             .clicked()
                         {
                             self.send(Request::SetHostControl {

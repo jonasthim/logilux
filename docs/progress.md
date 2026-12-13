@@ -1,3 +1,23 @@
+## Report direct microphone activity on the selected input
+
+A background-running PipeWire source can have no recorder. The direct audio
+helper now checks for an outgoing capture link on the selected source. The
+microphone page and title bar distinguish waiting from processing. Private
+PulseAudio, ALSA and Dilla mic tests verify the transitions without changing
+endpoints. X11 and Wayland both verified the updated controls.
+Only active recording links count as live. The status becomes unknown if an
+activity query expires, while saved updates and Stop remain available.
+A direct input disconnect reports which endpoint was lost. A synthetic
+replacement with the same name keeps its dry signal until explicit Start.
+[Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
+
+## Wait for current devices before hardware actions
+
+Apply and lighting mode controls wait for current inventory. The worker
+rejects stale queued lighting changes and button-macro arming requests, and
+retires their replies when a connection changes mid-operation. The lighting
+service rechecks the selected HID++ connection before publishing readback.
+[Device refresh checks](research/2026-12-13-device-action-hotplug.md).
 ## Bind PRO X 2 commands and battery readings to the observed receiver
 
 Battery, firmware and saved headset settings use the same command lock and
@@ -96,6 +116,19 @@ The hosted 0.32.0 AppImage preview passed the four character voices and Off
 in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
+## Publish and verify Logilux 0.35.0
+
+The stable workflow passed its audio and clean-distribution tests.
+All nine public downloads matched their digests, and the AppImage's binaries
+matched those tested in Dilla 0.2.0-alpha.36. Two isolated Dilla mic tests
+verified all four character voices and Off through the regular input and
+output. The service saved each profile revision and restarted effects while
+Dilla kept both running streams. Separate tests with the downloaded AppImage
+verified the direct microphone route through PulseAudio and ALSA PipeWire PCM.
+[Release and audio verification](research/2026-12-13-0.35.0-release-acceptance.md).
+The synthetic camera reconnect check waits for the next desktop status and
+readback before checking that the draft survived.
 
 ## Publish and verify Logilux 0.34.0
 
