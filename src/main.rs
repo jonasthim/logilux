@@ -55,6 +55,13 @@ fn cancellation_signals() {
 }
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--version") {
+        if args.len() != 1 {
+            return Err(Error::Protocol("Usage: logilux --version".into()));
+        }
+        println!("logilux {BUILD_VERSION}");
+        return Ok(());
+    }
     if args
         .first()
         .is_some_and(|arg| arg == "camera-control-helper")
@@ -137,7 +144,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             cancellation_signals();
