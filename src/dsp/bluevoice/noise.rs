@@ -136,6 +136,7 @@ pub(super) struct NoiseReducer {
     weights: [Weight; HOP],
     written: usize,
     read: usize,
+    muted_samples: usize,
     low_hold: Envelope,
     quick_fall: Envelope,
     quick_gain: Envelope,
@@ -160,6 +161,7 @@ impl NoiseReducer {
             weights: make_weights(),
             written: SIZE - BLOCK,
             read: HOP,
+            muted_samples: SIZE,
             low_hold: Envelope::new(-60., 5000., 1250.),
             quick_fall: Envelope::new(-60., 5000., 50.),
             quick_gain: Envelope::new(1., 0., 100.),
@@ -173,7 +175,12 @@ impl NoiseReducer {
         }
     }
 
-    pub fn sample(&mut self, value: f64) -> f64 {
+    pub fn sample(&mut self, value: f64, muted: bool) -> f64 {
+        self.muted_samples = if muted {
+            (self.muted_samples + 1).min(SIZE)
+        } else {
+            0
+        };
         let output = self.output.get(self.read).copied().unwrap_or_default();
         self.read = (self.read + 1).min(HOP);
         self.input[self.written] = value;
@@ -188,9 +195,10 @@ impl NoiseReducer {
     }
 
     fn frame(&mut self) {
-        // Flush the overlap without teaching the level trackers that a
-        // digitally muted input is a quieter room.
-        if self.input.iter().all(|&sample| sample == 0.) {
+        // Check the original input so a decaying high-pass tail does not
+        // change the room estimate. Keep filtering that tail at the last gain.
+        let muted = self.muted_samples == SIZE;
+        if muted && self.input.iter().all(|&sample| sample == 0.) {
             self.output.copy_from_slice(&self.overlap);
             self.overlap.fill(0.);
             return;
@@ -202,33 +210,12 @@ impl NoiseReducer {
             };
         }
         fft(&mut self.spectrum, false);
-        let mut band_energy = [0.; BANDS];
-        for (bin, weight) in self.spectrum.iter().zip(&self.weights) {
-            let energy = bin.re * bin.re + bin.im * bin.im;
-            band_energy[weight.lower] += (1. - weight.above) * energy;
-            band_energy[weight.upper] += weight.above * energy;
+        if !muted {
+            self.update_gains();
         }
-        let normalization = f64::from(20_f32 * (HOP as f32).log10());
-        let mut gains = [0.; BANDS];
-        for (band, energy) in band_energy.into_iter().enumerate() {
-            let level =
-                (10. * energy.max(f64::from(f32::MIN_POSITIVE)).log10() - normalization).max(-144.);
-            let held = self.low_hold.advance(band, level);
-            let quick = self.quick_fall.advance(band, level);
-            let threshold = quick + ((held - quick) * self.bias).min(self.sensitivity);
-            let delta = if level > threshold {
-                threshold - 1. - level
-            } else {
-                0.
-            };
-            let depth = self.depth * 10_f64.powf(delta.min(self.last_limit[band]) / 20.);
-            self.last_limit[band] = delta;
-            let target = 1. - depth;
-            gains[band] = self
-                .quick_gain
-                .advance(band, target)
-                .min(self.slow_gain.advance(band, target));
-        }
+        let gains: [f64; BANDS] = std::array::from_fn(|band| {
+            self.quick_gain.values[band].min(self.slow_gain.values[band])
+        });
         for (i, weight) in self.weights.iter().enumerate() {
             let scale =
                 (1. - weight.above) * gains[weight.lower] + weight.above * gains[weight.upper];
@@ -247,5 +234,74 @@ impl NoiseReducer {
             self.output[i] = self.overlap[i] + self.spectrum[i].re * self.window[i];
             self.overlap[i] = self.spectrum[HOP + i].re * self.window[HOP + i];
         }
+    }
+
+    fn update_gains(&mut self) {
+        let mut band_energy = [0.; BANDS];
+        for (bin, weight) in self.spectrum.iter().zip(&self.weights) {
+            let energy = bin.re * bin.re + bin.im * bin.im;
+            band_energy[weight.lower] += (1. - weight.above) * energy;
+            band_energy[weight.upper] += weight.above * energy;
+        }
+        let normalization = f64::from(20_f32 * (HOP as f32).log10());
+        for (band, energy) in band_energy.into_iter().enumerate() {
+            let level =
+                (10. * energy.max(f64::from(f32::MIN_POSITIVE)).log10() - normalization).max(-144.);
+            let held = self.low_hold.advance(band, level);
+            let quick = self.quick_fall.advance(band, level);
+            let threshold = quick + ((held - quick) * self.bias).min(self.sensitivity);
+            let delta = if level > threshold {
+                threshold - 1. - level
+            } else {
+                0.
+            };
+            let depth = self.depth * 10_f64.powf(delta.min(self.last_limit[band]) / 20.);
+            self.last_limit[band] = delta;
+            let target = 1. - depth;
+            self.quick_gain.advance(band, target);
+            self.slow_gain.advance(band, target);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fully_muted_frames_filter_the_tail_without_updating_the_room_estimate() {
+        let settings = crate::dsp::bluevoice::presets()[0]
+            .settings
+            .noise_reduction
+            .clone();
+        let mut reducer = NoiseReducer::new(RATE as f32, &settings);
+        for i in 0..BLOCK + 48 * HOP {
+            reducer.sample(0.02 * (i as f64 * 0.1).cos(), false);
+        }
+        // The first window still contains active input from before mute.
+        for _ in 0..HOP {
+            reducer.sample(0.01, true);
+        }
+        let tracker_values = |reducer: &NoiseReducer| {
+            [
+                reducer.low_hold.values,
+                reducer.quick_fall.values,
+                reducer.quick_gain.values,
+                reducer.slow_gain.values,
+                reducer.last_limit,
+            ]
+        };
+        let learned = tracker_values(&reducer);
+        for _ in 0..HOP {
+            reducer.sample(0.00005, true);
+        }
+        assert_eq!(tracker_values(&reducer), learned);
+        assert!(reducer.output.iter().any(|&value| value != 0.));
+
+        for _ in 0..(2 * SIZE) {
+            reducer.sample(0., true);
+        }
+        assert_eq!(tracker_values(&reducer), learned);
+        assert!(reducer.output.iter().all(|&value| value == 0.));
     }
 }

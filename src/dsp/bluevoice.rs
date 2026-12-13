@@ -283,11 +283,12 @@ impl BlueVoiceStream {
         if !self.active {
             return Ok(());
         }
-        self.high_pass.process(samples)?;
         for sample in samples {
+            let muted = *sample == 0.;
+            self.high_pass.process_frame(std::slice::from_mut(sample));
             let mut x = f64::from(sample.clamp(-1., 1.));
             if let Some(stage) = &mut self.noise {
-                x = stage.sample(x);
+                x = stage.sample(x, muted);
             }
             if let Some(stage) = &mut self.gating {
                 // Bound boosted upstream effects to the core's application
