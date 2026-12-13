@@ -67,6 +67,9 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 Switching between compatible direct microphone inputs keeps the verified
 replacement after the previous helper is reaped on timeout. Worker tests and
 a private PipeWire server cover the handoff, retained recorders and Stop.
+The service gives the caller the primary handoff failure before it clears
+the replacement graph. The old input stops reporting live processing when
+its lease starts closing.
 [Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
 
 Noise reduction caches the fixed FFT permutation and phase tables at

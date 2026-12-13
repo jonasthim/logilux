@@ -58,6 +58,11 @@ A forced failure during Restart kept the provisional replacement helper
 open past its release deadline. The daemon stopped that helper and verified
 its detachment. Both recorders measured dry audio afterward and stayed
 connected to their original inputs.
+Once the previous input begins closing, the service no longer reports it as
+processing. Restart returns the primary failure before cleanup of the
+unpublished replacement. The final status includes any separate cleanup
+failure. A helper fixture covers the case where the previous graph consumes
+the full verification budget and replacement cleanup is also unconfirmed.
 A native helper lease test closed the prepared input before sending the
 verification query. The helper exited successfully and the audio endpoints
 stayed the same. A separate socket test rejected an earlier protocol before

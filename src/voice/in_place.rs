@@ -26,7 +26,6 @@ use uuid::Uuid;
 
 const CHANGE_BUDGET: Duration = Duration::from_secs(4);
 const HANDOFF_VERIFICATION_BUDGET: Duration = Duration::from_millis(1500);
-type CleanupReport = Arc<Mutex<Option<String>>>;
 
 struct Route {
     helper: PathBuf,
@@ -36,7 +35,6 @@ struct Route {
     config: VoiceConfig,
     unconfirmed: bool,
     handoff_failure: Option<String>,
-    cleanup_report: Option<CleanupReport>,
     activity: ActivityQuery,
 }
 
@@ -86,22 +84,29 @@ impl Route {
         helper: &Path,
         source: SourceTarget,
         config: &VoiceConfig,
-        cleanup_report: Option<CleanupReport>,
+        deadline: Instant,
+        stop: &AtomicBool,
+    ) -> Result<Self> {
+        let mut route = Self::spawn(helper, source, config, "start-mic", deadline, stop)?;
+        route.wait_ready(deadline, stop)?;
+        Ok(route)
+    }
+
+    fn spawn(
+        helper: &Path,
+        source: SourceTarget,
+        config: &VoiceConfig,
+        action: &str,
         deadline: Instant,
         stop: &AtomicBool,
     ) -> Result<Self> {
         let graph = Uuid::new_v4();
-        let action = if cleanup_report.is_some() {
-            "start-mic-handoff"
-        } else {
-            "start-mic"
-        };
         let lease = AudioHelper::spawn(
             request(helper, action, &source, graph, config),
             deadline,
             stop,
         )?;
-        let mut route = Self {
+        Ok(Self {
             helper: helper.to_owned(),
             source,
             graph,
@@ -109,9 +114,11 @@ impl Route {
             config: config.clone(),
             unconfirmed: false,
             handoff_failure: None,
-            cleanup_report,
             activity: ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL),
-        };
+        })
+    }
+
+    fn wait_ready(&mut self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
         loop {
             if stop.load(Ordering::Acquire) {
                 return Err(Error::Unavailable("Microphone setup cancelled".into()));
@@ -119,8 +126,8 @@ impl Route {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            if route.lease.is_ready()? {
-                return Ok(route);
+            if self.lease.is_ready()? {
+                return Ok(());
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -128,39 +135,52 @@ impl Route {
 
     fn prepare_change(
         &mut self,
-        input: Option<SourceTarget>,
-        config: &VoiceConfig,
-        cleanup_report: Option<CleanupReport>,
+        change: &Change,
+        replacement: &mut Option<Self>,
+        status: &Mutex<VoiceStatus>,
         deadline: Instant,
         stop: &AtomicBool,
-    ) -> Result<Option<(Self, &'static str)>> {
-        if let Some(input) = input
-            && input != self.source
+    ) -> Result<Option<&'static str>> {
+        let config = &change.config;
+        if let Some(input) = &change.source
+            && input != &self.source
         {
-            if availability(&self.helper, &input, config, deadline, stop)? != Availability::Ready {
+            if availability(&self.helper, input, config, deadline, stop)? != Availability::Ready {
                 return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
             }
             let release_deadline = deadline - HANDOFF_VERIFICATION_BUDGET;
-            let mut replacement = Self::open(
+            let ready_deadline = release_deadline - Duration::from_millis(300);
+            let replacement = replacement.insert(Self::spawn(
                 &self.helper,
-                input,
+                input.clone(),
                 config,
-                cleanup_report,
-                release_deadline - Duration::from_millis(300),
+                "start-mic-handoff",
+                ready_deadline,
                 stop,
-            )?;
+            )?);
+            replacement.wait_ready(ready_deadline, stop)?;
             if Instant::now() >= release_deadline || stop.load(Ordering::Acquire) {
                 return Err(Error::Timeout);
             }
             // From here the previous lease is closing. If the replacement
             // cannot be published, retain the cause for the terminal status.
             self.handoff_failure = Some("Microphone input handoff could not be confirmed".into());
+            if let Ok(mut status) = status.lock() {
+                status.phase = "Switching input".into();
+                status.error = None;
+            }
             let phase = self
                 .release_for_handoff(release_deadline, deadline, stop)
                 .and_then(|()| replacement.confirm_activity(deadline, stop))
-                .inspect_err(|error| self.handoff_failure = Some(error.to_string()))?;
+                .inspect_err(|error| {
+                    self.handoff_failure = Some(error.to_string());
+                    if let Ok(mut status) = status.lock() {
+                        status.phase = "Failed".into();
+                        status.error.clone_from(&self.handoff_failure);
+                    }
+                })?;
             replacement.activity = ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL);
-            return Ok(Some((replacement, phase)));
+            return Ok(Some(phase));
         }
         self.lease.ensure_process_live()?;
         // A killed helper can have written new controls before the reply.
@@ -190,6 +210,12 @@ impl Route {
             Err(error) => return Err(error),
         }
         self.verify_detached(deadline, stop)
+            .map_err(|error| match error {
+                Error::Timeout => Error::Unavailable(
+                    "Timed out verifying that the previous microphone effects detached".into(),
+                ),
+                error => error,
+            })
     }
 
     fn verify_detached(&self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
@@ -264,7 +290,6 @@ impl Route {
                     &self.helper,
                     self.source.clone(),
                     &self.config,
-                    None,
                     deadline,
                     stop,
                 ) {
@@ -292,40 +317,14 @@ impl Route {
             thread::sleep(RETRY_INTERVAL);
         }
     }
-}
-
-impl Drop for Route {
-    fn drop(&mut self) {
-        let Some(report) = self.cleanup_report.take() else {
-            return;
-        };
-        // A provisional route has no published owner. Release it even if
-        // the request timed out or the previous input could not detach.
+    fn release_provisional(&mut self) -> Result<()> {
         let now = Instant::now();
-        if self
-            .lease
-            .release(now + Duration::from_millis(350))
-            .is_err()
-            && let Err(error) = self.lease.stop().and_then(|()| {
-                self.verify_detached(now + Duration::from_millis(1100), &AtomicBool::new(false))
-            })
-            && let Ok(mut report) = report.lock()
-        {
-            *report = Some(format!(
-                "Replacement microphone cleanup could not be verified. {error}"
-            ));
+        if self.lease.release(now + Duration::from_millis(350)).is_ok() {
+            return Ok(());
         }
+        self.lease.stop()?;
+        self.verify_detached(now + Duration::from_millis(1100), &AtomicBool::new(false))
     }
-}
-
-fn with_cleanup_error(error: Error, report: Option<&CleanupReport>) -> Error {
-    if let Some(report) = report
-        && let Ok(cleanup) = report.lock()
-        && let Some(cleanup) = cleanup.as_ref()
-    {
-        return Error::Unavailable(format!("{error}. {cleanup}"));
-    }
-    error
 }
 
 const ACTIVITY_INTERVAL: Duration = Duration::from_millis(250);
@@ -411,7 +410,7 @@ impl Job {
             .name("microphone-effects".into())
             .spawn(move || {
                 let mut route =
-                    match Route::open(&helper, source, &settings, None, deadline, &cancel) {
+                    match Route::open(&helper, source, &settings, deadline, &cancel) {
                         Ok(route) => route,
                         Err(error) => {
                             let _ = ready.send(Err(error));
@@ -489,34 +488,26 @@ impl Job {
                                 CHANGE_BUDGET
                             };
                             let current_route = &mut route;
-                            let cleanup_report =
-                                switching_input.then(|| Arc::new(Mutex::new(None)));
+                            let mut replacement = None;
+                            let candidate = &mut replacement;
                             let graph_missing_since = &mut graph_missing_since;
                             let shared = &shared;
                             change.execute_prepared(budget, |change, deadline| {
-                                let replacement = current_route
-                                    .prepare_change(
-                                        change.source,
-                                        &change.config,
-                                        cleanup_report.clone(),
-                                        deadline,
-                                        &cancel,
-                                    )
-                                    .map_err(|error| {
-                                        with_cleanup_error(error, cleanup_report.as_ref())
-                                    })?;
+                                let phase = current_route.prepare_change(
+                                    &change, candidate, shared, deadline, &cancel,
+                                )?;
                                 Ok(move || {
                                     let mut status = shared.lock().map_err(|_| {
                                         Error::Unavailable(
                                             "Microphone status is unavailable".into(),
                                         )
                                     })?;
-                                    if let Some((mut replacement, phase)) = replacement {
-                                        replacement.cleanup_report = None;
-                                        *current_route = replacement;
+                                    if let Some(phase) = phase {
+                                        *current_route = candidate.take().expect("verified replacement");
                                         *graph_missing_since = None;
                                         status.phase = phase.into();
                                     }
+                                    status.error = None;
                                     status.input.clone_from(&current_route.source.source);
                                     status.output.clone_from(&current_route.source.source);
                                     status.effects_bypassed = change.config.bypass;
@@ -526,11 +517,28 @@ impl Job {
                                     Ok(())
                                 })
                             });
-                            if let Some(error) = route.handoff_failure.take() {
-                                break Err(with_cleanup_error(
-                                    Error::Unavailable(error),
-                                    cleanup_report.as_ref(),
-                                ));
+                            let failure = route.handoff_failure.take();
+                            if let Some(error) = &failure
+                                && let Ok(mut status) = shared.lock()
+                            {
+                                status.phase = "Failed".into();
+                                status.error = Some(error.clone());
+                            }
+                            // The caller already has the primary result. Keep ownership of any
+                            // unpublished graph here until its separate cleanup deadline.
+                            let cleanup_error = replacement
+                                .and_then(|mut route| route.release_provisional().err())
+                                .map(|error| format!("Replacement microphone cleanup could not be verified. {error}"));
+                            if let Some(error) = failure {
+                                break Err(Error::Unavailable(match cleanup_error {
+                                    Some(cleanup) => format!("{error}. {cleanup}"),
+                                    None => error,
+                                }));
+                            }
+                            if let Some(error) = cleanup_error
+                                && let Ok(mut status) = shared.lock()
+                            {
+                                status.error = Some(error);
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
@@ -674,9 +682,11 @@ if action == 'probe-mic':
     sys.exit(0)
 if action == 'verify-mic-detached':
     source = json.loads(payload)['source']['source']
+    if source == 'first-input' and fault == 'both-cleanups-stall':
+        time.sleep(30)
     if source == 'first-input' and fault == 'old-graph-retained':
         sys.exit('fixture old graph still attached')
-    if source == 'second-input' and fault == 'replacement-cleanup-stalls':
+    if source == 'second-input' and fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
         sys.exit('fixture replacement graph still attached')
     print('Detached', flush=True)
     sys.exit(0)
@@ -705,7 +715,7 @@ while True:
 if first:
     release.touch()
     time.sleep(30)
-elif fault == 'replacement-cleanup-stalls':
+elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
     time.sleep(30)
 "#,
                 ready = crate::playback::HELPER_READY,
@@ -815,10 +825,31 @@ elif fault == 'replacement-cleanup-stalls':
 
     #[test]
     fn a_failed_handoff_reports_replacement_cleanup_alongside_the_graph_error() {
-        assert_handoff_fails(
-            "replacement-cleanup-stalls",
-            "replacement microphone graph is unavailable. Replacement microphone cleanup could not be verified",
-        );
+        for (fault, reason) in [
+            (
+                "replacement-cleanup-stalls",
+                "replacement microphone graph is unavailable",
+            ),
+            (
+                "both-cleanups-stall",
+                "Timed out verifying that the previous microphone effects detached",
+            ),
+        ] {
+            let (scratch, mut job) = microphone_handoff_fixture(fault);
+            let error = job
+                .restart(handoff_input("second-input", 43), &handoff_config())
+                .unwrap_err();
+            assert!(error.to_string().contains(reason), "{error}");
+            assert!(!job.status().running(), "{:?}", job.status());
+            let stopped = job.stop();
+            let terminal = stopped.error.unwrap();
+            assert!(terminal.contains(reason), "{terminal}");
+            assert!(
+                terminal.contains("Replacement microphone cleanup could not be verified"),
+                "{terminal}"
+            );
+            assert_reaped(sole_handoff_helper(&scratch, "second-input"));
+        }
     }
 
     fn assert_handoff_fails(fault: &str, message: &str) {
