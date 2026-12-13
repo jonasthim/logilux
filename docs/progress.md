@@ -2823,6 +2823,21 @@ helper confirmed direct processing eligibility on the physical PRO X 2
 microphone and output. The headset kept the same default endpoint identities.
 [Desktop and device results](research/2026-12-13-gnome-resize-and-pro-x2-routing.md).
 
+## Recover playback after a briefly inherited state lock
+
+An Ubuntu 22.04 rehearsal encountered a busy playback lock during crash
+recovery. A focused regression retained a duplicate of the prior lock across
+owner close, as a subprocess can do between fork and exec. Recovery failed
+immediately even though the duplicate closed 30 ms later.
+
+The recovery entry point now gives a busy lock up to 100 ms to clear within its
+five-second deadline. A new playback job still rejects a busy lock immediately.
+Recovery keeps the owned markers while it waits and acquires the exclusive lock
+before touching them. The regression and all 40 playback unit tests pass.
+The same executables passed 39 private audio cases each on Ubuntu 22.04,
+Ubuntu 26.04 and Arch. The Ubuntu 26.04 legacy microphone check ran in its
+own audio server. All test sessions retained their defaults.
+
 ## Report incomplete AppImage extraction
 
 A local temporary-storage quota left the AppImage's extracted executable

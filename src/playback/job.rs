@@ -136,11 +136,9 @@ pub(crate) struct FollowProfile {
 }
 
 pub fn recover_orphans(root: &Path) -> Result<()> {
-    server::recover(
-        &RouteDirectory::open(root)?,
-        &mut Pactl,
-        Instant::now() + Duration::from_secs(5),
-    )
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let directory = RouteDirectory::open_for_recovery(root, deadline)?;
+    server::recover(&directory, &mut Pactl, deadline)
 }
 fn monitor(
     observer: RouteObserver,
