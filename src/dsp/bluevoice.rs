@@ -1,6 +1,6 @@
 //! Independent Rust voice processing for recovered PRO X 2 preset parameters.
-//! High-pass, gating/compression and the default limiter have native comparisons.
-//! Other stages are original algorithms; the full chain is not native-verified.
+//! High-pass, gating/compression, microphone EQ and the default limiter have native comparisons.
+//! Noise and band reduction are original algorithms. Full-chain equivalence remains open.
 mod dynamics;
 mod filters;
 mod noise;
@@ -284,7 +284,7 @@ impl BlueVoiceStream {
         }
         self.high_pass.process(samples)?;
         for sample in samples {
-            let mut x = self.equalizer.sample(f64::from(sample.clamp(-1., 1.)));
+            let mut x = f64::from(sample.clamp(-1., 1.));
             if let Some(stage) = &mut self.noise {
                 x = stage.sample(x);
             }
@@ -295,6 +295,7 @@ impl BlueVoiceStream {
                 stage.process(&mut gated)?;
                 x = f64::from(gated[0]);
             }
+            x = self.equalizer.sample(x);
             if let Some(stage) = &mut self.de_popper {
                 x = stage.sample(x);
             }

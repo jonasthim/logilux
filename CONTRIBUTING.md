@@ -64,13 +64,18 @@ fixture checks live in [the runtime acceptance harness](tests/appimage_runtime.p
 and [fixture builder](tests/build_appimage_runtime_fixture.py). Run acceptance as
 an ordinary user. See [verified cases and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md).
 
-Run the tests for the path you changed. CI uses the following commands. High-pass and default limiter fixtures require captured bit equality; [gate/compressor fixtures](tests/fixtures/gating/README.md) document the exact selected cases and bounded Warm numerical difference. These Rust tests use synthetic PCM and need no vendor DLL or physical microphone.
+Run the tests for the path you changed. CI uses the following commands.
+High-pass and default limiter fixtures require captured bit equality.
+The [gate/compressor fixtures](tests/fixtures/gating/README.md) document
+their bounded Warm difference. The [microphone EQ fixtures](tests/fixtures/voice-eq/README.md)
+document impulse tolerances and how the combined test aligns the native
+wrapper and Rust adapter. All of these tests use generated PCM.
 
 ```sh
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features
-cargo test --release --locked --test highpass --test native_limiter --test native_gating
+cargo test --release --locked --test highpass --test native_limiter --test native_gating --test bluevoice
 ```
 
 Camera packet and generated-image decoder checks run without opening hardware:
