@@ -22,7 +22,10 @@ add('fail',ops=[]);read(retry=True)
 add('assert_text',contains=['17 controls read','Hardware read verified','unsaved'],absent=['Read failed'])
 add('devices',ids=['qa-headset']);add('assert_text',contains=['Device disconnected','unsaved profile edits'])
 add('devices',ids=['qa-headset','qa-camera'])
-add('assert_text',contains=['17 controls read','Hardware read verified','unsaved'],absent=['Connection interrupted','Read failed'])
+# Inventory polling and the subsequent read are separate worker requests.
+# Keep the reconnect assertion tied to verified controls, with a bounded wait.
+add('assert_text',contains=['17 controls read','Hardware read verified','unsaved'],
+    absent=['Connection interrupted','Read failed'],timeout_seconds=7)
 both('camera-reconnected-automatic');read()
 add('assert_text',contains=['17 controls read','Hardware read verified','unsaved'],absent=['Connection interrupted','Read failed'])
 both('camera-recovered')
