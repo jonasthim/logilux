@@ -119,7 +119,7 @@ struct App {
     firmware_updates:
         device_controls::ConnectionRead<crate::devices::firmware::updates::UpdateCheck>,
     pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
-    pairing_confirmation: Option<(String, u64, uuid::Uuid)>,
+    pairing_confirmation: Option<device_controls::PairingConfirmation>,
     pairing_poll_at: Option<std::time::Instant>,
     pairing_cancel_pending: Option<uuid::Uuid>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
@@ -415,9 +415,11 @@ impl App {
                             device_id: returned,
                             slots,
                             approval,
+                            removable_slots,
                         }) if returned == device_id => Ok(device_controls::PairingInventory {
                             slots: slots.clone(),
                             approval: *approval,
+                            removable_slots: removable_slots.clone(),
                         }),
                         Ok(_) => Err("The pairing response did not match this receiver".into()),
                         Err(error) => Err(error.message.clone()),
@@ -436,9 +438,10 @@ impl App {
             }
             if let Ok(Response::PairingProgress(progress)) = &result {
                 let requested = match &request {
-                    Some(Request::PairingStart { device_id, .. }) => {
-                        progress.device_id == *device_id
-                    }
+                    Some(
+                        Request::PairingStart { device_id, .. }
+                        | Request::PairingRemove { device_id, .. },
+                    ) => progress.device_id == *device_id,
                     Some(Request::PairingCancel { job_id } | Request::PairingStatus { job_id }) => {
                         progress.job_id == *job_id
                     }

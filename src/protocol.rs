@@ -57,6 +57,11 @@ pub enum PairingPhase {
     Preparing,
     Open,
     Cancelling,
+    Removing,
+    Removed {
+        slot: u8,
+        remaining: Vec<crate::devices::pairing::LegacyPairedSlot>,
+    },
     Paired(crate::devices::pairing::LegacyPairedSlot),
     Cancelled,
     Failed(String),
@@ -64,7 +69,10 @@ pub enum PairingPhase {
 
 impl PairingPhase {
     pub fn active(&self) -> bool {
-        matches!(self, Self::Preparing | Self::Open | Self::Cancelling)
+        matches!(
+            self,
+            Self::Preparing | Self::Open | Self::Cancelling | Self::Removing
+        )
     }
 }
 
@@ -159,6 +167,12 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
         approval: Uuid,
+    },
+    PairingRemove {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+        slot: u8,
     },
     PairingCancel {
         job_id: Uuid,
@@ -326,6 +340,8 @@ pub enum Response {
         slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         approval: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        removable_slots: Vec<u8>,
     },
     PairingProgress(PairingProgress),
     OnboardProfiles {

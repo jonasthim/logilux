@@ -349,7 +349,10 @@ impl App {
                     .snapshot
                     .pairing
                     .as_ref()
-                    .filter(|progress| progress.phase.active())
+                    .filter(|progress| {
+                        progress.phase.active()
+                            && progress.phase != crate::protocol::PairingPhase::Removing
+                    })
                     .map(|progress| {
                         (
                             progress.job_id,

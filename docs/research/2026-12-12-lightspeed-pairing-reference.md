@@ -187,3 +187,36 @@ then closed a second window on explicit service shutdown. After restarting,
 it completed pairing and returned the same slot from a fresh inventory.
 Physical receiver operation remains open.
 [Synthetic pairing window](../images/pairing-window.png).
+
+## Remove one verified legacy slot
+
+The legacy register adapter uses Set Register `0x80`, device pairing register
+`0xB2`, action `0x03`, the chosen slot and a zero final byte. Extended
+pairing information comes from Get Long Register `0xB5`, selector
+`0x30 + slot - 1`. The first four bytes after the selector identify the
+stored device. The Logitech register specification documents this format for
+Unifying receivers. Solaar uses the same legacy command and extended serial
+read and lists the receiver USB IDs in this adapter as supporting explicit
+unpairing. [Device Pairing Register](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=12) ·
+[Extended Pairing Information](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=14) ·
+[Solaar receiver implementation](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L417-L419) ·
+[Solaar receiver model records](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/base_usb.py#L119-L128).
+
+A fresh inventory yields one approval for the eligible slots on that
+connection. Missing, empty and duplicate serials leave affected slots
+read-only. Approval is consumed by a valid selection. The worker locks the
+receiver interface and checks the product and serial before issuing one
+Disconnect. Success requires the selected slot to disappear and the other
+slot records to match the inventory before the write. A timeout waiting for the
+acknowledgement never sends a second write. The serial is kept within the
+daemon.
+
+Generated frames cover acknowledgement loss, unchanged or unexpected
+readback, and failed identity checks. The unprivileged daemon ran through
+guest hidraw on CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 with two
+emulated slots. The first approval failed after the slot returned a new serial
+for the same model. An updated approval removed slot 2 with exactly one
+Disconnect and left slot 7 visible. The desktop confirmation and readback
+passed at 940×640 on X11 and Weston Wayland. Physical receiver validation and
+pairing changes for HID++ feature `0x1894` remain open.
+[Synthetic removal confirmation](../images/unpair-slot.png).

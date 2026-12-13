@@ -1736,14 +1736,22 @@ impl Service {
                     &connections,
                     &device,
                 )?;
-                let slots = receiver.read_slots()?;
-                let approval = slots
-                    .is_empty()
-                    .then(|| self.pairing.approve(device_id.clone(), receiver));
+                let (slots, targets) = receiver.inspect_slots()?;
+                let removable_slots = targets.iter().map(|target| target.slot).collect();
+                let scope = if slots.is_empty() {
+                    Some(pairing::ApprovalScope::Pair)
+                } else if targets.is_empty() {
+                    None
+                } else {
+                    Some(pairing::ApprovalScope::Remove(targets))
+                };
+                let approval =
+                    scope.map(|scope| self.pairing.approve(device_id.clone(), receiver, scope));
                 return Ok(Response::PairingInventory {
                     device_id,
                     slots,
                     approval,
+                    removable_slots,
                 });
             }
             Request::PairingStart {
@@ -1753,6 +1761,25 @@ impl Service {
             } => {
                 return Ok(Response::PairingProgress(
                     self.pairing.start(device_id, approval)?,
+                ));
+            }
+            Request::PairingRemove {
+                device_id,
+                approval,
+                slot,
+                ..
+            } => {
+                if self.button_macros.values().any(|session| {
+                    session.device.hidpp.as_ref().is_some_and(|address| {
+                        address.index == slot && address.parent_id.as_deref() == Some(&device_id)
+                    })
+                }) {
+                    return Err(Error::Unavailable(
+                        "Stop the device’s button macro before removing its pairing".into(),
+                    ));
+                }
+                return Ok(Response::PairingProgress(
+                    self.pairing.remove(device_id, approval, slot)?,
                 ));
             }
             Request::PairingCancel { job_id } => {

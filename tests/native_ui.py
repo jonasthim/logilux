@@ -59,9 +59,12 @@ snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=Non
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
 pairing_session=os.environ.get('QA_MODE')=='pairing_session'
+unpair_session=os.environ.get('QA_MODE')=='unpair_session'
 pairing_approval=None
-pairing_slots=[]
-if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session:
+paired_fixture_mouse={'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}
+paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fixture Keyboard'}
+pairing_slots=[paired_fixture_mouse,paired_fixture_other] if unpair_session else []
+if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_session:
  snapshot.update(devices=[headset,receiver])
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
@@ -228,7 +231,11 @@ def serve():
        {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
-     if pairing_session:
+     if unpair_session:
+      removable=[2] if paired_fixture_mouse in pairing_slots else []
+      pairing_approval=str(uuid.uuid4()) if removable else None
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
+     elif pairing_session:
       pairing_approval=str(uuid.uuid4()) if not pairing_slots else None
       result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval}}
      else:
@@ -243,6 +250,13 @@ def serve():
      pairing_approval=None
      snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'preparing'}
      result={'PairingProgress':snapshot['pairing']}
+    elif op=='PairingRemove':
+     target=req['request']['data']
+     assert unpair_session and target['device_id']==receiver['id'] and target['connection_epoch']>0
+     assert pairing_approval and target['approval']==pairing_approval and target['slot']==2
+     pairing_approval=None
+     snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'removing'}
+     result={'PairingProgress':snapshot['pairing']}
     elif op=='PairingCancel':
      target=req['request']['data']
      assert pairing_session and target['job_id']==snapshot['pairing']['job_id']
@@ -250,7 +264,7 @@ def serve():
      result={'PairingProgress':snapshot['pairing']}
     elif op=='PairingStatus':
      target=req['request']['data']
-     assert pairing_session and target['job_id']==snapshot['pairing']['job_id']
+     assert (pairing_session or unpair_session) and target['job_id']==snapshot['pairing']['job_id']
      result={'PairingProgress':snapshot['pairing']}
     elif op=='FirmwareUpdates':
      target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
@@ -915,11 +929,14 @@ try:
    assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
   elif action=='pairing_phase':
-   assert pairing_session and snapshot.get('pairing')
+   assert (pairing_session or unpair_session) and snapshot.get('pairing')
    phase=command['phase']
    if phase=='paired':
-    pairing_slots[:]=[{'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}]
+    pairing_slots[:]=[paired_fixture_mouse]
     snapshot['pairing']['phase']={'paired':pairing_slots[0]}
+   elif phase=='removed':
+    pairing_slots.remove(paired_fixture_mouse)
+    snapshot['pairing']['phase']={'removed':{'slot':2,'remaining':pairing_slots}}
    else:
     snapshot['pairing']['phase']=phase
   elif action=='devices':
