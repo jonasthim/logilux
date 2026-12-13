@@ -574,7 +574,7 @@ mod node_identity_tests {
         );
     }
 
-    fn usb_video(root: &Path, port: &str, serial: &str, names: &[&str]) {
+    pub(super) fn usb_video(root: &Path, port: &str, serial: &str, names: &[&str]) {
         let usb = root.join("devices/usb5").join(port);
         let interface = usb.join(format!("{port}:1.0"));
         fs::create_dir_all(&interface).unwrap();

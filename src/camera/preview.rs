@@ -510,6 +510,68 @@ fn serve(
 mod tests {
     use super::*;
     #[test]
+    fn native_helper_receives_the_usb_instance_from_each_preview_reservation() {
+        use crate::camera::node_identity_tests::usb_video;
+        use std::fs;
+
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path().join("sys");
+        let usb = sysfs.join("devices/usb5/5-2");
+        let attach = |number: &str| {
+            usb_video(&sysfs, "5-2", "", &["video4"]);
+            fs::write(usb.join("busnum"), "5").unwrap();
+            fs::write(usb.join("devnum"), number).unwrap();
+        };
+        attach("10");
+        let camera = crate::devices::discover(&sysfs).remove(0);
+        let instance = || crate::devices::video::instances(&sysfs)[&camera.id].to_string();
+        let helper = root.path().join("preview-args");
+        assert!(
+            Command::new("cc")
+                .args(["-O2", "-Wall", "-Werror"])
+                .arg(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/fixtures/camera-preview-reserved-connection.c")
+                )
+                .arg("-o")
+                .arg(&helper)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut previews = PreviewSessions::new_with_sysfs(helper, &sysfs).unwrap();
+        let original = instance();
+        let stale = previews.start(camera.clone(), Uuid::new_v4()).unwrap();
+
+        fs::rename(&usb, root.path().join("retired-usb")).unwrap();
+        fs::remove_file(sysfs.join("class/video4linux/video4/device")).unwrap();
+        attach("11");
+        assert_eq!(crate::devices::discover(&sysfs).remove(0).id, camera.id);
+        let current = instance();
+        assert_ne!(original, current);
+
+        let helper_connection = |lease: SessionDescriptor| {
+            let address = SocketAddr::from_abstract_name(lease.socket_name.as_bytes()).unwrap();
+            let mut client = UnixStream::connect_addr(&address).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(8)))
+                .unwrap();
+            frame::write_packet(&mut client, &PreviewPacket::Hello(lease.session_id)).unwrap();
+            match frame::read_packet(&mut client, lease.session_id, Direction::ToConsumer, &mut 0)
+                .unwrap()
+            {
+                PreviewPacket::Error { message, .. } => message,
+                packet => panic!("expected the fixture connection, got {packet:?}"),
+            }
+        };
+        assert_eq!(helper_connection(stale), original);
+        previews.stop_all(Duration::from_secs(2)).unwrap();
+        let retry = previews.start(camera, Uuid::new_v4()).unwrap();
+        assert_eq!(helper_connection(retry), current);
+        previews.stop_all(Duration::from_secs(2)).unwrap();
+    }
+
+    #[test]
     fn actual_peer_credentials_reject_a_different_expected_uid() {
         let (one, _two) = UnixStream::pair().unwrap();
         let uid = unsafe { libc::geteuid() };

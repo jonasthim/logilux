@@ -15,7 +15,9 @@ reservation and reached normal node discovery for the replacement. The test
 had no physical video nodes and captured no frames.
 
 The Rust regression checks replacement before probing, replacement while a
-probe is in progress, and a fresh reservation on the new connection. The
-private desktop fixture completed 33 commands each on X11 and Wayland. It
+probe is in progress, and a fresh reservation on the new connection. A separate
+native-helper fixture verifies the original connection argument after a
+replacement before Hello and the updated argument on Retry. The private
+desktop fixture completed 33 commands each on X11 and Wayland. It
 verified the changed-connection error, Retry and generated frames after retry.
 Physical reconnection during startup remains open.
