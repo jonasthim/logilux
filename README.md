@@ -413,7 +413,7 @@ characters. Giant/Chipmunk shift pitch down/up seven semitones and add about22 m
 of processing delay. Robot gives a metallic tone; Radio narrows and saturates the
 voice band. These original Logilux effects extend the existing Rust microphone processing.
 
-![Character voice presets](docs/images/v0.12.0/character-voices.png)
+![Character voice presets and microphone delay](docs/images/microphone-character-latency.png)
 
 Character controls shown with synthetic fixture data.
 
