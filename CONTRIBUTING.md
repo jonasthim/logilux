@@ -571,7 +571,8 @@ records and the copied backup with synthetic sectors.
 
 Run the draft fixture on X11 and Wayland. The Wayland command uses format 7
 to check both button tables at their newer sector offsets. The fixture moves
-the trigger to another normal slot, changes an alternate action, and compares
+the trigger to another normal slot, switches layers using Tab and Enter,
+changes an alternate action, and compares
 the complete exported backup with an independently recalculated checksum.
 
 ```bash

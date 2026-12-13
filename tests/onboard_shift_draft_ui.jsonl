@@ -8,7 +8,9 @@
 {"action":"click_text","text":"Right click"}
 {"action":"assert_text","contains":["Right click","Copy edited backup","Discard G-SHIFT draft"]}
 {"action":"capture","path":"onboard-shift-draft.png"}
-{"action":"click_text","text":"Trigger buttons"}
+{"action":"click_text","text":"Alternate actions"}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Return"]}
 {"action":"click_text","text":"Keep stored action"}
 {"action":"click_text","text":"Use as G-SHIFT trigger"}
 {"action":"click_text","text":"Keep stored action"}

@@ -2873,7 +2873,7 @@ onboard profile. Assigning a trigger changes a selected normal button record.
 Replacing an existing trigger uses a standard action in that slot. The draft
 preview updates the trigger list as it changes. Copying the draft recalculates
 the sector checksum and preserves all other records. The private X11 and
-Wayland flows compare the complete exported and stored backups and verify zero
+Wayland flows switch layers by keyboard, compare the complete exported and stored backups and verify zero
 hardware writes. The format-7 transaction also applied and restored both
 changes through guest hidraw on CachyOS, Debian and Ubuntu. Each guest
 verified 36 write reports and exact restoration of the original backup.

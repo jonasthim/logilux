@@ -124,7 +124,8 @@ tooltip. Other actions show their original bytes in the list.
 **Edit G-SHIFT** opens the draft for one profile. **Trigger buttons** shows
 normal button actions and lets you assign a trigger or replace an existing
 trigger with a regular action. **Alternate actions** shows the bindings used
-while a trigger is held. The draft updates the list of trigger slots and keeps
+while a trigger is held. Tab moves focus between the layer controls and
+Enter selects the focused layer. The draft updates its trigger list and keeps
 both layers when you switch between them. **Copy edited backup** exports the
 draft and **Copy backup JSON** exports the original read. **Discard G-SHIFT
 draft**, a new read or reconnecting the selected mouse clears the draft.

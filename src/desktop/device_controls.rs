@@ -490,6 +490,7 @@ impl App {
                             let Some(layer) = &profile.g_shift else {
                                 continue;
                             };
+                            let mut opened_draft = false;
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
                                 if self.onboard_shift_draft.is_none()
@@ -502,6 +503,7 @@ impl App {
                                 {
                                     match backup.g_shift_normal_actions(profile.slot) {
                                         Ok(normal_actions) => {
+                                            opened_draft = true;
                                             self.onboard_shift_draft = Some(GShiftDraft {
                                                 device_id: device.id.clone(),
                                                 epoch,
@@ -545,16 +547,22 @@ impl App {
                             let mut discard = false;
                             if let Some(draft) = draft.as_deref_mut() {
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.selectable_value(
+                                    let alternate = ui.selectable_value(
                                         &mut draft.layer,
                                         ButtonLayer::Alternate,
                                         "Alternate actions",
                                     );
-                                    ui.selectable_value(
+                                    if opened_draft || alternate.clicked() {
+                                        alternate.request_focus();
+                                    }
+                                    let triggers = ui.selectable_value(
                                         &mut draft.layer,
                                         ButtonLayer::Normal,
                                         "Trigger buttons",
                                     );
+                                    if triggers.clicked() {
+                                        triggers.request_focus();
+                                    }
                                     if ui
                                         .add_enabled(
                                             ready && !draft.edits.is_empty(),
