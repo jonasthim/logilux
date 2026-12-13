@@ -1,11 +1,11 @@
-## Publish and verify Logilux 0.33.0
+## Recover the first X11 window when its map request is missed
 
-The stable workflow published nine verified assets, including Debian, RPM,
-AppImage, portable and AUR recipe downloads. The published AppImage’s audio
-helper and DSP matched the preview used in Dilla’s private mic test. The
-public files passed all four character voices and Off on the original input
-with PulseAudio and ALSA PipeWire PCM recorders.
-[Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+A private X11 window manager ignores the initial map request for Logilux.
+The previous build stayed hidden. The recovery checks actual X11 map and
+minimize state, confirms the window belongs to Logilux and retries once.
+The fixture also holds an iconic window unmapped through the recovery deadline.
+The intermittent
+Openbox startup in the hosted desktop check has no confirmed cause.
 
 ## Keep pending microphone changes with the running session
 
@@ -25,6 +25,15 @@ The hosted 0.32.0 AppImage preview passed the four character voices and Off
 in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
+## Publish and verify Logilux 0.33.0
+
+The stable workflow published nine verified assets, including Debian, RPM,
+AppImage, portable and AUR recipe downloads. The published AppImage’s audio
+helper and DSP matched the preview used in Dilla’s private mic test. The
+public files passed all four character voices and Off on the original input
+with PulseAudio and ALSA PipeWire PCM recorders.
+[Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
 
 ## Edit DPI using the mouse’s advertised steps
 
