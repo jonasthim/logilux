@@ -2862,6 +2862,9 @@ matched the fixture’s initial values after teardown.
 The stable workflow produced the DEB, RPM, AppImage, portable archive and AUR
 recipe with authored release notes. The public asset digests and release tag
 match the hosted results. The downloaded AppImage repeats temporary-storage
-failure handling and background-service lifetime acceptance. Its audio helper
-and DSP match the files exercised in Dilla’s private mic test.
+failure handling and background-service lifetime acceptance. Both Dilla mic
+loops passed using the published AppImage’s audio helper and DSP. The public
+Arch recipe produced a CachyOS package with the same audio helper and DSP,
+and its direct microphone and stereo EQ controls passed private Wayland
+fixtures. Physical speech and calls remain open.
 [Public release verification](research/2026-12-12-0.31.0-candidate-acceptance.md#stable-release-verification).
