@@ -1,10 +1,12 @@
-//! Read pairing information from a USB receiver advertising HID++ feature 0x1894.
+//! Read pairing information from supported USB receivers.
+mod legacy;
 use super::{
     hidpp::{Feature, Hidpp, malformed},
     registry,
     transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
+pub use legacy::LegacyPairedSlot;
 use serde::Serialize;
 use std::{
     path::Path,
@@ -32,6 +34,10 @@ pub struct ReceiverPairingInfo {
 
 pub fn read_slot(sysfs: &Path, device_id: &str, slot: u8) -> Result<PairedSlot> {
     read_verified(sysfs, device_id, |client| read_slot_records(client, slot))
+}
+
+pub fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<LegacyPairedSlot>> {
+    legacy::read_slots(sysfs, device_id)
 }
 
 pub fn read_receiver(sysfs: &Path, device_id: &str) -> Result<ReceiverPairingInfo> {

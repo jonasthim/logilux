@@ -615,6 +615,7 @@ logilux firmware DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
 logilux pairing-receiver RECEIVER_ID
 logilux pairing-slot RECEIVER_ID SLOT
+logilux pairing-slots RECEIVER_ID
 logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
@@ -637,7 +638,10 @@ ID from `logilux devices`. Run `logilux pairing-receiver RECEIVER_ID` for JSON
 containing the feature version, capability byte and receiver information bytes.
 Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
 name and information for one paired slot. Both commands work without the
-background service. Pairing and unpairing remain open.
+background service. For a supported register-based LIGHTSPEED receiver,
+`logilux pairing-slots RECEIVER_ID` lists the reported slots with their wireless
+product IDs, device types and available names. Use the same `logilux devices`
+lookup for its ID. Pairing and unpairing remain open.
 [LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
 
 Use the camera ID from `logilux devices` to read that camera's controls.
