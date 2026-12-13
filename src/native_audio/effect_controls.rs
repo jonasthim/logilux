@@ -15,13 +15,17 @@ use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
-    ffi::{CStr, CString, OsStr, c_char, c_void},
+    ffi::{CStr, CString, OsStr, OsString, c_char, c_void},
     fs::File,
     io::{self, Read, Write},
     mem::zeroed,
     os::{
-        fd::{AsFd, IntoRawFd},
-        unix::{ffi::OsStrExt, net::UnixStream},
+        fd::{AsFd, AsRawFd, IntoRawFd},
+        linux::net::SocketAddrExt,
+        unix::{
+            ffi::OsStrExt,
+            net::{SocketAddr, UnixStream},
+        },
     },
     path::{Path, PathBuf},
     ptr::{null, null_mut},
@@ -650,6 +654,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
                     .as_ref()
                     .ok_or_else(|| unavailable("PipeWire did not identify its audio endpoint"))?
                     .clone(),
+                peer: session.peer.clone(),
                 config: spec.config.clone(),
             }
             .write(state)?;
@@ -908,6 +913,7 @@ struct Session {
     context: *mut pw::pw_context,
     core: *mut pw::pw_core,
     socket: Option<PathBuf>,
+    peer: Option<direct_journal::PipeWirePeer>,
     registry: *mut pw::pw_registry,
     node: *mut pw::pw_proxy,
     metadata: *mut pw::pw_proxy,
@@ -927,32 +933,103 @@ struct Session {
     deadline: Instant,
 }
 
-fn microphone_socket(context: *mut pw::pw_context) -> Result<PathBuf> {
-    let remote = std::env::var_os("PIPEWIRE_REMOTE")
-        .or_else(|| {
-            let properties = unsafe { pw::pw_context_get_properties(context) };
-            if properties.is_null() {
-                return None;
-            }
-            let value = unsafe { pw::pw_properties_get(properties, c"remote.name".as_ptr()) };
-            (!value.is_null())
-                .then(|| OsStr::from_bytes(unsafe { CStr::from_ptr(value) }.to_bytes()).to_owned())
-        })
-        .unwrap_or_else(|| "pipewire-0".into());
-    let remote = PathBuf::from(remote);
-    if remote.is_absolute() {
-        return Ok(remote);
+fn context_property(context: *mut pw::pw_context, key: &CStr) -> Option<OsString> {
+    let properties = unsafe { pw::pw_context_get_properties(context) };
+    if properties.is_null() {
+        return None;
     }
+    let value = unsafe { pw::pw_properties_get(properties, key.as_ptr()) };
+    (!value.is_null())
+        .then(|| OsStr::from_bytes(unsafe { CStr::from_ptr(value) }.to_bytes()).to_owned())
+}
+
+fn remote_names(remote: &OsStr) -> Vec<OsString> {
+    let bytes = remote.as_bytes();
+    let mut root: spa::spa_json = unsafe { zeroed() };
+    let mut list: spa::spa_json = unsafe { zeroed() };
+    unsafe { spa::spa_json_init(&mut root, bytes.as_ptr().cast(), bytes.len()) };
+    if unsafe { spa::spa_json_enter_array(&mut root, &mut list) } <= 0 {
+        return vec![remote.to_owned()];
+    }
+    let mut names = Vec::new();
+    let mut value = [0; 4096];
+    while unsafe { spa::spa_json_get_string(&mut list, value.as_mut_ptr(), value.len() as i32) } > 0
+    {
+        let name = unsafe { CStr::from_ptr(value.as_ptr()) };
+        names.push(OsStr::from_bytes(name.to_bytes()).to_owned());
+    }
+    names
+}
+
+fn connect_socket(path: &Path) -> std::io::Result<UnixStream> {
+    match path.as_os_str().as_bytes().strip_prefix(b"@") {
+        Some(name) => UnixStream::connect_addr(&SocketAddr::from_abstract_name(name)?),
+        None => UnixStream::connect(path),
+    }
+}
+
+fn connect_microphone(context: *mut pw::pw_context) -> Result<(PathBuf, UnixStream)> {
+    let remote = std::env::var_os("PIPEWIRE_REMOTE")
+        .filter(|name| !name.is_empty())
+        .or_else(|| context_property(context, c"remote.name").filter(|name| !name.is_empty()))
+        .unwrap_or_else(|| "pipewire-0".into());
+    let manager =
+        context_property(context, c"remote.intention").as_deref() == Some(OsStr::new("manager"));
     let runtime = ["PIPEWIRE_RUNTIME_DIR", "XDG_RUNTIME_DIR", "USERPROFILE"]
         .into_iter()
         .find_map(std::env::var_os)
-        .ok_or_else(|| unavailable("PipeWire runtime directory is unavailable"))?;
-    let socket = PathBuf::from(runtime).join(remote);
-    if socket.is_absolute() {
-        Ok(socket)
-    } else {
-        Ok(std::env::current_dir()?.join(socket))
+        .map(PathBuf::from);
+    let mut last_error = unavailable("PipeWire remote list contains no usable sockets");
+    for name in remote_names(&remote) {
+        let manager_name = (manager && !name.as_bytes().ends_with(b"-manager")).then(|| {
+            let mut candidate = name.clone();
+            candidate.push("-manager");
+            candidate
+        });
+        for name in manager_name.into_iter().chain([name]) {
+            let path = PathBuf::from(name);
+            let paths = if direct_journal::valid_socket(&path) {
+                vec![path]
+            } else {
+                runtime
+                    .iter()
+                    .map(|directory| directory.join(&path))
+                    .chain([Path::new("/run/pipewire").join(&path)])
+                    .collect()
+            };
+            for path in paths {
+                let socket = if direct_journal::valid_socket(&path) {
+                    path
+                } else {
+                    std::env::current_dir()?.join(path)
+                };
+                match connect_socket(&socket) {
+                    Ok(stream) => return Ok((socket, stream)),
+                    Err(error) => last_error = error.into(),
+                }
+            }
+        }
     }
+    Err(last_error)
+}
+
+fn pipewire_peer(socket: &UnixStream) -> Option<direct_journal::PipeWirePeer> {
+    let mut credentials: libc::ucred = unsafe { zeroed() };
+    let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
+    // SAFETY: Linux writes at most `length` bytes into the ucred buffer.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut length,
+        )
+    };
+    if result != 0 || length as usize != std::mem::size_of_val(&credentials) {
+        return None;
+    }
+    direct_journal::PipeWirePeer::capture(u32::try_from(credentials.pid).ok()?)
 }
 
 impl Session {
@@ -1028,6 +1105,7 @@ impl Session {
             context: null_mut(),
             core: null_mut(),
             socket: None,
+            peer: None,
             registry: null_mut(),
             node: null_mut(),
             metadata: null_mut(),
@@ -1080,22 +1158,23 @@ impl Session {
                 )
                 .is_null();
             }
-            client.socket = if let Some(socket) = socket {
-                if !socket.is_absolute() {
-                    return Err(unavailable("The saved PipeWire socket is not absolute"));
+            let connected = if let Some(socket) = socket {
+                if !direct_journal::valid_socket(socket) {
+                    return Err(unavailable("The saved PipeWire socket is invalid"));
                 }
-                Some(socket.to_owned())
+                Some((socket.to_owned(), connect_socket(socket)?))
             } else if client.state.lease && matches!(client.state.effect.kind, Kind::Microphone(_))
             {
-                Some(microphone_socket(client.context)?)
+                Some(connect_microphone(client.context)?)
             } else {
                 None
             };
-            if let Some(socket) = &client.socket {
-                let fd = UnixStream::connect(socket)?.into_raw_fd();
+            if let Some((socket, stream)) = connected {
+                client.peer = pipewire_peer(&stream);
+                client.socket = Some(socket);
                 client.core = pw::pw_context_connect_fd(
                     client.context,
-                    fd,
+                    stream.into_raw_fd(),
                     properties.as_mut().map_or_else(null_mut, Properties::take),
                     0,
                 );

@@ -265,7 +265,9 @@ client_manager:connect("object-removed", function (_, client)
   owners[owner] = nil
   local lease = journal[serial]
   local node = nodes[serial]
-  if node and not lease.pending_graph then
+  local pending_graph = lease.pending_graph
+  lease.pending_graph = nil
+  if node and not pending_graph then
     write_graph(node, lease.instance)
   end
   Core.sync(function (err)

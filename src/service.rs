@@ -767,10 +767,6 @@ impl Service {
         self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
             (self.last_voice_status, self.voice_cleanup) = job.stop();
-            if !self.last_voice_status.in_place {
-                self.legacy_voice_cleanup_error
-                    .clone_from(&self.last_voice_status.error);
-            }
         }
     }
     fn voice_cleanup_pending(&self) -> bool {
@@ -840,14 +836,15 @@ impl Service {
         if had_pending_cleanup || self.direct_voice_cleanup_pending() {
             self.verify_voice_recovery();
         }
-        let had_legacy_cleanup = self.legacy_voice_cleanup_error.is_some();
-        if had_legacy_cleanup {
+        let check_legacy_cleanup = self.legacy_voice_cleanup_error.is_some()
+            || (!self.last_voice_status.in_place && self.last_voice_status.error.is_some());
+        if check_legacy_cleanup {
             self.legacy_voice_cleanup_error = crate::voice::recover_orphans(&self.state_dir)
                 .err()
                 .map(|error| error.to_string());
         }
         if !self.direct_voice_cleanup_pending()
-            && (had_legacy_cleanup || self.last_voice_status.in_place)
+            && (check_legacy_cleanup || self.last_voice_status.in_place)
         {
             self.update_legacy_voice_status();
         }
@@ -2618,6 +2615,7 @@ printf 'Detached\n'
             graph,
             server_cookie: 0xabc12345,
             socket: fixture.path().join("pipewire.sock"),
+            peer: None,
             config: crate::dsp::VoiceConfig::default(),
         }
         .write(&state)

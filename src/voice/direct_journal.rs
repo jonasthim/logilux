@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
     io::Read,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -24,7 +27,88 @@ pub struct Record {
     pub graph: Uuid,
     pub server_cookie: u32,
     pub socket: PathBuf,
+    pub peer: Option<PipeWirePeer>,
     pub config: VoiceConfig,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct PipeWirePeer {
+    boot: Uuid,
+    namespace: PathBuf,
+    pid: u32,
+    start: u64,
+}
+
+fn boot_identity() -> Option<Uuid> {
+    Uuid::try_parse(
+        fs::read_to_string("/proc/sys/kernel/random/boot_id")
+            .ok()?
+            .trim(),
+    )
+    .ok()
+}
+
+fn pid_namespace() -> Option<PathBuf> {
+    fs::read_link("/proc/self/ns/pid").ok()
+}
+
+fn process_identity(pid: u32) -> std::io::Result<(u8, u64)> {
+    let stat = fs::read(format!("/proc/{pid}/stat"))?;
+    // The command name can contain spaces and parentheses. The remaining
+    // fields start at field 3, and field 22 is the start time in clock ticks.
+    let fields = stat.rsplit(|byte| *byte == b')').next().unwrap_or_default();
+    let mut fields = fields
+        .split(u8::is_ascii_whitespace)
+        .filter(|field| !field.is_empty());
+    let state = fields.next().and_then(|field| field.first()).copied();
+    let start = fields
+        .nth(18)
+        .and_then(|value| std::str::from_utf8(value).ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    state
+        .zip(start)
+        .ok_or_else(|| std::io::Error::other("Invalid PipeWire peer identity"))
+}
+
+impl PipeWirePeer {
+    pub fn capture(pid: u32) -> Option<Self> {
+        if pid <= 1 {
+            return None;
+        }
+        let (_, start) = process_identity(pid).ok()?;
+        let executable = fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+        // Socket activation can report the listener's creator. Only a PipeWire
+        // daemon is useful as proof that this remote can no longer own a graph.
+        if executable.file_name() != Some(std::ffi::OsStr::new("pipewire"))
+            || process_identity(pid).ok()?.1 != start
+        {
+            return None;
+        }
+        Some(Self {
+            boot: boot_identity()?,
+            namespace: pid_namespace()?,
+            pid,
+            start,
+        })
+    }
+
+    pub(crate) fn retired(&self) -> bool {
+        if boot_identity().is_some_and(|boot| boot != self.boot) {
+            return true;
+        }
+        if boot_identity() != Some(self.boot) || pid_namespace().as_ref() != Some(&self.namespace) {
+            return false;
+        }
+        match process_identity(self.pid) {
+            Ok((state, start)) => start != self.start || matches!(state, b'Z' | b'X'),
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        }
+    }
+}
+
+pub fn valid_socket(path: &Path) -> bool {
+    path.is_absolute()
+        || path.as_os_str().as_bytes().starts_with(b"@") && path.as_os_str().len() > 1
 }
 
 fn file_name(graph: Uuid) -> String {
@@ -75,7 +159,7 @@ fn read(path: &Path, graph: Uuid) -> Result<Record> {
         return Err(invalid());
     }
     let record: Record = serde_json::from_reader(file.take(RECORD_LIMIT))?;
-    if record.graph != graph || graph.is_nil() || !record.socket.is_absolute() {
+    if record.graph != graph || graph.is_nil() || !valid_socket(&record.socket) {
         return Err(invalid());
     }
     Ok(record)
@@ -99,7 +183,14 @@ pub(crate) fn load(state: &Path, helper: &Path) -> Result<(Vec<DirectCleanup>, V
         }
         let record = Uuid::try_parse(id)
             .map_err(|_| Error::Protocol("Invalid recovery record filename".into()))
-            .and_then(|graph| read(&entry.path(), graph));
+            .and_then(|graph| {
+                if name != std::ffi::OsStr::new(&file_name(graph)) {
+                    return Err(Error::Protocol(
+                        "Noncanonical recovery record filename".into(),
+                    ));
+                }
+                read(&entry.path(), graph)
+            });
         match record {
             Ok(record) => pending.push(DirectCleanup {
                 helper: helper.to_owned(),

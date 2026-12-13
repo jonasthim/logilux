@@ -63,6 +63,14 @@ impl DirectCleanup {
                 // helper with no file has either verified retirement or never published.
                 return Ok(());
             };
+            if record
+                .peer
+                .as_ref()
+                .is_some_and(direct_journal::PipeWirePeer::retired)
+            {
+                direct_journal::remove(state, self.graph)?;
+                return Ok(());
+            }
             Some(record)
         } else {
             None
