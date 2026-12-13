@@ -62,9 +62,9 @@ firmware version, update delivery and recovery remain open.
 ## Linux update discovery
 
 **Device → Check for updates** and `logilux firmware-updates DEVICE_ID`
-query the system `org.freedesktop.fwupd` service. Logilux uses the observed
-USB HID connection, reads its VID/PID through sysfs and derives fwupd’s USB
-model GUID. It checks that there is exactly one connected USB unit with
+query the system `org.freedesktop.fwupd` service. Logilux uses the USB
+connection observed through HID, Video4Linux or ALSA. It derives fwupd’s USB
+model GUID from the observed VID/PID and checks that one connected unit has
 those IDs and exactly one matching fwupd entry. Receiver children and
 Bluetooth devices are outside this lookup. The service rechecks the USB
 connection and uniqueness before returning. It reads firmware versions
@@ -83,7 +83,14 @@ The actual host's fwupd 2.1.10 returned **not listed** for the connected
 PRO X 2. No hardware writes or metadata refreshes took place.
 [fwupd empty-inventory response](https://github.com/fwupd/fwupd/blob/0d723778367b71dae69c403fe9d361017a2eb54f/src/fu-engine.c#L5678-L5697).
 
-The X11 and Wayland fixtures passed the explicit check, error and retry,
-ambiguous match and empty-result scenarios. [Synthetic firmware updates
-view](../images/firmware-inventory/updates.png). Installing and recovering
-firmware from Logilux remain open.
+The BRIO `046d:086b` fixture had only a Video4Linux interface. It reached
+the update lookup for its exact model and discarded the result when USB
+enumeration replaced the camera on the same port. The audio fixture rejected
+a replacement ALSA card on the same observed USB port. The X11 and Wayland
+fixtures passed the headset check, error and retry, ambiguous and empty
+results, and an explicit BRIO lookup with distinct versions. The CLI queried
+fwupd for the connected StreamCam using a separate Logilux state directory.
+fwupd returned `not_listed`. A physical BRIO lookup and installing or
+recovering firmware from Logilux remain open.
+[Synthetic headset lookup](../images/firmware-inventory/updates.png) ·
+[Synthetic BRIO lookup](../images/firmware-inventory/camera-updates.png).

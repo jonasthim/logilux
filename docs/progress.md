@@ -217,6 +217,14 @@ fwupd service did not list the connected PRO X 2. The X11 and Wayland
 fixtures verified the explicit check and permission-error recovery.
 [Update discovery](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
 
+## Read firmware offers on direct USB cameras and audio devices
+
+The fwupd check uses the USB instance observed through Video4Linux or ALSA
+when a device has no HID interface. It discards the result if that USB
+connection changed during the lookup. The private BRIO and audio checks
+cover same-port replacement. The native desktop fixture verifies the
+separate BRIO and headset results. [Firmware inventory evidence](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
+
 ## Publish and verify the 0.30.0 downloads
 
 All nine downloads matched their recorded digests. The public AppImage passed
