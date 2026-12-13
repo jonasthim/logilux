@@ -82,6 +82,13 @@ channels separate for EQ. Recovery still recognizes previously owned pipe
 sinks.
 [PipeWire 0.3.48 pipe sink](https://github.com/PipeWire/pipewire/blob/0.3.48/src/modules/module-protocol-pulse/modules/module-pipe-sink.c).
 
+Ubuntu 26.04 reproduced a separate packaging-test failure after all 39
+audio cases passed. The deliberately retained old PipeWire 1.6.2 export
+took over the shared fixture's default input. Its test now has a separate
+private server, so the ordinary suite still exercises automatic selection.
+Failure receipts include both default device snapshots.
+[Hosted package check](https://github.com/jonasthim/logilux/actions/runs/49041798900).
+
 ## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument
