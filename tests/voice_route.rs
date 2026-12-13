@@ -324,7 +324,7 @@ fn verify_microphone_service_route(direct: bool) {
         assert_eq!(pactl(&["get-default-source"]), default_before);
         return;
     }
-    assert_eq!(active.phase, "Processing");
+    assert_eq!(active.phase, "Waiting for audio");
     assert_eq!(active.output, source);
     assert_eq!(source_names(), before);
     let lease = native_child(daemon.child.id(), "start-mic");
@@ -337,7 +337,7 @@ fn verify_microphone_service_route(direct: bool) {
             })
             .unwrap(),
     );
-    assert_eq!(updated.phase, "Processing");
+    assert_eq!(updated.phase, "Waiting for audio");
     assert!(updated.in_place);
     assert!(!updated.effects_bypassed);
     let active_settings = updated.settings.as_ref().unwrap();
