@@ -38,6 +38,16 @@ extra 352 application frames. Physical speech and wider preset coverage remain
 open. [Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md)
 · [Full preset captures](../tests/fixtures/native-cleanup-presets/README.md).
 
+## Keep direct microphone effects on 44.1 kHz inputs
+
+The direct PipeWire filter accepts 44.1 and 48 kHz. A 44.1 kHz graph converts
+between its existing rate and the 48 kHz Rust voice stages without creating
+another input. Unit tests verify stable pitch and gain, alias rejection and
+sample order across different callback sizes. Private service and stereo
+recording checks verify that the regular source stays selected. The native
+reference also processed 44.1 kHz and showed linked stereo dynamics.
+[Capture format and reference verification](research/2026-12-13-microphone-capture-formats.md).
+
 ## Wire the recovered noise bands into microphone processing
 
 The development microphone path now uses the 32-band model. Falling-noise

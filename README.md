@@ -293,8 +293,8 @@ If another app changes the level or the receiver reconnects, use
 
 On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
-WirePlumber component loaded, compatible 48 kHz PipeWire inputs process EQ,
-signal cleanup and character voices on the microphone already selected in
+WirePlumber component loaded, compatible 44.1 and 48 kHz PipeWire inputs run
+EQ, signal cleanup and character voices on the microphone already selected in
 your apps. When the page says **Microphone effects are active on your selected
 input**, keep using your regular microphone in those apps. Use **System
 default** if your headset is already the default input. **Bypassed** means
