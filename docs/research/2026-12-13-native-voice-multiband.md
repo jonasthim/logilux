@@ -49,6 +49,21 @@ The high-band limit applies inside the band stage. The measured output
 includes the combined filters, which can retain energy outside the reduced
 component.
 
+## Center frequency and bandwidth
+
+Another 1,728-call sweep changed the low center and bandwidth factor at
+`0x08` and `0x0c`, and the corresponding high fields at `0x14` and
+`0x18`. The table shows gain at a 0.35 peak. Higher bandwidth-factor
+values narrowed the measured band. Logilux labels this control **Width**.
+
+| Parameter change | 120 Hz gain | 1 kHz gain | 6 kHz gain |
+| --- | ---: | ---: | ---: |
+| Centers 120 Hz and 4,500 Hz, bandwidth factors 1 | −8.16 dB | 0.00 dB | −4.22 dB |
+| Low center to 500 Hz | 0.00 dB | −0.48 dB | −4.22 dB |
+| High center to 1 kHz | −8.16 dB | −8.16 dB | 0.00 dB |
+| Low bandwidth factor to 4 | −8.02 dB | 0.00 dB | −4.22 dB |
+| High bandwidth factor to 4 | −8.16 dB | 0.00 dB | 0.00 dB |
+
 Logilux 0.34.0 uses independent bandpass detectors for these controls.
-Frequency, width, time constants, mixed transients, alternate rates, stereo
-behavior and full-chain equivalence still need measurable comparisons.
+Time constants, mixed transients, alternate rates, stereo behavior and full-chain
+equivalence still need measurable comparisons.
