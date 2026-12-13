@@ -1,7 +1,7 @@
 use crate::error::{Error, Result};
 use std::{
     fs::{File, OpenOptions, TryLockError},
-    io::{Read, Write},
+    io::{self, Read, Write},
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::Path,
     time::{Duration, Instant},
@@ -43,6 +43,23 @@ impl Hidraw {
                 Err(TryLockError::Error(error)) => return Err(error.into()),
             }
         }
+    }
+    /// Discard input queued before the caller acquired the command lock.
+    pub(super) fn discard_pending_reports(&mut self, deadline: Instant) -> Result<()> {
+        let mut buffer = [0; 512];
+        for _ in 0..256 {
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            match self.file.read(&mut buffer) {
+                Ok(0) => return Err(Error::Unavailable("HID device closed".into())),
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(Error::Timeout)
     }
 }
 impl Transport for Hidraw {
@@ -105,6 +122,30 @@ impl Transport for Hidraw {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discards_buffered_input_before_a_new_command() {
+        use std::{os::fd::OwnedFd, os::unix::net::UnixDatagram};
+
+        let (reader, receiver) = UnixDatagram::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        let mut hid = Hidraw {
+            file: File::from(OwnedFd::from(reader)),
+        };
+        let stale_count = [0x10, 0xff, 0x81, 0x02, 0, 0, 0];
+        let fresh_count = [0x10, 0xff, 0x81, 0x02, 0, 2, 0];
+        receiver.send(&stale_count).unwrap();
+        receiver.send(&stale_count).unwrap();
+
+        assert!(matches!(
+            hid.discard_pending_reports(Instant::now()),
+            Err(Error::Timeout)
+        ));
+        hid.discard_pending_reports(Instant::now() + Duration::from_secs(1))
+            .unwrap();
+        receiver.send(&fresh_count).unwrap();
+        assert_eq!(hid.receive(Duration::from_secs(1)).unwrap(), fresh_count);
+    }
 
     #[test]
     fn command_sessions_serialize_and_passive_receivers_release_the_lock() {

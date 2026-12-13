@@ -71,6 +71,7 @@ pub(super) fn read_slots(
     verify()?;
     let mut transport = Hidraw::open_command(path, deadline, true)?;
     verify()?;
+    transport.discard_pending_reports(deadline)?;
     let slots = read_inventory(&mut transport, deadline)?;
     verify()?;
     Ok(slots)

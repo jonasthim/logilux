@@ -96,8 +96,10 @@ product IDs, device types and available names on supported register-based receiv
 The operation uses the observed HID++ control interface. It checks the count
 before and after the slot reads and rejects duplicate interfaces. Emulated
 receivers with real hidraw passed through the CLI and service on CachyOS,
-Debian and Ubuntu. X11 and Wayland fixtures passed reading, permission-error
-recovery and invalidation on reconnect. Physical receiver acceptance remains open.
+Debian and Ubuntu. Those guests also checked that a read waiting on the same
+HID lock discards replies from the previous reader. X11 and Wayland fixtures
+passed reading, permission-error recovery and invalidation on reconnect.
+Physical receiver acceptance remains open.
 [LIGHTSPEED pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
 
 ## Read a LIGHTSPEED pairing slot
