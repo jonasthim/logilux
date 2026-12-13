@@ -87,7 +87,7 @@ delay.
 
 The regression compares captured broadband and harmonic input in
 irregular application reads. On the prior implementation, the broadband
-burst retained 11.5% of its initial amplitude. Both corrected onsets
+burst retained 11.5% of its initial amplitude. Both onsets with that first change
 retain more than 55%, and the established background remains at less
 than 10% of its input RMS in the same fixture. The shallow and deep
 settings follow the proportional reduction within 1e-6 absolute PCM error.
@@ -127,8 +127,42 @@ For a quiet start it was 11.17 dB, and for quiet following loud noise it was
 20.96 dB. The Rust result was about 30 dB in both cases.
 
 The native results depend on both absolute signal level and input history.
-The current Rust noise estimate and fast onset recovery still need separate
-verification for steady noise, jumps in room noise and physical speech.
+The onset-only Rust change still cut steady noise by the same amount at
+each level and passed more of the transient after a noise-level rise.
+
+
+## Generated speech and background levels
+
+Three original sentences synthesized with eSpeak NG 1.50 played over
+stationary broadband noise, fan-like noise and generated key clicks. Each
+6.4-second input ran through three native configurations and 3,600 guarded
+Process calls. The source stayed mono at 48 kHz with the same controls used
+in the background-level sweep. The first 80 ms of each sentence was projected
+onto its clean source after latency alignment. Background was measured before
+speech. These observations cover generated sounds and three spoken onsets.
+
+| Fixture | Native onset | Rust with onset change | Rust with background scaling | Background RMS change, native / new Rust |
+|---|---:|---:|---:|---:|
+| Desk noise | −5.68 dB | −11.84 dB | −3.41 dB | −3.75 / −4.75 dB |
+| Fan noise | −3.50 dB | −28.47 dB | −6.75 dB | −3.83 / −6.85 dB |
+| Key clicks | −4.36 dB | −1.84 dB | −1.19 dB | −6.64 / −8.19 dB |
+
+The new Rust change converts the learned spectrum to RMS and scales the
+wet depth with a soft knee. This leaves some background in higher-level
+mixtures and preserves low-energy speech that stays below the existing
+fast-onset threshold. The broadband sweep informed the curve. At the five
+measured levels, stationary reduction was within 0.92 dB of native RMS. The full-sentence
+signal-to-residual ratio increased on the fan fixture from 6.03 dB to
+9.30 dB. That ratio counts signal distortion as part of the residual.
+
+The saved maximum attenuation still scales the wet depth without changing
+timing. Release still affects moderate fluctuations. Regression tests cover
+four stationary levels, the fan onset, controls, startup silence, a mute and
+return to the same noise. Full locked workspace, Clippy, headless and
+optimized DSP checks passed. Private PipeWire tests also passed on both
+microphone routes. Background step transitions and native per-band
+attenuation still differ. The measurements do not establish matched behavior
+across presets, physical speech or the complete vendor chain.
 
 
 ## Retained provenance
@@ -155,5 +189,8 @@ No vendor binary or decompiled implementation is distributed.
 | Harmonic onset fixture | `e2e1655da1baee2fcf1d07f21a1817bb33e69d070d08860e65ed52a0b9593444` |
 | Background steps harness C | `10738e100e7f90e4efa46c9e362fe7f33b94fccf0213311150e56e270a8a5038` |
 | Stationary levels harness C | `a9b960be706e244c04bfc44333efa4a81253df3efd214c5c72b765c9a2431cda` |
+| Speech fixture harness C | `3a6127af65b5bcfaeac5a56193ae3acfca535706ac2b8ab1c5c207166b3dd7cb` |
+| Fan speech clean fixture | `2edede60f7ac48ca738456682d9357fd9caba50a66b0d3ed38fa6aaaeb516567` |
+| Fan speech mixed fixture | `df7cbedbbe15c849ea4803ffcd44344c99c373fbfd3d437ca3b250f08784e0e9` |
 
 [Verified microphone EQ and gate order](2026-12-13-native-voice-eq.md).

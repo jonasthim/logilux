@@ -180,9 +180,19 @@ impl NoiseReducer {
                 self.release
             };
             self.gain[i] = target + c * (self.gain[i] - target);
-            // Scale the resulting reduction without changing the estimator
-            // or its timing when only the attenuation limit is different.
-            let gain = 1. - self.attenuation_depth * (1. - self.gain[i]);
+        }
+        // Convert the learned spectrum to RMS using both halves of the FFT
+        // and the square-root Hann window's mean power of one half.
+        let noise_energy =
+            self.noise[0] + self.noise[BINS - 1] + 2. * self.noise[1..BINS - 1].iter().sum::<f64>();
+        let background_rms = (2. * noise_energy).sqrt() / SIZE as f64;
+        // A soft knee keeps a louder background from remaining pinned to the
+        // maximum cut. Weak speech can then emerge before a band exceeds the
+        // fast onset threshold. The saved limit still scales the wet depth.
+        let knee = 0.007 * background_rms + 0.000022;
+        let depth = self.attenuation_depth * knee / (background_rms.powi(2) + knee);
+        for i in 0..BINS {
+            let gain = 1. - depth * (1. - self.gain[i]);
             self.spectrum[i].re *= gain;
             self.spectrum[i].im *= gain;
             if i > 0 && i < SIZE / 2 {
