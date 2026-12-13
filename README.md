@@ -294,7 +294,9 @@ save. Choose the input and press **Start microphone**. With the Logilux
 WirePlumber component loaded, compatible 44.1 and 48 kHz PipeWire inputs run
 EQ, signal cleanup and character voices on the microphone already selected in
 your apps. Stereo cleanup links the gate, compressor and limiter across the
-two channels. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
+two channels. If the current audio session still has an older WirePlumber
+component, stereo effects use the virtual input until the session loads the
+updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
 When the page says **Microphone effects are active on your selected
 input**, keep using your regular microphone in those apps. Use **System
 default** if your headset is already the default input. **Bypassed** means

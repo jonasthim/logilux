@@ -42,7 +42,8 @@ error. The existing mono reference fixtures pass. Distinct test tones check
 for channel mixing, and the complete stereo voice chain matches the gate
 and compressor block processor across irregular reads. The Arch package
 check exercises all four voices and Off over the original ALSA PipeWire
-input at both graph rates.
+input at both graph rates. A stale WirePlumber component no longer reports
+that linked stereo is available. The mono route can still use that component.
 [Stereo measurement and routing checks](research/2026-12-13-linked-stereo-microphone.md).
 
 ## Keep direct microphone effects on 44.1 kHz inputs
