@@ -85,6 +85,13 @@ def verify(binary):
                 status = request(op, target)["voice"]
                 assert status["in_place"] and status["output"] == source, status
 
+            def wait_for_failed_graph():
+                def failed():
+                    status = request("Snapshot")["voice"]
+                    return status["error"] if status["phase"] == "Failed" else None
+                error = wait_for(failed, "The service did not report the lost effects graph")
+                assert "Could not restore the PipeWire microphone effects" in error, error
+
             with tempfile.TemporaryFile(dir=runtime) as recording, running_client(capture, stdout=recording):
                 capture_identity = wait_for(lambda: serial(recorder), "Original recorder not connected")
 
@@ -137,20 +144,33 @@ def verify(binary):
                 assert processed(high_rate_lease) != initial_lease
 
                 graph_rate(32000)
-                def failed():
-                    status = request("Snapshot")["voice"]
-                    return status["error"] if status["phase"] == "Failed" else None
-                error = wait_for(failed, "The service still reports activity after the effects graph was lost")
-                assert "Could not restore the PipeWire microphone effects" in error, error
+                wait_for_failed_graph()
                 dry()
 
                 graph_rate(48000)
                 start("StartMicrophone")
-                processed()
+                recovered_lease = processed()
+                command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
+                command("pw-metadata", "-d", "-n", "settings", "0", "clock.rate")
+                wait_for_failed_graph()
+                dry()
+
+                command("pw-metadata", "-n", "settings", "0", "clock.rate", "48000")
+                start("StartMicrophone")
+                processed(recovered_lease)
                 request("StopMicrophone")
                 dry()
-                print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": 32000,
-                                  "supported_rates": [48000, 96000], "dry_after_stop": True}))
+
+            start("StartMicrophone")
+            wait_for(lambda: request("Snapshot")["voice"]["phase"] == "Waiting for audio",
+                     "The microphone did not settle with the recorder closed")
+            command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "32000")
+            wait_for_failed_graph()
+            assert serial(source) == source_identity
+            assert endpoints() == initial_endpoints and defaults() == initial_defaults
+            print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": 32000,
+                              "supported_rates": [48000, 96000], "dry_after_stop": True,
+                              "lost_idle_graph_reported": True, "missing_clock_reported": True}))
         finally:
             if service.exists():
                 cli("stop")

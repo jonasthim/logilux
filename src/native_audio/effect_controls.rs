@@ -205,6 +205,7 @@ struct Watch {
     capture_link_resources: HashSet<u32>,
     setup_capture_nodes: HashSet<u32>,
     values: Vec<Option<f32>>,
+    props_sequence: Option<i32>,
     done: Option<i32>,
     error: Option<Error>,
 }
@@ -401,6 +402,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             capture_link_resources: HashSet::new(),
             setup_capture_nodes: HashSet::new(),
             values: vec![None; names.len()],
+            props_sequence: None,
             done: None,
             error: None,
         },
@@ -605,13 +607,7 @@ fn start_effect(effect: Effect) -> Result<()> {
             match input.read(&mut query) {
                 Ok(0) => Ok(true),
                 Ok(1) if query[0] == logilux::voice::MICROPHONE_ACTIVITY_QUERY => {
-                    let activity = if !session.capture_linked() {
-                        b'0'
-                    } else if session.microphone_graph_running(clock_generation)? {
-                        b'1'
-                    } else {
-                        b'2'
-                    };
+                    let activity = session.microphone_activity(clock_generation)?;
                     output.write_all(&[activity])?;
                     output.flush()?;
                     Ok(false)
@@ -921,23 +917,36 @@ impl Session {
 
     fn read_curve(&mut self) -> Result<bool> {
         self.state.values.fill(None);
-        ffi::checked(unsafe { ffi::enum_node_props(self.node)? })?;
-        self.sync()?;
+        // The native transport assigns the sequence returned by enum_params.
+        // A reply from a timed-out request can still arrive during this read.
+        let sequence = unsafe { ffi::enum_node_props(self.node)? };
+        ffi::checked(sequence)?;
+        self.state.props_sequence = Some(sequence);
+        let result = self.sync();
+        self.state.props_sequence = None;
+        result?;
         Ok(self.state.values.iter().all(Option::is_some))
     }
 
-    fn microphone_graph_running(&mut self, clock_generation: u64) -> Result<bool> {
+    fn microphone_activity(&mut self, clock_generation: u64) -> Result<u8> {
         self.deadline = Instant::now() + Duration::from_millis(250);
         self.watch_metadata(self.state.settings)?;
-        match self.read_curve() {
-            Ok(attached) => Ok(attached
-                && self.state.playing
-                && self.microphone_clock_supported()
-                // PipeWire can retain the old control properties after
-                // reconfiguring the graph at a different rate.
-                && self.state.microphone_clock.generation == clock_generation),
-            Err(Error::Timeout) => Ok(false),
-            Err(error) => Err(error),
+        let attached = match self.read_curve() {
+            Ok(attached) => attached,
+            Err(Error::Timeout) => return Ok(b'2'),
+            Err(error) => return Err(error),
+        };
+        // A suspended source can omit its controls. The verified clock must
+        // still match the lease, and a running source must expose its graph.
+        if !self.microphone_clock_supported()
+            || self.state.microphone_clock.generation != clock_generation
+            || (self.state.playing && !attached)
+        {
+            Ok(b'2')
+        } else if self.capture_linked() {
+            Ok(b'1')
+        } else {
+            Ok(b'0')
         }
     }
 
@@ -945,7 +954,7 @@ impl Session {
         self.state
             .microphone_clock
             .effective_rate()
-            .is_none_or(pipewire::supports_direct_microphone_rate)
+            .is_some_and(pipewire::supports_direct_microphone_rate)
     }
 
     fn verify_microphone_clock(&mut self) -> Result<bool> {
@@ -1587,19 +1596,20 @@ unsafe extern "C" fn info(data: *mut c_void, info: *const pw::pw_node_info) {
 
 unsafe extern "C" fn param(
     data: *mut c_void,
-    _: i32,
+    sequence: i32,
     id: u32,
     _: u32,
     _: u32,
     pod: *const spa::spa_pod,
 ) {
+    let state = unsafe { &mut *data.cast::<Watch>() };
     if id != spa::SPA_PARAM_Props
+        || state.props_sequence != Some(sequence)
         || pod.is_null()
         || !unsafe { spa::spa_pod_is_object_type(pod, spa::SPA_TYPE_OBJECT_Props) }
     {
         return;
     }
-    let state = unsafe { &mut *data.cast::<Watch>() };
     let mut parser = unsafe { zeroed() };
     let mut frame = unsafe { zeroed() };
     unsafe {
