@@ -159,6 +159,14 @@ The full workspace passed 917 tests. Isolated PulseAudio and ALSA PipeWire
 clients verified the routed signal without changing the device list or defaults.
 [Native model research](https://github.com/jonasthim/logilux/pull/139).
 
+## Reuse the microphone noise transform tables
+
+Optimized builds processed the same generated 48 kHz input with
+bit-identical mono and stereo output. The isolated noise stage took about
+29% less time in mono and 30% less in stereo on the test host. The full
+chain took about 13% less in mono and 19% less in stereo.
+[Processing measurements](research/2026-12-13-noise-fft-performance.md).
+
 ## Recover the first X11 window when its map request is missed
 
 A private X11 window manager ignores the initial map request for Logilux.

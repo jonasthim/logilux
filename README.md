@@ -44,7 +44,9 @@ Existing preset values, saved settings and explicit microphone restart controls
 are retained. With noise reduction, gate/compressor, band cleanup and limiting
 enabled, Logilux adds about 34 ms of buffering, plus audio-server,
 device and character-voice latency. Two [synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
-verify the combined stages on generated 48 kHz mono input.
+verify the combined stages on generated 48 kHz mono input. Logilux reuses
+the noise reduction transform tables across channels and microphone
+sessions within a process. [Processing measurements](docs/research/2026-12-13-noise-fft-performance.md).
 
 Hardware Apply uses the saved profile revision you selected. The development
 build waits for a connected service and fresh inventory before enabling Apply.

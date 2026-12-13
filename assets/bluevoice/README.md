@@ -97,6 +97,10 @@ including signed zero and out-of-range finite values. Configuration and the
 entire input read are validated before any state/sample mutation. History and
 frame phase persist across arbitrary caller chunk boundaries.
 
+Noise reduction shares its fixed transform tables within the audio process.
+The benchmark compares the same generated input through the isolated stage
+and complete chain. [Processing measurements](../../docs/research/2026-12-13-noise-fft-performance.md).
+
 Synthetic tests cover gain/frequency/Q, noise attenuation and tone preservation,
 noise calibration after initial silence, STFT roundtrip/latency, measured gating,
 compressor response, frequency-selective band reduction, limiter boost/bounds/timing,
