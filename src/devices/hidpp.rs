@@ -298,6 +298,14 @@ impl<T: Transport> Hidpp<T> {
         }
         result
     }
+    pub(super) fn set_operation_deadline(&mut self, deadline: Option<Instant>) {
+        self.operation_deadline = deadline;
+    }
+
+    pub(super) fn software_id(&self) -> u8 {
+        self.software_id
+    }
+
     pub fn is_healthy(&self) -> bool {
         self.healthy
     }

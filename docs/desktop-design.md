@@ -53,8 +53,8 @@ both axes. Apply sends the selected saved stage to the mouse.
 [Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png) · [Two-axis mouse fixture](images/advertised-dpi/dpi-dual-axis.png)
 
 A failed **Enable software control** or **Return control to device** reports
-whether the previous control mode was restored. Read live settings again before
-retrying an unverified mode.
+whether the previous control mode was restored. If the command completed and
+the refresh failed, read the current control mode before retrying.
 
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays

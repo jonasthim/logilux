@@ -689,6 +689,7 @@ impl<T: Transport> Hidpp<T> {
     pub fn set_host_mode(
         mut self,
         enabled: bool,
+        rollback_deadline: Option<std::time::Instant>,
         mut reopen: impl FnMut(u8) -> Result<Self>,
         mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<()> {
@@ -721,37 +722,55 @@ impl<T: Transport> Hidpp<T> {
         } else if let Some(feature) = legacy {
             changes.push(ModeChange::Legacy { feature, enabled });
         }
+        let mut last_attempted = None;
         for (index, change) in changes.iter().copied().enumerate() {
-            let result = match change {
-                ModeChange::Onboard { feature, after, .. } => {
-                    self.write_onboard_mode(feature, after)
+            let result = (|| {
+                match change {
+                    ModeChange::Onboard { feature, after, .. } => {
+                        verify_connection(&mut self)?;
+                        last_attempted = Some(index);
+                        self.write_onboard_mode(feature, after)
+                    }
+                    ModeChange::Rgb { feature, before } => {
+                        // Onboard changes can refresh the lighting controls.
+                        let current = if index == 0 {
+                            before
+                        } else {
+                            self.read_rgb_control(feature)?
+                        };
+                        verify_connection(&mut self)?;
+                        let clusters = u8::from(enabled);
+                        if current[0] & SOFTWARE_CLUSTERS != clusters {
+                            last_attempted = Some(index);
+                            self.write_rgb_clusters(feature, current, clusters)?;
+                        }
+                        Ok(())
+                    }
+                    ModeChange::Legacy { feature, enabled } => {
+                        verify_connection(&mut self)?;
+                        last_attempted = Some(index);
+                        self.request(feature.index, 8, &[u8::from(enabled)])?;
+                        Ok(())
+                    }
                 }
-                ModeChange::Rgb { feature, before } => {
-                    // A change in onboard mode can also refresh the lighting controls.
-                    let current = if index == 0 {
-                        Ok(before)
-                    } else {
-                        self.read_rgb_control(feature)
-                    };
-                    current.and_then(|current| {
-                        self.write_rgb_clusters(feature, current, u8::from(enabled))
-                    })
-                }
-                ModeChange::Legacy { feature, enabled } => self
-                    .request(feature.index, 8, &[u8::from(enabled)])
-                    .map(|_| ()),
-            };
+            })();
             if let Err(error) = result {
+                let Some(last_attempted) = last_attempted else {
+                    return Err(error);
+                };
+                let forward_id = self.software_id();
+                self.set_operation_deadline(rollback_deadline);
+                let mut recovery = Some(self);
+                // Keep the command lock when the reply was complete. A failed
+                // transport needs a new handle with a different software ID.
+                let mut software_ids = [0x0e, 0x0f, 0x09]
+                    .into_iter()
+                    .filter(|id| *id != forward_id);
                 let mut problems = Vec::new();
-                // A late reply from the forward phase may arrive even on a new
-                // descriptor. Each recovery connection uses a different software ID.
-                drop(self);
-                let mut recovery = None;
-                let mut software_ids = 0x0d..=0x0f;
-                // Restore onboard mode before lighting. The mode setter can affect
-                // lighting ownership even when the lighting setter was not reached.
+                // Restore onboard before RGB since it can reset RGB control
+                // even when the forward RGB setter was never reached.
                 for (step, attempted) in changes.iter().copied().enumerate() {
-                    if step > index && !matches!(attempted, ModeChange::Rgb { .. }) {
+                    if step > last_attempted && !matches!(attempted, ModeChange::Rgb { .. }) {
                         break;
                     }
                     if recovery
@@ -759,9 +778,8 @@ impl<T: Transport> Hidpp<T> {
                         .is_none_or(|client: &Self| !client.is_healthy())
                     {
                         drop(recovery.take());
-                        let software_id = software_ids
-                            .next()
-                            .expect("at most three restoration steps");
+                        let software_id =
+                            software_ids.next().expect("at most two restoration steps");
                         match reopen(software_id) {
                             Ok(client) => recovery = Some(client),
                             Err(error) => {
@@ -786,6 +804,11 @@ impl<T: Transport> Hidpp<T> {
                     if connection_failed {
                         break;
                     }
+                }
+                if problems.is_empty()
+                    && let Err(error) = verify_connection(recovery.as_mut().unwrap())
+                {
+                    problems.push(error.to_string());
                 }
                 return Err(unavailable(&if problems.is_empty() {
                     format!("Control change failed: {error}. Previous control restored.")

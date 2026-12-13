@@ -481,8 +481,13 @@ fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
         (10, 2, vec![], vec![2]),
         (6, 8, vec![1], vec![]),
     ]);
-    d.set_host_mode(true, |_| panic!("the first session succeeds"), |_| Ok(()))
-        .unwrap();
+    d.set_host_mode(
+        true,
+        None,
+        |_| panic!("the first session succeeds"),
+        |_| Ok(()),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -516,6 +521,7 @@ fn rgb_software_control_changes_only_cluster_ownership() {
         ]);
         d.set_host_mode(
             enabled,
+            None,
             |_| panic!("the first session succeeds"),
             |_| Ok(()),
         )
@@ -524,7 +530,7 @@ fn rgb_software_control_changes_only_cluster_ownership() {
 }
 
 #[test]
-fn rejected_rgb_takeover_restores_the_original_onboard_mode() {
+fn rejected_rgb_takeover_restores_both_controls_on_the_locked_session() {
     let d = mock_device(
         vec![
             (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
@@ -536,6 +542,14 @@ fn rejected_rgb_takeover_restores_the_original_onboard_mode() {
             (6, 5, vec![0], vec![0, 0, 4]),
             (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
             (6, 5, vec![0], vec![0, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+            (10, 2, vec![], vec![2]),
+            (10, 1, vec![1], vec![]),
+            (10, 2, vec![], vec![1]),
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (6, 5, vec![0], vec![0, 0, 4]),
+            (6, 5, vec![1, 1, 4], vec![1, 1, 4]),
+            (6, 5, vec![0], vec![0, 1, 4]),
         ],
         12,
         None,
@@ -546,7 +560,41 @@ fn rejected_rgb_takeover_restores_the_original_onboard_mode() {
     let error = d
         .set_host_mode(
             true,
+            None,
+            |_| panic!("the device returned complete replies"),
+            |_| {
+                verified += 1;
+                Ok(())
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert_eq!(verified, 5);
+    assert!(error.contains("RGB control readback did not match"));
+    assert!(error.contains("Previous control restored"));
+}
+
+#[test]
+fn timed_out_onboard_setter_restores_rgb_ownership_before_any_rgb_write() {
+    let d = mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+            (10, 2, vec![], vec![1]),
+            (6, 5, vec![0], vec![0, 1, 0]),
+            (10, 1, vec![2], vec![]),
+        ],
+        12,
+        Some((10, 1)),
+        true,
+        None,
+    );
+    let error = d
+        .set_host_mode(
+            true,
+            None,
             |id| {
+                assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
                     vec![
                         (0, 0, vec![0x81, 0], vec![10, 0, 0]),
@@ -564,16 +612,38 @@ fn rejected_rgb_takeover_restores_the_original_onboard_mode() {
                     None,
                 ))
             },
-            |_| {
-                verified += 1;
-                Ok(())
-            },
+            |_| Ok(()),
         )
         .unwrap_err()
         .to_string();
-    assert_eq!(verified, 2);
-    assert!(error.contains("RGB control readback did not match"));
+    assert!(error.contains("timed out"));
     assert!(error.contains("Previous control restored"));
+}
+
+#[test]
+fn changed_receiver_slot_prevents_the_first_control_write() {
+    let device = mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 0]),
+        ],
+        12,
+        None,
+        true,
+        None,
+    );
+    let error = device
+        .set_host_mode(
+            true,
+            None,
+            |_| panic!("no write was attempted"),
+            |_| Err(Error::Unavailable("Receiver slot changed".into())),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Receiver slot changed"));
+    assert!(!error.contains("restor"));
 }
 
 fn timed_out_rgb_takeover() -> Hidpp<Wire> {
@@ -596,8 +666,9 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
     let error = timed_out_rgb_takeover()
         .set_host_mode(
             true,
+            None,
             |id| {
-                assert_ne!(id, 12);
+                assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
                     vec![
                         (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
@@ -621,9 +692,11 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
 
 #[test]
 fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
+    let mut verified = 0;
     let error = timed_out_rgb_takeover()
         .set_host_mode(
             true,
+            None,
             |id| {
                 Ok(mock_device(
                     vec![
@@ -637,9 +710,14 @@ fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
                 ))
             },
             |_| {
-                Err(Error::Unavailable(
-                    "The original receiver unit changed".into(),
-                ))
+                verified += 1;
+                if verified == 1 {
+                    Ok(())
+                } else {
+                    Err(Error::Unavailable(
+                        "The original receiver unit changed".into(),
+                    ))
+                }
             },
         )
         .unwrap_err()
@@ -649,13 +727,51 @@ fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
 }
 
 #[test]
+fn changed_receiver_slot_after_restore_prevents_claiming_success() {
+    let mut verified = 0;
+    let error = timed_out_rgb_takeover()
+        .set_host_mode(
+            true,
+            None,
+            |id| {
+                Ok(mock_device(
+                    vec![
+                        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                        (6, 5, vec![0], vec![0, 1, 0]),
+                        (6, 5, vec![1, 0, 0], vec![1, 0, 0]),
+                        (6, 5, vec![0], vec![0, 0, 0]),
+                    ],
+                    id,
+                    None,
+                    true,
+                    None,
+                ))
+            },
+            |_| {
+                verified += 1;
+                if verified < 3 {
+                    Ok(())
+                } else {
+                    Err(Error::Unavailable(
+                        "Receiver slot changed after readback".into(),
+                    ))
+                }
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Could not confirm restoration"));
+    assert!(error.contains("Receiver slot changed after readback"));
+}
+
+#[test]
 fn version_zero_led_control_is_rejected_before_any_mode_setter() {
     let d = device(vec![
         (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x70], vec![6, 0, 0]),
     ]);
     assert!(
-        d.set_host_mode(true, |_| panic!("there were no writes"), |_| Ok(()))
+        d.set_host_mode(true, None, |_| panic!("there were no writes"), |_| Ok(()))
             .is_err()
     );
 }

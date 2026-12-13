@@ -331,10 +331,11 @@ error. The fixture used no physical microphone.
 
 The control action reads the original onboard mode and RGB ownership before
 writing. A failed change restores those controls with readback on the same
-verified device. Generated replies cover rejected takeover, a late RGB reply
-from the abandoned transaction, and a paired device changing before a rollback
-write. Rollback uses a fresh software ID and has its own time budget within the
-command deadline.
+verified device. Generated replies cover rollback while holding the command
+lock, a late RGB reply after reconnect, and a timed-out onboard setter that
+resets RGB ownership. Device identity is checked before writes and after the
+last rollback readback. The service reports when the control command
+completed and the settings refresh failed.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones

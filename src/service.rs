@@ -2024,12 +2024,12 @@ impl Service {
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
                 let now = Instant::now();
-                let deadline = now + Duration::from_secs(6);
+                let deadline = now + Duration::from_millis(7700);
                 let forward = crate::devices::registry::open_current_verified(
                     &self.sysfs,
                     &connections,
                     &device,
-                    now + Duration::from_millis(3500),
+                    now + Duration::from_millis(3400),
                 )?;
                 let check_connection = || {
                     connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
@@ -2042,6 +2042,7 @@ impl Service {
                     .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
                 forward.set_host_mode(
                     enabled,
+                    Some(deadline),
                     |software_id| {
                         crate::devices::registry::open_recovery_verified(
                             &self.sysfs,
@@ -2057,9 +2058,14 @@ impl Service {
                         check_connection()
                     },
                 )?;
-                check_connection()?;
-                let entries = crate::devices::registry::probe_until(&device, deadline)?;
-                check_connection()?;
+                let entries = check_connection()
+                    .and_then(|()| crate::devices::registry::probe_until(&device, deadline))
+                    .and_then(|entries| check_connection().map(|()| entries))
+                    .map_err(|error| {
+                        Error::Unavailable(format!(
+                            "Control command completed, but refreshing device settings failed: {error}. Read the current control mode before retrying."
+                        ))
+                    })?;
                 self.device_registry.replace(&device, entries.clone());
                 return Ok(Response::HidppStates(entries));
             }

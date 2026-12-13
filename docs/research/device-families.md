@@ -47,12 +47,14 @@ physical compatibility with every firmware version.
 - Enable software control / Return control to device are explicit actions.
   They change the active `0x8100` mode and version-supported LED control.
   The `0x8071` change verifies cluster ownership and preserves the observed
-  power-management and notification flags. On failure, restoration opens a
-  fresh handle with a different HID++ software ID so a delayed write reply
-  cannot be mistaken for readback. The command reserves time for restoration
-  and checks the receiver and paired device again immediately before a write.
-  Restoration verifies the previous onboard mode before restoring the RGB
-  cluster setting, since switching mode can refresh the lighting controls. Legacy lighting without a
+  power-management and notification flags. The command checks the connection
+  and paired identity immediately before each write. Restoration keeps the
+  command lock when the session is healthy and reserves time to verify the
+  previous onboard mode before restoring RGB ownership. If the transport
+  fails, restoration opens a fresh handle with a separate HID++ software ID
+  so a delayed forward reply cannot be mistaken for readback. The previous
+  onboard mode may need restoring before the first RGB write was reached.
+  Restoration checks device identity again after the final readback. Legacy lighting without a
   readback reports an unconfirmed result. These commands do not write onboard flash.
   [RGB software control fields](https://openlogi.org/hidpp/features/x8071-rgb-effects#get-sw-control-fn-5).
 
