@@ -217,6 +217,17 @@ speech-over-fan case reached 4.56e-5. Its causal streaming adapter adds
 existing implementation while integration is verified.
 [Native band model verification](research/2026-12-13-native-noise-band-model.md).
 
+## Measure native cleanup bands and all factory presets
+
+The isolated de-popper and de-esser share a 4:1 ratio in the factory
+configuration and report band gains separately from the mixed output.
+Eleven full-chain preset comparisons reached RMS error below 0.00018.
+AM reached about 0.00409 at the saved 130 ms Release. The native AM
+capture was identical at 130 and 270 ms. Logilux’s Release control
+changes gain recovery, and a comparison at 270 ms reduced AM's RMS
+error to about 0.000052. These are generated 48 kHz mono measurements.
+[Multiband and factory measurements](research/2026-12-13-native-voice-multiband.md).
+
 ## Verify character voices on the regular microphone
 
 The 0.27.0 audio helper passed the isolated microphone fixture on both
