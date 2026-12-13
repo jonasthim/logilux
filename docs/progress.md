@@ -1,13 +1,3 @@
-## Keep microphone endpoint recovery in release verification
-
-A private dual-server test now runs in the Arch release rehearsal. It
-measures Robot on the selected source while a late Start waits for readiness.
-The service connects through an ordered fallback, retains the original
-socket record while that server is alive and detach is unconfirmed, and
-clears it after the server and socket disappear. The local rehearsal used generated audio and the
-default test server stayed up.
-[Running the audio check](../CONTRIBUTING.md#microphone-endpoint-recovery).
-
 ## Verify cleanup when direct microphone startup fails
 
 A direct microphone helper can attach effects before sending readiness.
@@ -20,6 +10,16 @@ identity can confirm retirement. WirePlumber cancels pending attachment before
 it acknowledges retirement. Legacy export recovery tracks its own cleanup
 failures independently of microphone processing errors.
 [Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
+
+## Keep microphone endpoint recovery in release verification
+
+A private dual-server test now runs in the Arch release rehearsal. It
+measures Robot on the selected source while a late Start waits for readiness.
+The service connects through an ordered fallback, retains the original
+socket record while that server is alive and detach is unconfirmed, and
+clears it after the server and socket disappear. The local rehearsal used generated audio and the
+default test server stayed up.
+[Running the audio check](../CONTRIBUTING.md#microphone-endpoint-recovery).
 
 ## Keep a ready direct microphone during input handoff
 
