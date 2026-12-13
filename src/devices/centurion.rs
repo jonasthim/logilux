@@ -1,5 +1,6 @@
 //! Centurion framing reconstructed from public protocol references; see docs/research.
 use super::{
+    Connections, Device,
     firmware::{Component, Versions, parse_centurion},
     transport::{Hidraw, Transport},
 };
@@ -202,8 +203,34 @@ impl Centurion<Hidraw> {
         Self::connect(Hidraw::open(path)?)
     }
 
-    pub(super) fn open_until(path: &Path, deadline: Instant) -> Result<Self> {
-        Self::connect_until(Hidraw::open(path)?, Some(deadline))
+    pub(crate) fn with_current<T>(
+        sysfs: &Path,
+        connections: &Connections,
+        device: &Device,
+        deadline: Instant,
+        operation: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let path = device
+            .hid_path
+            .as_deref()
+            .filter(|_| device.has_pro_x2_hid())
+            .ok_or_else(|| Error::Unavailable("No PRO X 2 HID interface was discovered".into()))?;
+        let check_connection = || {
+            connections.owns_hid(sysfs, device).then_some(()).ok_or_else(|| {
+                Error::Unavailable(
+                    "PRO X 2 receiver connection changed. Refresh the headset to confirm its settings.".into(),
+                )
+            })
+        };
+        check_connection()?;
+        let mut transport = Hidraw::open_command(path, deadline, true)?;
+        // The interface may have gone away while the previous command held the lock.
+        check_connection()?;
+        transport.discard_pending_reports(deadline)?;
+        let mut client = Self::connect_until(transport, Some(deadline))?;
+        let result = operation(&mut client)?;
+        check_connection()?;
+        Ok(result)
     }
 }
 impl<T: Transport> Centurion<T> {
@@ -576,6 +603,68 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_receiver_commands_require_the_lock_and_the_observed_interface() {
+        use crate::devices::observation::Hid;
+        use std::{fs, os::unix::fs::symlink};
+
+        let sysfs = tempfile::tempdir().unwrap();
+        let root = sysfs.path();
+        let hidraw = root.join("hidraw42");
+        let interface = root.join("class/hidraw/hidraw42");
+        let original = root.join("devices/original");
+        let replacement = root.join("devices/replacement");
+        fs::write(&hidraw, b"untouched").unwrap();
+        for path in [&interface, &original, &replacement] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(path.join("uevent"), "HID_ID=0003:0000046D:00000AF7\n").unwrap();
+        }
+        let endpoint = interface.join("device");
+        symlink(&original, &endpoint).unwrap();
+        let device = Device {
+            id: "test-receiver".into(),
+            model_id: String::new(),
+            name: "PRO X 2 LIGHTSPEED".into(),
+            kind: "HEADSET".into(),
+            usb_id: "046d:0af7".into(),
+            hid_path: Some(hidraw.clone()),
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let mut connections = Connections::default();
+        connections.insert(
+            hidraw.clone(),
+            device.id.clone(),
+            Hid::read(root, &endpoint).unwrap(),
+        );
+        assert!(connections.owns_hid(root, &device));
+
+        let held =
+            Hidraw::open_command(&hidraw, Instant::now() + Duration::from_secs(1), false).unwrap();
+        let operation =
+            |_: &mut Centurion<Hidraw>| -> Result<()> { panic!("unexpected receiver command") };
+        assert!(matches!(
+            Centurion::with_current(
+                root,
+                &connections,
+                &device,
+                Instant::now() + Duration::from_millis(25),
+                operation
+            ),
+            Err(Error::Timeout)
+        ));
+        drop(held);
+
+        fs::remove_file(&endpoint).unwrap();
+        symlink(&replacement, &endpoint).unwrap();
+        assert!(
+            matches!(Centurion::with_current(root, &connections, &device, Instant::now() + Duration::from_secs(1), operation), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+        );
+        assert_eq!(fs::read(hidraw).unwrap(), b"untouched");
+    }
 
     #[test]
     fn firmware_version_five_uses_one_request_without_an_entity_index() {
