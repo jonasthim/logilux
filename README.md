@@ -22,6 +22,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. An unavailable saved stage stays in the profile and offers the closest supported replacement.
 - The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
+- A failed HID++ software control change tries to restore the previous onboard mode and RGB cluster ownership on the same connection.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
 - On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
@@ -224,9 +225,7 @@ detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
-settings passed readback. A failed software control change tries to restore
-the previous onboard mode and RGB cluster ownership on the same connection.
-To switch settings automatically on a supported HID++
+settings passed readback. To switch settings automatically on a supported HID++
 mouse or keyboard, save settings for that device in both profiles, set the
 fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
 on the linked profile and save. This applies differences in DPI, polling rate and

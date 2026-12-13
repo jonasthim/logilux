@@ -52,6 +52,10 @@ value field, replacement and **Use current DPI** require a value supported on
 both axes. Apply sends the selected saved stage to the mouse.
 [Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png) · [Two-axis mouse fixture](images/advertised-dpi/dpi-dual-axis.png)
 
+A failed **Enable software control** or **Return control to device** reports
+whether the previous control mode was restored. Read live settings again before
+retrying an unverified mode.
+
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
@@ -914,9 +918,7 @@ and virtual output while warming and crossfading the new processing.
 
 On HID++ devices, **Apply to device** checks the current connection and
 returns individual readback results. A connection change can require a
-device refresh before sending the saved settings. A failed **Enable software
-control** or **Return control to device** reports whether the previous control
-mode was restored. Read live settings again before retrying an unverified mode.
+device refresh before sending the saved settings.
 
 **Apply saved camera settings when active** uses the linked profile's saved
 image settings. When you focus the Image page, the service releases the

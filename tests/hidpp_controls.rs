@@ -25,7 +25,7 @@ impl Transport for Wire {
         assert_eq!(&data[1..4], &[255, feature, (function << 4) | 12]);
         assert_eq!(&data[4..4 + args.len()], args);
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
-        if self.timeout_at == Some((feature, function)) && self.steps.is_empty() {
+        if self.timeout_at == Some((feature, function)) {
             self.timeout_at = None;
             return Ok(());
         }
@@ -505,19 +505,24 @@ fn rejected_rgb_takeover_restores_the_original_onboard_mode() {
 }
 
 #[test]
-fn rgb_takeover_timeout_recovers_from_a_fresh_verified_handle() {
+fn onboard_takeover_timeout_recovers_rgb_and_mode_on_a_fresh_verified_handle() {
     let d = device_with_timeout(
         vec![
             (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
-            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+            (10, 2, vec![], vec![1]),
             (6, 5, vec![0], vec![0, 0, 0]),
-            (6, 5, vec![1, 1, 0], vec![]),
+            (10, 1, vec![2], vec![]),
         ],
-        Some((6, 5)),
+        Some((10, 1)),
     );
     let error = d
         .set_host_mode(true, || {
             Ok(device(vec![
+                (0, 0, vec![0x81, 0], vec![11, 0, 0]),
+                (11, 2, vec![], vec![2]),
+                (11, 1, vec![1], vec![]),
+                (11, 2, vec![], vec![1]),
                 (0, 0, vec![0x80, 0x71], vec![7, 0, 4]),
                 (7, 5, vec![0], vec![0, 3, 4]),
                 (7, 5, vec![1, 2, 4], vec![1, 2, 4]),
