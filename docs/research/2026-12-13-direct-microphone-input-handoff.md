@@ -11,11 +11,11 @@ graph's controls on a running adapter, warming an idle input if necessary
 so that suspended controls cannot look like removal. It checks the new
 adapter's clock and effect values and then uses real capture links to report
 waiting or processing. A temporary setup stream keeps the replacement adapter
-running through the handoff even if no user recorder is connected. A late
-handoff cannot publish after its acknowledgement
-times out. Each new input starts with its own activity status and recovery timer.
-The control request returns microphone status directly. Audio inventory is
-refreshed separately.
+running through the handoff even if no user recorder is connected. Closing the
+helper before verification destroys that stream before the PipeWire core. A
+late handoff cannot publish after its acknowledgement times out. Each new input
+starts with its own activity status and recovery timer. IPC 25 returns a
+microphone status reply while audio inventory refreshes separately.
 
 The focused Rust test uses two owned processes. The previous helper stalls
 after EOF. The regression reproduces the timeout on the previous code and
@@ -26,9 +26,10 @@ reports missing activity before Restart, and the fixture checks that the
 replacement opens once. A second regression exits the replacement after its
 ready reply. Two other regressions report that the old graph is still attached
 or the new graph is missing. A failed restart keeps the previous input and saved
-configuration in its status. A separate acknowledgement test finishes
-preparation after the waiter times out and verifies that the prepared state is
-never published.
+configuration in its status. When the old lease has closed, the worker keeps
+the reason the handoff failed in the terminal status. A separate acknowledgement
+test finishes preparation after the waiter times out and verifies that the
+prepared state is never published.
 These are worker and process checks with generated helper replies.
 
 ```sh
@@ -49,6 +50,10 @@ A second run began with both inputs idle and no recorder connected. Restart
 reported waiting on the new input. Recorders opened afterward measured dry
 audio on the previous input and Robot on the new input. Stop also returned
 the second input to dry audio.
+A native helper lease test closed the prepared input before sending the
+verification query. The helper exited successfully and the audio endpoints
+stayed the same. A separate socket test rejected an earlier protocol before
+writing profile data even though the app and service reported the same build.
 
 | Observation | 375 Hz input tone | 305 Hz sideband | 445 Hz sideband |
 | --- | ---: | ---: | ---: |

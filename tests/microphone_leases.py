@@ -142,6 +142,9 @@ def main(helper, auxiliary, alsa, graph_rate):
         assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes")
         with effect_lease(helper, "start-mic", spec):
             assert endpoints() == devices
+        # Closing before the handoff query must release the still-warm input.
+        with effect_lease(helper, "start-mic-handoff", spec):
+            assert endpoints() == devices
         stream_name = "logilux_retained_capture_fixture"
         recorder = [*capture_command(source), f"--channel-map={channel_map}",
                     f"--property=node.name={stream_name}"]

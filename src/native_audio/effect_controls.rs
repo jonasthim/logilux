@@ -658,6 +658,9 @@ fn start_effect(effect: Effect, handoff: bool) -> Result<()> {
     } else {
         session.hold_lease(|_| Ok(true))?;
     }
+    // EOF can arrive before handoff verification. The stream still has to
+    // be dropped while its PipeWire core is alive.
+    drop(warmup);
     drop(session);
     verify_detached(effect)
 }
@@ -671,15 +674,7 @@ fn verify_detached(effect: Effect) -> Result<()> {
         // A suspended microphone can hide its controls even while it has a
         // configured effect. Use the actual running adapter for the readback.
         let microphone = matches!(detached.state.effect.kind, Kind::Microphone(_));
-        let _warmup = if microphone && !detached.state.playing {
-            Some(WarmupStream::start(
-                detached.core,
-                detached.state.effect.serial,
-                detached.state.effect.kind,
-            )?)
-        } else {
-            None
-        };
+        let mut warmup = None;
         loop {
             detached.read_curve()?;
             if (!microphone || detached.state.playing)
@@ -691,6 +686,13 @@ fn verify_detached(effect: Effect) -> Result<()> {
                 return Err(unavailable(
                     "WirePlumber did not release the Logilux audio graph",
                 ));
+            }
+            if microphone && !detached.state.playing && warmup.is_none() {
+                warmup = Some(WarmupStream::start(
+                    detached.core,
+                    detached.state.effect.serial,
+                    detached.state.effect.kind,
+                )?);
             }
             std::thread::sleep(Duration::from_millis(20));
         }

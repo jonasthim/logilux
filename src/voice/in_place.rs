@@ -34,6 +34,7 @@ struct Route {
     lease: AudioHelper,
     config: VoiceConfig,
     unconfirmed: bool,
+    handoff_failure: Option<String>,
     activity: ActivityQuery,
 }
 
@@ -117,6 +118,7 @@ impl Route {
             lease,
             config: config.clone(),
             unconfirmed: false,
+            handoff_failure: None,
             activity: ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL),
         })
     }
@@ -146,28 +148,13 @@ impl Route {
             if Instant::now() >= release_deadline || stop.load(Ordering::Acquire) {
                 return Err(Error::Timeout);
             }
-            match self.lease.release(release_deadline) {
-                Ok(()) => (),
-                Err(Error::Timeout) => {
-                    // The client is reaped, but WirePlumber may still be removing its graph.
-                    let reply = process::output(
-                        request(
-                            &self.helper,
-                            "verify-mic-detached",
-                            &self.source,
-                            self.graph,
-                            &self.config,
-                        ),
-                        deadline,
-                        stop,
-                    )?;
-                    if reply != b"Detached\n" {
-                        return Err(Error::Protocol("Unexpected microphone detach reply".into()));
-                    }
-                }
-                Err(error) => return Err(error),
-            }
-            let phase = replacement.confirm_activity(deadline, stop)?;
+            // From here the previous lease is closing. If the replacement
+            // cannot be published, retain the cause for the terminal status.
+            self.handoff_failure = Some("Microphone input handoff could not be confirmed".into());
+            let phase = self
+                .release_for_handoff(release_deadline, deadline, stop)
+                .and_then(|()| replacement.confirm_activity(deadline, stop))
+                .inspect_err(|error| self.handoff_failure = Some(error.to_string()))?;
             replacement.activity = ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL);
             return Ok(Some((replacement, phase)));
         }
@@ -185,6 +172,35 @@ impl Route {
         }
         self.lease.ensure_process_live()?;
         Ok(None)
+    }
+
+    fn release_for_handoff(
+        &mut self,
+        release_deadline: Instant,
+        deadline: Instant,
+        stop: &AtomicBool,
+    ) -> Result<()> {
+        match self.lease.release(release_deadline) {
+            Ok(()) => return Ok(()),
+            Err(Error::Timeout) => (),
+            Err(error) => return Err(error),
+        }
+        // The client is reaped, but WirePlumber may still be removing its graph.
+        let reply = process::output(
+            request(
+                &self.helper,
+                "verify-mic-detached",
+                &self.source,
+                self.graph,
+                &self.config,
+            ),
+            deadline,
+            stop,
+        )?;
+        if reply != b"Detached\n" {
+            return Err(Error::Protocol("Unexpected microphone detach reply".into()));
+        }
+        Ok(())
     }
 
     fn confirm_activity(&mut self, deadline: Instant, stop: &AtomicBool) -> Result<&'static str> {
@@ -430,11 +446,11 @@ impl Job {
                             } else {
                                 CHANGE_BUDGET
                             };
-                            let route = &mut route;
+                            let current_route = &mut route;
                             let graph_missing_since = &mut graph_missing_since;
                             let shared = &shared;
                             change.execute_prepared(budget, |change, deadline| {
-                                let replacement = route.prepare_change(
+                                let replacement = current_route.prepare_change(
                                     change.source,
                                     &change.config,
                                     deadline,
@@ -447,19 +463,22 @@ impl Job {
                                         )
                                     })?;
                                     if let Some((replacement, phase)) = replacement {
-                                        *route = replacement;
+                                        *current_route = replacement;
                                         *graph_missing_since = None;
                                         status.phase = phase.into();
                                     }
-                                    status.input.clone_from(&route.source.source);
-                                    status.output.clone_from(&route.source.source);
+                                    status.input.clone_from(&current_route.source.source);
+                                    status.output.clone_from(&current_route.source.source);
                                     status.effects_bypassed = change.config.bypass;
                                     status.followed_profile = change.followed_profile;
-                                    route.config = change.config;
-                                    route.unconfirmed = false;
+                                    current_route.config = change.config;
+                                    current_route.unconfirmed = false;
                                     Ok(())
                                 })
-                            })
+                            });
+                            if let Some(error) = route.handoff_failure.take() {
+                                break Err(Error::Unavailable(error));
+                            }
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
                         Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
@@ -751,7 +770,9 @@ if first:
         );
         assert_reaped(first_pid);
         expect_activity(&job, "Failed");
-        assert_eq!(job.stop().phase, "Failed");
+        let stopped = job.stop();
+        assert_eq!(stopped.phase, "Failed");
+        assert_eq!(stopped.error.as_deref(), Some(error.to_string().as_str()));
         assert_reaped(sole_handoff_helper(&scratch, "second-input"));
     }
 

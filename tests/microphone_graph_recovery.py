@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -13,6 +14,10 @@ import time
 from in_place_audio import capture_command, command, endpoints, node_record, running_client
 from microphone_leases import input_fixture, voice_config
 from microphone_release_handoff import spectrum, wait_for
+
+PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (
+    Path(__file__).resolve().parents[1] / "src/protocol.rs"
+).read_text(), re.M)[1])
 
 
 def graph_rate(rate):
@@ -131,7 +136,7 @@ def verify(binary):
         return command(binary, *args, "--state-dir", str(state))
 
     def request(op, body=None):
-        query = dict(request=dict(op=op), version=24, id=next(sequence), client_version=build)
+        query = dict(request=dict(op=op), version=PROTOCOL, id=next(sequence), client_version=build)
         if body is not None:
             query["request"]["data"] = body
         with socket.socket(socket.AF_UNIX) as connection:
