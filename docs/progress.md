@@ -1,3 +1,11 @@
+## Report the executable build during upgrades
+
+`logilux --version` reports the executable's package version before state
+initialization. A CLI test passed with HOME and XDG_STATE_HOME unset and
+confirmed the private runtime directory was left empty. All seven CLI tests
+passed. The package checks exercise the flag and compare the AppImage output
+with the intended release version.
+
 ## Report direct microphone activity on the selected input
 
 A background-running PipeWire source can have no recorder. The direct audio

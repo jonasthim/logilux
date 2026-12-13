@@ -8,6 +8,8 @@ Native packages, the AppImage and the portable installer include AppStream metad
 The AppImage root launcher uses the AppStream component ID so the builder
 can find and validate it. The desktop entry installed by native packages and
 the portable installer keeps its existing name.
+The installed package checks run `logilux --version`. The AppImage check
+compares the executable version with the release version.
 [AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
 1. Update the version in both workspace manifests and `Cargo.lock`, and author

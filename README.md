@@ -622,8 +622,10 @@ the installed app keeps that ownership and its enabled state during upgrade.
 Open the installed build for this handoff; a different AppImage or source build
 cannot take over another installation's unit.
 
-Run `logilux doctor` to see which build and protocol the running service uses,
-whether it matches the command you ran, and whether it has work reserved.
+Current development builds report the executable version with `logilux --version`.
+For an AppImage, pass `--version` to that file. For builds through 0.36.0, use
+`logilux doctor` to check the executable version. The report also shows the
+running service's build, protocol, compatibility, and reserved work.
 The command uses the read-only service inspection path and keeps the current
 session running.
 
@@ -634,6 +636,7 @@ Logilux 0.36.0 uses database and profile schema 11 and IPC 24. Normal requests a
 
 ```sh
 logilux --help
+logilux --version
 logilux devices
 logilux doctor
 logilux probe

@@ -242,6 +242,7 @@ jobs:
             --runtime-file target/appimage-tools/runtime dist/release/Logilux.AppDir \
             "dist/release/Logilux-$VERSION-x86_64.AppImage"
           "dist/release/Logilux-$VERSION-x86_64.AppImage" --appimage-extract-and-run --help
+          test "$("dist/release/Logilux-$VERSION-x86_64.AppImage" --appimage-extract-and-run --version)" = "logilux $VERSION"
           (
             packaged_image="$PWD/dist/release/Logilux-$VERSION-x86_64.AppImage"
             dsp="$PWD/target/release/liblogilux_pipewire_dsp.so"
