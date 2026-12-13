@@ -7,6 +7,13 @@ PulseAudio, ALSA and Dilla mic tests verify the transitions without changing
 endpoints. X11 and Wayland both verified the updated controls.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
+## Wait for current devices before hardware actions
+
+Apply and lighting mode controls wait for current inventory. The worker
+rejects stale queued lighting changes and button-macro arming requests, and
+retires their replies when a connection changes mid-operation. The lighting
+service rechecks the selected HID++ connection before publishing readback.
+[Device refresh checks](research/2026-12-13-device-action-hotplug.md).
 ## Bind PRO X 2 commands and battery readings to the observed receiver
 
 Battery, firmware and saved headset settings use the same command lock and

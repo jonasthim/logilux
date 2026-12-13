@@ -976,7 +976,13 @@ impl App {
                     })
                 })
                 .map(|p| (p.id, p.revision));
-            if ui.add_enabled(!self.editor.dirty&&self.pending==0&&saved.is_some(),egui::Button::new("Apply saved settings")).on_hover_text("Writes the supported saved hardware settings for this device. Physical write verification may still be pending.").clicked()&&let Some((profile_id,expected_revision))=saved{self.send(Request::ApplyDevice{device_id:d.id.clone(),profile_id,expected_revision});}
+            if ui.add_enabled(self.hardware_apply_ready(&d.id) && saved.is_some(), egui::Button::new("Apply saved settings"))
+                .on_hover_text("Writes the supported saved hardware settings for this device. Physical write verification may still be pending.")
+                .clicked()
+                && let Some((profile_id, expected_revision)) = saved
+            {
+                self.send(Request::ApplyDevice { device_id: d.id.clone(), profile_id, expected_revision });
+            }
         }
         ui.add_space(18.);
         card().show(ui, |ui| {
