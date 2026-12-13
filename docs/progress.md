@@ -1,3 +1,12 @@
+## Keep webcam preview running through a truncated payload
+
+An unflagged truncated MJPEG image or YUYV row now consumes the same discard
+budget as driver-flagged and empty buffers. The preview keeps the current
+frame, requeues the buffer and waits within the original deadline. The
+private camera helper fixture checks damaged JPEGs at startup, during live
+capture and through exhaustion and cleanup.
+[Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
+
 ## Wire the recovered noise bands into microphone processing
 
 The development microphone path now uses the 32-band model. Falling-noise

@@ -150,22 +150,6 @@ impl<D: StreamIo> CaptureEngine<D> {
                 .find(|(i, _)| *i == buffer.index)
                 .map(|(_, n)| *n)
                 .ok_or_else(|| invalid("Camera returned an unowned buffer index"))?;
-            // Successfully dequeued error/empty buffers are reusable. Never decode
-            // their payload, reset the caller's deadline or retry invalid bounds.
-            if buffer.bytes_used <= length && (buffer.error || buffer.bytes_used == 0) {
-                self.io.queue(buffer.index)?;
-                if self.cancel.load(Ordering::Acquire) {
-                    return Ok(None);
-                }
-                if Instant::now() >= deadline {
-                    return Err(invalid("Camera frame deadline expired"));
-                }
-                discarded += 1;
-                if discarded >= 32 {
-                    return Err(invalid("Camera returned too many damaged or empty frames"));
-                }
-                continue;
-            }
             let result = (|| {
                 if self.cancel.load(Ordering::Acquire) {
                     return Ok(None);
@@ -176,6 +160,9 @@ impl<D: StreamIo> CaptureEngine<D> {
                 if buffer.bytes_used > length {
                     return Err(invalid("Camera frame exceeds the mapped buffer"));
                 }
+                if buffer.error || buffer.bytes_used == 0 {
+                    return Ok(None);
+                }
                 let sequence = self
                     .sequence
                     .checked_add(1)
@@ -184,23 +171,33 @@ impl<D: StreamIo> CaptureEngine<D> {
                 if input.len() != length {
                     return Err(invalid("Camera mapping length changed"));
                 }
-                let frame = decode::decode(
+                match decode::decode_frame(
                     self.format.expect("Initialized capture format"),
                     &input[..buffer.bytes_used],
                     self.session,
                     sequence,
-                )?;
-                Ok(Some(frame))
+                ) {
+                    Ok(frame) => Ok(Some(frame)),
+                    Err(decode::FrameDecodeError::Damaged(_)) => Ok(None),
+                    Err(decode::FrameDecodeError::Fatal(error)) => Err(error),
+                }
             })();
             // Even decode failures must return the owned buffer to the driver.
             self.io.queue(buffer.index)?;
             if self.cancel.load(Ordering::Acquire) {
                 return Ok(None);
             }
-            if let Ok(Some(frame)) = &result {
+            if let Some(frame) = result? {
                 self.sequence = frame.sequence;
+                return Ok(Some(frame));
             }
-            return result;
+            if Instant::now() >= deadline {
+                return Err(invalid("Camera frame deadline expired"));
+            }
+            discarded += 1;
+            if discarded >= 32 {
+                return Err(invalid("Camera returned too many damaged or empty frames"));
+            }
         }
     }
     /// Cleanup failures retain the remaining resources for an explicit retry.

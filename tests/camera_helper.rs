@@ -101,14 +101,21 @@ impl StreamIo for Generated {
         self.frames += 1;
         let flagged = self.mode == "transient" && matches!(self.frames, 1 | 3 | 5);
         let empty = self.mode == "transient" && self.frames == 2;
+        let truncated = self.mode == "jpeg-transient" && matches!(self.frames, 1 | 3);
         if flagged {
             event(&self.root, "driver:damaged");
         } else if empty {
             event(&self.root, "driver:empty");
+        } else if truncated {
+            event(&self.root, "driver:truncated-jpeg");
         }
         Ok(Some(Dequeued {
             index: 0,
-            bytes_used: if empty { 0 } else { self.data.len() },
+            bytes_used: if empty {
+                0
+            } else {
+                self.data.len() - usize::from(truncated)
+            },
             error: flagged,
         }))
     }
@@ -384,7 +391,7 @@ fn helper_child() {
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100)
                 .encode(&pixels, 64, 64, image::ExtendedColorType::Rgb8)
                 .unwrap();
-            if mode != "jpeg-good" {
+            if matches!(mode.as_str(), "jpeg-truncated" | "jpeg-truncated-eoi") {
                 let sos = jpeg.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
                 let scan =
                     sos + 2 + usize::from(u16::from_be_bytes([jpeg[sos + 2], jpeg[sos + 3]]));
@@ -518,26 +525,29 @@ fn initialization_failure_emits_error_without_live_capture() {
 }
 
 #[test]
-fn jpeg_first_frame_errors_never_publish_pixels_and_cleanup_is_owned() {
+fn jpeg_payload_recovery_is_bounded_and_cleanup_is_owned() {
     for mode in ["jpeg-truncated", "jpeg-truncated-eoi"] {
         let mut r = Running::start(mode);
         r.send(PreviewPacket::Hello(SESSION));
         assert!(
-            matches!(r.read(), PreviewPacket::Error { .. }),
-            "Malformed first frame was published"
+            matches!(r.read(), PreviewPacket::Error { message, .. } if message.contains("too many damaged or empty frames")),
+            "Repeated malformed frames should exhaust the discard budget without publishing pixels"
         );
         assert_eq!(r.sequence, 0);
         assert!(!r.wait(2).success());
         let events = r.events();
         assert!(events.contains("off\nunmap\nrelease\n"), "{events}");
         assert_eq!(events.matches("release\n").count(), 1);
-        assert_eq!(events.matches("queue\n").count(), 2);
+        assert_eq!(events.matches("queue\n").count(), 33);
     }
-    let mut r = Running::start("jpeg-good");
+    let mut r = Running::start("jpeg-transient");
     r.send(PreviewPacket::Hello(SESSION));
-    assert!(
-        matches!(r.read(), PreviewPacket::Frame(ref frame) if frame.width == 64 && frame.height == 64 && frame.sequence == 1)
-    );
+    for sequence in [1, 2] {
+        assert!(
+            matches!(r.read(), PreviewPacket::Frame(frame) if frame.width == 64 && frame.height == 64 && frame.sequence == sequence)
+        );
+    }
+    assert_eq!(r.events().matches("driver:truncated-jpeg\n").count(), 2);
     r.send(PreviewPacket::Stop(SESSION));
     loop {
         match r.read() {
