@@ -199,9 +199,15 @@ not restart the audio server. Check install, replacement and ownership
 preservation with `python3 tests/device_access_install.py`.
 The AppImage bundles the same unprivileged installer. Settings and
 `audio-setup install` install the AppImage's own module and policy.
-`audio-setup remove` removes the user setup. Package acceptance
-checks the extracted AppImage's installed module bytes and exercises
-setup and removal in Settings with a synthetic service and home.
+`audio-setup remove` removes the user setup. `audio-setup status` reports
+`not_installed`, `needs_update` or `current` in the `setup` field. The
+`installed` flag records whether the registration belongs to Logilux.
+The `different_native_policy` flag tells whether the native WirePlumber
+script at a standard system location differs from the bundled script.
+These checks describe the files on disk. The audio session loads the files
+after it restarts. Package acceptance checks the staged module bytes and
+exercises stale setup, update, removal and fresh setup in Settings with a
+synthetic service and home.
 
 Camera preview uses an internal mode of `logilux`, rather than a third packaged
 executable. The native factory pins the running app before an upgrade can replace

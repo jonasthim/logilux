@@ -1,20 +1,28 @@
 use super::*;
-use crate::portable_audio::Installer;
+use crate::portable_audio::{Installer, SetupStatus};
 use std::sync::mpsc::{self, TryRecvError};
 
 pub(super) struct Setup {
     installer: Option<Installer>,
-    installed: bool,
+    status: SetupStatus,
+    different_native_policy: bool,
     job: Option<Receiver<std::result::Result<(), String>>>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
         let installer = Installer::from_running_app();
-        let installed = installer.as_ref().is_some_and(Installer::installed);
+        let status = installer
+            .as_ref()
+            .map(Installer::status)
+            .unwrap_or_default();
+        let different_native_policy = installer
+            .as_ref()
+            .is_some_and(Installer::different_native_policy);
         Self {
             installer,
-            installed,
+            status,
+            different_native_policy,
             job: None,
         }
     }
@@ -32,6 +40,20 @@ impl App {
             ui.label(RichText::new(
                 "Use stereo EQ and microphone effects on your existing devices. Sign out and back in after setup.",
             ).color(MUTED).small());
+            match self.portable_audio.status {
+                SetupStatus::NotInstalled => {}
+                SetupStatus::Current => {
+                    ui.label(RichText::new("Audio files match this AppImage.").color(MUTED).small());
+                }
+                SetupStatus::NeedsUpdate => {
+                    ui.label(RichText::new("Update the audio files to match this AppImage.").color(MUTED).small());
+                }
+            }
+            if self.portable_audio.different_native_policy {
+                ui.label(RichText::new(
+                    "The native Logilux package has a different audio policy and takes precedence in the standard audio setup.",
+                ).color(MUTED).small());
+            }
             if self.portable_audio.job.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -40,14 +62,14 @@ impl App {
                 return;
             }
             ui.horizontal_wrapped(|ui| {
-                let action = if self.portable_audio.installed {
+                let action = if self.portable_audio.status.installed() {
                     "Update direct audio setup"
                 } else {
                     "Set up direct audio"
                 };
                 let install = if ui.add(widgets::primary(action)).clicked() {
                     true
-                } else if self.portable_audio.installed
+                } else if self.portable_audio.status.installed()
                     && ui.button("Remove setup").clicked()
                 {
                     false
@@ -73,20 +95,20 @@ impl App {
             Some(Err(TryRecvError::Disconnected)) => Err("Direct audio setup stopped.".into()),
         };
         self.portable_audio.job = None;
-        self.portable_audio.installed = self
-            .portable_audio
-            .installer
-            .as_ref()
-            .is_some_and(Installer::installed);
+        if let Some(installer) = &self.portable_audio.installer {
+            self.portable_audio.status = installer.status();
+            self.portable_audio.different_native_policy = installer.different_native_policy();
+        }
         self.notice = Some(match result {
-            Ok(()) if self.portable_audio.installed => (
-                "Direct audio setup installed. Sign out and back in to enable it.".into(),
+            Ok(()) if self.portable_audio.status == SetupStatus::Current => (
+                "Audio files match this AppImage. Sign out and back in to enable them.".into(),
                 false,
             ),
-            Ok(()) => (
+            Ok(()) if self.portable_audio.status == SetupStatus::NotInstalled => (
                 "Direct audio setup removed. Sign out and back in to apply the change.".into(),
                 false,
             ),
+            Ok(()) => ("The audio files still need an update.".into(), true),
             Err(error) => (error, true),
         });
     }

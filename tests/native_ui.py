@@ -481,6 +481,10 @@ try:
  if os.environ.get('QA_MODE')=='appimage_audio':
   fixture_home=state/'audio-fixture-home';fixture_home.mkdir(mode=0o700)
   env['HOME']=str(fixture_home)
+  binary=os.environ['LOGILUX_UI_BINARY']
+  subprocess.run([binary,'audio-setup','install'],env=env,check=True,capture_output=True,timeout=12)
+  staged=fixture_home/'.local/share/logilux/audio/current/share/wireplumber/scripts/logilux/eq-leases.lua'
+  staged.write_text('-- Older portable policy fixture\n')
  if os.environ.get('QA_MODE')=='steam_library':
   fixture_home=state/'steam-fixture-home';fixture_home.mkdir()
   env.update(HOME=str(fixture_home),SNAP_USER_DATA=str(fixture_home/'snap'))

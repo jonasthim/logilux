@@ -668,10 +668,13 @@ after deferred activation, with explicit administrator authentication.
 
 The AppImage offers **Set up direct audio** in Settings. It installs
 the bundled PipeWire and WirePlumber component for the current user
-in a local job. Users can update or remove the setup from the same
-card. Signing out and back in activates the change. The existing
-Headphones and Microphone controls report whether an effect runs on
-the selected audio device.
+in a local job. The same card reports whether the staged audio files
+match this AppImage. If a staged file is missing or different, it asks
+the user to update the setup. It also names a different policy installed
+by a native package, since the standard search paths can load that policy
+first. Users can remove the setup from the same card. Signing out and back
+in loads staged changes. Headphones and Microphone report the route
+actually used by the running effect.
 
 ![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
 

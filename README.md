@@ -170,8 +170,12 @@ existing audio devices. Audio setup runs as your normal user. The
 installer keeps existing LADSPA search paths and gives a native
 Logilux package precedence. In the AppImage, open **Settings → Direct
 audio setup → Set up direct audio** to install the same component for
-your account. **Remove setup** removes those files. Sign out and back in
-after either action.
+your account. Settings identifies staged audio files that need an update
+to match this AppImage. **Update direct audio setup** replaces those files
+and **Remove setup** removes them. Sign out and back in to load the
+change. If Settings reports a different native Logilux audio policy,
+update your native package too, since the system audio session can use it
+first.
 
 ## Editing profiles
 
