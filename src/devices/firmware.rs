@@ -1,4 +1,5 @@
 //! Firmware versions reported by the selected live device.
+pub mod updates;
 use super::{
     Connections, Device, centurion::Centurion, hidpp::Hidpp, registry, transport::Transport,
 };

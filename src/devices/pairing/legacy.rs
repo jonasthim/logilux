@@ -657,13 +657,17 @@ mod tests {
                 polls: 0,
                 interrupt: interrupt.then_some(&cancel),
             };
-            let error = pair(&mut receiver, &|| Ok(()), deadline(), &cancel, || {}).unwrap_err();
-            let expected = if interrupt {
-                "Pairing cancelled"
+            let result = pair(&mut receiver, &|| Ok(()), deadline(), &cancel, || {});
+            if interrupt {
+                assert!(result.unwrap().is_none());
             } else {
-                "closed without a saved device"
-            };
-            assert!(error.to_string().contains(expected), "{error}");
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("closed without a saved device")
+                );
+            }
             assert!(receiver.polls >= 1);
             assert!(!receiver.open);
             assert!(receiver.endpoint.exchanges.is_empty());

@@ -234,6 +234,64 @@ impl App {
         }
     }
 
+    fn firmware_updates(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::devices::firmware::updates::{self, UpdateCheck};
+
+        if !updates::supported(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Firmware updates");
+            refresh = ui
+                .add_enabled(ready, egui::Button::new("Check for updates"))
+                .clicked();
+        });
+        match self.firmware_updates.result(&device.id, epoch) {
+            Some(Ok(UpdateCheck::NotListed)) => {
+                ui.label("fwupd does not list this USB model");
+            }
+            Some(Ok(UpdateCheck::Ambiguous)) => {
+                ui.colored_label(
+                    CAUTION,
+                    "More than one USB device or firmware entry matches this model",
+                );
+            }
+            Some(Ok(UpdateCheck::NoUpgrades { installed })) => {
+                if let Some(version) = installed {
+                    ui.label(format!("Installed {version}"));
+                }
+                ui.label("No upgrades reported by fwupd");
+            }
+            Some(Ok(UpdateCheck::Available {
+                installed,
+                versions,
+            })) => {
+                if let Some(version) = installed {
+                    ui.label(format!("Installed {version}"));
+                }
+                for version in versions {
+                    ui.label(format!("Available {version}"));
+                }
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            None => {}
+        }
+        ui.separator();
+        if refresh {
+            self.send(Request::FirmwareUpdates {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
+    }
+
     fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         use crate::protocol::PairingPhase;
 
@@ -855,13 +913,16 @@ impl App {
             self.wheel_readback(ui, d);
             self.onboard_profiles(ui, d);
             self.firmware_versions(ui, d);
+            self.firmware_updates(ui, d);
             self.pairing_inventory(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),
                 ("Pairing changes", Feature::Pairing),
             ] {
-                if f == Feature::Pairing && crate::devices::pairing::legacy_supported(d) {
+                if (f == Feature::Pairing && crate::devices::pairing::legacy_supported(d))
+                    || (f == Feature::Firmware && crate::devices::firmware::updates::supported(d))
+                {
                     continue;
                 }
                 ui.horizontal_wrapped(|ui| {

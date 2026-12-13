@@ -235,6 +235,8 @@ jobs:
         run: |
           LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+          QA_MODE=firmware_updates LOGILUX_UI_OUT="$PWD/target/firmware-updates-x11" python3 tests/native_ui.py < tests/firmware_updates_ui.jsonl
+          QA_MODE=firmware_updates LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-updates-wayland" python3 tests/native_ui.py < tests/firmware_updates_ui.jsonl
       - name: Exercise receiver pairing inventory on both desktops
         run: |
           QA_MODE=pairing_inventory LOGILUX_UI_OUT="$PWD/target/pairing-inventory-x11" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl

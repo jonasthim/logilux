@@ -54,6 +54,7 @@ impl App {
             readings: Default::default(),
             firmware: Default::default(),
             pairing_inventory: Default::default(),
+            firmware_updates: Default::default(),
             pairing_confirmation: None,
             onboard: Default::default(),
             onboard_shift_draft: None,

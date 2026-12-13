@@ -116,6 +116,8 @@ struct App {
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
+    firmware_updates:
+        device_controls::ConnectionRead<crate::devices::firmware::updates::UpdateCheck>,
     pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
     pairing_confirmation: Option<(String, u64, uuid::Uuid)>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
@@ -338,6 +340,29 @@ impl App {
                     };
                     self.firmware
                         .complete(device_id, *connection_epoch, versions);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
+            if let Some(Request::FirmwareUpdates {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let updates = match &result {
+                        Ok(Response::FirmwareUpdates {
+                            device_id: returned,
+                            updates,
+                        }) if returned == device_id => Ok(updates.clone()),
+                        Ok(_) => {
+                            Err("The firmware update response did not match this device".into())
+                        }
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.firmware_updates
+                        .complete(device_id, *connection_epoch, updates);
                 }
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
@@ -683,6 +708,7 @@ impl App {
                     match response {
                         Response::ServiceInfo(_)
                         | Response::FirmwareVersions { .. }
+                        | Response::FirmwareUpdates { .. }
                         | Response::PairingInventory { .. }
                         | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }

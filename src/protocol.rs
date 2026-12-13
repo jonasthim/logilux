@@ -147,6 +147,10 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    FirmwareUpdates {
+        device_id: String,
+        connection_epoch: u64,
+    },
     PairingInventory {
         device_id: String,
         connection_epoch: u64,
@@ -309,6 +313,10 @@ pub enum Response {
     FirmwareVersions {
         device_id: String,
         versions: Vec<crate::devices::firmware::Versions>,
+    },
+    FirmwareUpdates {
+        device_id: String,
+        updates: crate::devices::firmware::updates::UpdateCheck,
     },
     PairingInventory {
         device_id: String,

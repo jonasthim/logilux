@@ -32,7 +32,10 @@ def device(usb,kind,name):
  m=next((m for m in models if usb in m['usb_ids']),None)
  return {'id':'qa-'+kind.lower(),'model_id':m['model_id'] if m else 'fixture','name':name,'kind':kind,'usb_id':usb,'hid_path':'/dev/fixture-only','capabilities':m['capabilities'] if m else [],'status':'Receiver detected' if kind=='HEADSET' else 'Detected','battery':None}
 headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
+if os.environ.get('QA_MODE')=='firmware_updates':
+ headset.update(id='046d:0af7:usb-path::devices/fixture',name='Fixture USB Headset')
 mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
+firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
 receiver_mic={'connection':[7,42,29710],'raw_gain':74,'gain':100,'muted':False}
 controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
@@ -245,6 +248,9 @@ def serve():
      assert pairing_session and target['job_id']==snapshot['pairing']['job_id']
      snapshot['pairing']['phase']='cancelling'
      result={'PairingProgress':snapshot['pairing']}
+    elif op=='FirmwareUpdates':
+     target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
+     result={'FirmwareUpdates':{'device_id':headset['id'],'updates':firmware_update_state}}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
@@ -888,6 +894,8 @@ try:
   elif action=='route':
    key(['Control_L','k']);time.sleep(.25);type_text(command['query']);time.sleep(.25);key(['Return'])
   elif action=='restart_reply_input':restart_reply_input=command['input']
+  elif action=='firmware_update_state':
+   firmware_update_state=command['value']
   elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
   elif action=='hold':held_ops.clear();held_ops.update(command['ops']);release_reply.clear()
   elif action=='release':held_ops.clear();release_reply.set()
