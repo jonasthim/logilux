@@ -295,8 +295,8 @@ On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
 WirePlumber component loaded, compatible 44.1 and 48 kHz PipeWire inputs run
 EQ, signal cleanup and character voices on the microphone already selected in
-your apps. Current development builds also support 96 kHz graphs. Stereo
-cleanup links the gate, compressor and limiter across the
+your apps. Logilux 0.37.0 also supports 96 kHz graphs. Stereo cleanup links
+the gate, compressor and limiter across the
 two channels. If the current audio session still has an older WirePlumber
 component, stereo effects use the virtual input until the session loads the
 updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
@@ -625,7 +625,7 @@ the installed app keeps that ownership and its enabled state during upgrade.
 Open the installed build for this handoff; a different AppImage or source build
 cannot take over another installation's unit.
 
-Current development builds report the executable version with `logilux --version`.
+Run `logilux --version` to check the executable you launched.
 For an AppImage, pass `--version` to that file. For builds through 0.36.0, use
 `logilux doctor` to check the executable version. The report also shows the
 running service's build, protocol, compatibility, and reserved work.
@@ -635,7 +635,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.36.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.37.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
