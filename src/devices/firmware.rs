@@ -93,14 +93,9 @@ pub(crate) fn read(
 ) -> Result<Vec<Versions>> {
     let deadline = Instant::now() + Duration::from_secs(3);
     if device.usb_id == "046d:0af7" {
-        let mut client = Centurion::open_until(
-            device
-                .hid_path
-                .as_deref()
-                .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?,
-            deadline,
-        )?;
-        Ok(vec![client.receiver_versions(), client.headset_versions()])
+        Centurion::with_current(sysfs, connections, device, deadline, |client| {
+            Ok(vec![client.receiver_versions(), client.headset_versions()])
+        })
     } else {
         let address = device
             .hidpp

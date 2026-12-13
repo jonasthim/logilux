@@ -405,7 +405,9 @@ Only a response matching profile, device and revision can confirm the operation;
 newer saved revisions or dirty drafts retain their pending settings. The existing
 layout and historical-result label are unchanged.
 The Onboard graph explicitly labels saved profile gains and offers Use current
-gains to copy the last device read.
+gains to copy the last device read. Headset requests recheck the receiver
+connection. After a reconnect, the Gear entry waits for a new battery reading.
+[Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
 
 ![Synthetic running Headphones at1280px](images/v0.9.0/headphones-wide.png)
 

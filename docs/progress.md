@@ -5,6 +5,14 @@ rejects stale queued lighting changes and button-macro arming requests, and
 retires their replies when a connection changes mid-operation. The lighting
 service rechecks the selected HID++ connection before publishing readback.
 [Device refresh checks](research/2026-12-13-device-action-hotplug.md).
+## Bind PRO X 2 commands and battery readings to the observed receiver
+
+Battery, firmware and saved headset settings use the same command lock and
+connection checks. A reused hidraw path cannot carry a previous observation
+or battery value. Synthetic tests cover lock timeout, replacement before and after a receiver
+command, and stale battery on same-ID reconnect.
+Read-only checks on the connected receiver and headset verify normal access.
+[Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
 
 ## Keep webcam preview running through a truncated payload
 
