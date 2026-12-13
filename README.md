@@ -305,8 +305,9 @@ selected input**, PipeWire has an active recording link and Logilux has
 verified the effects graph. **Activity unknown** appears while Logilux checks
 the running graph and recording connection. If PipeWire rebuilds the graph,
 Logilux tries to restore the applied effects on the same input, even while
-you are between calls or recordings. Stop is available
-throughout. After reconnecting a disconnected microphone, choose **Start
+you are between calls or recordings. The development build retries during
+brief graph changes. Stop cancels recovery. If the graph remains unavailable,
+Logilux reports the error and offers Start again. After reconnecting a disconnected microphone, choose **Start
 microphone** to apply effects to the new connection. Use **System default**
 if your headset is already the default input. **Bypassed** means apps receive
 the dry signal. After picking a different character voice, use

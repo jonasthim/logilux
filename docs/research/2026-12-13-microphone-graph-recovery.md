@@ -89,3 +89,34 @@ graph rate through all four character voices and Off. Their Giant and
 Chipmunk tones measured 250.28 Hz and 561.87 Hz from a 375 Hz input. Live
 limiter boost, band cleanup, bypass, and dry audio after Stop also passed.
 These checks use generated signals. Physical speech remains open.
+
+## Transient clock recovery
+
+A private recorder reproduced the worker stopping after a brief forced
+24 kHz graph, even when PipeWire returned to 48 kHz on the same input. The
+worker now checks the original input and retries opening the effects within
+its four-second recovery window. Playback defaults and input identity stay
+the same. Stop cancels recovery, and a graph that stays incompatible reports
+an actionable failure once the window expires. The private fixture checks
+Robot PCM after the rate returns, dry PCM after Stop and the retained stream
+and endpoint identities. A second check passed when PipeWire switched clocks
+with the configured default held at 48 kHz. Both checks use generated audio.
+
+If the helper stops answering activity queries, the service gives a late
+reply time to arrive before retiring the old helper. A verified replacement
+uses the same input and settings. The worker regression also checks the case
+where the first recovery probe times out and a later probe succeeds.
+
+An active Dilla loopback exposed a second problem. PipeWire reports samples
+from multiple drivers. The helper used SPA's property search to read a list
+of followers. That search wraps, so a sample containing only unrelated
+followers could stall clock verification. The helper now stops when the
+search returns to its first follower. A native regression verifies the
+selected driver, a matching follower, and a sample with no matching follower.
+[PipeWire 1.6.12 property iterator](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/include/spa/pod/iter.h).
+
+The corrected helper passed an independent ALSA duplex test and Dilla's
+private mic test through a forced 32→24→32 kHz change. In Dilla's test the
+Robot sidebands returned after recovery, and the original microphone input,
+headphone output, both streams, and system defaults stayed the same. The
+private tests used generated audio. Physical speech remains open.

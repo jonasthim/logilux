@@ -118,14 +118,17 @@ unsafe fn clock_sample(pod: *const spa::spa_pod, target: u32) -> Option<(u32, u3
             spa::SPA_PROFILER_driverBlock,
         ))?;
         if driver != target {
-            let mut follower = null();
-            loop {
+            let first = spa::spa_pod_find_prop(pod, null(), spa::SPA_PROFILER_followerBlock);
+            if first.is_null() {
+                return None;
+            }
+            let mut follower = first;
+            while block_id(follower) != Some(target) {
                 follower = spa::spa_pod_find_prop(pod, follower, spa::SPA_PROFILER_followerBlock);
-                if follower.is_null() {
+                // SPA wraps its search. Drivers unrelated to the selected source
+                // can have followers of their own and never match the target.
+                if follower.is_null() || follower == first {
                     return None;
-                }
-                if block_id(follower) == Some(target) {
-                    break;
                 }
             }
         }
@@ -164,5 +167,59 @@ unsafe fn block_id(prop: *const spa::spa_pod_prop) -> Option<u32> {
             return None;
         }
         id.try_into().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_driver_samples_with_only_unrelated_followers() {
+        let mut storage = [0u64; 32];
+        let mut builder = unsafe { zeroed() };
+        let mut object = unsafe { zeroed() };
+        let mut frame = unsafe { zeroed() };
+        unsafe {
+            spa::spa_pod_builder_init(&mut builder, storage.as_mut_ptr().cast(), 256);
+            ffi::checked(spa::spa_pod_builder_push_object(
+                &mut builder,
+                &mut object,
+                spa::SPA_TYPE_OBJECT_Profiler,
+                0,
+            ))
+            .unwrap();
+            for (key, id) in [
+                (spa::SPA_PROFILER_driverBlock, 29),
+                (spa::SPA_PROFILER_followerBlock, 35),
+                (spa::SPA_PROFILER_followerBlock, 40),
+            ] {
+                ffi::checked(spa::spa_pod_builder_prop(&mut builder, key, 0)).unwrap();
+                ffi::checked(spa::spa_pod_builder_push_struct(&mut builder, &mut frame)).unwrap();
+                ffi::checked(spa::spa_pod_builder_int(&mut builder, id)).unwrap();
+                assert!(!spa::spa_pod_builder_pop(&mut builder, &mut frame).is_null());
+            }
+            ffi::checked(spa::spa_pod_builder_prop(
+                &mut builder,
+                spa::SPA_PROFILER_clock,
+                0,
+            ))
+            .unwrap();
+            ffi::checked(spa::spa_pod_builder_push_struct(&mut builder, &mut frame)).unwrap();
+            ffi::checked(spa::spa_pod_builder_int(&mut builder, 0)).unwrap();
+            ffi::checked(spa::spa_pod_builder_int(&mut builder, 0)).unwrap();
+            ffi::checked(spa::spa_pod_builder_string(
+                &mut builder,
+                c"fixture-clock".as_ptr(),
+            ))
+            .unwrap();
+            ffi::checked(spa::spa_pod_builder_long(&mut builder, 0)).unwrap();
+            ffi::checked(spa::spa_pod_builder_fraction(&mut builder, 1, 32000)).unwrap();
+            assert!(!spa::spa_pod_builder_pop(&mut builder, &mut frame).is_null());
+            let sample = spa::spa_pod_builder_pop(&mut builder, &mut object).cast();
+            assert_eq!(clock_sample(sample, 29), Some((29, 32000)));
+            assert_eq!(clock_sample(sample, 40), Some((29, 32000)));
+            assert_eq!(clock_sample(sample, 50), None);
+        }
     }
 }

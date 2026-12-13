@@ -153,12 +153,57 @@ impl Route {
 
     fn restore_graph(&mut self, stop: &AtomicBool) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(4);
-        self.lease.release(deadline - Duration::from_secs(3))?;
-        *self = Self::open(&self.helper, self.source.clone(), &self.config, deadline, stop)
-            .map_err(|error| Error::Unavailable(format!(
+        match self.lease.release(deadline - Duration::from_secs(3)) {
+            // A release timeout has already stopped and reaped this helper.
+            // A replacement still has to claim the exact device and verify its graph.
+            Ok(()) | Err(Error::Timeout) => (),
+            Err(error) => return Err(error),
+        }
+        *self = self.reopen_graph(deadline, stop).map_err(|error| {
+            Error::Unavailable(format!(
                 "Could not restore the PipeWire microphone effects ({error}). Start microphone again when the audio input is available."
-            )))?;
+            ))
+        })?;
         Ok(())
+    }
+
+    fn reopen_graph(&self, deadline: Instant, stop: &AtomicBool) -> Result<Self> {
+        const RETRY_INTERVAL: Duration = Duration::from_millis(150);
+        loop {
+            // Recheck the original target before each attempt. A failed identity
+            // check or a missing component ends recovery without opening a lease.
+            let error = match availability(&self.helper, &self.source, &self.config, deadline, stop)
+            {
+                Ok(Availability::Ready) => match Self::open(
+                    &self.helper,
+                    self.source.clone(),
+                    &self.config,
+                    deadline,
+                    stop,
+                ) {
+                    Err(error @ Error::Unavailable(_)) => error,
+                    result => return result,
+                },
+                Ok(Availability::Unsupported) => Error::Unavailable(
+                    "The selected input has not regained a compatible PipeWire graph".into(),
+                ),
+                Ok(Availability::PolicyMissing) => {
+                    return Err(Error::Unavailable(
+                        "The WirePlumber microphone component is unavailable".into(),
+                    ));
+                }
+                Err(Error::Timeout) => {
+                    Error::Unavailable("Checking the PipeWire microphone graph timed out".into())
+                }
+                Err(error) => return Err(error),
+            };
+            if stop.load(Ordering::Acquire)
+                || deadline.saturating_duration_since(Instant::now()) <= RETRY_INTERVAL
+            {
+                return Err(error);
+            }
+            thread::sleep(RETRY_INTERVAL);
+        }
     }
 }
 
@@ -282,24 +327,32 @@ impl Job {
                             if let Ok(mut status) = shared.lock() {
                                 status.phase = phase.into();
                             }
-                            if activity == MicrophoneActivity::GraphMissing {
-                                let missing = graph_missing_since.get_or_insert_with(Instant::now);
-                                if missing.elapsed() >= Duration::from_millis(650) {
-                                    if let Err(error) = route.restore_graph(&cancel) {
-                                        break if cancel.load(Ordering::Acquire) {
-                                            Ok(())
-                                        } else {
-                                            Err(error)
-                                        };
-                                    }
-                                    graph_missing_since = None;
-                                }
+                            if matches!(
+                                activity,
+                                MicrophoneActivity::GraphMissing | MicrophoneActivity::TimedOut
+                            ) {
+                                graph_missing_since.get_or_insert_with(Instant::now);
                             } else {
                                 graph_missing_since = None;
                             }
                         }
                         Ok(None) => (),
                         Err(error) => break Err(error),
+                    }
+                    // If a reply never arrives, the status query can stay in its
+                    // draining state indefinitely. Retire the uncertain lease if no
+                    // fresh observation confirms it during the recovery grace period.
+                    if graph_missing_since
+                        .is_some_and(|missing| missing.elapsed() >= Duration::from_millis(650))
+                    {
+                        if let Err(error) = route.restore_graph(&cancel) {
+                            break if cancel.load(Ordering::Acquire) {
+                                Ok(())
+                            } else {
+                                Err(error)
+                            };
+                        }
+                        graph_missing_since = None;
                     }
                     match requests.recv_timeout(Duration::from_millis(20)) {
                         Ok(change) => {
@@ -450,6 +503,85 @@ impl Drop for Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_microphone_helper_is_replaced_on_the_same_input() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        let scratch = tempfile::tempdir().unwrap();
+        let helper = scratch.path().join("helper");
+        fs::write(
+            &helper,
+            format!(
+                r#"#!/bin/sh
+case "$1" in
+    probe-mic)
+        state=${{0%/*}}
+        if [ ! -e "$state/first-probe" ]; then
+            : > "$state/first-probe"
+            exec sleep 20
+        fi
+        printf '%s\n' '{MIC_POLICY} yes'
+        ;;
+    start-mic)
+        state=${{0%/*}}
+        if [ ! -e "$state/first" ]; then
+            printf '%s' "$2" > "$state/first"
+            printf '%s' '{ready}'
+            dd bs=1 count=1 of=/dev/null 2>/dev/null
+            exec sleep 20
+        fi
+        printf '%s' "$2" > "$state/second"
+        printf '%s' '{ready}'
+        while [ "$(dd bs=1 count=1 2>/dev/null)" = '?' ]; do printf '1'; done
+        ;;
+    *) exit 1 ;;
+esac
+"#,
+                ready = crate::playback::HELPER_READY,
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        let input = SourceTarget {
+            source: "fixture-microphone".into(),
+            node: "fixture-microphone".into(),
+            serial: 42,
+            monitor: false,
+            layout: crate::capture::SourceLayout::Mono,
+        };
+        let job = Job::start(
+            &helper,
+            input.clone(),
+            &VoiceConfig::default(),
+            Instant::now() + Duration::from_secs(3),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            let status = job.status();
+            assert_ne!(status.phase, "Failed", "{:?}", status.error);
+            if status.phase == "Processing" {
+                assert_eq!(status.input, input.source);
+                assert_eq!(status.output, input.source);
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "The stalled helper was not replaced"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        let first: serde_json::Value =
+            serde_json::from_slice(&fs::read(scratch.path().join("first")).unwrap()).unwrap();
+        let second: serde_json::Value =
+            serde_json::from_slice(&fs::read(scratch.path().join("second")).unwrap()).unwrap();
+        assert_eq!(first["source"], serde_json::to_value(input).unwrap());
+        assert_eq!(first["source"], second["source"]);
+        assert_eq!(first["config"], second["config"]);
+        assert_ne!(first["graph"], second["graph"]);
+        assert_eq!(job.stop().phase, "Stopped");
+    }
 
     #[test]
     fn expired_activity_reply_is_drained_before_asking_again() {

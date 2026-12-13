@@ -159,8 +159,9 @@ With direct effects ready, the Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
 when the selected input has an active recording link and a verified effects
 graph. **Activity unknown** appears while Logilux checks the connection or
-restores the effects graph, including between recordings. Stop stays available
-in all three states.
+restores the effects graph, including between recordings. Recovery retries
+for up to four seconds on the same input. Stop stays available in all three
+states and cancels recovery.
 The virtual route identifies **Logilux
 Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
