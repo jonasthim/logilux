@@ -306,7 +306,14 @@ X11, setting the minimized flag before the first paint prevented Openbox
 from receiving a new window on the baseline. With the paint request,
 Openbox took ownership and honored the injected minimized flag. Ordinary
 startup and all seven native resize and window-management checks passed on
-Openbox/X11 and Weston Wayland. The exact hosted failure remains intermittent.
+Openbox/X11 and Weston Wayland. The exact hosted failure remained intermittent.
+
+A later Catalogue check found the same unmapped startup on Openbox. Logilux
+now asks X11 to show the window once when the first frame still has not run
+after one second. A local eframe probe withheld draws on the unmapped X11
+window. The baseline reached its service and stayed invisible until timeout,
+and the recovery build opened Gear. Seven native resize and window-management
+checks passed on each of Openbox X11 and Weston Wayland.
 
 ## LIGHTSPEED pairing reference
 

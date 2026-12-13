@@ -1816,6 +1816,7 @@ dependencies = [
  "num-complex",
  "pipewire-sys",
  "pitch_shift",
+ "raw-window-handle",
  "rusqlite",
  "serde",
  "serde_json",

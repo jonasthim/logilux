@@ -1,5 +1,7 @@
 //! Native startup and resize behavior for the custom frameless window.
 use eframe::egui;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::time::{Duration, Instant};
 
 pub(super) const START_SIZE: egui::Vec2 = egui::vec2(1280., 800.);
 pub(super) const MIN_SIZE: egui::Vec2 = egui::vec2(940., 640.);
@@ -43,6 +45,36 @@ pub(super) fn initialize(ctx: &egui::Context) {
         1., 1.,
     ))));
 }
+pub(super) fn x11_map_deadline(cc: &eframe::CreationContext<'_>) -> Option<Instant> {
+    matches!(
+        cc.window_handle().map(|handle| handle.as_raw()),
+        Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))
+    )
+    .then(|| Instant::now() + Duration::from_secs(1))
+}
+
+pub(super) fn map_delayed_x11_window(
+    ctx: &egui::Context,
+    deadline: &mut Option<Instant>,
+    now: Instant,
+) {
+    let Some(show_at) = *deadline else {
+        return;
+    };
+    if ctx.input(|input| {
+        input.viewport().minimized == Some(true) || input.viewport().close_requested()
+    }) {
+        *deadline = None;
+    } else if now < show_at {
+        ctx.request_repaint_after(show_at - now);
+    } else {
+        // Logic can run even when eframe has never drawn the hidden first frame.
+        // Map once so X11 can deliver redraws to the window.
+        *deadline = None;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    }
+}
+
 pub(super) fn resize_edges(ctx: &egui::Context) {
     if ctx.input(|input| {
         input.viewport().maximized.unwrap_or(false) || input.viewport().fullscreen.unwrap_or(false)
@@ -205,6 +237,50 @@ mod tests {
             ] if *size == egui::vec2(1., 1.)
         ));
         assert!(ctx.run_logic(&input, |_| {}).viewport_commands.is_empty());
+    }
+
+    #[test]
+    fn logic_maps_an_x11_window_once_if_the_first_frame_stalls() {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput::default();
+        let root = egui::ViewportId::ROOT;
+        let now = Instant::now();
+        let show_at = now + Duration::from_secs(1);
+        let mut deadline = Some(show_at);
+
+        let before = ctx.run_logic(&input, |ctx| {
+            map_delayed_x11_window(ctx, &mut deadline, now)
+        });
+        assert_eq!(deadline, Some(show_at));
+        assert!(before.viewport_commands.is_empty());
+        let due = ctx.run_logic(&input, |ctx| {
+            map_delayed_x11_window(ctx, &mut deadline, show_at)
+        });
+        assert!(matches!(
+            due.viewport_commands[&root].as_slice(),
+            [egui::ViewportCommand::Visible(true)]
+        ));
+        let after = ctx.run_logic(&input, |ctx| {
+            map_delayed_x11_window(ctx, &mut deadline, show_at)
+        });
+        assert!(deadline.is_none() && after.viewport_commands.is_empty());
+    }
+
+    #[test]
+    fn startup_mapping_leaves_a_minimized_window_alone() {
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .minimized = Some(true);
+        let now = Instant::now();
+        let mut deadline = Some(now);
+        let output = ctx.run_logic(&input, |ctx| {
+            map_delayed_x11_window(ctx, &mut deadline, now)
+        });
+        assert!(deadline.is_none() && output.viewport_commands.is_empty());
     }
 
     fn frame(
