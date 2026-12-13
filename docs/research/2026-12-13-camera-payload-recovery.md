@@ -22,6 +22,12 @@ also verifies that sustained bad JPEGs yield an error and release the
 camera buffers without publishing any pixels. The earlier StreamCam
 report did not include driver metadata. These checks use generated frames
 and leave physical driver acceptance open.
+
+All 48 focused Rust tests and strict Clippy passed. The optimized desktop
+build passed the core and recovery flows on private X11 and Wayland. All
+104 desktop commands completed and both sessions ended with no active
+capture. The first Wayland recovery attempt failed while Xvfb wrote its
+temporary keymap. The same binary passed on a new private display.
 [Earlier buffer recovery](2026-12-10-camera-frame-recovery-acceptance.md).
 
 ```sh

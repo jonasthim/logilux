@@ -6,6 +6,21 @@ frame, requeues the buffer and waits within the original deadline. The
 private camera helper fixture checks damaged JPEGs at startup, during live
 capture and through exhaustion and cleanup.
 [Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
+## Use the measured de-popper and de-esser in microphone processing
+
+The shared 4:1 multiband stage uses narrower detection filters, wider gain
+filters and linked attack and release smoothers. The microphone adapter
+adds one 32-frame block to the native 128-frame delay. All buffered cleanup
+stages together add 34 ms. Mixed synthetic 48 kHz mono captures check both
+bands and two timing changes. All 919 workspace tests passed. Private
+PulseAudio and ALSA PipeWire PCM clients verified both bands on the same
+synthetic microphone stream while preserving the other tone and audio
+defaults. The Character page reported the new delay in both desktop
+fixtures. Across 2,880 guarded native calls, the two full preset captures
+matched the Rust chain at 0.000102 and 0.000088 RMS error after aligning the
+extra 352 application frames. Physical speech and wider preset coverage remain
+open. [Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md)
+· [Full preset captures](../tests/fixtures/native-cleanup-presets/README.md).
 
 ## Wire the recovered noise bands into microphone processing
 
@@ -47,6 +62,24 @@ The hosted 0.32.0 AppImage preview passed the four character voices and Off
 in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
+## Publish and verify Logilux 0.34.0
+
+All nine release assets matched their public digests and the tagged source.
+The AppImage matched the Dilla preview and repeated all four effects and Off
+on the synthetic input with PulseAudio and ALSA. The extracted preview
+replaced the old service when idle. During live audio it preserved the old
+route until explicit Stop, then opened the new service with both profiles.
+[Release verification](research/2026-12-13-0.34.0-release-acceptance.md).
+
+## Publish and verify Logilux 0.33.0
+
+The stable workflow published nine verified assets, including Debian, RPM,
+AppImage, portable and AUR recipe downloads. The published AppImage’s audio
+helper and DSP matched the preview used in Dilla’s private mic test. The
+public files passed all four character voices and Off on the original input
+with PulseAudio and ALSA PipeWire PCM recorders.
+[Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
 
 ## Edit DPI using the mouse’s advertised steps
 
