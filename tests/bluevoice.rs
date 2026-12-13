@@ -436,6 +436,95 @@ fn noise(count: usize, seed: &mut u32, amplitude: f32) -> Vec<f32> {
 }
 
 #[test]
+fn noise_reduction_recovers_clear_voice_onsets_without_raising_background() {
+    fn harmonic_amplitude(signal: &[f32], frequencies: &[f64]) -> f64 {
+        frequencies
+            .iter()
+            .map(|&frequency| {
+                let step = std::f64::consts::TAU * frequency / 48_000.;
+                let (real, imaginary) =
+                    signal
+                        .iter()
+                        .enumerate()
+                        .fold((0., 0.), |(real, imaginary), (i, &sample)| {
+                            let (sin, cos) = (step * i as f64).sin_cos();
+                            (
+                                real + f64::from(sample) * cos,
+                                imaginary + f64::from(sample) * sin,
+                            )
+                        });
+                real.powi(2) + imaginary.powi(2)
+            })
+            .sum::<f64>()
+            .sqrt()
+    }
+
+    let mut settings = disabled();
+    settings.noise_reduction.enabled = true;
+    settings.noise_reduction.sensitivity = 5.;
+    settings.noise_reduction.bias = 2.;
+    settings.noise_reduction.max_attenuation = -30.;
+    settings.noise_reduction.release = 270.;
+
+    for (name, fixture, frequencies) in [
+        (
+            "broadband noise then a tone",
+            include_bytes!("fixtures/voice-noise/white-onset.f32le").as_slice(),
+            &[1000.][..],
+        ),
+        (
+            "fan-like noise then a harmonic onset",
+            include_bytes!("fixtures/voice-noise/harmonic-onset.f32le").as_slice(),
+            &[500., 1000., 1500.][..],
+        ),
+    ] {
+        let input = captured_pcm(fixture);
+        let mut output = input.clone();
+        let mut stream = BlueVoiceStream::new(48000., &settings).unwrap();
+        for block in output.chunks_mut(157) {
+            stream.process(block).unwrap();
+        }
+        let delay = 512;
+        let noise_gain = rms(&output[48_000 + delay..57_600 + delay]) / rms(&input[48_000..57_600]);
+        assert!(noise_gain < 0.10, "{name} background gain {noise_gain}");
+        let start = 61_920;
+        let end = 62_880;
+        let onset_gain = harmonic_amplitude(&output[start + delay..end + delay], frequencies)
+            / harmonic_amplitude(&input[start..end], frequencies);
+        assert!(onset_gain > 0.55, "{name} onset gain {onset_gain}");
+    }
+}
+
+#[test]
+fn noise_attenuation_cap_scales_the_same_reduction() {
+    let source = captured_pcm(include_bytes!("fixtures/voice-noise/harmonic-onset.f32le"));
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 5.;
+    noise.bias = 2.;
+    noise.release = 270.;
+    noise.max_attenuation = 0.;
+    let dry = run(&settings, source.clone());
+    settings.noise_reduction.max_attenuation = -30.;
+    let capped = run(&settings, source.clone());
+    assert!(dry.iter().zip(&capped).any(|(a, b)| (a - b).abs() > 0.015));
+
+    let cap_depth = |db: f32| 1. - 10_f32.powf(db / 20.);
+    for limit in [-3., -60.] {
+        settings.noise_reduction.max_attenuation = limit;
+        let actual = run(&settings, source.clone());
+        let scale = cap_depth(limit) / cap_depth(-30.);
+        let expected = dry
+            .iter()
+            .zip(&capped)
+            .map(|(&dry, &wet)| dry + scale * (wet - dry))
+            .collect::<Vec<_>>();
+        compare_pcm(&actual, &expected, 1e-6);
+    }
+}
+
+#[test]
 fn noise_reduction_learns_stationary_noise_and_preserves_a_new_tone() {
     let mut s = disabled();
     s.noise_reduction.enabled = true;
@@ -530,15 +619,16 @@ fn noise_sensitivity_bias_and_release_are_independent_controls() {
         rms(&biased[72000..]) < rms(&mild[72000..]) * 0.8,
         "noise bias was ignored"
     );
-    s.noise_reduction.sensitivity = 15.;
+    s.noise_reduction.sensitivity = 5.;
+    s.noise_reduction.bias = 0.;
     let mut x = x;
-    x.extend(tone(1500., 0.2, 24000));
+    x.extend(noise(24_000, &mut seed, 0.035));
     let fast = run(&s, x.clone());
     s.noise_reduction.release = 1000.;
     let slow = run(&s, x);
     assert!(
         rms(&fast[101000..106000]) > rms(&slow[101000..106000]) * 2.,
-        "noise release was ignored"
+        "noise release was ignored on a moderate rise in background power"
     );
 }
 

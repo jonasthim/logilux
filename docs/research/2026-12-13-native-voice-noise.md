@@ -47,11 +47,59 @@ much smaller.
 | Broadcaster 1 | −1.98 / −10.00 | −0.31 / −2.07 | −0.31 / −0.16 |
 | AM | −2.82 / −30.00 | −0.39 / −0.95 | −0.40 / −0.14 |
 
-The Rust estimator cuts more background and takes longer to recover the
-tone. Its later tone response loses less amplitude than the native response.
-The results distinguish background attenuation from recovery at tone onset.
-Isolated sensitivity, bias and release sweeps and speech-like level changes
-remain open. Production noise reduction retains its current algorithm.
+Before the onset change, the Rust estimator cut more background and took
+longer to recover the tone. Its later tone response lost less amplitude than
+the native response. That separates background attenuation from the
+recovery at tone onset.
+
+## Isolated control sweeps
+
+Two generated mono signals ran on the same guarded reference at 48 kHz with
+256-frame blocks. One used white noise with 1 kHz bursts. The other used
+fan-like tones and colored noise with ramped 500, 1,000 and 1,500 Hz bursts.
+Each completed 5,280 Process calls across 11 fresh configurations. One
+control changed per configuration. Native outputs below are relative to the
+effect enabled at zero maximum attenuation.
+
+| Input | Configuration | Stationary RMS change | Voice onset change | Later voice change |
+|---|---|---:|---:|---:|
+| White noise | Native base | −2.92 dB | −3.54 dB | −1.73 dB |
+| White noise | Rust before correction | −29.98 dB | −18.76 dB | −10.00 dB |
+| Fan-like noise | Native base | −4.75 dB | −5.68 dB | −2.61 dB |
+| Fan-like noise | Rust before correction | −30.00 dB | −19.65 dB | −10.25 dB |
+
+The base used sensitivity 5, bias 2, release 270 ms and maximum attenuation
+−30 dB. The native −3, −30 and −60 dB runs produced the same reduction shape
+scaled by `1 − 10^(dB/20)`, with a maximum relative residual norm of
+2.24e-6. Initial release settings of 0, 270 and 1,000 ms produced identical
+native PCM for both generated signals. Sensitivity and bias changes did
+affect the native output. This comparison covers settings chosen before
+Init, with later updates still open.
+
+## Preserve speech onsets in Logilux
+
+The Rust stage now limits recovery to 18 ms when both instantaneous and
+averaged spectral power clearly exceed learned background. The saved
+release setting still governs ordinary fluctuations and can request a
+faster recovery. The attenuation limit scales the resulting reduction
+without altering its timing. The stage still uses its existing 512-frame
+delay.
+
+The regression compares captured broadband and harmonic input in
+irregular application reads. On the prior implementation, the broadband
+burst retained 11.5% of its initial amplitude. Both corrected onsets
+retain more than 55%, and the established background remains at less
+than 10% of its input RMS in the same fixture. The shallow and deep
+settings follow the proportional reduction within 1e-6 absolute PCM error.
+A separate regression checks that release still shapes a moderate rise in
+background power. The locked full workspace tests and Clippy passed, along
+with headless and optimized noise tests. Two private PipeWire service tests
+exercised the original input with WirePlumber and the fallback route without
+its policy. Those route checks kept the host audio session untouched. Native
+background attenuation, physical speech and full-chain equivalence remain
+open.
+
+[Generated fixtures](../../tests/fixtures/voice-noise/README.md).
 
 ## Retained provenance
 
@@ -70,5 +118,10 @@ No vendor binary or decompiled implementation is distributed.
 | Longer measurement harness C | `17847a58ad093fcc8b7cba6799b04e51d2c069ff3b49ec71e2b15332a143d72f` |
 | Longer mono output | `3bda2ca2e0411b7e73e9f9664342af677edd0888f6ce11a74e7ef93b89e2f578` |
 | Longer stereo output | `0e6586a47e88c7e44f88d45b4564d83e6f833e7dfb157197386a8542f681800d` |
+| Control sweep harness C | `0627dded849d15d26695494e463adfd94dceae91ca2944afa7041b5e4644affa` |
+| White-noise sweep stream | `34c1239c167a9813edcec3f08af148a26a6c4eee59c95af994f8da7f786b91ad` |
+| Fan-like noise sweep stream | `5433d559ffd9d79ac2bae7354cf4fb474761fde03e3dd1e1ade865065b9c742c` |
+| White-noise onset fixture | `86a4d86cd837ba33a67062d34e516f8aa97dfb09bb5159fdb2e7a684cb40137d` |
+| Harmonic onset fixture | `e2e1655da1baee2fcf1d07f21a1817bb33e69d070d08860e65ed52a0b9593444` |
 
 [Verified microphone EQ and gate order](2026-12-13-native-voice-eq.md).
