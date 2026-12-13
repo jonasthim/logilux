@@ -1,6 +1,7 @@
 //! Original streaming implementation of the measured 48 kHz noise band model.
 //! The sample adapter buffers one 256-frame block beyond the reference delay.
 use super::NoiseReductionSettings;
+use std::sync::OnceLock;
 const SIZE: usize = 1024;
 pub(super) const BUFFERED_LATENCY: usize = SIZE;
 const HOP: usize = SIZE / 2;
@@ -21,48 +22,73 @@ impl Complex {
         }
     }
 }
-fn fft(data: &mut [Complex; SIZE], inverse: bool) {
-    let mut reversed = 0;
-    for i in 1..SIZE {
-        let mut bit = SIZE >> 1;
-        while reversed & bit != 0 {
-            reversed ^= bit;
-            bit >>= 1;
-        }
-        reversed ^= bit;
-        if i < reversed {
-            data.swap(i, reversed);
+struct Transform {
+    reversed: [usize; SIZE],
+    phases: [[Complex; SIZE - 1]; 2],
+}
+
+impl Transform {
+    fn new() -> Self {
+        Self {
+            reversed: std::array::from_fn(|i| i.reverse_bits() >> (usize::BITS - SIZE.ilog2())),
+            phases: [Self::phases(false), Self::phases(true)],
         }
     }
-    let mut size = 2;
-    while size <= SIZE {
-        let angle = std::f64::consts::TAU / size as f64 * if inverse { 1. } else { -1. };
-        let step = Complex {
-            re: angle.cos(),
-            im: angle.sin(),
-        };
-        for base in (0..SIZE).step_by(size) {
+
+    fn phases(inverse: bool) -> [Complex; SIZE - 1] {
+        let mut phases = [Complex::default(); SIZE - 1];
+        let mut half = 1;
+        while half <= HOP {
+            let size = half * 2;
+            let angle = std::f64::consts::TAU / size as f64 * if inverse { 1. } else { -1. };
+            let step = Complex {
+                re: angle.cos(),
+                im: angle.sin(),
+            };
             let mut phase = Complex { re: 1., im: 0. };
-            for j in 0..size / 2 {
-                let even = data[base + j];
-                let odd = data[base + j + size / 2].multiply(phase);
-                data[base + j] = Complex {
-                    re: even.re + odd.re,
-                    im: even.im + odd.im,
-                };
-                data[base + j + size / 2] = Complex {
-                    re: even.re - odd.re,
-                    im: even.im - odd.im,
-                };
+            // Use the same recurrence and rounding as the original transform.
+            for slot in &mut phases[half - 1..size - 1] {
+                *slot = phase;
                 phase = phase.multiply(step);
             }
+            half = size;
         }
-        size *= 2;
+        phases
     }
-    if inverse {
-        for value in data {
-            value.re /= SIZE as f64;
-            value.im /= SIZE as f64;
+
+    fn fft(&self, data: &mut [Complex; SIZE], inverse: bool) {
+        for (i, &reversed) in self.reversed.iter().enumerate() {
+            if i < reversed {
+                data.swap(i, reversed);
+            }
+        }
+        let phases = &self.phases[usize::from(inverse)];
+        let mut half = 1;
+        while half <= HOP {
+            let size = half * 2;
+            let factors = &phases[half - 1..size - 1];
+            for group in data.chunks_mut(size) {
+                let (evens, odds) = group.split_at_mut(half);
+                for ((even, odd), &phase) in evens.iter_mut().zip(odds).zip(factors) {
+                    let before = *even;
+                    let rotated = odd.multiply(phase);
+                    *even = Complex {
+                        re: before.re + rotated.re,
+                        im: before.im + rotated.im,
+                    };
+                    *odd = Complex {
+                        re: before.re - rotated.re,
+                        im: before.im - rotated.im,
+                    };
+                }
+            }
+            half = size;
+        }
+        if inverse {
+            for value in data {
+                value.re /= SIZE as f64;
+                value.im /= SIZE as f64;
+            }
         }
     }
 }
@@ -129,6 +155,7 @@ impl Envelope {
 }
 
 pub(super) struct NoiseReducer {
+    transform: &'static Transform,
     input: [f64; SIZE],
     window: [f64; SIZE],
     spectrum: [Complex; SIZE],
@@ -151,7 +178,9 @@ pub(super) struct NoiseReducer {
 impl NoiseReducer {
     pub fn new(rate: f32, settings: &NoiseReductionSettings) -> Self {
         debug_assert_eq!(rate, RATE as f32);
+        static TRANSFORM: OnceLock<Transform> = OnceLock::new();
         Self {
+            transform: TRANSFORM.get_or_init(Transform::new),
             input: [0.; SIZE],
             window: std::array::from_fn(|i| {
                 (std::f64::consts::PI * (i as f64 + 0.5) / SIZE as f64).sin()
@@ -214,7 +243,7 @@ impl NoiseReducer {
                 im: 0.,
             };
         }
-        fft(&mut self.spectrum, false);
+        self.transform.fft(&mut self.spectrum, false);
         if !muted {
             self.update_gains();
         }
@@ -234,7 +263,7 @@ impl NoiseReducer {
             }
         }
         self.spectrum[HOP] = Complex::default();
-        fft(&mut self.spectrum, true);
+        self.transform.fft(&mut self.spectrum, true);
         for i in 0..HOP {
             self.output[i] = self.overlap[i] + self.spectrum[i].re * self.window[i];
             self.overlap[i] = self.spectrum[HOP + i].re * self.window[HOP + i];
