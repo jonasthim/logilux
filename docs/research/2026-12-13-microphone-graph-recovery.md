@@ -107,7 +107,16 @@ reply time to arrive before retiring the old helper. A verified replacement
 uses the same input and settings. The worker regression also checks the case
 where the first recovery probe times out and a later probe succeeds.
 
-A separate Dilla loopback exposed the unresponsive helper during a forced
-24-to-32 kHz change. The old helper was retired, but reattachment timed out
-while Dilla held the same recording open. An explicit Start also timed out in
-that fixture. Dilla recovery across this clock change remains open.
+An active Dilla loopback exposed a second problem. PipeWire reports samples
+from multiple drivers. The helper used SPA's property search to read a list
+of followers. That search wraps, so a sample containing only unrelated
+followers could stall clock verification. The helper now stops when the
+search returns to its first follower. A native regression verifies the
+selected driver, a matching follower, and a sample with no matching follower.
+[PipeWire 1.6.12 property iterator](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/include/spa/pod/iter.h).
+
+The corrected helper passed an independent ALSA duplex test and Dilla's
+private mic test through a forced 32→24→32 kHz change. In Dilla's test the
+Robot sidebands returned after recovery, and the original microphone input,
+headphone output, both streams, and system defaults stayed the same. The
+private tests used generated audio. Physical speech remains open.

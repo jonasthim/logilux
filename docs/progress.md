@@ -24,10 +24,11 @@ replacement with the same name keeps its dry signal until explicit Start.
 A brief incompatible rate used to stop the microphone worker even if the
 normal graph returned. The worker now retries within its existing recovery
 window on the original input and replaces an unresponsive effects helper.
-Stop cancels recovery. The private
+Stop cancels recovery. A private
 retained-recording check switches through an unsupported rate, restores the
-Robot effect automatically, then verifies an explicit Stop stays stopped
-when the graph returns.
+Robot effect automatically, then verifies that Stop cancels recovery. The
+clock reader skips profiler samples from unrelated drivers. ALSA duplex and
+Dilla loopback checks confirmed recovery with both streams still connected.
 [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md#transient-clock-recovery).
 
 ## Keep direct microphone effects on a 32 kHz graph
