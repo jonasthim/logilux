@@ -2364,7 +2364,7 @@ mod tests {
                     .dispatch(request)
                     .unwrap_err()
                     .to_string()
-                    .contains("pairing inventory again")
+                    .contains("Refresh this receiver’s pairing inventory")
             );
         }
         service.store.clear_button_diversion(&key).unwrap();
