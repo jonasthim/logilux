@@ -2865,3 +2865,16 @@ match the hosted results. The downloaded AppImage repeats temporary-storage
 failure handling and background-service lifetime acceptance. Its audio helper
 and DSP match the files exercised in Dilla’s private mic test.
 [Public release verification](research/2026-12-12-0.31.0-candidate-acceptance.md#stable-release-verification).
+
+## Assign G-SHIFT triggers in an onboard draft
+
+**Edit G-SHIFT** opens the trigger buttons and alternate actions for the same
+onboard profile. Assigning a trigger changes a selected normal button record.
+Replacing an existing trigger uses a standard action in that slot. The draft
+preview updates the trigger list as it changes. Copying the draft recalculates
+the sector checksum and preserves all other records. The private X11 and
+Wayland flows compare the complete exported and stored backups and verify zero
+hardware writes. The format-7 transaction also applied and restored both
+changes through guest hidraw on CachyOS, Debian and Ubuntu. Each guest
+verified 36 write reports and exact restoration of the original backup.
+[Onboard G-SHIFT draft](research/2026-12-11-onboard-profile-backup.md#stage-alternate-actions).

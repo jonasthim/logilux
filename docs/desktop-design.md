@@ -121,14 +121,18 @@ tooltip. Other actions show their original bytes in the list.
 
 ![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
 
-**Edit alternate actions** adds a choice to each button in one onboard profile.
-Choose a supported click, media action, DPI Shift or **No action**. **Copy
-edited backup** exports the staged changes and **Copy backup JSON** exports the
-original read. **Discard G-SHIFT draft**, a new device read or reconnecting
-the selected mouse clears the draft. Connecting or disconnecting other
-devices preserves it.
+**Edit G-SHIFT** opens the draft for one profile. **Trigger buttons** shows
+normal button actions and lets you assign a trigger or replace an existing
+trigger with a regular action. **Alternate actions** shows the bindings used
+while a trigger is held. The draft updates the list of trigger slots and keeps
+both layers when you switch between them. **Copy edited backup** exports the
+draft and **Copy backup JSON** exports the original read. **Discard G-SHIFT
+draft**, a new read or reconnecting the selected mouse clears the draft.
+Connecting or disconnecting other devices preserves it.
 
 ![Staged G-SHIFT alternate action in a synthetic onboard profile](images/onboard-g-shift-draft.png)
+
+![Staged G-SHIFT trigger change in a synthetic onboard profile](images/onboard-g-shift-trigger-draft.png)
 
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 

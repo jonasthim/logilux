@@ -1,7 +1,8 @@
 use super::*;
-use crate::devices::onboard::{G_SHIFT_ACTIONS, GShiftAction};
+use crate::devices::onboard::{
+    ButtonLayer, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits, is_g_shift_trigger,
+};
 use presentation::Feature;
-use std::collections::BTreeMap;
 
 type ReadResult<T> = std::result::Result<T, String>;
 
@@ -9,7 +10,9 @@ pub(super) struct GShiftDraft {
     device_id: String,
     epoch: u64,
     slot: u8,
-    edits: BTreeMap<u8, GShiftAction>,
+    layer: ButtonLayer,
+    normal_actions: Vec<[u8; 4]>,
+    edits: GShiftEdits,
 }
 
 impl GShiftDraft {
@@ -17,26 +20,46 @@ impl GShiftDraft {
         readings.connection_epoch(&self.device_id) == Some(self.epoch)
     }
 
+    fn trigger_slots(&self) -> Vec<u8> {
+        self.normal_actions
+            .iter()
+            .zip(1..)
+            .filter_map(|(&action, slot)| {
+                let trigger = self.edits.get(&(ButtonLayer::Normal, slot)).map_or_else(
+                    || is_g_shift_trigger(action),
+                    |&action| action == G_SHIFT_TRIGGER,
+                );
+                trigger.then_some(slot)
+            })
+            .collect()
+    }
+
     fn edit_row(&mut self, ui: &mut egui::Ui, button: u8, current: [u8; 4]) {
-        let mut selected = self.edits.get(&button).copied();
-        let label = G_SHIFT_ACTIONS
+        let key = (self.layer, button);
+        let mut selected = self.edits.get(&key).copied();
+        let choices = if self.layer == ButtonLayer::Normal && !is_g_shift_trigger(current) {
+            &[("Use as G-SHIFT trigger", G_SHIFT_TRIGGER)][..]
+        } else {
+            G_SHIFT_ACTIONS
+        };
+        let label = choices
             .iter()
             .find_map(|&(label, action)| (Some(action) == selected).then_some(label))
             .unwrap_or("Keep stored action");
-        egui::ComboBox::from_id_salt(button)
+        egui::ComboBox::from_id_salt((self.layer as u8, button))
             .width(150.)
             .selected_text(label)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut selected, None, "Keep stored action");
-                for &(label, action) in G_SHIFT_ACTIONS {
+                for &(label, action) in choices {
                     if !action.matches_record(current) {
                         ui.selectable_value(&mut selected, Some(action), label);
                     }
                 }
             });
         match selected {
-            Some(action) => self.edits.insert(button, action),
-            None => self.edits.remove(&button),
+            Some(action) => self.edits.insert(key, action),
+            None => self.edits.remove(&key),
         };
     }
 }
@@ -473,64 +496,65 @@ impl App {
                                     && ui
                                         .add_enabled(
                                             ready && !read,
-                                            egui::Button::new("Edit alternate actions"),
+                                            egui::Button::new("Edit G-SHIFT"),
                                         )
                                         .clicked()
                                 {
-                                    self.onboard_shift_draft = Some(GShiftDraft {
-                                        device_id: device.id.clone(),
-                                        epoch,
-                                        slot: profile.slot,
-                                        edits: BTreeMap::new(),
-                                    });
+                                    match backup.g_shift_normal_actions(profile.slot) {
+                                        Ok(normal_actions) => {
+                                            self.onboard_shift_draft = Some(GShiftDraft {
+                                                device_id: device.id.clone(),
+                                                epoch,
+                                                slot: profile.slot,
+                                                layer: ButtonLayer::Alternate,
+                                                normal_actions,
+                                                edits: GShiftEdits::new(),
+                                            });
+                                        }
+                                        Err(error) => self.notice = Some((error.to_string(), true)),
+                                    }
                                 }
                             });
-                            if layer.trigger_slots.is_empty() {
-                                ui.label("No G-SHIFT button assigned");
-                            } else {
-                                let triggers = layer
-                                    .trigger_slots
-                                    .iter()
-                                    .map(u8::to_string)
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                ui.label(format!("G-SHIFT trigger slots: {triggers}"));
-                            }
                             let mut draft = self
                                 .onboard_shift_draft
                                 .as_mut()
                                 .filter(|draft| draft.slot == profile.slot);
-                            egui::Grid::new(("onboard_shift_actions", profile.slot))
-                                .min_col_width(0.)
-                                .min_row_height(0.)
-                                .spacing([12., 6.])
-                                .show(ui, |ui| {
-                                    if draft.is_some() {
-                                        for header in ["Button", "Stored action", "Draft action"] {
-                                            ui.label(RichText::new(header).small().color(MUTED));
-                                        }
-                                        ui.end_row();
-                                    }
-                                    for (index, action) in
-                                        layer.alternate_actions.iter().enumerate()
-                                    {
-                                        let [a, b, c, d] = *action;
-                                        let raw = format!("{a:02X} {b:02X} {c:02X} {d:02X}");
-                                        ui.label(format!("Button slot {}", index + 1));
-                                        if let Some(label) = onboard_action_label(*action) {
-                                            ui.label(label).on_hover_text(&raw);
-                                        } else {
-                                            ui.monospace(&raw);
-                                        }
-                                        if let Some(draft) = draft.as_deref_mut() {
-                                            draft.edit_row(ui, index as u8 + 1, *action);
-                                        }
-                                        ui.end_row();
-                                    }
+                            let trigger_slots = draft.as_ref().map_or_else(
+                                || layer.trigger_slots.clone(),
+                                |draft| draft.trigger_slots(),
+                            );
+                            if trigger_slots.is_empty() {
+                                ui.label(if draft.is_some() {
+                                    "No G-SHIFT trigger in draft"
+                                } else {
+                                    "No G-SHIFT button assigned"
                                 });
-                            if let Some(draft) = draft {
-                                let mut discard = false;
+                            } else {
+                                let triggers = trigger_slots
+                                    .iter()
+                                    .map(u8::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                let label = if draft.is_some() {
+                                    "Draft G-SHIFT trigger slots"
+                                } else {
+                                    "G-SHIFT trigger slots"
+                                };
+                                ui.label(format!("{label}: {triggers}"));
+                            }
+                            let mut discard = false;
+                            if let Some(draft) = draft.as_deref_mut() {
                                 ui.horizontal_wrapped(|ui| {
+                                    ui.selectable_value(
+                                        &mut draft.layer,
+                                        ButtonLayer::Alternate,
+                                        "Alternate actions",
+                                    );
+                                    ui.selectable_value(
+                                        &mut draft.layer,
+                                        ButtonLayer::Normal,
+                                        "Trigger buttons",
+                                    );
                                     if ui
                                         .add_enabled(
                                             ready && !draft.edits.is_empty(),
@@ -558,9 +582,43 @@ impl App {
                                     }
                                     discard = ui.button("Discard G-SHIFT draft").clicked();
                                 });
-                                if discard {
-                                    self.onboard_shift_draft = None;
-                                }
+                            }
+                            egui::Grid::new(("onboard_shift_actions", profile.slot))
+                                .min_col_width(0.)
+                                .min_row_height(0.)
+                                .spacing([12., 6.])
+                                .show(ui, |ui| {
+                                    if draft.is_some() {
+                                        for header in ["Button", "Stored action", "Draft action"] {
+                                            ui.label(RichText::new(header).small().color(MUTED));
+                                        }
+                                        ui.end_row();
+                                    }
+                                    for (index, alternate) in
+                                        layer.alternate_actions.iter().enumerate()
+                                    {
+                                        let action = draft
+                                            .as_ref()
+                                            .filter(|draft| draft.layer == ButtonLayer::Normal)
+                                            .map_or(*alternate, |draft| {
+                                                draft.normal_actions[index]
+                                            });
+                                        let [a, b, c, d] = action;
+                                        let raw = format!("{a:02X} {b:02X} {c:02X} {d:02X}");
+                                        ui.label(format!("Button slot {}", index + 1));
+                                        if let Some(label) = onboard_action_label(action) {
+                                            ui.label(label).on_hover_text(&raw);
+                                        } else {
+                                            ui.monospace(&raw);
+                                        }
+                                        if let Some(draft) = draft.as_deref_mut() {
+                                            draft.edit_row(ui, index as u8 + 1, action);
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                            if discard {
+                                self.onboard_shift_draft = None;
                             }
                         }
                     });
@@ -988,11 +1046,16 @@ mod tests {
         send_snapshot();
         app.receive();
         let epoch = app.readings.connection_epoch(&mouse.id).unwrap();
-        let edits = BTreeMap::from([(1, G_SHIFT_ACTIONS[0].1)]);
+        let edits = GShiftEdits::from([
+            ((ButtonLayer::Alternate, 1), G_SHIFT_ACTIONS[0].1),
+            ((ButtonLayer::Normal, 1), G_SHIFT_TRIGGER),
+        ]);
         app.onboard_shift_draft = Some(GShiftDraft {
             device_id: mouse.id.clone(),
             epoch,
             slot: 1,
+            layer: ButtonLayer::Normal,
+            normal_actions: vec![[0x80, 1, 0, 8]],
             edits: edits.clone(),
         });
         events
