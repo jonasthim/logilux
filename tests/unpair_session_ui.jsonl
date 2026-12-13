@@ -1,7 +1,5 @@
 {"action":"route","query":"fixture lightspeed receiver device"}
 {"action":"resize","width":940,"height":640}
-{"action":"assert_text","contains":["Paired devices","Read pairings"],"absent":["Unpair"]}
-{"action":"click_text","text":"Read pairings"}
 {"action":"assert_text","contains":["Slot 2","Fixture Mouse","Slot 7","Fixture Keyboard","Unpair"],"absent":["Pair a device"]}
 {"action":"click_text","text":"Unpair..."}
 {"action":"assert_text","contains":["Fixture Mouse will disconnect","Confirm unpair"]}
@@ -14,7 +12,7 @@
 {"action":"assert_text","contains":["Removing pairing"],"absent":["Cancel pairing","Stop pairing"]}
 {"action":"pairing_phase","phase":"removed"}
 {"action":"assert_text","contains":["Pairing removed from slot 2","Slot 7","Fixture Keyboard"],"absent":["Fixture Mouse"]}
-{"action":"click_text","text":"Read pairings"}
+{"action":"click_text","text":"Refresh pairings"}
 {"action":"assert_text","contains":["Slot 7","Fixture Keyboard"],"absent":["Fixture Mouse","Unpair","Pair a device"]}
 {"action":"assert_ops","sequence":["PairingInventory","PairingRemove","PairingInventory"],"counts":{"PairingInventory":2,"PairingRemove":1,"PairingCancel":0,"PairingStart":0,"ApplyDevice":0,"SaveProfile":0}}
 {"action":"quit"}

@@ -34,6 +34,14 @@ Dilla's private loopback passed all four voices and Off at 96 kHz through
 the original input and playback output.
 [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
 
+## Read receiver pairings when the Device page opens
+
+The Device page reads stored pairings on supported legacy LIGHTSPEED
+receivers on entry and after a reconnect. Read failure clears the rows
+and leaves **Refresh pairings** available. Pairing and removal still require
+confirmation. Refreshing another receiver preserves a current approval for
+the first one. [Receiver inventory checks](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
+
 ## Wait for current devices before hardware actions
 
 Apply and lighting mode controls wait for current inventory. The worker

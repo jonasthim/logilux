@@ -130,10 +130,11 @@ only register reads. Rust fixtures additionally check empty inventories,
 busy responses, interleaved slot reports, malformed replies and expired
 deadlines. Physical receiver inventory and pairing changes remain open.
 
-The Device page uses the same inventory reader. The X11 and Wayland fixtures
-verify that reading is explicit, a failed read clears the displayed rows, and
-reconnecting the receiver requires a fresh read. The fixture makes no device
-writes.
+The Device page uses the same inventory reader when opened and after the
+receiver reconnects. A failed read clears the displayed rows and offers
+**Refresh pairings** for a retry. The X11 and Wayland fixtures check those
+paths, verify a fresh read when returning to the same receiver page and
+confirm that the inventory flow issues no device writes.
 [Synthetic receiver screenshot](../images/pairing-inventory.png).
 
 
@@ -168,8 +169,9 @@ other pairing workflows remain open.
 ## Desktop and daemon pairing
 
 A successful empty inventory yields a one-use approval bound to the receiver’s
-observed sysfs interface. Start checks that connection before launching the
-worker and the worker checks again before writing. The UI shows preparation,
+observed sysfs interface. An unchanged read keeps that approval, and reading a
+different receiver leaves it usable. Start checks that connection before
+launching the worker and the worker checks again before writing. The UI shows preparation,
 the open window, cancellation and the stored slot when verified. The window
 runs independently of ordinary service requests. Idle shutdown refuses an
 active session. Explicit service shutdown requests closure and reaps the

@@ -319,15 +319,23 @@ impl App {
         let progress = self.editor.snapshot.pairing.as_ref();
         let active = progress.is_some_and(|job| job.phase.active());
         let ready = self.connected && !self.topology_pending && self.pending == 0 && !active;
+        let needs_initial_read = self
+            .pairing_read_visit
+            .as_ref()
+            .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
+        let result = if needs_initial_read {
+            None
+        } else {
+            self.pairing_inventory.result(&device.id, epoch)
+        };
+        let matching_job = progress.filter(|job| job.device_id == device.id);
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
             ui.label("Paired devices");
             refresh = ui
-                .add_enabled(ready, egui::Button::new("Read pairings"))
+                .add_enabled(ready, egui::Button::new("Refresh pairings"))
                 .clicked();
         });
-        let result = self.pairing_inventory.result(&device.id, epoch);
-        let matching_job = progress.filter(|job| job.device_id == device.id);
         if let Some(job) = matching_job.filter(|job| job.phase.active() || result.is_none()) {
             match &job.phase {
                 PairingPhase::Preparing => {
@@ -358,7 +366,7 @@ impl App {
                     pairing_slot(ui, slot);
                 }
                 PairingPhase::Cancelled => {
-                    ui.label("Pairing cancelled. Read pairings to try again.");
+                    ui.label("Pairing cancelled. Refresh pairings to try again.");
                 }
                 PairingPhase::Failed(message) => {
                     ui.colored_label(CAUTION, message);
@@ -469,10 +477,16 @@ impl App {
             Some(Err(issue)) => {
                 ui.colored_label(CAUTION, issue);
             }
-            None => {}
+            None => {
+                if self.connected && !active && matching_job.is_none() {
+                    ui.label("Reading pairings…");
+                }
+            }
         }
         ui.separator();
-        if refresh {
+        if refresh || (ready && needs_initial_read) {
+            self.pairing_read_visit = Some((device.id.clone(), epoch));
+            self.pairing_inventory = Default::default();
             self.pairing_confirmation = None;
             self.send(Request::PairingInventory {
                 device_id: device.id.clone(),
