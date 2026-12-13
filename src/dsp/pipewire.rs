@@ -10,8 +10,19 @@ pub const STEREO_MICROPHONE_LABEL: &str = "logilux_stereo_microphone";
 pub const EQUALIZER_LABEL: &str = "logilux_equalizer";
 pub const CONTROL_VERSION: f32 = 1.;
 
+/// Reduced graph-to-48 kHz frame ratio for direct microphone processing.
+pub const fn direct_microphone_rate_ratio(rate: u32) -> Option<(usize, usize)> {
+    match rate {
+        32000 => Some((2, 3)),
+        44100 => Some((147, 160)),
+        48000 => Some((1, 1)),
+        96000 => Some((2, 1)),
+        _ => None,
+    }
+}
+
 pub const fn supports_direct_microphone_rate(rate: u32) -> bool {
-    matches!(rate, 44100 | 48000 | 96000)
+    direct_microphone_rate_ratio(rate).is_some()
 }
 
 pub const EQ_NAMES: [&str; 10] = [

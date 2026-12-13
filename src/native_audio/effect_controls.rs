@@ -658,7 +658,7 @@ fn start_effect(effect: Effect) -> Result<()> {
 }
 
 const UNSUPPORTED_MICROPHONE_CLOCK: &str =
-    "Direct microphone effects require a 44.1, 48, or 96 kHz PipeWire graph";
+    "Direct microphone effects require a 32, 44.1, 48, or 96 kHz PipeWire graph";
 const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
 const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";
 

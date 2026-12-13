@@ -19,9 +19,18 @@ A direct input disconnect reports which endpoint was lost. A synthetic
 replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
+## Keep direct microphone effects on a 32 kHz graph
+
+The direct effects processor now converts 32 kHz graphs to its 48 kHz
+clock and back. Logilux can reopen the same microphone's effects during a
+recording or between recordings when PipeWire selects 32 kHz. A 24 kHz graph
+still reports that effects could not be restored. The tests cover the
+retained recorder, automatic rate selection, and ALSA capture on the regular
+input. [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md#32-khz-graphs).
+
 ## Recover direct microphone processing after graph changes
 
-The development build supports 96 kHz PipeWire graphs through the 48 kHz
+The 0.37.0 build added 96 kHz PipeWire graphs through the 48 kHz
 microphone processor. It checks the graph before reporting live processing
 and restores the last applied settings on the same input if the graph is lost.
 Private service and ALSA checks verified processed PCM, capture continuity,

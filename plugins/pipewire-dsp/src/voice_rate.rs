@@ -1,12 +1,13 @@
 //! Keep the voice stages on their 48 kHz clock when PipeWire uses another rate.
-use logilux::{dsp::VoiceStream, error::Result};
+use logilux::{
+    dsp::{VoiceStream, pipewire::direct_microphone_rate_ratio},
+    error::Result,
+};
 
 const TAPS: usize = 64;
 const BLOCK: usize = 128;
-// 44,100 and 48,000 reduce to the exact ratio 147:160.
-const NATIVE_RATE: usize = 160;
-const GRAPH_RATE: usize = 147;
-const NATIVE_BLOCK: usize = (BLOCK * NATIVE_RATE).div_ceil(GRAPH_RATE);
+// A 32 kHz graph produces the most native frames per block.
+const NATIVE_BLOCK: usize = (BLOCK * 48_000).div_ceil(32_000);
 
 struct Resampler {
     input_rate: usize,
@@ -80,12 +81,9 @@ pub(super) struct ResampledVoice {
 }
 
 impl ResampledVoice {
-    pub(super) fn new(voice: VoiceStream, channels: usize, rate: std::ffi::c_ulong) -> Self {
-        let (graph_rate, native_rate) = match rate {
-            44100 => (GRAPH_RATE, NATIVE_RATE),
-            96000 => (2, 1),
-            _ => unreachable!("voice plugin rejected this graph rate"),
-        };
+    pub(super) fn new(voice: VoiceStream, channels: usize, rate: u32) -> Self {
+        let (graph_rate, native_rate) =
+            direct_microphone_rate_ratio(rate).expect("voice plugin rejected this graph rate");
         Self {
             voice,
             channels,
@@ -151,9 +149,13 @@ mod tests {
                 .sum();
             (power / analysis.len() as f64).sqrt()
         }
+        let (rate_32, native_32) = direct_microphone_rate_ratio(32000).unwrap();
+        let (rate_44, native_44) = direct_microphone_rate_ratio(44100).unwrap();
+        let (rate_96, native_96) = direct_microphone_rate_ratio(96000).unwrap();
         for (rate, from, to, stopband) in [
-            (48000, NATIVE_RATE, GRAPH_RATE, 23_000.0),
-            (96000, 2, 1, 31_000.0),
+            (48000, native_32, rate_32, 19_000.0),
+            (48000, native_44, rate_44, 23_000.0),
+            (96000, rate_96, native_96, 31_000.0),
         ] {
             assert!((0.69..0.72).contains(&magnitude_at(12_000.0, rate, from, to)));
             assert!(magnitude_at(stopband, rate, from, to) < 0.015);
