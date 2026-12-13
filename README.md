@@ -42,7 +42,7 @@ Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
 Existing preset values, saved settings and explicit microphone restart controls
 are retained. With noise reduction, gate/compressor, band cleanup and limiting
-enabled, the development build adds about 34 ms of buffering, plus audio-server,
+enabled, Logilux adds about 34 ms of buffering, plus audio-server,
 device and character-voice latency. Two [synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
 verify the combined stages on generated 48 kHz mono input.
 
@@ -72,9 +72,10 @@ Physical StreamCam sessions on 0.23.0 verified that Stop and a preview client
 disconnect release the camera and restore its original video format at 30 fps.
 [StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
 
-Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
-of ending on the first such buffer; see
-[recovery evidence and limits](docs/research/2026-12-10-camera-frame-recovery-acceptance.md).
+Webcam preview skips short runs of damaged or empty buffers. The development
+build also recovers from truncated MJPEG and YUYV frames when a valid frame
+arrives within the same preview session and deadline.
+[Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
@@ -619,7 +620,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.34.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.35.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

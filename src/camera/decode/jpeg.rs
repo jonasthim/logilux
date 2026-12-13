@@ -1,5 +1,8 @@
 //! Fresh, memory-only native decoder. Warnings are failures, never partial frames.
-use super::{MAX_DECODED_BYTES, MAX_INPUT_PIXELS, VideoFormat, buffer, invalid, pixels};
+use super::{
+    DecodeResult, FrameDecodeError, MAX_DECODED_BYTES, MAX_INPUT_PIXELS, VideoFormat, buffer,
+    invalid, pixels,
+};
 use crate::error::{Error, Result};
 use std::{ffi::CStr, ptr::NonNull};
 use turbojpeg_sys as tj;
@@ -46,12 +49,12 @@ impl Drop for Decoder {
     }
 }
 
-pub(super) fn decode(format: VideoFormat, input: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn decode(format: VideoFormat, input: &[u8]) -> DecodeResult<Vec<u8>> {
     let decoder = Decoder::new()?;
     let length = input.len() as tj::size_t; // The caller caps input at 16MiB.
     // SAFETY: immutable bounded input remains alive for this call and decode.
     if unsafe { tj::tj3DecompressHeader(decoder.0.as_ptr(), input.as_ptr(), length) } != 0 {
-        return Err(decoder.error());
+        return Err(FrameDecodeError::Damaged(decoder.error()));
     }
     // SAFETY: the same live decoder has successfully parsed its header.
     let (width, height) = unsafe {
@@ -64,9 +67,7 @@ pub(super) fn decode(format: VideoFormat, input: &[u8]) -> Result<Vec<u8>> {
     let height = u32::try_from(height).map_err(|_| invalid("Invalid JPEG height"))?;
     let count = pixels(width, height)?;
     if (width, height) != (format.width, format.height) {
-        return Err(invalid(
-            "JPEG dimensions do not match the negotiated camera format",
-        ));
+        return Err(invalid("JPEG dimensions do not match the negotiated camera format").into());
     }
     let mut output = buffer(
         count
@@ -87,7 +88,7 @@ pub(super) fn decode(format: VideoFormat, input: &[u8]) -> Result<Vec<u8>> {
         )
     } != 0
     {
-        return Err(decoder.error());
+        return Err(FrameDecodeError::Damaged(decoder.error()));
     }
     Ok(output)
 }

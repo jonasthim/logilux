@@ -7,6 +7,14 @@ command, and stale battery on same-ID reconnect.
 Read-only checks on the connected receiver and headset verify normal access.
 [Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
 
+## Keep webcam preview running through a truncated payload
+
+An unflagged truncated MJPEG image or YUYV row now consumes the same discard
+budget as driver-flagged and empty buffers. The preview keeps the current
+frame, requeues the buffer and waits within the original deadline. The
+private camera helper fixture checks damaged JPEGs at startup, during live
+capture and through exhaustion and cleanup.
+[Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
 ## Use the measured de-popper and de-esser in microphone processing
 
 The shared 4:1 multiband stage uses narrower detection filters, wider gain
