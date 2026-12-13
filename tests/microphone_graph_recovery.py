@@ -143,6 +143,8 @@ def verify(binary):
         assert response["id"] == query["id"] and response["service_version"] == build, response
         result = response["result"]
         assert "Ok" in result, result
+        if op == "RestartMicrophone":
+            return {"voice": result["Ok"]["MicrophoneRestarted"]}
         return result["Ok"]["Snapshot"]
 
     def defaults():

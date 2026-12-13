@@ -5,13 +5,17 @@ before it releases the previous lease. A stalled release exhausts the existing
 deadline, kills the old helper and reaps it. Previously that timeout also
 dropped the ready replacement, ending microphone processing on both inputs.
 
-The restart preserves the existing readiness and graceful release windows.
-It reserves a separate second to finish checking the transfer. When it has to
-reap a stalled helper, it waits for WirePlumber to remove that input's controls.
-It confirms the replacement graph reports either waiting or processing before
-publishing the new input and acknowledging the restart together. A late
-handoff cannot publish the new route after its acknowledgement times out.
-Each new input starts with its own activity status and recovery timer.
+The restart preserves the existing readiness and graceful release windows
+and reserves up to 1.5 seconds to verify the transfer. It checks the old
+graph's controls on a running adapter, warming an idle input if necessary
+so that suspended controls cannot look like removal. It checks the new
+adapter's clock and effect values and then uses real capture links to report
+waiting or processing. A temporary setup stream keeps the replacement adapter
+running through the handoff even if no user recorder is connected. A late
+handoff cannot publish after its acknowledgement
+times out. Each new input starts with its own activity status and recovery timer.
+The control request returns microphone status directly. Audio inventory is
+refreshed separately.
 
 The focused Rust test uses two owned processes. The previous helper stalls
 after EOF. The regression reproduces the timeout on the previous code and
@@ -40,6 +44,11 @@ candidate daemon and helper used the same packaged WirePlumber policy. The
 fixture confirmed the new helper's cleanup check succeeded for the first input.
 The daemon switched to the second source and reported active capture there.
 The fixture used two AUX0 sources at 48 kHz and two already-connected recorders.
+An injected sink-inventory stall did not run during the Restart request.
+A second run began with both inputs idle and no recorder connected. Restart
+reported waiting on the new input. Recorders opened afterward measured dry
+audio on the previous input and Robot on the new input. Stop also returned
+the second input to dry audio.
 
 | Observation | 375 Hz input tone | 305 Hz sideband | 445 Hz sideband |
 | --- | ---: | ---: | ---: |

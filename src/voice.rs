@@ -71,6 +71,8 @@ impl VoiceStatus {
 pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 2");
 pub(crate) const MICROPHONE_ACTIVITY_UNKNOWN: &str = "Activity unknown";
 pub const MICROPHONE_ACTIVITY_QUERY: u8 = b'?';
+#[doc(hidden)]
+pub const MICROPHONE_VERIFY_QUERY: u8 = b'!';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MicrophoneActivity {

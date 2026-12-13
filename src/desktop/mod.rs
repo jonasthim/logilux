@@ -661,10 +661,20 @@ impl App {
                         self.upgrade = None;
                         continue;
                     }
+                    let microphone_reply = match (&request, &response) {
+                        (Some(Request::StartMicrophone { .. }), Response::Snapshot(snapshot)) => {
+                            Some(&snapshot.voice)
+                        }
+                        (
+                            Some(Request::RestartMicrophone { .. }),
+                            Response::MicrophoneRestarted(status),
+                        ) => Some(status),
+                        _ => None,
+                    };
                     if matches!(
                         request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
-                    ) && !matches!(response, Response::Snapshot(_))
+                    ) && microphone_reply.is_none()
                     {
                         self.mic_start_pending = false;
                         self.notice = Some(("The service returned an unexpected microphone response. Check its status and retry.".into(), true));
@@ -712,10 +722,9 @@ impl App {
                             source, device_id, ..
                         },
                     ) = &request
-                        && let Response::Snapshot(snapshot) = &response
+                        && let Some(voice) = microphone_reply
                     {
                         self.mic_start_pending = false;
-                        let voice = &snapshot.voice;
                         let wrong_input = voice.running() && voice.input != source.name();
                         if wrong_input {
                             self.microphone_retry_input = Some((device_id.clone(), source.clone()));
@@ -785,6 +794,13 @@ impl App {
                                     .into(),
                                 true,
                             ));
+                        }
+                        Response::MicrophoneRestarted(status) => {
+                            if matches!(request, Some(Request::RestartMicrophone { .. })) {
+                                self.editor.snapshot.voice = status;
+                            } else {
+                                self.notice = Some(("Unexpected microphone restart reply. Refresh the service status.".into(), true));
+                            }
                         }
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;

@@ -324,6 +324,7 @@ pub struct AppliedDevice {
 pub enum Response {
     ServiceInfo(ServiceInfo),
     Snapshot(Box<Snapshot>),
+    MicrophoneRestarted(crate::voice::VoiceStatus),
     Playback(crate::playback::PlaybackStatus),
     ProfileExport(String),
     ProfileCreated(Profile),

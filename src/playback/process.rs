@@ -227,6 +227,12 @@ impl AudioHelper {
         Ok(())
     }
 
+    pub(crate) fn verify_microphone_activity(&mut self) -> Result<()> {
+        self.writer()?
+            .write_all(&[crate::voice::MICROPHONE_VERIFY_QUERY])?;
+        Ok(())
+    }
+
     pub(crate) fn read_microphone_activity(
         &mut self,
     ) -> Result<Option<crate::voice::MicrophoneActivity>> {
@@ -240,7 +246,12 @@ impl AudioHelper {
                 b'2' => Ok(Some(MicrophoneActivity::GraphMissing)),
                 _ => Err(Error::Protocol("Invalid microphone activity reply".into())),
             },
-            Ok(_) => Err(Error::Protocol("Invalid microphone activity reply".into())),
+            Ok(_) => {
+                self.ensure_process_live()?;
+                Err(Error::Unavailable(
+                    "Microphone helper closed its activity stream".into(),
+                ))
+            }
             Err(error)
                 if matches!(
                     error.kind(),

@@ -460,11 +460,11 @@ pub(super) fn set(spec: Spec) -> Result<()> {
 }
 
 pub(super) fn start(spec: Spec) -> Result<()> {
-    start_effect(Effect::playback(spec)?)
+    start_effect(Effect::playback(spec)?, false)
 }
 
-pub(super) fn start_microphone(spec: MicrophoneSpec) -> Result<()> {
-    start_effect(Effect::microphone(spec)?)
+pub(super) fn start_microphone(spec: MicrophoneSpec, handoff: bool) -> Result<()> {
+    start_effect(Effect::microphone(spec)?, handoff)
 }
 
 pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
@@ -576,7 +576,7 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     Ok(())
 }
 
-fn start_effect(effect: Effect) -> Result<()> {
+fn start_effect(effect: Effect, handoff: bool) -> Result<()> {
     let mut session = connect(effect.clone(), true)?;
     session.bind_target()?;
     if session.state.policy.is_none() {
@@ -596,7 +596,14 @@ fn start_effect(effect: Effect) -> Result<()> {
         }
         Kind::Surround { .. } => return Err(unavailable("Surround uses a stream lease")),
     };
-    let warmup = session.wait_for_graph(missing)?;
+    let mut warmup = session.wait_for_graph(missing)?;
+    if handoff && warmup.is_none() {
+        warmup = Some(WarmupStream::start(
+            session.core,
+            effect.serial,
+            effect.kind,
+        )?);
+    }
     let running_generation = match effect.kind {
         Kind::Playback => {
             session.apply_curve()?;
@@ -616,7 +623,9 @@ fn start_effect(effect: Effect) -> Result<()> {
         }
         Kind::Surround { .. } => unreachable!("surround uses a stream lease"),
     };
-    drop(warmup);
+    if !handoff {
+        drop(warmup.take());
+    }
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
     if let Some(running_generation) = running_generation {
@@ -629,6 +638,14 @@ fn start_effect(effect: Effect) -> Result<()> {
                 Ok(1) if query[0] == logilux::voice::MICROPHONE_ACTIVITY_QUERY => {
                     let activity =
                         session.microphone_activity(clock_generation, running_generation)?;
+                    output.write_all(&[activity])?;
+                    output.flush()?;
+                    Ok(false)
+                }
+                Ok(1) if query[0] == logilux::voice::MICROPHONE_VERIFY_QUERY && handoff => {
+                    let activity =
+                        session.verify_microphone_activity(clock_generation, running_generation)?;
+                    drop(warmup.take());
                     output.write_all(&[activity])?;
                     output.flush()?;
                     Ok(false)
@@ -651,9 +668,23 @@ fn verify_detached(effect: Effect) -> Result<()> {
     detached.sync()?;
     if detached.state.target.is_some() {
         detached.bind_target()?;
+        // A suspended microphone can hide its controls even while it has a
+        // configured effect. Use the actual running adapter for the readback.
+        let microphone = matches!(detached.state.effect.kind, Kind::Microphone(_));
+        let _warmup = if microphone && !detached.state.playing {
+            Some(WarmupStream::start(
+                detached.core,
+                detached.state.effect.serial,
+                detached.state.effect.kind,
+            )?)
+        } else {
+            None
+        };
         loop {
             detached.read_curve()?;
-            if detached.state.values.iter().all(Option::is_none) {
+            if (!microphone || detached.state.playing)
+                && detached.state.values.iter().all(Option::is_none)
+            {
                 break;
             }
             if Instant::now() >= detached.deadline {
@@ -1039,6 +1070,27 @@ impl Session {
         } else {
             Ok(b'0')
         }
+    }
+
+    fn verify_microphone_activity(
+        &mut self,
+        clock_generation: u64,
+        running_generation: u64,
+    ) -> Result<u8> {
+        self.deadline = Instant::now() + Duration::from_millis(650);
+        if !self.verify_microphone_clock()? {
+            return Ok(b'2');
+        }
+        let _warmup = self.wait_for_graph("The replacement microphone graph is unavailable")?;
+        self.wait_for_graph_clock()?;
+        self.verify_values(&self.state.effect.expected.clone())?;
+        if !self.state.playing
+            || self.state.microphone_clock.generation != clock_generation
+            || self.running_graph_generation() != Some(running_generation)
+        {
+            return Ok(b'2');
+        }
+        Ok(if self.capture_linked() { b'1' } else { b'0' })
     }
 
     fn microphone_clock_supported(&self) -> bool {

@@ -5,6 +5,8 @@ stalled while closing. The worker now keeps the verified new input after it
 reaps the old helper and checks that the replacement is still live. A private
 PipeWire session confirmed Robot moved to the new input while both recording
 clients and the default audio routes stayed in place.
+Restart returns the verified microphone status before the next audio
+inventory refresh.
 [Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
 
 ## Calibrate the AM factory preset

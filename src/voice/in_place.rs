@@ -25,7 +25,7 @@ use std::{
 use uuid::Uuid;
 
 const CHANGE_BUDGET: Duration = Duration::from_secs(4);
-const HANDOFF_VERIFICATION_BUDGET: Duration = Duration::from_secs(1);
+const HANDOFF_VERIFICATION_BUDGET: Duration = Duration::from_millis(1500);
 
 struct Route {
     helper: PathBuf,
@@ -83,12 +83,18 @@ impl Route {
         helper: &Path,
         source: SourceTarget,
         config: &VoiceConfig,
+        handoff: bool,
         deadline: Instant,
         stop: &AtomicBool,
     ) -> Result<Self> {
         let graph = Uuid::new_v4();
+        let action = if handoff {
+            "start-mic-handoff"
+        } else {
+            "start-mic"
+        };
         let mut lease = AudioHelper::spawn(
-            request(helper, "start-mic", &source, graph, config),
+            request(helper, action, &source, graph, config),
             deadline,
             stop,
         )?;
@@ -133,6 +139,7 @@ impl Route {
                 &self.helper,
                 input,
                 config,
+                true,
                 release_deadline - Duration::from_millis(300),
                 stop,
             )?;
@@ -182,14 +189,20 @@ impl Route {
 
     fn confirm_activity(&mut self, deadline: Instant, stop: &AtomicBool) -> Result<&'static str> {
         self.lease.ensure_process_live()?;
-        self.lease.request_microphone_activity()?;
+        self.lease.verify_microphone_activity()?;
         loop {
             if Instant::now() >= deadline || stop.load(Ordering::Acquire) {
                 return Err(Error::Timeout);
             }
             match self.lease.read_microphone_activity()? {
-                Some(MicrophoneActivity::Idle) => return Ok("Waiting for audio"),
-                Some(MicrophoneActivity::Processing) => return Ok("Processing"),
+                Some(activity @ (MicrophoneActivity::Idle | MicrophoneActivity::Processing)) => {
+                    self.lease.ensure_process_live()?;
+                    return Ok(if activity == MicrophoneActivity::Idle {
+                        "Waiting for audio"
+                    } else {
+                        "Processing"
+                    });
+                }
                 Some(MicrophoneActivity::GraphMissing | MicrophoneActivity::TimedOut) => {
                     return Err(Error::Unavailable(
                         "The replacement microphone graph is unavailable".into(),
@@ -227,6 +240,7 @@ impl Route {
                     &self.helper,
                     self.source.clone(),
                     &self.config,
+                    false,
                     deadline,
                     stop,
                 ) {
@@ -338,13 +352,14 @@ impl Job {
         let worker = thread::Builder::new()
             .name("microphone-effects".into())
             .spawn(move || {
-                let mut route = match Route::open(&helper, source, &settings, deadline, &cancel) {
-                    Ok(route) => route,
-                    Err(error) => {
-                        let _ = ready.send(Err(error));
-                        return;
-                    }
-                };
+                let mut route =
+                    match Route::open(&helper, source, &settings, false, deadline, &cancel) {
+                        Ok(route) => route,
+                        Err(error) => {
+                            let _ = ready.send(Err(error));
+                            return;
+                        }
+                    };
                 if ready.send(Ok(())).is_err() {
                     let _ = route.lease.release(Instant::now() + Duration::from_secs(1));
                     return;
@@ -590,7 +605,7 @@ if action == 'verify-mic-detached':
         sys.exit('fixture old graph still attached')
     print('Detached', flush=True)
     sys.exit(0)
-assert action == 'start-mic'
+assert action in ('start-mic', 'start-mic-handoff')
 source = json.loads(payload)['source']['source']
 root = pathlib.Path(__file__).parent
 with (root / source).open('a') as starts:
@@ -604,11 +619,12 @@ while True:
         sys.exit('fixture replacement exited after readiness')
     readable, _, _ = select.select([sys.stdin], [], [], 0.01)
     if readable:
-        if sys.stdin.buffer.read(1) != b'?':
+        query = sys.stdin.buffer.read(1)
+        if query not in (b'?', b'!'):
             break
         if not first:
             with (root / 'replacement-queries').open('a') as queries:
-                queries.write('query\n')
+                queries.write(query.decode() + '\n')
         print('2' if first or fault == 'replacement-graph-missing' else '1', end='', flush=True)
 if first:
     release.touch()

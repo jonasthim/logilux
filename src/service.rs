@@ -2090,6 +2090,14 @@ impl Service {
                     source.verify(&self.sysfs, &device_id, rows)
                 })?;
                 self.last_voice_status = job.status();
+                let mut status = self.last_voice_status.clone();
+                if status.running() {
+                    status.settings = Some(crate::voice::VoiceSettingsStatus {
+                        profile_id,
+                        device_id: device_id.clone(),
+                        update_pending: false,
+                    });
+                }
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
@@ -2097,6 +2105,7 @@ impl Service {
                     },
                     device_id,
                 });
+                return Ok(Response::MicrophoneRestarted(status));
             }
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
@@ -2932,7 +2941,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             assert!(observed.update_pending);
         }
 
-        let Response::Snapshot(snapshot) = service
+        let Response::MicrophoneRestarted(status) = service
             .dispatch(Request::RestartMicrophone {
                 source: source.clone().into(),
                 profile_id: changed.id,
@@ -2940,11 +2949,11 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             })
             .unwrap()
         else {
-            panic!("expected microphone restart snapshot");
+            panic!("expected microphone restart status");
         };
-        assert!(!snapshot.voice.settings.unwrap().update_pending);
-        assert_eq!(snapshot.voice.input, source);
-        assert_eq!(snapshot.voice.output, output);
+        assert!(!status.settings.unwrap().update_pending);
+        assert_eq!(status.input, source);
+        assert_eq!(status.output, output);
         assert_eq!(known_source(), exported);
 
         service.stop_voice();
