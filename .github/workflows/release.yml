@@ -245,11 +245,15 @@ jobs:
           (
             packaged_image="$PWD/dist/release/Logilux-$VERSION-x86_64.AppImage"
             dsp="$PWD/target/release/liblogilux_pipewire_dsp.so"
+            metainfo="$PWD/packaging/io.github.jonasthim.logilux.appdata.xml"
             workdir="$(mktemp -d)"
             trap 'rm -rf "$workdir"' EXIT
             cd "$workdir"
             "$packaged_image" --appimage-extract usr/lib/ladspa/liblogilux_pipewire_dsp.so
             cmp "$dsp" squashfs-root/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+            metainfo_path="usr/share/metainfo/${metainfo##*/}"
+            "$packaged_image" --appimage-extract "$metainfo_path"
+            cmp "$metainfo" "squashfs-root/$metainfo_path"
           )
           python3 scripts/appimage-runtime-provenance.py \
             --runtime target/appimage-tools/runtime --metadata target/appimage-tools/runtime-build.json \
