@@ -465,11 +465,13 @@ receiver and headset responses independently, including loss of headset
 contact. A connection change invalidates the displayed result.
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
-inventory and upgrade metadata. It shows available versions, an empty result,
-or why the device could not be matched. Firmware installation remains open.
+inventory and upgrade metadata. Cameras and audio devices can use this check
+without a HID interface. It shows available versions, an empty result, or why
+the device could not be matched. Firmware installation remains open.
 
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
-[Synthetic fwupd update discovery](images/firmware-inventory/updates.png).
+[Synthetic headset lookup](images/firmware-inventory/updates.png) ·
+[Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png).
 
 ## Stored receiver pairings
 

@@ -16,5 +16,11 @@
 {"action":"firmware_update_state","value":{"state":"no_upgrades","installed":"1.44"}}
 {"action":"click_text","text":"Check for updates"}
 {"action":"assert_text","contains":["Installed 1.44","No upgrades reported by fwupd"]}
-{"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":4,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"route","query":"fixture brio 4k stream device"}
+{"action":"assert_text","contains":["Fixture BRIO 4K Stream","4kpro","Check for updates"],"absent":["Installed 1.44"]}
+{"action":"firmware_update_state","value":{"state":"available","installed":"1.0","versions":["2.0"]}}
+{"action":"click_text","text":"Check for updates"}
+{"action":"assert_text","contains":["Installed 1.0","Available 2.0"]}
+{"action":"capture","path":"camera-updates.png"}
+{"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":5,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"quit"}

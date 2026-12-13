@@ -198,10 +198,14 @@ mod tests {
     fn source_association_checks_the_current_card_under_the_observed_usb_port() {
         let temp = tempfile::tempdir().unwrap();
         let sysfs = temp.path();
-        usb_card(sysfs, 0, "1-1", "046d", "0ab7", &["pcmC0D0c"]);
+        let usb = usb_card(sysfs, 0, "1-1", "046d", "0ab7", &["pcmC0D0c"]);
         usb_card(sysfs, 1, "1-2", "046d", "0ab7", &["pcmC1D0c"]);
         let (devices, previous) = super::super::discover_with_connections(sysfs);
         let target = &devices[0];
+        assert_eq!(
+            previous.current_usb_path(sysfs, target),
+            Some(usb.as_path())
+        );
         let source = json!({
             "name": "anonymous", "description": "Unrelated label",
             "properties": {
@@ -219,6 +223,7 @@ mod tests {
         fs::remove_file(card).unwrap();
         usb_card(sysfs, 0, "1-1", "046d", "0ab7", &["pcmC0D0c"]);
         assert_eq!(owner(&previous), None);
+        assert_eq!(previous.current_usb_path(sysfs, target), None);
 
         let (_, current) = super::super::discover_with_connections(sysfs);
         assert_eq!(owner(&current).as_deref(), Some(target.id.as_str()));

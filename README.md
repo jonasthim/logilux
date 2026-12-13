@@ -698,9 +698,10 @@ Use the camera ID from `logilux devices` to read that camera's controls.
 You can omit the ID when a single camera is detected. The camera command
 opens the selected device read-only and runs without the background service.
 
-For a direct Logitech USB device with a HID interface, **Device → Check for
-updates** shows the versions offered by the system’s `fwupd` service. The
-optional service uses its current metadata. The CLI equivalent is
+For a direct Logitech USB device, **Device → Check for updates** shows the
+versions offered by the system’s `fwupd` service. The development build also
+checks cameras and audio devices discovered without HID. The optional service
+uses its current metadata. The CLI equivalent is
 `logilux firmware-updates DEVICE_ID`. Firmware installation from Logilux
 remains open.
 [Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)
