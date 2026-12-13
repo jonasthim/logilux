@@ -57,6 +57,7 @@ pub enum PairingPhase {
     Preparing,
     Open,
     Cancelling,
+    Verifying,
     Paired(crate::devices::pairing::LegacyPairedSlot),
     Cancelled,
     Failed(String),
@@ -64,7 +65,11 @@ pub enum PairingPhase {
 
 impl PairingPhase {
     pub fn active(&self) -> bool {
-        matches!(self, Self::Preparing | Self::Open | Self::Cancelling)
+        self.cancellable() || matches!(self, Self::Cancelling | Self::Verifying)
+    }
+
+    pub fn cancellable(&self) -> bool {
+        matches!(self, Self::Preparing | Self::Open)
     }
 }
 

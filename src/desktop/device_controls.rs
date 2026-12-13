@@ -326,6 +326,9 @@ impl App {
                 PairingPhase::Cancelling => {
                     ui.label("Closing the pairing window…");
                 }
+                PairingPhase::Verifying => {
+                    ui.label("Verifying stored pairings…");
+                }
                 PairingPhase::Paired(slot) => {
                     ui.colored_label(OK, "Pairing verified");
                     pairing_slot(ui, slot);
@@ -339,14 +342,15 @@ impl App {
             }
             if job.phase.active() {
                 let job_id = job.job_id;
-                if ui
-                    .add_enabled(
-                        self.connected
-                            && self.pairing_cancel_pending != Some(job_id)
-                            && job.phase != PairingPhase::Cancelling,
-                        egui::Button::new("Cancel pairing"),
-                    )
-                    .clicked()
+                if job.phase != PairingPhase::Verifying
+                    && ui
+                        .add_enabled(
+                            self.connected
+                                && self.pairing_cancel_pending != Some(job_id)
+                                && job.phase != PairingPhase::Cancelling,
+                            egui::Button::new("Cancel pairing"),
+                        )
+                        .clicked()
                 {
                     self.send(Request::PairingCancel { job_id });
                 }

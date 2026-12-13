@@ -24,6 +24,8 @@
 {"action":"assert_text","contains":["Checking that the receiver is empty"]}
 {"action":"pairing_phase","phase":"open"}
 {"action":"assert_text","contains":["Pairing window open"]}
+{"action":"pairing_phase","phase":"verifying"}
+{"action":"assert_text","contains":["Verifying stored pairings"],"absent":["Pairing window open","Cancel pairing","Stop pairing"]}
 {"action":"pairing_phase","phase":"paired"}
 {"action":"assert_text","contains":["Pairing verified","Slot 2","Fixture Mouse","40ab"]}
 {"action":"click_text","text":"Read pairings"}

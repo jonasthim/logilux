@@ -32,6 +32,12 @@ pub struct LegacyPairedSlot {
     pub name: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PairingWindow {
+    Open = 1,
+    Closing,
+}
+
 #[derive(Clone)]
 pub(crate) struct ReceiverConnection {
     sysfs: PathBuf,
@@ -114,14 +120,14 @@ impl ReceiverConnection {
     pub(crate) fn pair_empty(
         &self,
         cancel: &AtomicBool,
-        opened: impl FnOnce(),
+        window: impl FnMut(PairingWindow),
     ) -> Result<Option<LegacyPairedSlot>> {
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut transport = self.open(deadline, false)?;
-        pair(&mut transport, &|| self.check(), deadline, cancel, opened)
+        pair(&mut transport, &|| self.check(), deadline, cancel, window)
     }
 }
 
@@ -148,7 +154,7 @@ fn pair(
     verify: &dyn Fn() -> Result<()>,
     deadline: Instant,
     cancel: &AtomicBool,
-    opened: impl FnOnce(),
+    mut window: impl FnMut(PairingWindow),
 ) -> Result<Option<LegacyPairedSlot>> {
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
@@ -178,13 +184,14 @@ fn pair(
             )));
         }
     }
-    opened();
+    window(PairingWindow::Open);
     let observed = await_pairing(
         transport,
         verify,
         started + Duration::from_secs(u64::from(PAIRING_WINDOW_SECONDS)),
         cancel,
     );
+    window(PairingWindow::Closing);
     close_window(transport, verify)?;
     let inventory =
         read_inventory(transport, Instant::now() + Duration::from_secs(5)).map_err(|error| {
@@ -528,19 +535,17 @@ mod tests {
                 .chain([lock(1, Some(0)), count(1), lock(2, Some(0))])
                 .chain(sample_inventory(Some(4))),
         );
-        let mut opened = false;
+        let mut stages = Vec::new();
         let slot = pair(
             &mut endpoint,
             &|| Ok(()),
             deadline(),
             &AtomicBool::new(false),
-            || {
-                opened = true;
-            },
+            |stage| stages.push(stage),
         )
         .unwrap()
         .unwrap();
-        assert!(opened);
+        assert_eq!(stages, [PairingWindow::Open, PairingWindow::Closing]);
         assert_eq!((slot.slot, slot.wireless_pid.as_str()), (4, "40ab"));
         assert_eq!(slot.name.as_deref(), Some("Mouse"));
         assert!(endpoint.exchanges.is_empty());
@@ -556,7 +561,7 @@ mod tests {
                 &|| Ok(()),
                 deadline(),
                 &cancel,
-                || unreachable!()
+                |_| unreachable!()
             )
             .unwrap_err()
             .to_string()
@@ -575,7 +580,7 @@ mod tests {
                 &changed,
                 deadline(),
                 &cancel,
-                || unreachable!()
+                |_| unreachable!()
             )
             .unwrap_err()
             .to_string()
@@ -594,8 +599,10 @@ mod tests {
                     .chain(sample_inventory(slot)),
             );
             let cancel = AtomicBool::new(false);
-            let result = pair(&mut endpoint, &|| Ok(()), deadline(), &cancel, || {
-                cancel.store(true, Ordering::Relaxed);
+            let result = pair(&mut endpoint, &|| Ok(()), deadline(), &cancel, |stage| {
+                if stage == PairingWindow::Open {
+                    cancel.store(true, Ordering::Relaxed);
+                }
             });
             if let Some(slot) = slot {
                 assert_eq!(result.unwrap().unwrap().slot, slot);
@@ -657,7 +664,7 @@ mod tests {
                 polls: 0,
                 interrupt: interrupt.then_some(&cancel),
             };
-            let result = pair(&mut receiver, &|| Ok(()), deadline(), &cancel, || {});
+            let result = pair(&mut receiver, &|| Ok(()), deadline(), &cancel, |_| {});
             if interrupt {
                 assert!(result.unwrap().is_none());
             } else {
@@ -694,7 +701,7 @@ mod tests {
                     &|| Ok(()),
                     deadline(),
                     &AtomicBool::new(false),
-                    || {}
+                    |_| {}
                 )
                 .unwrap_err()
                 .to_string()

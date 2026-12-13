@@ -466,7 +466,8 @@ records. Use the same button to retry or refresh.
 An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
 opening the 15-second window. Put the device into LIGHTSPEED pairing mode when
 the page reports that the window is open. **Cancel pairing** on the Device page
-or **Stop pairing** in the title bar closes the window. The desktop shows the
+or **Stop pairing** in the title bar closes the window. The Device page shows
+when the service is closing the window and verifying the saved slot. It shows the
 stored device after the service verifies the slot. A reconnect requires a new
 read before pairing again.
 
