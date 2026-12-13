@@ -1,3 +1,14 @@
+## Publish and verify Logilux 0.35.0
+
+The stable workflow passed the audio checks and clean distributions tests.
+All nine public downloads matched their digests, and the AppImage's binaries
+matched those tested in Dilla 0.2.0-alpha.36. Two isolated Dilla mic tests
+verified all four character voices and Off through the regular input and
+output. The service saved each profile revision and restarted effects while
+Dilla kept both running streams. Separate tests with the downloaded AppImage
+verified the direct microphone route through PulseAudio and ALSA PipeWire PCM.
+[Release and audio verification](research/2026-12-13-0.35.0-release-acceptance.md).
+
 ## Keep webcam preview running through a truncated payload
 
 An unflagged truncated MJPEG image or YUYV row now consumes the same discard
