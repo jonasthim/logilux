@@ -13,7 +13,7 @@ mod editing;
 #[cfg(test)]
 mod write_probe;
 #[cfg(feature = "desktop")]
-pub(crate) use editing::{G_SHIFT_ACTIONS, GShiftAction};
+pub(crate) use editing::{ButtonLayer, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
 
 const READ_SIZE: usize = 16;
 const DIRECTORY: u16 = 0;
@@ -54,6 +54,10 @@ pub struct ShiftedButtons {
     pub alternate_actions: Vec<[u8; 4]>,
 }
 
+pub(crate) fn is_g_shift_trigger(action: [u8; BUTTON_RECORD_SIZE]) -> bool {
+    action[0] >> 4 == 0x09 && action[1] == 0x0b
+}
+
 struct ButtonTables {
     normal: usize,
     alternate: usize,
@@ -92,7 +96,7 @@ impl ButtonTables {
         let trigger_slots = normal
             .iter()
             .zip(1..)
-            .filter(|(action, _)| action[0] >> 4 == 0x09 && action[1] == 0x0b)
+            .filter(|(action, _)| is_g_shift_trigger(**action))
             .map(|(_, slot)| slot)
             .collect();
         Some(ShiftedButtons {
@@ -358,6 +362,10 @@ fn encode_hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::devices::hidpp::ReportSupport;
+    use editing::{
+        ButtonLayer::{Alternate, Normal},
+        G_SHIFT_TRIGGER,
+    };
     use std::collections::BTreeMap;
 
     const GEOMETRY: [u8; 9] = [1, 7, 1, 5, 1, 8, 16, 0, 255];
@@ -414,7 +422,7 @@ mod tests {
             let original = backup.clone();
             let no_action = editing::G_SHIFT_ACTIONS[0].1;
             let edited = backup
-                .edit_g_shift(1, &BTreeMap::from([(1, no_action)]))
+                .edit_g_shift(1, &BTreeMap::from([((Alternate, 1), no_action)]))
                 .unwrap();
             assert_eq!(backup, original);
             assert_eq!(edited.directory_hex, backup.directory_hex);
@@ -433,6 +441,52 @@ mod tests {
     }
 
     #[test]
+    fn g_shift_draft_moves_a_trigger_and_edits_an_alternate_in_the_same_sector() {
+        for (format, normal, alternate) in [(4, 0x20, 0x60), (7, 0x30, 0x70)] {
+            let (backup, mut expected) = shifting_backup(format);
+            let no_action = editing::G_SHIFT_ACTIONS[0].1;
+            let edits = BTreeMap::from([
+                ((Normal, 1), G_SHIFT_TRIGGER),
+                ((Normal, 2), no_action),
+                ((Alternate, 1), no_action),
+            ]);
+            let edited = backup.edit_g_shift(1, &edits).unwrap();
+            assert_eq!(
+                backup.profiles[0].g_shift.as_ref().unwrap().trigger_slots,
+                [2]
+            );
+            assert_eq!(
+                edited.profiles[0].g_shift.as_ref().unwrap().trigger_slots,
+                [1]
+            );
+            assert_eq!(edited.profiles[1], backup.profiles[1]);
+            assert_eq!(edited.directory_hex, backup.directory_hex);
+            expected[normal..normal + 4].copy_from_slice(&[0x90, 0x0b, 0xff, 0x00]);
+            expected[normal + 4..normal + 8].copy_from_slice(&[0x80, 0x00, 0xff, 0xff]);
+            expected[alternate..alternate + 4].copy_from_slice(&[0x80, 0x00, 0xff, 0xff]);
+            let (payload, checksum) = expected.split_last_chunk_mut::<2>().unwrap();
+            *checksum = crc(payload).to_be_bytes();
+            assert_eq!(edited.profiles[0].data_hex, encode_hex(&expected));
+            assert!(check_crc(4, &expected).is_ok());
+
+            let same = backup
+                .edit_g_shift(1, &BTreeMap::from([((Normal, 2), G_SHIFT_TRIGGER)]))
+                .unwrap();
+            assert_eq!(same, backup);
+            assert!(
+                backup
+                    .edit_g_shift(1, &BTreeMap::from([((Alternate, 1), G_SHIFT_TRIGGER)]))
+                    .is_err()
+            );
+            assert!(
+                backup
+                    .edit_g_shift(1, &BTreeMap::from([((Normal, 1), no_action)]))
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
     fn g_shift_draft_rejects_an_invalid_slot_or_inconsistent_baseline() {
         let (backup, _) = shifting_backup(4);
         let action = editing::G_SHIFT_ACTIONS[1].1;
@@ -440,11 +494,11 @@ mod tests {
         for invalid_button in [0, 4] {
             assert!(
                 backup
-                    .edit_g_shift(1, &BTreeMap::from([(invalid_button, action)]))
+                    .edit_g_shift(1, &BTreeMap::from([((Alternate, invalid_button), action)]))
                     .is_err()
             );
         }
-        let edit = BTreeMap::from([(1, action)]);
+        let edit = BTreeMap::from([((Alternate, 1), action)]);
         assert!(backup.edit_g_shift(3, &edit).is_err());
         let mut unsupported = backup.clone();
         unsupported.profile_format = 9;
