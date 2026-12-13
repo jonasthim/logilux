@@ -19,7 +19,13 @@ impl Client {
         }
     }
     pub fn request(&self, request: Request) -> Result<Response> {
-        self.request_until(request, Instant::now() + Duration::from_secs(8))
+        let timeout = match &request {
+            // One earlier device command and this command's rollback can both
+            // use their full server budgets.
+            Request::SetHostControl { .. } => Duration::from_secs(18),
+            _ => Duration::from_secs(8),
+        };
+        self.request_until(request, Instant::now() + timeout)
     }
     fn request_until(&self, request: Request, deadline: Instant) -> Result<Response> {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);

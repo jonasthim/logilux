@@ -51,6 +51,11 @@ enum ProfileConnection {
     WheelRange([u64; 6]),
 }
 
+struct LightingRecovery {
+    connection: crate::devices::HidConnection,
+    software_ids: crate::devices::hidpp_controls::RecoverySoftwareIds,
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -64,6 +69,7 @@ pub struct Service {
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
+    lighting_recovery: BTreeMap<(PathBuf, u8), LightingRecovery>,
     pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
     button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
@@ -230,6 +236,7 @@ impl Service {
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
+            lighting_recovery: Default::default(),
             pairing: Default::default(),
             assignment_observation: None,
             button_macros: BTreeMap::new(),
@@ -2040,9 +2047,28 @@ impl Service {
                     .hidpp
                     .as_ref()
                     .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+                let hid_path = device
+                    .hid_path
+                    .clone()
+                    .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+                let connection = connections.observed_hid(&device).ok_or_else(|| {
+                    Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
+                })?;
+                let recovery = self
+                    .lighting_recovery
+                    .entry((hid_path, address.index))
+                    .or_insert_with(|| LightingRecovery {
+                        connection: connection.clone(),
+                        software_ids: Default::default(),
+                    });
+                if &recovery.connection != connection {
+                    recovery.connection = connection.clone();
+                    recovery.software_ids = Default::default();
+                }
                 forward.set_host_mode(
                     enabled,
                     Some(deadline),
+                    &mut recovery.software_ids,
                     |software_id| {
                         crate::devices::registry::open_recovery_verified(
                             &self.sysfs,
@@ -2060,7 +2086,15 @@ impl Service {
                 )?;
                 let entries = check_connection()
                     .and_then(|()| crate::devices::registry::probe_until(&device, deadline))
-                    .and_then(|entries| check_connection().map(|()| entries))
+                    .and_then(|entries| {
+                        check_connection()?;
+                        if address.parent_id.is_some()
+                            && !entries.iter().any(|entry| entry.device.id == device.id)
+                        {
+                            return Err(Error::Unavailable("Receiver slot changed or the unit identity could not be read".into()));
+                        }
+                        Ok(entries)
+                    })
                     .map_err(|error| {
                         Error::Unavailable(format!(
                             "Control command completed, but refreshing device settings failed: {error}. Read the current control mode before retrying."

@@ -131,31 +131,45 @@ pub fn decode_reply(
     feature: u8,
     function_swid: u8,
 ) -> Result<Option<Vec<u8>>> {
+    match match_reply(report, device, feature, function_swid)? {
+        Reply::Unrelated => Ok(None),
+        Reply::Data(data) => Ok(Some(data)),
+        Reply::Rejected(error) => Err(error),
+    }
+}
+
+enum Reply {
+    Unrelated,
+    Data(Vec<u8>),
+    Rejected(Error),
+}
+
+fn match_reply(report: &[u8], device: u8, feature: u8, function_swid: u8) -> Result<Reply> {
     let length = match report.first() {
         Some(16) => 7,
         Some(17) => 20,
         Some(18) => 64,
-        _ => return Ok(None),
+        _ => return Ok(Reply::Unrelated),
     };
     if report.get(1) != Some(&device) {
-        return Ok(None);
+        return Ok(Reply::Unrelated);
     }
     if report.len() != length {
         return Err(malformed("Truncated or oversized HID++ reply"));
     }
     if matches!(report[2], 0xff | 0x8f) {
         if report[3] == feature && report[4] == function_swid {
-            return Err(malformed(&format!(
+            return Ok(Reply::Rejected(malformed(&format!(
                 "HID++ feature {feature:02x} function {function_swid:02x} rejected: error {:02x}",
                 report[5]
-            )));
+            ))));
         }
-        return Ok(None);
+        return Ok(Reply::Unrelated);
     }
     if report[2] != feature || report[3] != function_swid {
-        return Ok(None);
+        return Ok(Reply::Unrelated);
     }
-    Ok(Some(report[4..].to_vec()))
+    Ok(Reply::Data(report[4..].to_vec()))
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -259,6 +273,7 @@ impl<T: Transport> Hidpp<T> {
         let frame =
             self.reports
                 .encode(self.device, feature, function, self.software_id, params)?;
+        let mut matched_rejection = false;
         let result = (|| {
             let deadline = Instant::now() + Duration::from_millis(350);
             let deadline = self
@@ -277,7 +292,7 @@ impl<T: Transport> Hidpp<T> {
                 if Instant::now() >= deadline {
                     return Err(Error::Timeout);
                 }
-                if let Some(reply) = decode_reply(
+                match match_reply(
                     &report,
                     if self.bluetooth && self.device == 255 && report.get(1) == Some(&0) {
                         0
@@ -286,14 +301,20 @@ impl<T: Transport> Hidpp<T> {
                     },
                     feature,
                     (function << 4) | self.software_id,
-                )? && challenge.is_none_or(|n| reply.get(2) == Some(&n))
-                {
-                    return Ok(reply);
+                )? {
+                    Reply::Data(data) if challenge.is_none_or(|n| data.get(2) == Some(&n)) => {
+                        return Ok(data);
+                    }
+                    Reply::Rejected(error) => {
+                        matched_rejection = true;
+                        return Err(error);
+                    }
+                    _ => {}
                 }
             }
             Err(Error::Timeout)
         })();
-        if result.is_err() {
+        if result.is_err() && !matched_rejection {
             self.healthy = false;
         }
         result

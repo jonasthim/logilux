@@ -74,6 +74,22 @@ pub struct LightingState {
 const WAVE_EFFECT: u16 = 0x16;
 const SOFTWARE_CLUSTERS: u8 = 1;
 
+/// An ambiguous recovery request can still return on this physical HID connection.
+#[derive(Default)]
+pub struct RecoverySoftwareIds(u16);
+
+impl RecoverySoftwareIds {
+    fn available(&self, forward: u8) -> Option<u8> {
+        [0x0e, 0x0f, 0x09]
+            .into_iter()
+            .find(|&id| id != forward && self.0 & (1 << id) == 0)
+    }
+
+    fn retire(&mut self, id: u8) {
+        self.0 |= 1 << id;
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ModeChange {
     Onboard {
@@ -690,6 +706,7 @@ impl<T: Transport> Hidpp<T> {
         mut self,
         enabled: bool,
         rollback_deadline: Option<std::time::Instant>,
+        recovery_ids: &mut RecoverySoftwareIds,
         mut reopen: impl FnMut(u8) -> Result<Self>,
         mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<()> {
@@ -721,6 +738,11 @@ impl<T: Transport> Hidpp<T> {
             changes.push(ModeChange::Rgb { feature, before });
         } else if let Some(feature) = legacy {
             changes.push(ModeChange::Legacy { feature, enabled });
+        }
+        if !changes.is_empty() && recovery_ids.available(self.software_id()).is_none() {
+            return Err(unavailable(
+                "Reconnect this device before trying software control again",
+            ));
         }
         let mut last_attempted = None;
         for (index, change) in changes.iter().copied().enumerate() {
@@ -763,9 +785,6 @@ impl<T: Transport> Hidpp<T> {
                 let mut recovery = Some(self);
                 // Keep the command lock when the reply was complete. A failed
                 // transport needs a new handle with a different software ID.
-                let mut software_ids = [0x0e, 0x0f, 0x09]
-                    .into_iter()
-                    .filter(|id| *id != forward_id);
                 let mut problems = Vec::new();
                 // Restore onboard before RGB since it can reset RGB control
                 // even when the forward RGB setter was never reached.
@@ -777,12 +796,26 @@ impl<T: Transport> Hidpp<T> {
                         .as_ref()
                         .is_none_or(|client: &Self| !client.is_healthy())
                     {
-                        drop(recovery.take());
-                        let software_id =
-                            software_ids.next().expect("at most two restoration steps");
+                        if let Some(failed) = recovery.take()
+                            && failed.software_id() != forward_id
+                        {
+                            recovery_ids.retire(failed.software_id());
+                        }
+                        let Some(software_id) = recovery_ids.available(forward_id) else {
+                            problems.push(
+                                "Reconnect this device before trying software control again".into(),
+                            );
+                            break;
+                        };
                         match reopen(software_id) {
                             Ok(client) => recovery = Some(client),
                             Err(error) => {
+                                if matches!(
+                                    error,
+                                    Error::Timeout | Error::Io(_) | Error::Protocol(_)
+                                ) {
+                                    recovery_ids.retire(software_id);
+                                }
                                 problems.push(error.to_string());
                                 break;
                             }
@@ -809,6 +842,12 @@ impl<T: Transport> Hidpp<T> {
                     && let Err(error) = verify_connection(recovery.as_mut().unwrap())
                 {
                     problems.push(error.to_string());
+                }
+                if let Some(client) = recovery.as_ref()
+                    && !client.is_healthy()
+                    && client.software_id() != forward_id
+                {
+                    recovery_ids.retire(client.software_id());
                 }
                 return Err(unavailable(&if problems.is_empty() {
                     format!("Control change failed: {error}. Previous control restored.")

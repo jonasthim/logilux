@@ -21,8 +21,9 @@ physical compatibility with every firmware version.
   HID++ short/long/very-long reports are7/20/64bytes. Only advertised output
   formats are emitted. Time, malformed replies and notification floods are bounded.
 - Root ping checks a challenge; transactions match endpoint, feature, function
-  and nonzero software ID. Both error formats are recognized. Failure poisons
-  the session; no replay/retry after an ambiguous hardware transaction.
+  and nonzero software ID. Both error formats are recognized. A matched
+  rejection completes the request. Transport or framing failure poisons the
+  session, and an ambiguous hardware transaction is never replayed.
 - Explicit Read probes direct ff, then receiver slots1–6 where needed.
   Paired endpoints have distinct profile IDs containing slot and unit identity.
   Apply rechecks the unit identity; missing receiver identity disables writes.
@@ -52,9 +53,12 @@ physical compatibility with every firmware version.
   command lock when the session is healthy and reserves time to verify the
   previous onboard mode before restoring RGB ownership. If the transport
   fails, restoration opens a fresh handle with a separate HID++ software ID
-  so a delayed forward reply cannot be mistaken for readback. The previous
-  onboard mode may need restoring before the first RGB write was reached.
-  Restoration checks device identity again after the final readback. Legacy lighting without a
+  so a delayed forward reply cannot be mistaken for readback. IDs from failed
+  recovery sessions stay retired until the HID connection changes. If every
+  recovery ID is retired, the mode change waits for a new connection. The
+  previous onboard mode may need restoring before the first RGB write was
+  reached. Restoration checks device identity again after the final readback.
+  The subsequent settings refresh also requires the same paired unit ID. Legacy lighting without a
   readback reports an unconfirmed result. These commands do not write onboard flash.
   [RGB software control fields](https://openlogi.org/hidpp/features/x8071-rgb-effects#get-sw-control-fn-5).
 

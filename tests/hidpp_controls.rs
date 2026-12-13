@@ -1,7 +1,7 @@
 use logilux::{
     devices::{
         hidpp::{Hidpp, ReportSupport},
-        hidpp_controls::parse_dpi_list,
+        hidpp_controls::{RecoverySoftwareIds, parse_dpi_list},
         transport::Transport,
     },
     error::{Error, Result},
@@ -54,6 +54,18 @@ impl Transport for Wire {
         }
         if self.timeout_at == Some((feature, function)) && self.steps.is_empty() {
             self.timeout_at = None;
+            return Ok(());
+        }
+        if let [0xff, error] = response[..] {
+            self.reply = Some(vec![
+                16,
+                255,
+                0xff,
+                feature,
+                (function << 4) | self.software_id,
+                error,
+                0,
+            ]);
             return Ok(());
         }
         let mut reply = vec![0; 20];
@@ -484,6 +496,7 @@ fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
     d.set_host_mode(
         true,
         None,
+        &mut RecoverySoftwareIds::default(),
         |_| panic!("the first session succeeds"),
         |_| Ok(()),
     )
@@ -522,6 +535,7 @@ fn rgb_software_control_changes_only_cluster_ownership() {
         d.set_host_mode(
             enabled,
             None,
+            &mut RecoverySoftwareIds::default(),
             |_| panic!("the first session succeeds"),
             |_| Ok(()),
         )
@@ -561,6 +575,7 @@ fn rejected_rgb_takeover_restores_both_controls_on_the_locked_session() {
         .set_host_mode(
             true,
             None,
+            &mut RecoverySoftwareIds::default(),
             |_| panic!("the device returned complete replies"),
             |_| {
                 verified += 1;
@@ -593,6 +608,7 @@ fn timed_out_onboard_setter_restores_rgb_ownership_before_any_rgb_write() {
         .set_host_mode(
             true,
             None,
+            &mut RecoverySoftwareIds::default(),
             |id| {
                 assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
@@ -621,6 +637,36 @@ fn timed_out_onboard_setter_restores_rgb_ownership_before_any_rgb_write() {
 }
 
 #[test]
+fn matched_rgb_rejection_retains_the_command_lock_during_recovery() {
+    let device = mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 4]),
+            (6, 5, vec![1, 1, 4], vec![0xff, 2]),
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (6, 5, vec![0], vec![0, 0, 4]),
+        ],
+        12,
+        None,
+        true,
+        None,
+    );
+    let error = device
+        .set_host_mode(
+            true,
+            None,
+            &mut RecoverySoftwareIds::default(),
+            |_| panic!("The rejection identifies the completed request"),
+            |_| Ok(()),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("rejected: error 02"));
+    assert!(error.contains("Previous control restored"));
+}
+
+#[test]
 fn changed_receiver_slot_prevents_the_first_control_write() {
     let device = mock_device(
         vec![
@@ -637,6 +683,7 @@ fn changed_receiver_slot_prevents_the_first_control_write() {
         .set_host_mode(
             true,
             None,
+            &mut RecoverySoftwareIds::default(),
             |_| panic!("no write was attempted"),
             |_| Err(Error::Unavailable("Receiver slot changed".into())),
         )
@@ -667,6 +714,7 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
         .set_host_mode(
             true,
             None,
+            &mut RecoverySoftwareIds::default(),
             |id| {
                 assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
@@ -691,12 +739,69 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
 }
 
 #[test]
+fn ambiguous_recovery_id_is_unavailable_to_a_later_action() {
+    let mut ids = RecoverySoftwareIds::default();
+    let mut ambiguous_id = None;
+    let first = timed_out_rgb_takeover().set_host_mode(
+        true,
+        None,
+        &mut ids,
+        |id| {
+            ambiguous_id = Some(id);
+            Ok(mock_device(
+                vec![
+                    (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                    (6, 5, vec![0], vec![0, 1, 0]),
+                ],
+                id,
+                Some((6, 5)),
+                true,
+                None,
+            ))
+        },
+        |_| Ok(()),
+    );
+    assert!(
+        first
+            .unwrap_err()
+            .to_string()
+            .contains("Could not confirm restoration")
+    );
+    let second = timed_out_rgb_takeover().set_host_mode(
+        true,
+        None,
+        &mut ids,
+        |id| {
+            assert_ne!(Some(id), ambiguous_id);
+            Ok(mock_device(
+                vec![
+                    (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                    (6, 5, vec![0], vec![0, 0, 0]),
+                ],
+                id,
+                None,
+                true,
+                None,
+            ))
+        },
+        |_| Ok(()),
+    );
+    assert!(
+        second
+            .unwrap_err()
+            .to_string()
+            .contains("Previous control restored")
+    );
+}
+
+#[test]
 fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
     let mut verified = 0;
     let error = timed_out_rgb_takeover()
         .set_host_mode(
             true,
             None,
+            &mut RecoverySoftwareIds::default(),
             |id| {
                 Ok(mock_device(
                     vec![
@@ -733,6 +838,7 @@ fn changed_receiver_slot_after_restore_prevents_claiming_success() {
         .set_host_mode(
             true,
             None,
+            &mut RecoverySoftwareIds::default(),
             |id| {
                 Ok(mock_device(
                     vec![
@@ -771,8 +877,14 @@ fn version_zero_led_control_is_rejected_before_any_mode_setter() {
         (0, 0, vec![0x80, 0x70], vec![6, 0, 0]),
     ]);
     assert!(
-        d.set_host_mode(true, None, |_| panic!("there were no writes"), |_| Ok(()))
-            .is_err()
+        d.set_host_mode(
+            true,
+            None,
+            &mut RecoverySoftwareIds::default(),
+            |_| panic!("there were no writes"),
+            |_| Ok(())
+        )
+        .is_err()
     );
 }
 #[test]

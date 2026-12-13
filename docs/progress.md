@@ -334,8 +334,10 @@ writing. A failed change restores those controls with readback on the same
 verified device. Generated replies cover rollback while holding the command
 lock, a late RGB reply after reconnect, and a timed-out onboard setter that
 resets RGB ownership. Device identity is checked before writes and after the
-last rollback readback. The service reports when the control command
-completed and the settings refresh failed.
+last rollback readback. Generated replies also cover a matched device rejection
+while the command lock stays held and a later action skipping an ambiguous
+recovery ID. The service verifies the paired identity again when refreshing
+settings, and the client allows time for a queued command and rollback.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones
