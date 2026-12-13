@@ -6,6 +6,7 @@ use std::{ffi::c_char, path::Path};
 use uuid::Uuid;
 
 pub const MICROPHONE_LABEL: &str = "logilux_microphone";
+pub const STEREO_MICROPHONE_LABEL: &str = "logilux_stereo_microphone";
 pub const EQUALIZER_LABEL: &str = "logilux_equalizer";
 pub const CONTROL_VERSION: f32 = 1.;
 pub const EQ_NAMES: [&str; 10] = [

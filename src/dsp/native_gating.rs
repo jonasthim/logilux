@@ -126,7 +126,7 @@ impl Compressor {
 /// Fixed 48 kHz mono/stereo core accepting complete interleaved 32-frame blocks.
 ///
 /// Detection observes the whole current block before producing delayed output.
-/// Use the mono stream adapter for arbitrary reads. Initial configuration is
+/// Use the stream adapter for arbitrary reads. Initial configuration is
 /// immutable; live parameter/bypass transitions are outside this API.
 pub struct NativeGatingCompressor {
     channels: usize,
@@ -191,43 +191,58 @@ impl NativeGatingCompressor {
     }
 }
 
-/// Mono arbitrary-read adapter adding 32 frames when either stage is enabled.
+/// Mono/stereo arbitrary-read adapter adding 32 frames when either stage is enabled.
 ///
 /// Total signal delay is 288 frames with both stages, 160 with one and zero
 /// with neither. A partial input block remains buffered; no tail is invented.
 pub struct NativeGatingCompressorStream {
     core: NativeGatingCompressor,
-    pending: [f32; BLOCK],
-    ready: [f32; BLOCK],
+    pending: [f32; BLOCK * 2],
+    ready: [f32; BLOCK * 2],
     phase: usize,
 }
 impl NativeGatingCompressorStream {
     pub fn new(rate: f32, settings: &GatingCompressorSettings) -> Result<Self> {
+        Self::for_channels(rate, 1, settings)
+    }
+
+    pub(super) fn for_channels(
+        rate: f32,
+        channels: usize,
+        settings: &GatingCompressorSettings,
+    ) -> Result<Self> {
         Ok(Self {
-            core: NativeGatingCompressor::new(rate, 1, settings)?,
-            pending: [0.0; BLOCK],
-            ready: [0.0; BLOCK],
+            core: NativeGatingCompressor::new(rate, channels, settings)?,
+            pending: [0.0; BLOCK * 2],
+            ready: [0.0; BLOCK * 2],
             phase: 0,
         })
     }
+
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
+        let channels = self.core.channels;
+        if !samples.len().is_multiple_of(channels) {
+            return Err(Error::Protocol("Incomplete microphone frame".into()));
+        }
         self.core.validate_samples(samples)?;
         if !self.core.enabled() {
             return Ok(());
         }
-        for sample in samples {
-            let input = *sample;
-            *sample = self.ready[self.phase];
-            self.pending[self.phase] = input;
-            self.phase += 1;
-            if self.phase == BLOCK {
-                self.core.process_block(&mut self.pending);
+        let block = BLOCK * channels;
+        for frame in samples.chunks_exact_mut(channels) {
+            let end = self.phase + channels;
+            self.pending[self.phase..end].copy_from_slice(frame);
+            frame.copy_from_slice(&self.ready[self.phase..end]);
+            self.phase = end;
+            if self.phase == block {
+                self.core.process_block(&mut self.pending[..block]);
                 self.ready = self.pending;
                 self.phase = 0;
             }
         }
         Ok(())
     }
+
     pub fn buffering_latency_frames(&self) -> usize {
         if self.core.enabled() { BLOCK } else { 0 }
     }

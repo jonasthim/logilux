@@ -152,15 +152,25 @@ client_manager:connect("object-added", function (_, client)
   end
   owners[owner] = serial
   local label = microphone and "logilux_microphone" or "logilux_equalizer"
-  local graph = Json.Object {
+  local name = label .. "_" .. instance
+  local stereo_microphone = microphone and props["logilux.mic.channels"] == "2"
+  if stereo_microphone then
+    label = "logilux_stereo_microphone"
+  end
+  local graph = {
     nodes = Json.Array { Json.Object {
       type = "ladspa",
-      name = label .. "_" .. instance,
+      name = name,
       label = label,
       plugin = "liblogilux_pipewire_dsp",
       control = controls,
     } },
   }
+  if stereo_microphone then
+    graph.inputs = Json.Array { name .. ":Left In", name .. ":Right In" }
+    graph.outputs = Json.Array { name .. ":Left Out", name .. ":Right Out" }
+  end
+  graph = Json.Object(graph)
   if microphone then
     lease.pending_graph = graph:get_data()
     attach_microphone(node)

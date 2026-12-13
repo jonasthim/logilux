@@ -31,6 +31,16 @@ extra 352 application frames. Physical speech and wider preset coverage remain
 open. [Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md)
 · [Full preset captures](../tests/fixtures/native-cleanup-presets/README.md).
 
+## Share gate, compressor and limiter gain across stereo microphone channels
+
+Guarded Windows captures localized shared stereo dynamics to the gate and
+compressor and the limiter. The direct Rust stream now links those stages
+while keeping separate audio on both channels. Private recording tests verified
+shared limiter gain, channel separation and Stop on the same input at 44.1
+and 48 kHz. A full-preset synthetic comparison shows lower stereo waveform
+error. The existing mono reference fixtures pass.
+[Stereo measurement and routing checks](research/2026-12-13-linked-stereo-microphone.md).
+
 ## Keep direct microphone effects on 44.1 kHz inputs
 
 The direct PipeWire filter accepts 44.1 and 48 kHz. A 44.1 kHz graph converts

@@ -220,14 +220,30 @@ impl Effect {
     }
 
     fn microphone_parameters(&self, values: &[f32]) -> String {
-        serde_json::json!({ "nodes": [{
+        let name = pipewire::microphone_instance_name(self.graph);
+        let stereo = matches!(
+            self.kind,
+            Kind::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo)
+        );
+        let label = if stereo {
+            pipewire::STEREO_MICROPHONE_LABEL
+        } else {
+            pipewire::MICROPHONE_LABEL
+        };
+        let mut graph = serde_json::json!({ "nodes": [{
             "type": "ladspa",
-            "name": pipewire::microphone_instance_name(self.graph),
-            "label": pipewire::MICROPHONE_LABEL,
+            "name": name,
+            "label": label,
             "plugin": "liblogilux_pipewire_dsp",
             "control": pipewire::microphone_control_object(values)
-        }] })
-        .to_string()
+        }] });
+        if stereo {
+            graph["inputs"] =
+                serde_json::json!([format!("{name}:Left In"), format!("{name}:Right In")]);
+            graph["outputs"] =
+                serde_json::json!([format!("{name}:Left Out"), format!("{name}:Right Out")]);
+        }
+        graph.to_string()
     }
 }
 
@@ -263,10 +279,11 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             ("logilux.eq.serial", effect.serial.to_string()),
             ("logilux.eq.instance", effect.graph.simple().to_string()),
         ])?),
-        (true, Kind::Microphone(_)) => Some(Properties::new(&[
+        (true, Kind::Microphone(layout)) => Some(Properties::new(&[
             ("application.name", "Logilux microphone effects".into()),
             ("logilux.mic.source", effect.name.clone()),
             ("logilux.mic.serial", effect.serial.to_string()),
+            ("logilux.mic.channels", layout.channels().len().to_string()),
             ("logilux.mic.instance", effect.graph.simple().to_string()),
             (
                 "logilux.mic.controls",
