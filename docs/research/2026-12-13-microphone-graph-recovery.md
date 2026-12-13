@@ -22,6 +22,17 @@ omit its controls while idle. The helper uses the native enumeration sequence
 to ignore Props replies from previous requests.
 [PipeWire node enumeration](https://docs.pipewire.org/group__pw__node.html).
 
+PipeWire can select an allowed rate while the graph is idle. Its `clock.rate`
+setting remains the configured default. A private remapped microphone kept
+`clock.rate` at 48 kHz and `clock.force-rate` at zero as successive recorders
+selected running rates of 48, 96 and 32 kHz. The earlier helper kept the old
+effects lease at 96 kHz. The corrected helper reads the running driver clock
+for the selected source from PipeWire's profiler. It opened a new lease at
+96 kHz and reported failure at 32 kHz. The fixture kept the endpoint list and
+defaults stable and restored its private routes on completion.
+[PipeWire clock configuration](https://github.com/PipeWire/pipewire/blob/f0db3ddb7ce17b15df2aca860a10472f2aa6da5c/doc/dox/programs/pipewire.1.md#L55-L64) ·
+[PipeWire profiler records](https://docs.pipewire.org/group__spa__param.html).
+
 The private service test started Robot directly at 96 kHz, then applied the
 preset through a saved-profile restart at 48 kHz. It measured processed PCM
 after switching to 96 kHz and back to 48 kHz. A forced 32 kHz graph caused a
@@ -37,6 +48,16 @@ The device list and defaults stayed the same throughout. Mono AUX0 capture
 passed gain, all four character voices, bypass and cleanup checks at 44.1 kHz
 through PulseAudio and 96 kHz through the ALSA PipeWire PCM. Generated signals
 and private servers supplied the audio. Physical speech remains open.
+
+The locally built 0.37.0 release candidate also ran Dilla 0.2.0-alpha.36's
+**Let’s check** loopback on a 96 kHz private graph. The original AUX0 input
+and playback output stayed selected across all four voices and Off. Dilla's
+375 Hz test tone shifted to 250.28 Hz for Giant and 561.87 Hz for Chipmunk.
+Robot produced 305 and 445 Hz sidebands. Radio reduced the 12 kHz tone to
+2.1% of the carrier amplitude, and Off restored its 15.5% ratio. The recording
+and playback streams, device list and defaults stayed the same throughout.
+The Dilla run held the graph at 96 kHz. It used generated audio and no
+physical headset or live call.
 
 The installed Arch package checks exercise these paths with the packaged
 executable, audio helper, DSP module and WirePlumber script.

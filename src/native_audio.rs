@@ -7,6 +7,8 @@ mod effect_controls;
 mod ffi;
 #[path = "native_audio/graph.rs"]
 mod graph;
+#[path = "native_audio/graph_clock.rs"]
+mod graph_clock;
 #[path = "native_audio/stream.rs"]
 mod stream;
 #[path = "native_audio/timing.rs"]

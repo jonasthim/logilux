@@ -304,9 +304,9 @@ updated component. [Stereo microphone measurements](docs/research/2026-12-13-lin
 usual microphone. When the page says **Microphone effects are active on your
 selected input**, PipeWire has an active recording link and Logilux has
 verified the effects graph. **Activity unknown** appears while Logilux checks
-the graph and recording connection. If PipeWire rebuilds the graph, Logilux
-tries to restore the applied effects on the same input, even while you are
-between calls or recordings. Stop is available
+the running graph and recording connection. If PipeWire rebuilds the graph,
+Logilux tries to restore the applied effects on the same input, even while
+you are between calls or recordings. Stop is available
 throughout. After reconnecting a disconnected microphone, choose **Start
 microphone** to apply effects to the new connection. Use **System default**
 if your headset is already the default input. **Bypassed** means apps receive
