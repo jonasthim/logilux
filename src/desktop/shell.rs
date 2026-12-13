@@ -11,7 +11,7 @@ impl App {
         let preview = camera_preview::State::new(&state);
         Self {
             window_startup_pending: true,
-            x11_map_deadline: None,
+            x11_startup_map: None,
             editor: EditorState::default(),
             page: Page::Devices,
             tab: DeviceTab::Overview,

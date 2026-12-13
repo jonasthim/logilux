@@ -141,6 +141,8 @@ jobs:
         run: |
           python3 tests/save_integrity_ui.py
           LOGILUX_UI_OUT="$PWD/target/save-integrity-ui" python3 tests/native_ui.py < target/save-integrity-ui/commands.jsonl
+      - name: Verify X11 startup after an ignored map request
+        run: python3 tests/x11_map_recovery_ui.py
       - name: Exercise focused macro recording and playback
         run: |
           LOGILUX_UI_OUT="$PWD/target/macro-recording-x11" python3 tests/native_ui.py < tests/macro_recording_ui.jsonl
