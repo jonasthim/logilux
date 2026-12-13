@@ -1693,6 +1693,14 @@ impl Service {
                     versions,
                 });
             }
+            Request::FirmwareUpdates { device_id, .. } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                let updates =
+                    crate::devices::firmware::updates::check(&self.sysfs, &connections, &device)?;
+                return Ok(Response::FirmwareUpdates { device_id, updates });
+            }
             Request::OnboardProfiles { device_id, .. } => {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);

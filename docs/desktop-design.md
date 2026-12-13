@@ -446,10 +446,14 @@ exact saved values, explicit request counts and the separate audio evidence.
 The Device tab reads installed versions on first visit for eligible HID
 connections. **Refresh versions** retries a read. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
-contact. A connection change invalidates the displayed result. Availability
-of firmware installation is shown on its own row.
+contact. A connection change invalidates the displayed result.
 
-[Synthetic PRO X 2 firmware view](images/firmware-inventory/receiver.png).
+On eligible direct USB devices, **Check for updates** reads fwupd’s current
+inventory and upgrade metadata. It shows available versions, an empty result,
+or why the device could not be matched. Firmware installation remains open.
+
+[Synthetic installed versions](images/firmware-inventory/receiver.png) ·
+[Synthetic fwupd update discovery](images/firmware-inventory/updates.png).
 
 ## Device buttons in Assignments
 

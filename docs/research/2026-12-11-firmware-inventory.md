@@ -58,3 +58,29 @@ CLI reported a single Bootloader 0.02 entry for each component with no issues.
 Generated tests assert one unindexed request at version 5 and distinct
 indexed requests with duplicate detection at version 6. Application
 firmware version, update delivery and recovery remain open.
+
+## Linux update discovery
+
+**Device → Check for updates** and `logilux firmware-updates DEVICE_ID`
+query the system `org.freedesktop.fwupd` service. Logilux uses the observed
+USB HID connection, reads its VID/PID through sysfs and derives fwupd’s USB
+model GUID. It checks that there is exactly one connected USB unit with
+those IDs and exactly one matching fwupd entry. Receiver children and
+Bluetooth devices are outside this lookup. The service rechecks the USB
+connection and uniqueness before returning. It reads firmware versions
+from fwupd’s current metadata without refreshing or installing anything.
+[fwupd D-Bus methods](https://github.com/fwupd/fwupd/blob/2.1.10/src/org.freedesktop.fwupd.xml) ·
+[USB instance IDs](https://github.com/fwupd/fwupd/blob/2.1.10/libfwupdplugin/fu-usb-device.c#L1225-L1248) ·
+[GUID generation](https://github.com/fwupd/fwupd/blob/2.1.10/libfwupd/fwupd-common.c#L421-L446).
+
+An isolated D-Bus peer presented a matching GUID and a different USB model.
+The CLI queried upgrades for the matched ID only. The missing and ambiguous
+cases sent no upgrade request. An empty upgrade response and a malformed
+version produced distinct results. The actual host's fwupd 2.1.10 returned
+**not listed** for the connected PRO X 2. No hardware writes or metadata
+refreshes took place.
+
+The X11 and Wayland fixtures passed the explicit check, error and retry,
+ambiguous match and empty-result scenarios. [Synthetic firmware updates
+view](../images/firmware-inventory/updates.png). Installing and recovering
+firmware from Logilux remain open.

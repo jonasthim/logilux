@@ -53,6 +53,7 @@ impl App {
             voice_advanced: None,
             readings: Default::default(),
             firmware: Default::default(),
+            firmware_updates: Default::default(),
             onboard: Default::default(),
             onboard_shift_draft: None,
             assignment_inventory: Default::default(),

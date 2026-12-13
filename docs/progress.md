@@ -54,6 +54,15 @@ desktop flows verify saving Wave and preserving an unavailable saved effect
 on X11 and Wayland. Physical lighting acceptance remains open.
 [Lighting verification](research/device-families.md#lighting-effect-availability).
 
+## Check what Linux offers for firmware updates
+
+The Device page and CLI query fwupd for a unique model match to a connected
+Logitech USB HID device. Private D-Bus tests checked available, empty,
+missing and ambiguous results and rejected a malformed version. The local
+fwupd service did not list the connected PRO X 2. The X11 and Wayland
+fixtures verified the explicit check and permission-error recovery.
+[Update discovery](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
+
 ## Publish and verify the 0.30.0 downloads
 
 All nine downloads matched their recorded digests. The public AppImage passed
