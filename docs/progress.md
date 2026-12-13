@@ -1,3 +1,12 @@
+## Allow time for the direct surround receipt
+
+The helper can acknowledge its lease while a separate PipeWire connection
+still reports an inactive receipt. The service now waits within the same
+attachment deadline. Direct surround starts after attachment is confirmed.
+If the receipt stays inactive, the helper must release its lease before the
+virtual output starts. Synthetic helper tests exercise both results.
+[Surround startup checks](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
 ## Restore direct stereo EQ after WirePlumber restarts
 
 A private service session reproduced direct stereo EQ failing after an
