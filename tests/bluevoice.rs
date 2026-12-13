@@ -551,6 +551,30 @@ fn noise_reduction_tracks_background_level() {
 }
 
 #[test]
+fn noise_reduction_recovers_a_tonal_onset_over_existing_hum() {
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 5.;
+    noise.bias = 2.;
+    noise.release = 270.;
+    noise.max_attenuation = -30.;
+    let start = 61_440;
+    let mut input = tone(562.5, 0.003, start + 9_600);
+    let foreground = tone(1500., 0.03, 9_600);
+    for (sample, tone) in input[start..].iter_mut().zip(&foreground) {
+        *sample += tone;
+    }
+    let output = run(&settings, input);
+    let delay = 512;
+    let first = 960;
+    let last = 1_920;
+    let gain = amplitude_at(&output[start + first + delay..start + last + delay], 1500.)
+        / amplitude_at(&foreground[first..last], 1500.);
+    assert!(gain >= 0.66, "localized onset gain over hum {gain}");
+}
+
+#[test]
 fn noise_reduction_releases_more_gradually_on_a_broadband_rise() {
     let mut settings = disabled();
     let noise_settings = &mut settings.noise_reduction;

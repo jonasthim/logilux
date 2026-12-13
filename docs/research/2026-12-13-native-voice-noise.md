@@ -178,9 +178,12 @@ white-noise level increases yielded the following reduction at 30–80 ms.
 | First increase | −4.39 dB | −0.58 dB | −4.71 dB |
 | Return to the louder level | −5.72 dB | −0.60 dB | −4.63 dB |
 
-All metrics in the three generated speech cases stayed the same after this
-change. A regression checks both the initial broadband suppression and later
-gain recovery on a separate noise sequence. Sustained changes in room noise,
+The broadband test counts only bins at or above 1% of the frame’s peak
+power. This keeps small FFT sidelobes from moving a narrow tone onto the
+slower path. A separate regression covers a 1.5 kHz onset over 562.5 Hz
+hum. The early onset retained about 39% of its amplitude before this
+correction and now retains at least 66%. The broadband regression still
+checks initial suppression and later recovery on a separate noise sequence. Sustained changes in room noise,
 falling level transitions and physical speech remain open.
 
 

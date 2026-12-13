@@ -137,17 +137,22 @@ impl NoiseReducer {
             };
         }
         fft(&mut self.spectrum, false);
-        let has_signal = self
-            .spectrum
+        let peak_power = self.spectrum[..BINS]
             .iter()
-            .any(|bin| bin.re * bin.re + bin.im * bin.im > 1e-20);
-        // A sharp rise across most frequencies opens the gain more
-        // gradually than a localized onset. Exclude DC and Nyquist so they
-        // do not influence the proportion of occupied bands.
+            .map(|bin| bin.re * bin.re + bin.im * bin.im)
+            .fold(0., f64::max);
+        let has_signal = peak_power > 1e-20;
+        // A sharp rise across most frequencies opens the gain gradually.
+        // Ignore small FFT sidelobes so a single strong tone cannot be
+        // counted as a broadband rise in otherwise quiet frequencies.
+        let meaningful_power = peak_power * 0.01;
         let broadband_bins = self.spectrum[1..BINS - 1]
             .iter()
             .zip(&self.noise[1..BINS - 1])
-            .filter(|(bin, noise)| bin.re * bin.re + bin.im * bin.im > 6. * **noise)
+            .filter(|(bin, noise)| {
+                let power = bin.re * bin.re + bin.im * bin.im;
+                power >= meaningful_power && power > 6. * **noise
+            })
             .count();
         let onset_release = if broadband_bins * 3 >= (BINS - 2) * 2 {
             self.broadband_release
