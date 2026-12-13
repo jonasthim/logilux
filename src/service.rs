@@ -459,6 +459,32 @@ impl Service {
         Ok(())
     }
 
+    fn require_pairing_slot_idle(&self, receiver: &str, slot: u8) -> Result<()> {
+        let prefix = format!("{receiver}:hidpp:{slot}:");
+        let matches_slot = |device: &str| device.starts_with(&prefix);
+        if self.button_macros.keys().any(|device| matches_slot(device)) {
+            return Err(Error::Unavailable(
+                "Stop the device’s button macro before removing its pairing".into(),
+            ));
+        }
+        if self
+            .store
+            .button_diversions()?
+            .iter()
+            .any(|stored| matches_slot(stored.recovery.target().0))
+        {
+            return Err(Error::Unavailable(
+                "Choose Restore button before removing this pairing".into(),
+            ));
+        }
+        if self.profile_mappings.has_pending_device(matches_slot) {
+            return Err(Error::Unavailable(
+                "Switch profiles or turn off automatic button mappings and let the device restore before removing its pairing".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn stop_button_macro(&mut self) -> Result<()> {
         let playback = self.stop_macro();
         if self.button_macros.is_empty() {
@@ -1770,15 +1796,7 @@ impl Service {
                 slot,
                 ..
             } => {
-                if self.button_macros.values().any(|session| {
-                    session.device.hidpp.as_ref().is_some_and(|address| {
-                        address.index == slot && address.parent_id.as_deref() == Some(&device_id)
-                    })
-                }) {
-                    return Err(Error::Unavailable(
-                        "Stop the device’s button macro before removing its pairing".into(),
-                    ));
-                }
+                self.require_pairing_slot_idle(&device_id, slot)?;
                 return Ok(Response::PairingProgress(
                     self.pairing.remove(device_id, approval, slot)?,
                 ));
@@ -2229,6 +2247,85 @@ impl Drop for Service {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn pending_button_restore_blocks_only_the_selected_receiver_slot() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let endpoint = sysfs.join("mock-hid");
+        fs::create_dir_all(&endpoint).unwrap();
+        fs::write(endpoint.join("uevent"), "HID_ID=0003:0000046D:0000C539\n").unwrap();
+        let connection = crate::devices::HidConnection::read(&sysfs, &endpoint).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut recovery_data = serde_json::json!({
+            "device": {
+                "id": "test-receiver:hidpp:2:unit",
+                "model_id": "test-mouse",
+                "name": "Fixture Mouse",
+                "kind": "MOUSE",
+                "usb_id": "046d:c539",
+                "hid_path": null,
+                "capabilities": [],
+                "status": "Fixture",
+                "battery": null
+            },
+            "connection": connection,
+            "baseline": {"control_id": 195, "flags": 0, "mapped_to": null},
+            "boot_id": "fixture",
+        });
+        let recovery = serde_json::from_value(recovery_data.clone()).unwrap();
+        let key = service.store.record_button_diversion(&recovery).unwrap();
+        let remove = |device_id: &str, slot| Request::PairingRemove {
+            device_id: device_id.into(),
+            slot,
+            approval: uuid::Uuid::nil(),
+            connection_epoch: 0,
+        };
+        assert!(
+            service
+                .dispatch(remove("test-receiver", 2))
+                .unwrap_err()
+                .to_string()
+                .contains("Restore button")
+        );
+        for request in [remove("test-receiver", 7), remove("other-receiver", 2)] {
+            assert!(
+                service
+                    .dispatch(request)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("pairing inventory again")
+            );
+        }
+        service.store.clear_button_diversion(&key).unwrap();
+        assert!(
+            service
+                .require_pairing_slot_idle("test-receiver", 2)
+                .is_ok()
+        );
+        recovery_data["applied"] =
+            serde_json::json!({"control_id": 195, "flags": 0, "mapped_to": 196});
+        let recovery = serde_json::from_value(recovery_data).unwrap();
+        service.store.record_mapping_recovery(&recovery).unwrap();
+        service
+            .profile_mappings
+            .load(service.store.mapping_journal().unwrap());
+        assert!(
+            service
+                .dispatch(remove("test-receiver", 2))
+                .unwrap_err()
+                .to_string()
+                .contains("turn off automatic button mappings")
+        );
+        assert!(
+            service
+                .require_pairing_slot_idle("test-receiver", 7)
+                .is_ok()
+        );
+    }
 
     #[test]
     fn manual_button_writes_respect_profile_changes_before_the_next_tick() {

@@ -128,31 +128,9 @@ impl ReceiverConnection {
     pub(crate) fn inspect_slots(&self) -> Result<(Vec<LegacyPairedSlot>, Vec<RemovalTarget>)> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut transport = self.open(deadline, true)?;
-        let slots = read_inventory(&mut transport, deadline)?;
-        let mut targets = Vec::new();
-        for slot in &slots {
-            // Some receivers return names and IDs without usable extended identity.
-            if let Ok(Some(serial)) = slot_serial(&mut transport, deadline, slot.slot) {
-                targets.push(RemovalTarget {
-                    slot: slot.slot,
-                    wireless_pid: slot.wireless_pid.clone(),
-                    serial,
-                });
-            }
-        }
-        // A duplicated serial cannot bind an approval to one physical device.
-        let duplicate: Vec<_> = targets
-            .iter()
-            .filter(|target| {
-                targets
-                    .iter()
-                    .any(|other| other.slot != target.slot && other.serial == target.serial)
-            })
-            .map(|target| target.slot)
-            .collect();
-        targets.retain(|target| !duplicate.contains(&target.slot));
+        let inventory = inspect_inventory(&mut transport, deadline)?;
         self.check()?;
-        Ok((slots, targets))
+        Ok(inventory)
     }
 
     pub(crate) fn remove(&self, target: &RemovalTarget) -> Result<Vec<LegacyPairedSlot>> {
@@ -191,6 +169,36 @@ pub(super) fn supported(device: &Device) -> bool {
                 | "046d:c547"
                 | "046d:c54d"
         )
+}
+
+fn inspect_inventory(
+    transport: &mut impl Transport,
+    deadline: Instant,
+) -> Result<(Vec<LegacyPairedSlot>, Vec<RemovalTarget>)> {
+    let slots = read_inventory(transport, deadline)?;
+    let mut targets = Vec::new();
+    for slot in &slots {
+        // Some receivers return names and IDs without usable extended identity.
+        if let Ok(Some(serial)) = slot_serial(transport, deadline, slot.slot) {
+            targets.push(RemovalTarget {
+                slot: slot.slot,
+                wireless_pid: slot.wireless_pid.clone(),
+                serial,
+            });
+        }
+    }
+    // A duplicated serial cannot bind an approval to one physical device.
+    let duplicate: Vec<_> = targets
+        .iter()
+        .filter(|target| {
+            targets
+                .iter()
+                .any(|other| other.slot != target.slot && other.serial == target.serial)
+        })
+        .map(|target| target.slot)
+        .collect();
+    targets.retain(|target| !duplicate.contains(&target.slot));
+    Ok((slots, targets))
 }
 
 fn slot_serial(
@@ -667,8 +675,40 @@ mod tests {
         }
     }
 
-    fn extended_serial(serial: [u8; 4]) -> Exchange {
-        (GET_LONG, RECEIVER_INFO, 0x31, vec![record(0x31, &serial)])
+    fn extended_serial(slot: u8, serial: [u8; 4]) -> Exchange {
+        let selector = 0x30 + (slot - 1);
+        (
+            GET_LONG,
+            RECEIVER_INFO,
+            selector,
+            vec![record(selector, &serial)],
+        )
+    }
+
+    #[test]
+    fn only_a_distinct_extended_identity_makes_a_reported_slot_removable() {
+        let slots = [1, 2, 3, 5, 6, 7];
+        let mut endpoint = receiver(fixture_inventory(&slots).into_iter().chain([
+            extended_serial(1, REMOVAL_SERIAL),
+            extended_serial(2, REMOVAL_SERIAL),
+            extended_serial(3, [0; 4]),
+            extended_serial(5, [0xff; 4]),
+            rejected(0x35, 2),
+            extended_serial(7, [1, 2, 3, 5]),
+        ]));
+        let (reported, eligible) = inspect_inventory(&mut endpoint, deadline()).unwrap();
+        assert_eq!(
+            reported.iter().map(|slot| slot.slot).collect::<Vec<_>>(),
+            slots
+        );
+        assert_eq!(
+            eligible
+                .iter()
+                .map(|target| target.slot)
+                .collect::<Vec<_>>(),
+            [7]
+        );
+        assert!(endpoint.exchanges.is_empty());
     }
 
     #[test]
@@ -677,7 +717,7 @@ mod tests {
             let mut endpoint = receiver(
                 fixture_inventory(&[2, 7])
                     .into_iter()
-                    .chain([extended_serial(REMOVAL_SERIAL), lock(3, acknowledgement)])
+                    .chain([extended_serial(2, REMOVAL_SERIAL), lock(3, acknowledgement)])
                     .chain(fixture_inventory(&[7])),
             );
             endpoint.remove_slot = Some(2);
@@ -694,9 +734,9 @@ mod tests {
     #[test]
     fn changed_or_unidentifiable_targets_never_send_disconnect() {
         for identity in [
-            extended_serial([1, 2, 3, 5]),
-            extended_serial([0; 4]),
-            extended_serial([0xff; 4]),
+            extended_serial(2, [1, 2, 3, 5]),
+            extended_serial(2, [0; 4]),
+            extended_serial(2, [0xff; 4]),
             rejected(0x31, 2),
         ] {
             let mut endpoint = receiver(fixture_inventory(&[2, 7]).into_iter().chain([identity]));
@@ -711,7 +751,7 @@ mod tests {
         let mut endpoint = receiver(
             fixture_inventory(&[2, 7])
                 .into_iter()
-                .chain([extended_serial(REMOVAL_SERIAL)]),
+                .chain([extended_serial(2, REMOVAL_SERIAL)]),
         );
         assert!(
             unpair(
@@ -739,7 +779,7 @@ mod tests {
             let mut endpoint = receiver(
                 fixture_inventory(&[2, 7])
                     .into_iter()
-                    .chain([extended_serial(REMOVAL_SERIAL), lock(3, acknowledgement)])
+                    .chain([extended_serial(2, REMOVAL_SERIAL), lock(3, acknowledgement)])
                     .chain(readback),
             );
             endpoint.remove_slot = Some(2);
