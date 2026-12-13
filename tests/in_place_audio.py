@@ -162,22 +162,42 @@ def playback_lease(helper, sink, serial, graph_name, crash=False, disconnected=F
     return effect_lease(helper, "start-eq", spec, crash, disconnected)
 
 
+def read_lease_line(stream, deadline):
+    # Keep the next protocol byte in the pipe for the following read.
+    fd = stream.fileno()
+    line = bytearray()
+    while len(line) < 128:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            raise TimeoutError("WirePlumber effect lease did not acknowledge Start")
+        byte = os.read(fd, 1)
+        if not byte:
+            raise EOFError("WirePlumber effect lease closed before Start")
+        if byte == b"\n":
+            return line.decode("ascii")
+        line.extend(byte)
+    raise ValueError("WirePlumber effect lease sent an oversized Start reply")
+
+
 @contextmanager
 def effect_lease(helper, mode, spec, crash=False, disconnected=False):
     version = command(helper, "--version").split()[1]
     with subprocess.Popen([helper, mode, json.dumps(spec)],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True) as client:
+        started = False
         try:
-            ready, _, _ = select.select([client.stdout], [], [], 5)
-            assert ready, "WirePlumber effect lease did not acknowledge Start"
-            reply = client.stdout.readline().strip()
+            deadline = time.monotonic() + 5
+            reply = read_lease_line(client.stdout, deadline)
+            if spec.get("report_cookie"):
+                client.server_cookie = int(reply, 16)
+                reply = read_lease_line(client.stdout, deadline)
             if reply != f"READY {version} 1":
-                client.wait(timeout=2)
-                raise AssertionError(f"WirePlumber effect lease failed: {client.stderr.read()}")
+                raise AssertionError(f"Invalid WirePlumber Start reply: {reply!r}")
+            started = True
             yield client
         finally:
-            if crash and client.poll() is None:
+            if (crash or not started) and client.poll() is None:
                 client.kill()
             client.stdin.close()
             try:

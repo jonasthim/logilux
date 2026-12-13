@@ -209,6 +209,27 @@ impl AudioHelper {
         Ok(self.acknowledgement == self.expected)
     }
 
+    pub(crate) fn read_microphone_cookie(&mut self, received: &mut Vec<u8>) -> Result<Option<u32>> {
+        const COOKIE_LINE: usize = 9;
+        let mut bytes = [0; COOKIE_LINE];
+        while received.len() < COOKIE_LINE {
+            let remaining = COOKIE_LINE - received.len();
+            match self.readiness.read(&mut bytes[..remaining]) {
+                Ok(0) => return Ok(None),
+                Ok(count) => received.extend_from_slice(&bytes[..count]),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let cookie = received
+            .strip_suffix(b"\n")
+            .and_then(|line| std::str::from_utf8(line).ok())
+            .and_then(|line| u32::from_str_radix(line, 16).ok())
+            .ok_or_else(|| Error::Protocol("Invalid microphone audio server identity".into()))?;
+        Ok(Some(cookie))
+    }
+
     pub(super) fn wait_ready(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
         loop {
             check(deadline, cancel)?;
@@ -227,6 +248,12 @@ impl AudioHelper {
         Ok(())
     }
 
+    pub(crate) fn verify_microphone_activity(&mut self) -> Result<()> {
+        self.writer()?
+            .write_all(&[crate::voice::MICROPHONE_VERIFY_QUERY])?;
+        Ok(())
+    }
+
     pub(crate) fn read_microphone_activity(
         &mut self,
     ) -> Result<Option<crate::voice::MicrophoneActivity>> {
@@ -240,7 +267,12 @@ impl AudioHelper {
                 b'2' => Ok(Some(MicrophoneActivity::GraphMissing)),
                 _ => Err(Error::Protocol("Invalid microphone activity reply".into())),
             },
-            Ok(_) => Err(Error::Protocol("Invalid microphone activity reply".into())),
+            Ok(_) => {
+                self.ensure_process_live()?;
+                Err(Error::Unavailable(
+                    "Microphone helper closed its activity stream".into(),
+                ))
+            }
             Err(error)
                 if matches!(
                     error.kind(),
@@ -274,7 +306,7 @@ impl AudioHelper {
         self.acknowledgement.clear();
         self.wait_ready(deadline, cancel)
     }
-    pub(super) fn stop(&mut self) -> Result<()> {
+    pub(crate) fn stop(&mut self) -> Result<()> {
         if self.process.0.is_some() {
             self.process.finish()?;
         }

@@ -294,7 +294,9 @@ Confirmed Stop replaces older restart/error feedback with its own status; cleanu
 failures remain errors. If PipeWire 1.6.2 still hosts a legacy microphone, the
 service reports that it retained the export and advises signing out and back in.
 Current native microphone sessions use the existing Start, Restart and Stop
-controls.
+controls. Switching direct inputs during Restart completes after the previous
+graph is detached and the replacement graph responds. The pending Restart
+clears when the service confirms the requested input.
 
 ## Event-driven attachment refresh (0.8.4)
 
