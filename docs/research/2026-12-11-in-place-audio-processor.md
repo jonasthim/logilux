@@ -152,6 +152,26 @@ PipeWire source as a 48 kHz one-channel AUX0 adapter. The same generated
 capture test passed on an AUX0 fixture, including gain changes and cleanup.
 The physical check used the reported format and adapter properties.
 
+## Playback EQ on a lower-rate graph
+
+The published 0.36.0 AppImage helper and DSP lost the 1 kHz boost when the
+private playback graph went from 44.1 kHz to 32 kHz. A curve update timed out
+at 32 kHz. Returning to 48 kHz kept the output dry while the effects helper
+was still running. The stream, selected sink and defaults stayed the same.
+
+The updated stereo equalizer supports sample rates from 8 to 192 kHz.
+It applies bands with centres below half the sample rate and keeps the
+settings for higher bands available when the rate rises. Unit tests cover
+8, 16 and 32 kHz. A private PipeWire test verified a 1.995× RMS gain through
+48, 96, 44.1 and 32 kHz, and when returning to 48 kHz. Curve updates were
+verified at every rate. Stop restored the dry signal.
+
+The package audio fixture also verified 48→32→48 kHz on a pipe sink with a
+separate effect still attached. It kept the playback stream, sink identity,
+device list and defaults, and produced the original curve after the rate
+returned. The tests used generated PCM and private endpoints. Physical
+playback across graph rate changes remains open.
+
 ## Portable archive installation
 
 The archive installer stages the bundled module and the same WirePlumber
