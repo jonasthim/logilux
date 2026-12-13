@@ -913,8 +913,10 @@ page shows the linked profile. The transition keeps the current input
 and virtual output while warming and crossfading the new processing.
 
 On HID++ devices, **Apply to device** checks the current connection and
-returns individual readback results. A connection change can require a
-device refresh before sending the saved settings.
+returns individual readback results. If a command times out, Apply only tries
+the remaining settings after it confirms the same connection and checks control
+mode again. A connection change stops the remaining writes. Refresh the device
+before trying Apply again.
 
 **Apply saved camera settings when active** uses the linked profile's saved
 image settings. When you focus the Image page, the service releases the
