@@ -89,3 +89,15 @@ graph rate through all four character voices and Off. Their Giant and
 Chipmunk tones measured 250.28 Hz and 561.87 Hz from a 375 Hz input. Live
 limiter boost, band cleanup, bypass, and dry audio after Stop also passed.
 These checks use generated signals. Physical speech remains open.
+
+## Transient clock recovery
+
+A private recorder reproduced the worker stopping after a brief forced
+24 kHz graph, even when PipeWire returned to 48 kHz on the same input. The
+worker now checks the original input and retries opening the effects within
+its four-second recovery window. Playback defaults and input identity stay
+the same. Stop cancels recovery, and a graph that stays incompatible reports
+an actionable failure once the window expires. The private fixture checks
+Robot PCM after the rate returns, dry PCM after Stop and the retained stream
+and endpoint identities. A second check passed when PipeWire switched clocks
+with the configured default held at 48 kHz. Both checks use generated audio.

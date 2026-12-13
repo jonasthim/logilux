@@ -154,11 +154,47 @@ impl Route {
     fn restore_graph(&mut self, stop: &AtomicBool) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(4);
         self.lease.release(deadline - Duration::from_secs(3))?;
-        *self = Self::open(&self.helper, self.source.clone(), &self.config, deadline, stop)
-            .map_err(|error| Error::Unavailable(format!(
+        *self = self.reopen_graph(deadline, stop).map_err(|error| {
+            Error::Unavailable(format!(
                 "Could not restore the PipeWire microphone effects ({error}). Start microphone again when the audio input is available."
-            )))?;
+            ))
+        })?;
         Ok(())
+    }
+
+    fn reopen_graph(&self, deadline: Instant, stop: &AtomicBool) -> Result<Self> {
+        const RETRY_INTERVAL: Duration = Duration::from_millis(150);
+        loop {
+            // Recheck the original target before each attempt. A failed identity
+            // check or a missing component ends recovery without opening a lease.
+            let error =
+                match availability(&self.helper, &self.source, &self.config, deadline, stop)? {
+                    Availability::Ready => match Self::open(
+                        &self.helper,
+                        self.source.clone(),
+                        &self.config,
+                        deadline,
+                        stop,
+                    ) {
+                        Err(error @ Error::Unavailable(_)) => error,
+                        result => return result,
+                    },
+                    Availability::Unsupported => Error::Unavailable(
+                        "The selected input has not regained a compatible PipeWire graph".into(),
+                    ),
+                    Availability::PolicyMissing => {
+                        return Err(Error::Unavailable(
+                            "The WirePlumber microphone component is unavailable".into(),
+                        ));
+                    }
+                };
+            if stop.load(Ordering::Acquire)
+                || deadline.saturating_duration_since(Instant::now()) <= RETRY_INTERVAL
+            {
+                return Err(error);
+            }
+            thread::sleep(RETRY_INTERVAL);
+        }
     }
 }
 

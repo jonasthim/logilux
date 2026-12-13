@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 from in_place_audio import capture_command, command, endpoints, node_record, running_client
 from microphone_leases import input_fixture, voice_config
@@ -90,14 +91,24 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         wait_for(lambda: phase() == "Waiting for audio", "Closing the second recorder did not leave the effects waiting")
         with capture(32000):
             actual_rate(32000)
-            assert processed(high_rate_lease) != initial
+            low_rate_lease = processed(high_rate_lease)
+            assert low_rate_lease != initial
         wait_for(lambda: phase() == "Waiting for audio", "Closing the third recorder did not leave the effects waiting")
+        with capture(24000):
+            actual_rate(24000)
+            wait_for(lambda: lease_instance(source) is None,
+                     "The unsupported automatic rate did not release its effects lease")
+        with capture(48000):
+            actual_rate(48000)
+            processed(low_rate_lease)
+        wait_for(lambda: phase() == "Waiting for audio", "Closing the recovered recorder did not leave the effects waiting")
         with capture(24000):
             actual_rate(24000)
             wait_for(lambda: phase() == "Failed", "The unsupported running rate was not reported")
             assert routes() == unforced_routes
         print(json.dumps({"unforced_graph_rates": [48000, 96000, 32000, 24000],
-                          "stale_lease_replaced": True, "unsupported_rate_reported": 24000}))
+                          "stale_lease_replaced": True, "transient_recovery": True,
+                          "unsupported_rate_reported": 24000}))
     finally:
         stop_service()
         command("pactl", "unload-module", module)
@@ -227,12 +238,18 @@ def verify(binary):
                 assert low_rate_lease != initial_lease
 
                 graph_rate(24000)
+                wait_for(lambda: lease_instance(source) is None,
+                         "The unsupported rate did not release the old microphone graph")
+                graph_rate(48000)
+                transient_recovery = processed(low_rate_lease)
+
+                graph_rate(24000)
                 wait_for_failed_graph()
                 dry()
 
                 graph_rate(48000)
                 start("StartMicrophone")
-                recovered_lease = processed()
+                recovered_lease = processed(transient_recovery)
                 command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
                 command("pw-metadata", "-d", "-n", "settings", "0", "clock.rate")
                 wait_for_failed_graph()
@@ -241,8 +258,15 @@ def verify(binary):
                 command("pw-metadata", "-n", "settings", "0", "clock.rate", "48000")
                 start("StartMicrophone")
                 processed(recovered_lease)
-                request("StopMicrophone")
+                graph_rate(24000)
+                wait_for(lambda: lease_instance(source) is None,
+                         "The interrupted test did not release its microphone graph")
+                started_stop = time.monotonic()
+                stopped = request("StopMicrophone")["voice"]
+                assert stopped["phase"] == "Stopped" and time.monotonic() - started_stop < 2, stopped
+                graph_rate(48000)
                 dry()
+                assert lease_instance(source) is None
 
             start("StartMicrophone")
             wait_for(lambda: request("Snapshot")["voice"]["phase"] == "Waiting for audio",
@@ -253,7 +277,8 @@ def verify(binary):
             assert endpoints() == initial_endpoints and defaults() == initial_defaults
             print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": 24000,
                               "supported_rates": [32000, 48000, 96000], "dry_after_stop": True,
-                              "lost_idle_graph_reported": True, "missing_clock_reported": True}))
+                              "lost_idle_graph_reported": True, "missing_clock_reported": True,
+                              "transient_recovery": True, "recovery_cancelled_by_stop": True}))
         finally:
             stop_service()
 
