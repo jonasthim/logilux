@@ -159,11 +159,42 @@ struct Effect {
     expected: Vec<f32>,
 }
 
+#[derive(Default)]
+struct MicrophoneClock {
+    rate: Option<u32>,
+    forced_rate: Option<u32>,
+    generation: u64,
+}
+
+impl MicrophoneClock {
+    fn effective_rate(&self) -> Option<u32> {
+        self.forced_rate.or(self.rate)
+    }
+
+    fn update(&mut self, key: Option<&CStr>, rate: Option<u32>) {
+        let previous = self.effective_rate();
+        match key {
+            Some(key) if key == c"clock.rate" => self.rate = rate,
+            Some(key) if key == c"clock.force-rate" => self.forced_rate = rate,
+            None => {
+                self.rate = None;
+                self.forced_rate = None;
+            }
+            _ => {}
+        }
+        if self.effective_rate() != previous {
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+}
+
 struct Watch {
     effect: Effect,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
     policy: Option<(u32, u32, u64)>,
+    settings: Option<(u32, u32, u64)>,
+    microphone_clock: MicrophoneClock,
     receipt_key: Option<CString>,
     receipt: Option<SurroundReceipt>,
     lease: bool,
@@ -358,6 +389,8 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             controls,
             target: None,
             policy: None,
+            settings: None,
+            microphone_clock: MicrophoneClock::default(),
             receipt_key,
             receipt: None,
             lease,
@@ -388,7 +421,10 @@ fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
     session.sync()?;
     let available = if session.policy_available() {
         session.bind_target()?;
-        if session.state.audio_convert {
+        if session.state.audio_convert
+            && (!matches!(session.state.effect.kind, Kind::Microphone(_))
+                || session.verify_microphone_clock()?)
+        {
             "yes"
         } else {
             "no"
@@ -498,6 +534,9 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
             "WirePlumber in-place microphone policy is unavailable",
         ));
     }
+    if !session.verify_microphone_clock()? {
+        return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
+    }
     let _warmup =
         session.wait_for_graph("Selected input has no matching Logilux microphone graph")?;
     let previous: Vec<f32> = session
@@ -533,6 +572,10 @@ fn start_effect(effect: Effect) -> Result<()> {
             "WirePlumber in-place audio policy is unavailable",
         ));
     }
+    if matches!(effect.kind, Kind::Microphone(_)) && !session.verify_microphone_clock()? {
+        return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
+    }
+    let clock_generation = session.state.microphone_clock.generation;
     let missing = match effect.kind {
         Kind::Playback => "WirePlumber did not attach the Logilux EQ graph",
         Kind::Microphone(_) => "WirePlumber did not attach the Logilux microphone graph",
@@ -541,7 +584,14 @@ fn start_effect(effect: Effect) -> Result<()> {
     let warmup = session.wait_for_graph(missing)?;
     match effect.kind {
         Kind::Playback => session.apply_curve()?,
-        Kind::Microphone(_) => session.verify_values(&effect.expected)?,
+        Kind::Microphone(_) => {
+            session.verify_values(&effect.expected)?;
+            if session.state.microphone_clock.generation != clock_generation {
+                return Err(unavailable(
+                    "PipeWire graph rate changed while starting microphone effects",
+                ));
+            }
+        }
         Kind::Surround { .. } => unreachable!("surround uses a stream lease"),
     }
     drop(warmup);
@@ -555,7 +605,14 @@ fn start_effect(effect: Effect) -> Result<()> {
             match input.read(&mut query) {
                 Ok(0) => Ok(true),
                 Ok(1) if query[0] == logilux::voice::MICROPHONE_ACTIVITY_QUERY => {
-                    output.write_all(&[if session.capture_linked() { b'1' } else { b'0' }])?;
+                    let activity = if !session.capture_linked() {
+                        b'0'
+                    } else if session.microphone_graph_running(clock_generation)? {
+                        b'1'
+                    } else {
+                        b'2'
+                    };
+                    output.write_all(&[activity])?;
                     output.flush()?;
                     Ok(false)
                 }
@@ -589,6 +646,8 @@ fn start_effect(effect: Effect) -> Result<()> {
     Ok(())
 }
 
+const UNSUPPORTED_MICROPHONE_CLOCK: &str =
+    "Direct microphone effects require a 44.1, 48, or 96 kHz PipeWire graph";
 const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
 const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";
 
@@ -756,7 +815,7 @@ impl Session {
             _node_events: Box::new(unsafe { zeroed() }),
             metadata_events: Box::new(pw::pw_metadata_events {
                 version: pw::PW_VERSION_METADATA_EVENTS,
-                property: Some(receipt_property),
+                property: Some(metadata_property),
             }),
             entered: false,
             deadline: Instant::now() + Duration::from_secs(3),
@@ -867,6 +926,34 @@ impl Session {
         Ok(self.state.values.iter().all(Option::is_some))
     }
 
+    fn microphone_graph_running(&mut self, clock_generation: u64) -> Result<bool> {
+        self.deadline = Instant::now() + Duration::from_millis(250);
+        self.watch_metadata(self.state.settings)?;
+        match self.read_curve() {
+            Ok(attached) => Ok(attached
+                && self.state.playing
+                && self.microphone_clock_supported()
+                // PipeWire can retain the old control properties after
+                // reconfiguring the graph at a different rate.
+                && self.state.microphone_clock.generation == clock_generation),
+            Err(Error::Timeout) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn microphone_clock_supported(&self) -> bool {
+        self.state
+            .microphone_clock
+            .effective_rate()
+            .is_none_or(pipewire::supports_direct_microphone_rate)
+    }
+
+    fn verify_microphone_clock(&mut self) -> Result<bool> {
+        self.watch_metadata(self.state.settings)?;
+        self.sync()?;
+        Ok(self.microphone_clock_supported())
+    }
+
     fn require_graph(&mut self) -> Result<()> {
         if !self.read_curve()? {
             return Err(unavailable(match self.state.effect.kind {
@@ -937,14 +1024,19 @@ impl Session {
         }
         self.metadata_serial = None;
         self.state.receipt = None;
+        self.state.microphone_clock.update(None, None);
     }
 
     fn watch_receipt(&mut self) -> Result<()> {
-        if self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial) {
+        self.watch_metadata(self.state.policy)
+    }
+
+    fn watch_metadata(&mut self, metadata: Option<(u32, u32, u64)>) -> Result<()> {
+        if self.metadata_serial == metadata.map(|(_, _, serial)| serial) {
             return Ok(());
         }
         self.unbind_metadata();
-        if let Some((id, version, serial)) = self.state.policy {
+        if let Some((id, version, serial)) = metadata {
             unsafe {
                 self.metadata = ffi::bind(
                     self.registry,
@@ -954,9 +1046,7 @@ impl Session {
                 )?
                 .cast();
                 if self.metadata.is_null() {
-                    return Err(unavailable(
-                        "Cannot subscribe to WirePlumber surround status",
-                    ));
+                    return Err(unavailable("Cannot subscribe to PipeWire metadata"));
                 }
                 let data = (&mut *self.state as *mut Watch).cast();
                 ffi::checked(ffi::metadata_listen(
@@ -1311,11 +1401,14 @@ unsafe extern "C" fn global(
     let state = unsafe { &mut *data.cast::<Watch>() };
     if kind == c"PipeWire:Interface:Metadata" {
         if let Ok(values) = unsafe { ffi::dictionary(props) }
-            && values.get("metadata.name").and_then(|v| v.as_str())
-                == Some(state.effect.kind.marker())
             && let Some(serial) = serial(&values)
         {
-            state.policy = Some((id, version, serial));
+            let name = values.get("metadata.name").and_then(|v| v.as_str());
+            if name == Some(state.effect.kind.marker()) {
+                state.policy = Some((id, version, serial));
+            } else if name == Some("settings") && matches!(state.effect.kind, Kind::Microphone(_)) {
+                state.settings = Some((id, version, serial));
+            }
         }
         return;
     }
@@ -1386,9 +1479,16 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
             state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
         }
     }
+    if state
+        .settings
+        .is_some_and(|(settings, _, _)| settings == id)
+    {
+        state.settings = None;
+        state.microphone_clock.update(None, None);
+    }
 }
 
-unsafe extern "C" fn receipt_property(
+unsafe extern "C" fn metadata_property(
     data: *mut c_void,
     subject: u32,
     key: *const c_char,
@@ -1397,7 +1497,14 @@ unsafe extern "C" fn receipt_property(
 ) -> i32 {
     if subject == pw::PW_ID_CORE {
         let state = unsafe { &mut *data.cast::<Watch>() };
-        if key.is_null() {
+        if matches!(state.effect.kind, Kind::Microphone(_)) {
+            let key = (!key.is_null()).then(|| unsafe { CStr::from_ptr(key) });
+            let rate = (!value.is_null())
+                .then(|| unsafe { CStr::from_ptr(value) })
+                .and_then(|value| value.to_str().ok()?.parse::<u32>().ok())
+                .filter(|&value| value != 0);
+            state.microphone_clock.update(key, rate);
+        } else if key.is_null() {
             state.receipt = None;
         } else if Some(unsafe { CStr::from_ptr(key) }) == state.receipt_key.as_deref() {
             state.receipt = if value.is_null() {
@@ -1538,6 +1645,24 @@ fn serial(props: &serde_json::Map<String, serde_json::Value>) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn microphone_clock_records_rate_changes_even_when_the_clock_returns() {
+        let mut clock = MicrophoneClock::default();
+        clock.update(Some(c"clock.rate"), Some(48000));
+        let initial = clock.generation;
+        clock.update(Some(c"clock.force-rate"), Some(96000));
+        let forced = clock.generation;
+        assert_ne!(forced, initial);
+        clock.update(Some(c"clock.rate"), Some(44100));
+        assert_eq!(clock.generation, forced);
+        clock.update(Some(c"clock.rate"), Some(48000));
+        assert_eq!(clock.generation, forced);
+        clock.update(Some(c"clock.force-rate"), None);
+        assert_eq!(clock.effective_rate(), Some(48000));
+        assert_ne!(clock.generation, initial);
+        assert_ne!(clock.generation, forced);
+    }
 
     #[test]
     fn activity_uses_only_an_active_link_from_the_selected_source() {

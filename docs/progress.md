@@ -19,6 +19,15 @@ A direct input disconnect reports which endpoint was lost. A synthetic
 replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
+## Recover direct microphone processing after graph changes
+
+The development build supports 96 kHz PipeWire graphs through the 48 kHz
+microphone processor. It checks the graph before reporting live processing
+and restores the last applied settings on the same input if the graph is lost.
+Private service and ALSA checks verified processed PCM, capture continuity,
+a reported failure at 32 kHz and recovery at a supported rate.
+[Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
+
 ## Wait for current devices before hardware actions
 
 Apply and lighting mode controls wait for current inventory. The worker

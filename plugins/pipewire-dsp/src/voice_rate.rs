@@ -1,4 +1,4 @@
-//! Keep the 48 kHz voice stages on their original clock inside a 44.1 kHz graph.
+//! Keep the voice stages on their 48 kHz clock when PipeWire uses another rate.
 use logilux::{dsp::VoiceStream, error::Result};
 
 const TAPS: usize = 64;
@@ -80,12 +80,17 @@ pub(super) struct ResampledVoice {
 }
 
 impl ResampledVoice {
-    pub(super) fn new(voice: VoiceStream, channels: usize) -> Self {
+    pub(super) fn new(voice: VoiceStream, channels: usize, rate: std::ffi::c_ulong) -> Self {
+        let (graph_rate, native_rate) = match rate {
+            44100 => (GRAPH_RATE, NATIVE_RATE),
+            96000 => (2, 1),
+            _ => unreachable!("voice plugin rejected this graph rate"),
+        };
         Self {
             voice,
             channels,
-            to_native: Resampler::new(GRAPH_RATE, NATIVE_RATE),
-            to_graph: Resampler::new(NATIVE_RATE, GRAPH_RATE),
+            to_native: Resampler::new(graph_rate, native_rate),
+            to_graph: Resampler::new(native_rate, graph_rate),
             // Two rounded frame counts can leave one output frame pending.
             pending: Some([0.0; 2]),
         }
@@ -132,21 +137,26 @@ mod tests {
 
     #[test]
     fn downsampling_preserves_passband_and_rejects_an_alias() {
-        fn magnitude_at(frequency: f32) -> f64 {
-            let input: Vec<_> = (0..4800)
-                .map(|n| (std::f32::consts::TAU * frequency * n as f32 / 48000.0).sin())
+        fn magnitude_at(frequency: f32, sample_rate: usize, from: usize, to: usize) -> f64 {
+            let input: Vec<_> = (0..sample_rate / 10)
+                .map(|n| (std::f32::consts::TAU * frequency * n as f32 / sample_rate as f32).sin())
                 .collect();
-            let mut converter = Resampler::new(NATIVE_RATE, GRAPH_RATE);
-            let mut output = [0.0; 4410];
+            let mut converter = Resampler::new(from, to);
+            let mut output = vec![0.0; input.len() * to / from];
             assert_eq!(converter.convert(1, &input, &mut output), output.len());
-            let analysis = &output[441..];
+            let analysis = &output[output.len() / 10..];
             let power: f64 = analysis
                 .iter()
                 .map(|&sample| f64::from(sample).powi(2))
                 .sum();
             (power / analysis.len() as f64).sqrt()
         }
-        assert!((0.69..0.72).contains(&magnitude_at(12_000.0)));
-        assert!(magnitude_at(23_000.0) < 0.015);
+        for (rate, from, to, stopband) in [
+            (48000, NATIVE_RATE, GRAPH_RATE, 23_000.0),
+            (96000, 2, 1, 31_000.0),
+        ] {
+            assert!((0.69..0.72).contains(&magnitude_at(12_000.0, rate, from, to)));
+            assert!(magnitude_at(stopband, rate, from, to) < 0.015);
+        }
     }
 }
