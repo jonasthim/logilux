@@ -898,6 +898,8 @@ device. A brief focus change leaves the hardware alone. HID++ settings and
 saved steering range restore the desktop profile on the connection that took
 the override. If that connection was replaced, an active linked profile can
 apply its saved values after verifying the new connection.
+If another tool changes the live steering range during a linked session,
+leaving the app or stopping the service keeps the other tool's setting.
 
 **Use saved playback EQ when active** follows a linked profile on an already
 running playback route for the same device and format. The playback status

@@ -34,13 +34,16 @@ pub(crate) struct Action {
     pub value: Value,
     pub restore: Value,
     releasing: bool,
+    wheel_ownership: Option<WheelOwnership>,
 }
 
 pub(crate) enum Outcome {
     Applied,
     ConnectionChanged,
+    WheelRangeRelinquished,
     Unavailable(String),
     WriteFailed(String),
+    WheelWriteUncertain { before: u16, error: String },
 }
 
 #[derive(PartialEq)]
@@ -55,6 +58,30 @@ struct Previous {
     retry_at: Instant,
     error: Option<String>,
     touched: bool,
+    wheel_ownership: Option<WheelOwnership>,
+}
+
+#[derive(Clone, Copy)]
+struct WheelOwnership {
+    requested: u16,
+    before: Option<u16>,
+}
+
+impl WheelOwnership {
+    fn contains(self, live: u16) -> bool {
+        self.requested == live || self.before == Some(live)
+    }
+}
+
+impl Action {
+    pub(crate) fn releases_wheel_range(&self) -> bool {
+        self.releasing && self.key.control == Control::WheelRange
+    }
+
+    pub(crate) fn owns_live_wheel_range(&self, live: u16) -> bool {
+        self.wheel_ownership
+            .is_some_and(|known| known.contains(live))
+    }
 }
 
 #[derive(Default)]
@@ -184,6 +211,7 @@ impl Controller {
                     value: held.restore.clone(),
                     restore: held.restore.clone(),
                     releasing: true,
+                    wheel_ownership: held.wheel_ownership,
                 });
             }
         }
@@ -198,6 +226,7 @@ impl Controller {
                 value: target.value.clone(),
                 restore: target.restore.clone(),
                 releasing: false,
+                wheel_ownership: None,
             })
         })
     }
@@ -207,14 +236,30 @@ impl Controller {
             self.held.remove(&action.key);
             return;
         }
+        let previous = self.held.get(&action.key);
+        let prior_wheel = previous.and_then(|held| held.wheel_ownership);
+        let wheel_ownership = match (&action.value, &outcome) {
+            (Value::WheelRange(requested), Outcome::Applied) => Some(WheelOwnership {
+                requested: *requested,
+                before: None,
+            }),
+            (Value::WheelRange(requested), Outcome::WheelWriteUncertain { before, .. }) => {
+                // A failed readback leaves the requested value possible. The
+                // prior value is ours only when we had already claimed it.
+                Some(WheelOwnership {
+                    requested: *requested,
+                    before: prior_wheel
+                        .filter(|owned| owned.contains(*before))
+                        .map(|_| *before),
+                })
+            }
+            _ => prior_wheel,
+        };
         // A wheel's driver can reject fallback values that fit the profile schema.
         // Keep the last confirmed fallback until both replacement values are verified.
         let restore = if action.key.control == Control::WheelRange
             && !matches!(outcome, Outcome::Applied)
-            && let Some(previous) = self
-                .held
-                .get(&action.key)
-                .filter(|previous| previous.touched)
+            && let Some(previous) = previous.filter(|previous| previous.touched)
         {
             previous.restore.clone()
         } else {
@@ -225,17 +270,20 @@ impl Controller {
                 self.connection_changed(&action.key.device_id);
                 return;
             }
-            Outcome::Applied => (Some(action.value), now, None, true),
-            Outcome::WriteFailed(error) => (None, now + RETRY_DELAY, Some(error), true),
-            Outcome::Unavailable(error) => {
-                let previous = self.held.get(&action.key);
-                (
-                    previous.and_then(|held| held.confirmed.clone()),
-                    now + RETRY_DELAY,
-                    Some(error),
-                    previous.is_some_and(|held| held.touched),
-                )
+            Outcome::WheelRangeRelinquished => {
+                self.held.remove(&action.key);
+                return;
             }
+            Outcome::Applied => (Some(action.value), now, None, true),
+            Outcome::WriteFailed(error) | Outcome::WheelWriteUncertain { error, .. } => {
+                (None, now + RETRY_DELAY, Some(error), true)
+            }
+            Outcome::Unavailable(error) => (
+                previous.and_then(|held| held.confirmed.clone()),
+                now + RETRY_DELAY,
+                Some(error),
+                previous.is_some_and(|held| held.touched),
+            ),
         };
         self.held.insert(
             action.key,
@@ -245,6 +293,7 @@ impl Controller {
                 retry_at,
                 error,
                 touched,
+                wheel_ownership,
             },
         );
     }
@@ -321,5 +370,42 @@ mod tests {
         assert!(action.releasing && matches!(action.value, Value::Dpi(800)));
         controller.record(action, Outcome::Applied, active);
         assert!(!controller.has_work());
+    }
+
+    #[test]
+    fn uncertain_wheel_write_owns_only_possible_profile_values() {
+        for before in [720, 650] {
+            let (mut fallback, mut game) = profiles();
+            game.apply_on_activation = false;
+            game.follow_wheel_range = true;
+            fallback.devices.get_mut("mouse").unwrap().wheel_range = Some(540);
+            game.devices.get_mut("mouse").unwrap().wheel_range = Some(720);
+            let now = Instant::now();
+            let mut controller = Controller::default();
+            controller.update(Some(&game), Some(&fallback), now);
+            let action = controller.next(now + SETTLE).unwrap();
+            controller.record(action, Outcome::Applied, now + SETTLE);
+
+            game.devices.get_mut("mouse").unwrap().wheel_range = Some(810);
+            controller.update(Some(&game), Some(&fallback), now + SETTLE);
+            let action = controller.next(now + SETTLE * 2).unwrap();
+            controller.record(
+                action,
+                Outcome::WheelWriteUncertain {
+                    before,
+                    error: "reply lost".into(),
+                },
+                now + SETTLE * 2,
+            );
+            controller.release(now + SETTLE * 2);
+            let release = controller.next(now + SETTLE * 2).unwrap();
+            assert!(release.releases_wheel_range());
+            assert!(release.owns_live_wheel_range(810));
+            assert_eq!(release.owns_live_wheel_range(720), before == 720);
+            assert!(!release.owns_live_wheel_range(650));
+            assert!(matches!(release.value, Value::WheelRange(540)));
+            controller.record(release, Outcome::WheelRangeRelinquished, now + SETTLE * 2);
+            assert!(!controller.has_work());
+        }
     }
 }

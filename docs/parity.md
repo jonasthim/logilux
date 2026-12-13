@@ -102,6 +102,10 @@ the original connection is replaced. Steering range also checks the identity
 of the bound driver attribute. The service fixture covers focus loss and
 shutdown with a replacement before the next discovery scan.
 [Connection verification](research/2026-12-13-profile-restore-connection.md).
+On the same wheel connection, a restore also checks the live range against
+the values the profile could have written. The service fixture covers focus
+loss and shutdown after an outside range change.
+[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
 
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.
