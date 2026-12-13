@@ -2898,3 +2898,12 @@ hardware writes. The format-7 transaction also applied and restored both
 changes through guest hidraw on CachyOS, Debian and Ubuntu. Each guest
 verified 36 write reports and exact restoration of the original backup.
 [Onboard G-SHIFT draft](research/2026-12-11-onboard-profile-backup.md#stage-alternate-actions).
+
+## Rehearse the Logilux 0.32.0 upgrade
+
+The candidate replaced the published 0.31.0 idle service while preserving two
+profiles and their selection. The direct and virtual microphone routes kept
+running until explicit Stop. The new service retained the saved profiles and
+regular audio defaults. X11 and Weston Wayland passed Wave, G-SHIFT draft and
+window-management checks.
+[0.32.0 rehearsal](research/2026-12-13-0.32.0-candidate-acceptance.md).
