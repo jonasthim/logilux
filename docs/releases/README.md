@@ -149,6 +149,10 @@ cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-ad
 scripts/validate-packages.sh dist/local-check
 ```
 
+The AppImage fixtures limit the size of one extracted file without filling the
+filesystem. A short write must report the affected file, return an error
+before launching AppRun and remove the private extraction directory.
+
 Build both `logilux` and its sibling `logilux-audio`; the default Cargo build
 above produces both. A custom `--binary` path must also have the matching helper
 beside it. Native packages, AppDir, portable tar and AUR payloads include both

@@ -2822,3 +2822,13 @@ checks on private GNOME 46 and 50 Wayland at 100% and 125%. The packaged
 helper confirmed direct processing eligibility on the physical PRO X 2
 microphone and output. The headset kept the same default endpoint identities.
 [Desktop and device results](research/2026-12-13-gnome-resize-and-pro-x2-routing.md).
+
+## Report incomplete AppImage extraction
+
+A local temporary-storage quota left the AppImage's extracted executable
+truncated. The embedded runtime checks writes, flushes and close before
+launching the extracted app and removes a partial file on failure. With a
+private file-size limit, the old runtime reported success and started the
+fixture. The rebuilt runtime returned a write error, skipped the fixture and
+removed the extraction directory. The rebuilt image repeated the result
+under the local quota and launched from temporary storage with space available.

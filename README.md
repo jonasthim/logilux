@@ -110,7 +110,9 @@ glibc 2.35 or newer and desktop graphics libraries. The workflow ships the
 AUR recipe and requires registry credentials to upload the package to AUR.
 [Release automation](docs/releases/README.md).
 
-AppImage extract-and-run launches use independent private directories. The
+AppImage extract-and-run launches use independent private directories. If
+temporary storage runs out of space or hits a quota, the launcher reports
+the write error and removes its failed extraction. The
 download includes the pinned runtime source, patch, build recipe, dependency
 notices and complete libfuse source archive. The downloaded 0.14.0 AppImage
 passed ordinary FUSE launches on X11 and Wayland. The 0.13.1 camera footer fix and live-control

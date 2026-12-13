@@ -28,6 +28,11 @@ The maximized drag sent none. The fixture used a private bus
 and sent only synthetic empty device snapshots to the app. Physical input
 and mixed-scale monitor transitions remain open.
 
+A separate check exposed both a virtual pointer and a keyboard to the
+private seat. Dragging the empty title bar moved the window 120 logical
+points at 125% on both GNOME versions. The trace contained the native
+Wayland move request and the window kept its original dimensions.
+
 ## Physical PRO X 2 eligibility
 
 The same candidate's packaged helper checked the physical PRO X 2 LIGHTSPEED
