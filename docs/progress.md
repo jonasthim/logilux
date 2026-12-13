@@ -1,3 +1,12 @@
+## Calibrate the AM factory preset
+
+The native AM capture was identical with Release at 130 and 270 ms. The
+factory preset now loads 270 ms in Logilux to use the measured recovery.
+The generated full-chain RMS error fell from 0.004089 to 0.0000523.
+A three-window regression covers the normal microphone pipeline with
+small reads. The other factory outputs matched the earlier measurements.
+[AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
+
 ## Detect stale AppImage audio setup
 
 The 0.38.0 AppImage reported audio setup as installed after the staged

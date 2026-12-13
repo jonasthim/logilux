@@ -472,6 +472,44 @@ fn complete_cleanup_matches_two_guarded_native_preset_captures() {
 }
 
 #[test]
+fn factory_am_voice_matches_captured_noise_recovery() {
+    // All enabled stages add 352 more frames than the native capture.
+    const ADAPTER_FRAMES: usize = 352;
+    const WINDOW: usize = 4096;
+    let preset = presets().iter().find(|preset| preset.name == "AM").unwrap();
+    let config = VoiceConfig {
+        blue_voice: Some(preset.settings.clone()),
+        ..VoiceConfig::default()
+    };
+    let mut output = captured_pcm(include_bytes!("fixtures/native-cleanup-presets/dry.f32le"));
+    let mut stream = VoiceStream::new(&config).unwrap();
+    for read in output.chunks_mut(157) {
+        stream.process_samples(read).unwrap();
+    }
+    let reference = captured_pcm(include_bytes!(
+        "fixtures/native-cleanup-presets/am-windows.f32le"
+    ));
+    let (windows, remainder) = reference.as_chunks::<WINDOW>();
+    assert_eq!(windows.len(), 3);
+    assert!(remainder.is_empty());
+    for (offset, expected) in [24_576, 49_152, 196_608].into_iter().zip(windows) {
+        let start = offset + ADAPTER_FRAMES;
+        let actual = &output[start..start + WINDOW];
+        compare_pcm(actual, expected, 0.0022);
+        let error = actual
+            .iter()
+            .zip(expected)
+            .map(|(&actual, &reference)| (f64::from(actual) - f64::from(reference)).powi(2))
+            .sum::<f64>();
+        let rms = (error / WINDOW as f64).sqrt();
+        assert!(
+            rms < 0.00040,
+            "AM reference window {offset} RMS error {rms}"
+        );
+    }
+}
+
+#[test]
 fn either_cleanup_band_or_both_add_one_160_frame_delay() {
     for (low, high) in [(true, false), (false, true), (true, true)] {
         let mut settings = disabled();

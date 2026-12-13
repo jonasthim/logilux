@@ -101,8 +101,15 @@ pub struct VoicePreset {
 pub fn presets() -> &'static [VoicePreset] {
     static PRESETS: OnceLock<Vec<VoicePreset>> = OnceLock::new();
     PRESETS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../assets/bluevoice/pro-x2-presets.json"))
-            .expect("bundled recovered voice presets must remain valid")
+        let mut presets: Vec<VoicePreset> =
+            serde_json::from_str(include_str!("../../assets/bluevoice/pro-x2-presets.json"))
+                .expect("bundled recovered voice presets must remain valid");
+        // The native noise stage uses fixed recovery for factory presets.
+        // Set Logilux's adjustable control to the measured reference value.
+        for preset in &mut presets {
+            preset.settings.noise_reduction.release = noise::REFERENCE_RELEASE_MS;
+        }
+        presets
     })
 }
 

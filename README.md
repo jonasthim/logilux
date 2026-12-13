@@ -40,10 +40,12 @@ The high-pass, gate/compressor and default limiter have captured native syntheti
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
-Existing preset values, saved settings and explicit microphone restart controls
-are retained. With noise reduction, gate/compressor, band cleanup and limiting
-enabled, Logilux adds about 34 ms of buffering, plus audio-server,
-device and character-voice latency. Two [synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
+The built-in AM preset uses 270 ms of noise-reduction Release to match
+the measured factory response. Select AM again and save to use this setting
+in an existing profile. Release remains adjustable for custom settings.
+With noise reduction, gate/compressor, band cleanup and limiting enabled,
+Logilux adds about 34 ms of buffering, plus audio-server, device and
+character-voice latency. [Synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
 verify the combined stages on generated 48 kHz mono input.
 
 Hardware Apply uses the saved profile revision you selected. The development

@@ -41,3 +41,18 @@ validation.
 ```sh
 cargo test --locked --test bluevoice complete_cleanup_matches_two_guarded_native_preset_captures
 ```
+
+## AM factory recovery
+
+`am-windows.f32le` contains three 4,096-frame windows from the guarded AM
+capture, starting at native output frames 24,576, 49,152 and 196,608.
+Its SHA-256 is `dd43c15eac48b43c1c1e252013ca908f61aa28080c8e46e0900da6ff63c0be8f`.
+The original capture uses the same `dry.f32le` input and emits identical
+left and right channel words for AM. Each window retains the original
+output position and the test accounts for the Rust stream's 352 additional
+frames. The test allows a peak sample error of 0.0022 and a window RMS
+error below 0.00040. [Reference and full replay](../../../docs/research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
+
+```sh
+cargo test --locked --test bluevoice factory_am_voice_matches_captured_noise_recovery
+```

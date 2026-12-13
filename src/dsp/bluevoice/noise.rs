@@ -7,6 +7,7 @@ const HOP: usize = SIZE / 2;
 const BLOCK: usize = 256;
 const BANDS: usize = 32;
 const RATE: usize = 48_000;
+pub(super) const REFERENCE_RELEASE_MS: f32 = 270.;
 #[derive(Clone, Copy, Default)]
 struct Complex {
     re: f64,
@@ -167,7 +168,11 @@ impl NoiseReducer {
             quick_gain: Envelope::new(1., 0., 100.),
             // Keep the measured 100 ms opening time at the standard profile
             // value. Logilux also lets a profile adjust the gain recovery.
-            slow_gain: Envelope::new(1., 100. * f64::from(settings.release) / 270., 1000.),
+            slow_gain: Envelope::new(
+                1.,
+                100. * f64::from(settings.release) / f64::from(REFERENCE_RELEASE_MS),
+                1000.,
+            ),
             last_limit: [0.; BANDS],
             sensitivity: f64::from(settings.sensitivity),
             bias: f64::from(settings.bias),
