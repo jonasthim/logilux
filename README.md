@@ -24,6 +24,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
+- On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device → Read pairings** shows the stored device slots and wireless product IDs. It uses the receiver’s reported names when available. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
 - Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. Writing G-SHIFT changes to the mouse remains open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
@@ -604,7 +605,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.31.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.32.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -616,6 +617,7 @@ logilux firmware-updates DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
 logilux pairing-receiver RECEIVER_ID
 logilux pairing-slot RECEIVER_ID SLOT
+logilux pairing-slots RECEIVER_ID
 logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
@@ -638,7 +640,10 @@ ID from `logilux devices`. Run `logilux pairing-receiver RECEIVER_ID` for JSON
 containing the feature version, capability byte and receiver information bytes.
 Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
 name and information for one paired slot. Both commands work without the
-background service. Pairing and unpairing remain open.
+background service. For a supported register-based LIGHTSPEED receiver,
+`logilux pairing-slots RECEIVER_ID` lists the reported slots with their wireless
+product IDs, device types and available names. Use the same `logilux devices`
+lookup for its ID. Pairing and unpairing remain open.
 [LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
 
 Use the camera ID from `logilux devices` to read that camera's controls.

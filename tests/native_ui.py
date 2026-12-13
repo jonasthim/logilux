@@ -57,6 +57,9 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
+receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
+if os.environ.get('QA_MODE')=='pairing_inventory':
+ snapshot.update(devices=[headset,receiver])
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
@@ -219,6 +222,11 @@ def serve():
       result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
        {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None},
        {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
+    elif op=='PairingInventory':
+     target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
+     result={'PairingInventory':{'device_id':receiver['id'],'slots':[
+      {'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'},
+      {'slot':7,'wireless_pid':'4028','device_type':1,'name':None}]}}
     elif op=='FirmwareUpdates':
      target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
      result={'FirmwareUpdates':{'device_id':headset['id'],'updates':firmware_update_state}}
@@ -882,7 +890,7 @@ try:
    assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
   elif action=='devices':
-   snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)
+   snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel,receiver] if d['id'] in command['ids']];time.sleep(2.5)
   elif action=='profile_add':
    added=copy.deepcopy(snapshot['profiles'][0]);added['id']=str(uuid.uuid4());added['name']=command['name'];snapshot['profiles'].append(added);time.sleep(2.5)
   elif action=='assert_camera_value':

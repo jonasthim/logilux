@@ -125,6 +125,10 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    PairingInventory {
+        device_id: String,
+        connection_epoch: u64,
+    },
     OnboardProfiles {
         device_id: String,
         connection_epoch: u64,
@@ -276,6 +280,10 @@ pub enum Response {
     FirmwareUpdates {
         device_id: String,
         updates: crate::devices::firmware::updates::UpdateCheck,
+    },
+    PairingInventory {
+        device_id: String,
+        slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
     },
     OnboardProfiles {
         device_id: String,

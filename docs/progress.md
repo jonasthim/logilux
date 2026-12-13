@@ -109,6 +109,19 @@ private server, so the ordinary suite still exercises automatic selection.
 Failure receipts include both default device snapshots.
 [Hosted package check](https://github.com/jonasthim/logilux/actions/runs/49041798900).
 
+## List paired slots on legacy LIGHTSPEED receivers
+
+The Device page and unprivileged CLI list reported slot numbers, wireless
+product IDs, device types and available names on supported register-based receivers.
+The operation uses the observed HID++ control interface. It checks the count
+before and after the slot reads and rejects duplicate interfaces. Emulated
+receivers with real hidraw passed through the CLI and service on CachyOS,
+Debian and Ubuntu. Those guests also checked that a read waiting on the same
+HID lock discards replies from the previous reader. X11 and Wayland fixtures
+passed reading, permission-error recovery and invalidation on reconnect.
+Physical receiver acceptance remains open.
+[LIGHTSPEED pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
+
 ## Read a LIGHTSPEED pairing slot
 
 Static inspection of the Windows pairing feature confirms the slot argument
@@ -2908,3 +2921,12 @@ hardware writes. The format-7 transaction also applied and restored both
 changes through guest hidraw on CachyOS, Debian and Ubuntu. Each guest
 verified 36 write reports and exact restoration of the original backup.
 [Onboard G-SHIFT draft](research/2026-12-11-onboard-profile-backup.md#stage-alternate-actions).
+
+## Rehearse the Logilux 0.32.0 upgrade
+
+The candidate replaced the published 0.31.0 idle service while preserving two
+profiles and their selection. The direct and virtual microphone routes kept
+running until explicit Stop. The new service retained the saved profiles and
+regular audio defaults. X11 and Weston Wayland passed Wave, G-SHIFT draft and
+window-management checks.
+[0.32.0 rehearsal](research/2026-12-13-0.32.0-candidate-acceptance.md).

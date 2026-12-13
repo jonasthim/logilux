@@ -294,6 +294,7 @@ fn run_worker<M: DeviceMonitor>(
                 Request::ProbeDevice { .. }
                     | Request::FirmwareVersions { .. }
                     | Request::FirmwareUpdates { .. }
+                    | Request::PairingInventory { .. }
                     | Request::OnboardProfiles { .. }
                     | Request::AssignmentControls { .. }
                     | Request::AssignmentReporting { .. }
@@ -631,6 +632,10 @@ mod tests {
                 device_id: "fixture".into(),
                 connection_epoch: 1,
             },
+            Request::PairingInventory {
+                device_id: "fixture".into(),
+                connection_epoch: 1,
+            },
             Request::OnboardProfiles {
                 device_id: "fixture".into(),
                 connection_epoch: 1,
@@ -705,6 +710,7 @@ mod tests {
                         Request::ProbeDevice { .. }
                             | Request::FirmwareVersions { .. }
                             | Request::FirmwareUpdates { .. }
+                            | Request::PairingInventory { .. }
                             | Request::OnboardProfiles { .. }
                             | Request::AssignmentControls { .. }
                             | Request::AssignmentReporting { .. }

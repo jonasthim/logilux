@@ -455,6 +455,17 @@ or why the device could not be matched. Firmware installation remains open.
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
 [Synthetic fwupd update discovery](images/firmware-inventory/updates.png).
 
+## Stored receiver pairings
+
+Open a supported legacy LIGHTSPEED receiver in Gear, then choose **Device →
+Read pairings**. Each record shows the stored slot, the available name or
+reported device type, and its wireless product ID. An empty inventory reports
+**No paired devices reported**. A failed read or reconnect clears the old
+records. Use the same button to retry or refresh.
+
+[Synthetic pairing inventory](images/pairing-inventory.png) ·
+[Supported receivers](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
+
 ## Device buttons in Assignments
 
 The Assignments page reads the button table on a compatible HID++ mouse
