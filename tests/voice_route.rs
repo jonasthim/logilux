@@ -1282,11 +1282,14 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
         logilux::voice::recover_orphans(other.path()).unwrap();
         assert!(!inactive.exists());
         let state = root.keep();
+        // The release runs this case in a separate owned session on 1.6.2.
+        // Keep its incumbent source selected while the real old export lives.
+        let default = pactl(&["get-default-source"]);
+        pactl(&["set-default-source", &default]);
         let (source, fifo, mut guard) = create(&state, "logilux_microphone_", "Logilux Microphone");
         // The entire runtime belongs to the outer private session. Leave the
         // live export and its FIFO together until that session shuts down.
         let module = guard.module.take().unwrap();
-        let default = pactl(&["get-default-source"]);
         let error = logilux::voice::recover_orphans(&state).unwrap_err();
         assert!(error.to_string().contains("sign out"), "{error}");
         assert!(fifo.exists());

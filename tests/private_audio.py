@@ -110,6 +110,7 @@ def tool_version(tool, env):
 
 
 def session_outcome(call, before, servers):
+    after = None
     unchanged = None
     error = None
     try:
@@ -117,7 +118,8 @@ def session_outcome(call, before, servers):
         unchanged = before == after
     except (OSError, subprocess.SubprocessError) as exc:
         error = str(exc)
-    return dict(defaults_unchanged=unchanged, defaults_error=error,
+    return dict(defaults_before=before, defaults_after=after,
+                defaults_unchanged=unchanged, defaults_error=error,
                 server_exit_codes={name: process.poll() for name, process in servers.items()})
 
 
