@@ -64,6 +64,29 @@ values narrowed the measured band. Logilux labels this control **Width**.
 | Low bandwidth factor to 4 | −8.02 dB | 0.00 dB | −4.22 dB |
 | High bandwidth factor to 4 | −8.16 dB | 0.00 dB | 0.00 dB |
 
-Logilux 0.34.0 uses independent bandpass detectors for these controls.
-Time constants, mixed transients, alternate rates, stereo behavior and full-chain
-equivalence still need measurable comparisons.
+## Attack and release
+
+A third 1,728-call sweep changed attack from 1 to 40 ms or release from 80
+to 250 ms on one band at a time. Disassembly places the low-band attack
+and release at `0x20` and `0x28`, and the high-band values at `0x2c` and
+`0x30`. A 0.015-peak tone rose to 0.35 peak and then returned to 0.015.
+Each level lasted 8,192 frames. The gain estimates use 400-frame windows
+starting at the stated time after the step.
+
+| Tone and change | Window | Native gain | Logilux 0.34.0 gain |
+| --- | --- | ---: | ---: |
+| 120 Hz, default attack | 25 ms after rise | −7.63 dB | −10.62 dB |
+| 120 Hz, 40 ms attack | 25 ms after rise | −2.86 dB | −4.12 dB |
+| 6 kHz, default attack | 25 ms after rise | −4.09 dB | −4.30 dB |
+| 6 kHz, 40 ms attack | 25 ms after rise | −2.11 dB | −2.78 dB |
+| 120 Hz, default release | 100 ms after fall | −2.39 dB | −2.97 dB |
+| 120 Hz, 250 ms release | 100 ms after fall | −5.39 dB | −7.16 dB |
+| 6 kHz, default release | 100 ms after fall | −1.43 dB | −1.68 dB |
+| 6 kHz, 250 ms release | 100 ms after fall | −2.80 dB | −3.37 dB |
+
+The native result is aligned by its 128-frame delay. The Rust comparison
+used the existing microphone processor with its other effects disabled and
+157-sample reads. Both controls change the intended timing in the Rust
+implementation. It applies more low-band reduction than the native
+reference in the measured windows. Mixed transients, alternate rates, stereo
+behavior and full-chain equivalence still need measurable comparisons.
