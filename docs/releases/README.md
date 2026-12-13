@@ -4,6 +4,11 @@ The **Release packages** GitHub Actions workflow builds x86_64 `.deb`, `.rpm`,
 AppImage and portable archives on Ubuntu 22.04. A checksum-pinned `logilux-bin`
 AUR recipe and `.SRCINFO` are included. Every package uses the same tested
 Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
+Native packages, the AppImage and the portable installer include AppStream metadata.
+The AppImage root launcher uses the AppStream component ID so the builder
+can find and validate it. The desktop entry installed by native packages and
+the portable installer keeps its existing name.
+[AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
 1. Update the version in both workspace manifests and `Cargo.lock`, and author
    `docs/releases/vX.Y.Z.md`.

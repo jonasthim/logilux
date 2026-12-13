@@ -3004,3 +3004,12 @@ replacement in emulated CachyOS, Debian and Ubuntu guests before it sent any
 write. X11 and Wayland fixtures cover confirmation and the resulting inventory.
 Physical removal remains open.
 [Removal evidence](research/2026-12-12-lightspeed-pairing-reference.md#remove-one-verified-legacy-slot).
+
+## AppStream metadata in Linux packages
+
+The AppImage builder reported missing metadata in 0.34.0. The packaging
+candidate adds a version-independent application description for Linux
+software centers. The AppImage uses the component ID for its outer launcher.
+Native packages and the portable installer use the existing desktop entry
+and remove their metadata on uninstall. Release checks validate the XML
+and compare the packaged file across distributions.
