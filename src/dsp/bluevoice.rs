@@ -1,15 +1,15 @@
 //! Independent Rust voice processing for recovered PRO X 2 preset parameters.
 //! High-pass, gating/compression, microphone EQ and the default limiter have native comparisons.
 //! Noise reduction uses the recovered band model. De-popping and de-essing are original algorithms. Full-chain equivalence remains open.
-mod dynamics;
 mod filters;
+mod multiband;
 mod noise;
 use super::native_gating::NativeGatingCompressorStream;
 use super::native_limiter::{NativeLimiterConfig, NativeLimiterStream};
 use super::{HighPass, HighPassConfig};
 use crate::error::{Error, Result};
-use dynamics::BandReducer;
 use filters::VoiceEq;
+use multiband::Multiband;
 use noise::NoiseReducer;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -207,13 +207,13 @@ pub struct BlueVoiceStream {
     equalizer: VoiceEq,
     noise: Option<NoiseReducer>,
     gating: Option<NativeGatingCompressorStream>,
-    de_popper: Option<BandReducer>,
-    de_esser: Option<BandReducer>,
+    multiband: Option<Multiband>,
     limiter: Option<NativeLimiterStream>,
     active: bool,
 }
 impl BlueVoiceStream {
-    pub const MAX_LATENCY_MS: usize = (noise::BUFFERED_LATENCY + 288 + 160).div_ceil(48);
+    pub const MAX_LATENCY_MS: usize =
+        (noise::BUFFERED_LATENCY + 288 + multiband::BUFFERED_LATENCY + 160).div_ceil(48);
     pub fn new(rate: f32, settings: &BlueVoiceSettings) -> Result<Self> {
         settings.validate()?;
         if rate != 48000. {
@@ -240,14 +240,7 @@ impl BlueVoiceStream {
                 || s.gating_compressor.compressor_enabled)
                 .then(|| NativeGatingCompressorStream::new(rate, &s.gating_compressor))
                 .transpose()?,
-            de_popper: s
-                .de_popper
-                .enabled
-                .then(|| BandReducer::new(rate, &s.de_popper)),
-            de_esser: s
-                .de_esser
-                .enabled
-                .then(|| BandReducer::new(rate, &s.de_esser)),
+            multiband: Multiband::new(&s.de_popper, &s.de_esser),
             limiter: s
                 .hard_limiter
                 .enabled
@@ -298,11 +291,8 @@ impl BlueVoiceStream {
                 x = f64::from(gated[0]);
             }
             x = self.equalizer.sample(x);
-            if let Some(stage) = &mut self.de_popper {
-                x = stage.sample(x);
-            }
-            if let Some(stage) = &mut self.de_esser {
-                x = stage.sample(x);
+            if let Some(stage) = &mut self.multiband {
+                x = f64::from(stage.sample(x.clamp(-16., 16.) as f32));
             }
             if let Some(stage) = &mut self.limiter {
                 // This application bound protects the limiter's accepted input

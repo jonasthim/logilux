@@ -1,3 +1,16 @@
+## Use the measured de-popper and de-esser in microphone processing
+
+The shared 4:1 multiband stage uses narrower detection filters, wider gain
+filters and linked attack and release smoothers. The microphone adapter
+adds one 32-frame block to the native 128-frame delay. All buffered cleanup
+stages together add 34 ms. Mixed synthetic 48 kHz mono captures check both
+bands and two timing changes. All 919 workspace tests passed. Private
+PulseAudio and ALSA PipeWire PCM clients verified both bands on the same
+synthetic microphone stream while preserving the other tone and audio
+defaults. The Character page reported the new delay in both desktop
+fixtures. Physical speech and complete chain equivalence remain open.
+[Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md).
+
 ## Wire the recovered noise bands into microphone processing
 
 The development microphone path now uses the 32-band model. Falling-noise

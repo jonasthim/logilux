@@ -1,4 +1,6 @@
-use logilux::dsp::bluevoice::{BlueVoiceSettings, BlueVoiceStream, presets};
+use logilux::dsp::bluevoice::{
+    BandCompressorSettings, BlueVoiceSettings, BlueVoiceStream, presets,
+};
 use logilux::dsp::native_limiter::{NativeLimiterConfig, NativeLimiterStream};
 use logilux::dsp::{HighPass, HighPassConfig};
 
@@ -309,6 +311,77 @@ fn compressor_follows_ratio_pre_post_gain_and_attack_release() {
 }
 
 #[test]
+fn multiband_cleanup_matches_guarded_native_mixed_transients_across_reads() {
+    fn filter(frequency: f32) -> BandCompressorSettings {
+        BandCompressorSettings {
+            enabled: true,
+            frequency,
+            width: 1.0,
+            threshold: -20.0,
+            max_attenuation: -20.0,
+            attack: 1.0,
+            release: 80.0,
+        }
+    }
+
+    let input = captured_pcm(include_bytes!("fixtures/native-cleanup-bands/dry.f32le"));
+    for (low_release, high_attack, native) in [
+        (
+            80.0,
+            1.0,
+            include_bytes!("fixtures/native-cleanup-bands/reference.f32le"),
+        ),
+        (
+            80.0,
+            40.0,
+            include_bytes!("fixtures/native-cleanup-bands/high-attack.f32le"),
+        ),
+        (
+            250.0,
+            1.0,
+            include_bytes!("fixtures/native-cleanup-bands/low-release.f32le"),
+        ),
+    ] {
+        let mut settings = disabled();
+        settings.de_popper = filter(120.0);
+        settings.de_popper.release = low_release;
+        settings.de_esser = filter(4500.0);
+        settings.de_esser.attack = high_attack;
+        let mut stream = BlueVoiceStream::new(48000.0, &settings).unwrap();
+        let mut output = input.clone();
+        let mut remaining = output.as_mut_slice();
+        for length in [1, 157, 3, 509].into_iter().cycle() {
+            if remaining.is_empty() {
+                break;
+            }
+            let (read, rest) = remaining.split_at_mut(length.min(remaining.len()));
+            stream.process(read).unwrap();
+            remaining = rest;
+        }
+        let expected = captured_pcm(native);
+        assert!(output[..160].iter().all(|&sample| sample == 0.0));
+        compare_pcm(&output[32..], &expected[..expected.len() - 32], 1.5e-5);
+        assert_eq!(bits(&output), bits(&run(&settings, input.clone())));
+    }
+}
+
+#[test]
+fn either_cleanup_band_or_both_add_one_160_frame_delay() {
+    for (low, high) in [(true, false), (false, true), (true, true)] {
+        let mut settings = disabled();
+        settings.de_popper.enabled = low;
+        settings.de_popper.max_attenuation = 0.0;
+        settings.de_esser.enabled = high;
+        settings.de_esser.max_attenuation = 0.0;
+        let mut input = vec![0.0; 512];
+        input[0] = 0.5;
+        let output = run(&settings, input);
+        assert_eq!(impulse_peak(&output), Some(160));
+        assert_eq!(output[160], 0.5);
+    }
+}
+
+#[test]
 fn band_reducers_favor_configured_deesser_and_depopper_ranges() {
     for (de_esser, center, outside) in [(true, 5500., 300.), (false, 170., 5000.)] {
         let mut s = disabled();
@@ -400,13 +473,16 @@ fn band_reducer_width_floor_and_timing_change_only_the_selected_dynamics() {
     );
     s.de_esser.width = 2.;
     let x = tone(5500., 0.2, 48000);
-    let floor = run(&s, x.clone());
-    s.de_esser.max_attenuation = -3.;
-    let shallow = run(&s, x);
-    assert!(
-        rms(&shallow[24000..]) > rms(&floor[24000..]) * 5.,
-        "max attenuation was ignored"
-    );
+    let reference = rms(&x[24000..]);
+    for attenuation in [-12.0, -3.0] {
+        s.de_esser.max_attenuation = attenuation;
+        let output = run(&s, x.clone());
+        let measured = (20.0 * (rms(&output[24000..]) / reference).log10()) as f32;
+        assert!(
+            (measured - attenuation).abs() < 0.02,
+            "expected the band to reach its {attenuation} dB limit, measured {measured} dB"
+        );
+    }
     s.de_esser.max_attenuation = -20.;
     let x = tone(5500., 0.2, 48000);
     let fast = run(&s, x.clone());
@@ -920,7 +996,7 @@ fn noise_and_measured_limiting_add_1184_samples_of_peak_latency() {
 }
 
 #[test]
-fn noise_gating_compression_and_limiter_add_1472_samples_of_peak_latency() {
+fn all_buffered_cleanup_stages_add_1632_samples_of_peak_latency() {
     let mut s = disabled();
     s.noise_reduction.enabled = true;
     s.noise_reduction.max_attenuation = 0.;
@@ -930,6 +1006,8 @@ fn noise_gating_compression_and_limiter_add_1472_samples_of_peak_latency() {
     s.gating_compressor.compressor_ratio = 1.;
     s.gating_compressor.compressor_pre_gain = 0.;
     s.gating_compressor.compressor_post_gain = 0.;
+    s.de_esser.enabled = true;
+    s.de_esser.max_attenuation = 0.0;
     s.hard_limiter.enabled = true;
     s.hard_limiter.attack = 5.;
     s.hard_limiter.release = 250.;
@@ -939,8 +1017,8 @@ fn noise_gating_compression_and_limiter_add_1472_samples_of_peak_latency() {
     let output = run(&s, input);
     assert_eq!(
         impulse_peak(&output),
-        Some(NOISE_STREAM_DELAY + 288 + 160),
-        "spectral, gate/compressor and limiter delays must add"
+        Some(NOISE_STREAM_DELAY + 288 + 160 + 160),
+        "the enabled cleanup delays must add"
     );
 }
 

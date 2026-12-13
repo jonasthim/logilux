@@ -71,17 +71,22 @@ coefficient or PCM equality.**
   neither. The initial gate envelope is open. Even a 0 dB gate floor retains
   the enabled stage's delay. Changes use the existing explicit restart workflow;
   native live parameter/bypass transitions remain unverified.
-- De-esser and de-popper use unity-center band-pass filters with configured
-  frequency/Q. They reduce only the selected band, with threshold, attenuation
-  floor and attack/release dynamics; remaining frequencies pass through.
+- De-esser and de-popper share a two-band cleanup stage. Detectors use twice
+  the saved Q, and the gain filters use half that Q. Each band follows its saved
+  threshold, attenuation limit, attack and release with a shared 4:1 compression
+  ratio. The stage detects both bands before applying reductions and uses a
+  128-frame lookahead plus one 32-frame causal buffering block. Either band
+  enabled adds **160 samples / 3.33 ms** to the mono live chain. [Captured
+  mixed transients](../../tests/fixtures/native-cleanup-bands/README.md).
 - The limiter uses the reconstructed native linked peak/gain envelopes,
   smoothed dB boost, lookahead and hard normalized ceiling. The mono streaming
   adapter adds **160 samples / 3.33 ms** of latency (128 native ring samples plus
   32 samples of explicit buffering). Disabled limiting adds no delay. Noise
   reduction and limiting together add **1,184 samples / 24.67 ms**. With gate
-  and compressor also enabled, the total is **1,472 samples / 30.67 ms**. Buffered tails
-  require further input; a finite recording can append the total enabled-stage
-  delay in zero samples and trim that leading delay.
+  and compressor also enabled, those stages total **1,472 samples / 30.67 ms**.
+  Adding the band cleanup stage brings all buffered cleanup to **1,632 samples /
+  34 ms**. Buffered tails require further input. A finite recording can append
+  the total enabled-stage delay in zero samples and trim that leading delay.
 
 All enabled chains normalize finite input to [−1, 1]. The gate/compressor input
 and the later limiter input are bounded to [−16, 16] as application policies protecting each

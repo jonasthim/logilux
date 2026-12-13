@@ -1,6 +1,6 @@
 use super::MultiBandEqSettings;
 
-/// RBJ peaking/band-pass biquads, f64 transposed direct form II. These are
+/// RBJ peaking biquads, f64 transposed direct form II. These are
 /// independent standard filters, not recovered native coefficient routines.
 pub(super) struct Biquad {
     b: [f64; 3],
@@ -20,16 +20,6 @@ impl Biquad {
                 (1. - alpha * amplitude) / a0,
             ],
             a: [-2. * w.cos() / a0, (1. - alpha / amplitude) / a0],
-            state: [0.; 2],
-        }
-    }
-    pub fn bandpass(rate: f32, frequency: f32, q: f32) -> Self {
-        let w = std::f64::consts::TAU * f64::from(frequency) / f64::from(rate);
-        let alpha = w.sin() / (2. * f64::from(q));
-        let a0 = 1. + alpha;
-        Self {
-            b: [alpha / a0, 0., -alpha / a0],
-            a: [-2. * w.cos() / a0, (1. - alpha) / a0],
             state: [0.; 2],
         }
     }
