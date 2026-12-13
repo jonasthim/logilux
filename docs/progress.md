@@ -2912,3 +2912,9 @@ running until explicit Stop. The new service retained the saved profiles and
 regular audio defaults. X11 and Weston Wayland passed Wave, G-SHIFT draft and
 window-management checks.
 [0.32.0 rehearsal](research/2026-12-13-0.32.0-candidate-acceptance.md).
+
+GitHub published 0.32.0 after the clean distro package checks. All nine public
+asset digests matched, and the downloaded AppImage’s audio helper and DSP
+matched the Dilla-tested preview. The public helper also passed the generated
+AUX0 PulseAudio check for the four character voices and Off.
+[Stable publication](research/2026-12-13-0.32.0-candidate-acceptance.md#stable-publication).
