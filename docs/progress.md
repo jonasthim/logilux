@@ -1,3 +1,13 @@
+## Keep microphone endpoint recovery in release verification
+
+A private dual-server test now runs in the Arch release rehearsal. It
+measures Robot on the selected source while a late Start waits for readiness.
+The service connects through an ordered fallback, retains the original
+socket record while that server is alive and detach is unconfirmed, and
+clears it after the server and socket disappear. The local rehearsal used generated audio and the
+default test server stayed up.
+[Running the audio check](../CONTRIBUTING.md#microphone-endpoint-recovery).
+
 ## Verify cleanup when direct microphone startup fails
 
 A direct microphone helper can attach effects before sending readiness.
