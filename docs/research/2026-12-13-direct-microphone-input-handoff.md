@@ -5,17 +5,24 @@ before it releases the previous lease. A stalled release exhausts the existing
 deadline, kills the old helper and reaps it. Previously that timeout also
 dropped the ready replacement, ending microphone processing on both inputs.
 
-The restart now checks that the replacement is still live after reaping the
-previous helper. It keeps the replacement graph, publishes the requested
-input and commits the saved microphone settings. Other release errors
-continue to fail the restart. The two helpers target distinct inputs.
+The restart reserves time for forced cleanup before its deadline. It checks
+that the replacement is still live after reaping the previous helper, then
+publishes the new input and acknowledges the restart together. A late handoff
+cannot publish the new route after its acknowledgement times out. Each new
+input starts with its own activity status and recovery timer. The two helpers
+target distinct inputs.
 
 The focused Rust test uses two owned processes. The previous helper stalls
 after EOF. The regression reproduces the timeout on the previous code and
 checks that the new worker reports processing on the requested input with
 the saved Robot effect. It also checks that the previous helper is reaped
-before restart returns and that Stop reaps the replacement. This is worker
-and process-boundary verification with generated helper replies.
+before restart returns and that Stop reaps the replacement. The first helper
+reports missing activity before Restart, and the fixture checks that the
+replacement opens once. A second regression exits the replacement after its
+ready reply. A failed restart keeps the previous input and saved configuration
+in its status. A separate acknowledgement test finishes preparation after the
+waiter times out and verifies that the prepared state is never published.
+These are worker and process checks with generated helper replies.
 
 ```sh
 cargo test --locked --lib switching_microphones_keeps_the_ready_input_if_the_previous_helper_stalls

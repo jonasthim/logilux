@@ -109,35 +109,35 @@ impl Route {
         })
     }
 
-    fn configure(
+    fn prepare_change(
         &mut self,
         input: Option<SourceTarget>,
         config: &VoiceConfig,
         deadline: Instant,
         stop: &AtomicBool,
-    ) -> Result<()> {
+    ) -> Result<Option<Self>> {
         if let Some(input) = input
             && input != self.source
         {
             if availability(&self.helper, &input, config, deadline, stop)? != Availability::Ready {
                 return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
             }
+            let release_deadline = deadline - Duration::from_millis(150);
             let mut replacement = Self::open(
                 &self.helper,
                 input,
                 config,
-                deadline - Duration::from_millis(300),
+                release_deadline - Duration::from_millis(300),
                 stop,
             )?;
-            match self.lease.release(deadline) {
+            match self.lease.release(release_deadline) {
                 // A timeout has already killed and reaped the previous helper.
                 // Its PipeWire client no longer owns the previous input lease.
                 Ok(()) | Err(Error::Timeout) => (),
                 Err(error) => return Err(error),
             }
             replacement.lease.ensure_process_live()?;
-            *self = replacement;
-            return Ok(());
+            return Ok(Some(replacement));
         }
         self.lease.ensure_process_live()?;
         // A killed helper can have written new controls before the reply.
@@ -152,9 +152,7 @@ impl Route {
             return Err(Error::Protocol("Unexpected microphone readback".into()));
         }
         self.lease.ensure_process_live()?;
-        self.config = config.clone();
-        self.unconfirmed = false;
-        Ok(())
+        Ok(None)
     }
 
     fn restore_graph(&mut self, stop: &AtomicBool) -> Result<()> {
@@ -362,28 +360,35 @@ impl Job {
                     }
                     match requests.recv_timeout(Duration::from_millis(20)) {
                         Ok(change) => {
-                            change.execute_bounded(Duration::from_secs(4), |change, deadline| {
-                                let source_changed = change
-                                    .source
-                                    .as_ref()
-                                    .is_some_and(|source| source != &route.source);
-                                route.configure(
+                            let route = &mut route;
+                            let graph_missing_since = &mut graph_missing_since;
+                            let shared = &shared;
+                            change.execute_prepared(Duration::from_secs(4), |change, deadline| {
+                                let replacement = route.prepare_change(
                                     change.source,
                                     &change.config,
                                     deadline,
                                     &cancel,
                                 )?;
-                                let mut status = shared.lock().map_err(|_| {
-                                    Error::Unavailable("Microphone status is unavailable".into())
-                                })?;
-                                if source_changed {
-                                    status.phase = "Waiting for audio".into();
-                                }
-                                status.input.clone_from(&route.source.source);
-                                status.output.clone_from(&route.source.source);
-                                status.effects_bypassed = change.config.bypass;
-                                status.followed_profile = change.followed_profile;
-                                Ok(())
+                                Ok(move || {
+                                    let mut status = shared.lock().map_err(|_| {
+                                        Error::Unavailable(
+                                            "Microphone status is unavailable".into(),
+                                        )
+                                    })?;
+                                    if let Some(replacement) = replacement {
+                                        *route = replacement;
+                                        *graph_missing_since = None;
+                                        status.phase = "Waiting for audio".into();
+                                    }
+                                    status.input.clone_from(&route.source.source);
+                                    status.output.clone_from(&route.source.source);
+                                    status.effects_bypassed = change.config.bypass;
+                                    status.followed_profile = change.followed_profile;
+                                    route.config = change.config;
+                                    route.unconfirmed = false;
+                                    Ok(())
+                                })
                             })
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
@@ -509,18 +514,16 @@ impl Drop for Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
 
-    #[test]
-    fn switching_microphones_keeps_the_ready_input_if_the_previous_helper_stalls() {
-        use std::{fs, os::unix::fs::PermissionsExt};
-
+    fn microphone_handoff_fixture(replacement_exits: bool) -> (tempfile::TempDir, Job) {
         let scratch = tempfile::tempdir().unwrap();
         let helper = scratch.path().join("helper");
         fs::write(
             &helper,
             format!(
                 r#"#!/usr/bin/env python3
-import json, os, pathlib, sys, time
+import json, os, pathlib, select, sys, time
 
 action, payload = sys.argv[1:]
 if action == 'probe-mic':
@@ -528,73 +531,127 @@ if action == 'probe-mic':
     sys.exit(0)
 assert action == 'start-mic'
 source = json.loads(payload)['source']['source']
-pathlib.Path(__file__).with_name(source).write_text(str(os.getpid()))
+root = pathlib.Path(__file__).parent
+with (root / source).open('a') as starts:
+    starts.write(str(os.getpid()) + '\n')
 sys.stdout.write({ready:?})
 sys.stdout.flush()
-while sys.stdin.buffer.read(1) == b'?':
-    print('1', end='', flush=True)
-if source == 'first-input':
+first = source == 'first-input'
+release = root / 'releasing-first'
+while True:
+    if {replacement_exits} and not first and release.exists():
+        sys.exit('fixture replacement exited after readiness')
+    readable, _, _ = select.select([sys.stdin], [], [], 0.01)
+    if readable:
+        if sys.stdin.buffer.read(1) != b'?':
+            break
+        print('2' if first else '1', end='', flush=True)
+if first:
+    release.touch()
     time.sleep(30)
 "#,
                 ready = crate::playback::HELPER_READY,
+                replacement_exits = u8::from(replacement_exits),
             ),
         )
         .unwrap();
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
-        let input = |name: &str, serial| SourceTarget {
+        let job = Job::start(
+            &helper,
+            handoff_input("first-input", 42),
+            &VoiceConfig::default(),
+            Instant::now() + Duration::from_secs(3),
+        )
+        .unwrap();
+        (scratch, job)
+    }
+
+    fn handoff_input(name: &str, serial: u64) -> SourceTarget {
+        SourceTarget {
             source: name.into(),
             node: name.into(),
             serial,
             monitor: false,
             layout: crate::capture::SourceLayout::Mono,
-        };
-        let mut job = Job::start(
-            &helper,
-            input("first-input", 42),
-            &VoiceConfig::default(),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .unwrap();
-        let first_pid = fs::read_to_string(scratch.path().join("first-input"))
-            .unwrap()
-            .parse()
-            .unwrap();
+        }
+    }
 
-        let config = VoiceConfig {
+    fn handoff_config() -> VoiceConfig {
+        VoiceConfig {
             character: crate::dsp::character::CharacterVoice::Robot,
             ..VoiceConfig::default()
-        };
-        let restart = job.restart(input("second-input", 43), &config);
-        assert!(scratch.path().join("second-input").exists());
-        assert_eq!(
-            process::exited(first_pid).unwrap_err().raw_os_error(),
-            Some(libc::ECHILD)
-        );
-        restart.unwrap();
-        let status = job.status();
-        assert_eq!(status.input, "second-input");
-        assert_eq!(status.output, "second-input");
-        assert_eq!(job.baseline_config().character, config.character);
+        }
+    }
+
+    fn expect_activity(job: &Job, phase: &str) {
         let deadline = Instant::now() + Duration::from_secs(3);
-        while job.status().phase != "Processing" {
+        while job.status().phase != phase {
             assert!(Instant::now() < deadline, "{:?}", job.status());
             thread::sleep(Duration::from_millis(10));
         }
-        let second_pid = fs::read_to_string(scratch.path().join("second-input"))
+    }
+
+    fn sole_handoff_helper(scratch: &tempfile::TempDir, source: &str) -> u32 {
+        fs::read_to_string(scratch.path().join(source))
             .unwrap()
+            .trim()
             .parse()
-            .unwrap();
-        assert_eq!(job.stop().phase, "Stopped");
+            .unwrap()
+    }
+
+    fn assert_reaped(pid: u32) {
         assert_eq!(
-            process::exited(second_pid).unwrap_err().raw_os_error(),
+            process::exited(pid).unwrap_err().raw_os_error(),
             Some(libc::ECHILD)
         );
     }
 
     #[test]
-    fn a_stalled_microphone_helper_is_replaced_on_the_same_input() {
-        use std::{fs, os::unix::fs::PermissionsExt};
+    fn switching_microphones_keeps_the_ready_input_if_the_previous_helper_stalls() {
+        let (scratch, mut job) = microphone_handoff_fixture(false);
+        let first_pid = sole_handoff_helper(&scratch, "first-input");
+        expect_activity(&job, MICROPHONE_ACTIVITY_UNKNOWN);
+        let config = handoff_config();
+        job.restart(handoff_input("second-input", 43), &config)
+            .unwrap();
+        assert_reaped(first_pid);
+        expect_activity(&job, "Processing");
+        let status = job.status();
+        assert_eq!(status.input, "second-input");
+        assert_eq!(status.output, "second-input");
+        assert_eq!(job.baseline_config().character, config.character);
+        let second_pid = sole_handoff_helper(&scratch, "second-input");
+        assert_eq!(job.stop().phase, "Stopped");
+        assert_reaped(second_pid);
+    }
 
+    #[test]
+    fn a_replacement_exiting_during_release_cannot_change_the_selected_input() {
+        let (scratch, mut job) = microphone_handoff_fixture(true);
+        let first_pid = sole_handoff_helper(&scratch, "first-input");
+        let error = job
+            .restart(handoff_input("second-input", 43), &handoff_config())
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("fixture replacement exited after readiness")
+        );
+        let status = job.status();
+        assert_eq!(status.input, "first-input");
+        assert_eq!(status.output, "first-input");
+        assert_eq!(
+            job.baseline_config().character,
+            VoiceConfig::default().character
+        );
+        assert_reaped(first_pid);
+        expect_activity(&job, "Failed");
+        assert_eq!(job.stop().phase, "Failed");
+        assert_reaped(sole_handoff_helper(&scratch, "second-input"));
+    }
+
+    #[test]
+    fn a_stalled_microphone_helper_is_replaced_on_the_same_input() {
         let scratch = tempfile::tempdir().unwrap();
         let helper = scratch.path().join("helper");
         fs::write(
