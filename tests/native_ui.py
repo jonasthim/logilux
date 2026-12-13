@@ -248,6 +248,10 @@ def serve():
      assert pairing_session and target['job_id']==snapshot['pairing']['job_id']
      snapshot['pairing']['phase']='cancelling'
      result={'PairingProgress':snapshot['pairing']}
+    elif op=='PairingStatus':
+     target=req['request']['data']
+     assert pairing_session and target['job_id']==snapshot['pairing']['job_id']
+     result={'PairingProgress':snapshot['pairing']}
     elif op=='FirmwareUpdates':
      target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
      result={'FirmwareUpdates':{'device_id':headset['id'],'updates':firmware_update_state}}

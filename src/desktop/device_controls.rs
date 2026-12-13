@@ -342,7 +342,7 @@ impl App {
                 if ui
                     .add_enabled(
                         self.connected
-                            && self.pending == 0
+                            && self.pairing_cancel_pending != Some(job_id)
                             && job.phase != PairingPhase::Cancelling,
                         egui::Button::new("Cancel pairing"),
                     )

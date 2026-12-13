@@ -163,6 +163,9 @@ pub enum Request {
     PairingCancel {
         job_id: Uuid,
     },
+    PairingStatus {
+        job_id: Uuid,
+    },
     OnboardProfiles {
         device_id: String,
         connection_epoch: u64,

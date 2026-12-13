@@ -285,14 +285,6 @@ fn run_worker<M: DeviceMonitor>(
         topology: Default::default(),
         failed: false,
     };
-    let pairing_poll = std::cell::Cell::new(false);
-    let next_interval = || {
-        if pairing_poll.get() {
-            Duration::from_millis(450)
-        } else {
-            interval
-        }
-    };
     let send = |pending: Option<Request>,
                 request: &mut dyn FnMut(Request) -> Result<Response, Failure>,
                 hotplug: &mut HotplugState<M>| {
@@ -359,18 +351,6 @@ fn run_worker<M: DeviceMonitor>(
                 "Device topology changed during this read; refreshing inventory before retry."
             }.into());
         }
-        match &result {
-            Ok(Response::Snapshot(snapshot)) => {
-                pairing_poll.set(
-                    snapshot
-                        .pairing
-                        .as_ref()
-                        .is_some_and(|job| job.phase.active()),
-                );
-            }
-            Ok(Response::PairingProgress(job)) => pairing_poll.set(job.phase.active()),
-            _ => {}
-        }
         let alive = out
             .send(Event::Reply {
                 request: pending,
@@ -383,7 +363,7 @@ fn run_worker<M: DeviceMonitor>(
     if !send(None, &mut request, &mut hotplug) {
         return;
     }
-    let mut next_status = Instant::now() + next_interval();
+    let mut next_status = Instant::now() + interval;
 
     loop {
         if std::mem::take(&mut hotplug.failed) {
@@ -396,7 +376,6 @@ fn run_worker<M: DeviceMonitor>(
                 if !send(Some(command), &mut request, &mut hotplug) {
                     return;
                 }
-                next_status = next_status.min(Instant::now() + next_interval());
                 continue;
             }
             Err(TryRecvError::Disconnected) => return,
@@ -421,7 +400,7 @@ fn run_worker<M: DeviceMonitor>(
             if !send(None, &mut request, &mut hotplug) {
                 return;
             }
-            next_status = Instant::now() + next_interval();
+            next_status = Instant::now() + interval;
             continue;
         }
         let deadline = hotplug

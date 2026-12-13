@@ -183,6 +183,7 @@ showing the stored result with no profile writes. A QEMU fixture on CachyOS
 emulated hidraw receiver. It rejected stale approval after replacing the
 interface metadata, a duplicate start, mismatched cancellation and idle
 shutdown during pairing. The same daemon accepted the correct cancellation,
-then completed pairing and returned the same slot from a fresh inventory.
+then closed a second window on explicit service shutdown. After restarting,
+it completed pairing and returned the same slot from a fresh inventory.
 Physical receiver operation remains open.
 [Synthetic pairing window](../images/pairing-window.png).

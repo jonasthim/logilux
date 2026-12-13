@@ -1758,6 +1758,16 @@ impl Service {
             Request::PairingCancel { job_id } => {
                 return Ok(Response::PairingProgress(self.pairing.cancel(job_id)?));
             }
+            Request::PairingStatus { job_id } => {
+                return self
+                    .pairing
+                    .progress()
+                    .filter(|progress| progress.job_id == job_id)
+                    .map(Response::PairingProgress)
+                    .ok_or_else(|| {
+                        Error::Unavailable("This pairing session is no longer current".into())
+                    });
+            }
             Request::OnboardProfiles { device_id, .. } => {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);

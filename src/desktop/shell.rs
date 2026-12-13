@@ -56,6 +56,8 @@ impl App {
             pairing_inventory: Default::default(),
             firmware_updates: Default::default(),
             pairing_confirmation: None,
+            pairing_poll_at: None,
+            pairing_cancel_pending: None,
             onboard: Default::default(),
             onboard_shift_draft: None,
             assignment_inventory: Default::default(),
@@ -404,7 +406,9 @@ impl App {
                         if let Some((job_id, cancelling)) = pairing
                             && ui
                                 .add_enabled(
-                                    self.connected && self.pending == 0 && !cancelling,
+                                    self.connected
+                                        && self.pairing_cancel_pending != Some(job_id)
+                                        && !cancelling,
                                     egui::Button::new(if cancelling {
                                         "Closing pairing"
                                     } else {
