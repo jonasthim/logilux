@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 
@@ -22,6 +23,81 @@ def graph_rate(rate):
                    for fields in (line.split() for line in output.splitlines()))
 
     wait_for(active, f"PipeWire graph did not reach {rate} Hz")
+
+
+def lease_instance(source):
+    clients = [row["info"]["props"] for row in json.loads(command("pw-dump"))
+               if row["type"] == "PipeWire:Interface:Client"]
+    instances = [client["logilux.mic.instance"] for client in clients
+                 if client.get("logilux.mic.source") == source]
+    assert len(instances) <= 1, instances
+    return next(iter(instances), None)
+
+
+def verify_unforced(cli, request, target, stop_service, original_routes):
+    source = "logilux_unforced_source"
+    target = dict(target, source=source)
+
+    def routes():
+        return endpoints(), [command("pactl", f"get-default-{kind}") for kind in ("sink", "source")]
+
+    wait_for(lambda: routes() == original_routes, "The forced-rate fixture did not restore its private routes")
+    command("pw-metadata", "-n", "settings", "0", "clock.allowed-rates", "[ 48000 96000 32000 ]")
+    command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
+    module = command("pactl", "load-module", "module-remap-source", "master=logilux_qa_baseline.monitor",
+                     f"source_name={source}", "use_master_format=false", "channels=1", "channel_map=aux0",
+                     "remix=false", "source_properties=media.class=Audio/Source")
+
+    def phase():
+        return request("Snapshot")["voice"]["phase"]
+
+    def actual_rate(rate):
+        def running():
+            output = command("pw-top", "-b", "-n", "2")
+            return any(fields[0] == "R" and fields[3] == str(rate) and fields[-1] == "logilux_qa_baseline"
+                       for fields in (line.split() for line in output.splitlines()) if len(fields) > 4)
+        wait_for(running, f"The unforced fixture graph did not reach {rate} Hz")
+        settings = command("pw-metadata", "-n", "settings", "0")
+        assert "key:'clock.rate' value:'48000'" in settings, settings
+        assert "key:'clock.force-rate' value:'0'" in settings, settings
+
+    def capture(rate):
+        args = ["parec", "--raw", f"--rate={rate}", "--channels=1", "--channel-map=aux0", f"--device={source}",
+                f"--property=node.rate=1/{rate}", "--property=node.name=logilux_rate_capture"]
+        return running_client(args, stdout=subprocess.DEVNULL)
+
+    def processed(previous=None):
+        def active():
+            if phase() == "Processing":
+                instance = lease_instance(source)
+                if instance != previous:
+                    return instance
+        return wait_for(active, "The running graph did not acquire the expected microphone effects lease")
+
+    try:
+        wait_for(lambda: node_record(source), "The unforced fixture source did not appear")
+        unforced_routes = routes()
+        cli("profiles", "list")
+        with capture(48000):
+            actual_rate(48000)
+            status = request("StartMicrophone", target)["voice"]
+            assert status["in_place"] and status["output"] == source, status
+            initial = processed()
+        wait_for(lambda: phase() == "Waiting for audio", "Closing the recorder did not leave the effects waiting")
+        with capture(96000):
+            actual_rate(96000)
+            processed(initial)
+        wait_for(lambda: phase() == "Waiting for audio", "Closing the second recorder did not leave the effects waiting")
+        with capture(32000):
+            actual_rate(32000)
+            wait_for(lambda: phase() == "Failed", "The unsupported running rate was not reported")
+            assert routes() == unforced_routes
+        print(json.dumps({"unforced_graph_rates": [48000, 96000, 32000],
+                          "stale_lease_replaced": True, "unsupported_rate_reported": True}))
+    finally:
+        stop_service()
+        command("pactl", "unload-module", module)
+        wait_for(lambda: routes() == original_routes, "The unforced fixture did not restore its private routes")
 
 
 def verify(binary):
@@ -60,6 +136,12 @@ def verify(binary):
     def serial(name):
         return node_record(name)["info"]["props"]["object.serial"]
 
+    def stop_service():
+        if service.exists():
+            cli("stop")
+            wait_for(lambda: not service.exists(), "Private service did not exit")
+
+    original_routes = (endpoints(), defaults())
     with input_fixture(runtime, source, "aux0"):
         initial_endpoints, initial_defaults = endpoints(), defaults()
         source_identity = serial(source)
@@ -111,18 +193,10 @@ def verify(binary):
                         assert status["phase"] != "Failed", status
                         levels = measure()
                         if status["phase"] == "Processing" and min(levels["305.00"], levels["445.00"]) > 600:
-                            instance = lease_instance()
+                            instance = lease_instance(source)
                             if instance != previous_lease:
                                 return instance
                     return wait_for(observe, "Robot audio and processing status did not recover")
-
-                def lease_instance():
-                    clients = [row["info"]["props"] for row in json.loads(command("pw-dump"))
-                               if row["type"] == "PipeWire:Interface:Client"]
-                    instances = [client["logilux.mic.instance"] for client in clients
-                                 if client.get("logilux.mic.source") == source]
-                    assert len(instances) <= 1, instances
-                    return next(iter(instances), None)
 
                 graph_rate(96000)
                 dry()
@@ -172,9 +246,9 @@ def verify(binary):
                               "supported_rates": [48000, 96000], "dry_after_stop": True,
                               "lost_idle_graph_reported": True, "missing_clock_reported": True}))
         finally:
-            if service.exists():
-                cli("stop")
-                wait_for(lambda: not service.exists(), "Private service did not exit")
+            stop_service()
+
+    verify_unforced(cli, request, target, stop_service, original_routes)
 
 
 if __name__ == "__main__":

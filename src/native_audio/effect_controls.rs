@@ -1,5 +1,5 @@
 //! Hold or update an in-place effect on a verified PipeWire device.
-use super::{ffi, stream::Properties};
+use super::{ffi, graph_clock::GraphClock, stream::Properties};
 use libspa_sys as spa;
 use logilux::{
     capture::{SourceLayout, SourceTarget},
@@ -194,6 +194,7 @@ struct Watch {
     target: Option<(u32, u32)>,
     policy: Option<(u32, u32, u64)>,
     settings: Option<(u32, u32, u64)>,
+    profiler: Option<(u32, u32, u64)>,
     microphone_clock: MicrophoneClock,
     receipt_key: Option<CString>,
     receipt: Option<SurroundReceipt>,
@@ -391,6 +392,7 @@ fn connect(effect: Effect, lease: bool) -> Result<Session> {
             target: None,
             policy: None,
             settings: None,
+            profiler: None,
             microphone_clock: MicrophoneClock::default(),
             receipt_key,
             receipt: None,
@@ -425,7 +427,9 @@ fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
         session.bind_target()?;
         if session.state.audio_convert
             && (!matches!(session.state.effect.kind, Kind::Microphone(_))
-                || session.verify_microphone_clock()?)
+                || (session.profiler_loaded
+                    && session.state.profiler.is_some()
+                    && session.verify_microphone_clock()?))
         {
             "yes"
         } else {
@@ -580,26 +584,36 @@ fn start_effect(effect: Effect) -> Result<()> {
     let clock_generation = session.state.microphone_clock.generation;
     let missing = match effect.kind {
         Kind::Playback => "WirePlumber did not attach the Logilux EQ graph",
-        Kind::Microphone(_) => "WirePlumber did not attach the Logilux microphone graph",
+        Kind::Microphone(_) => {
+            session.bind_graph_clock()?;
+            "WirePlumber did not attach the Logilux microphone graph"
+        }
         Kind::Surround { .. } => return Err(unavailable("Surround uses a stream lease")),
     };
     let warmup = session.wait_for_graph(missing)?;
-    match effect.kind {
-        Kind::Playback => session.apply_curve()?,
+    let running_generation = match effect.kind {
+        Kind::Playback => {
+            session.apply_curve()?;
+            None
+        }
         Kind::Microphone(_) => {
+            let generation = session.wait_for_graph_clock()?;
             session.verify_values(&effect.expected)?;
-            if session.state.microphone_clock.generation != clock_generation {
+            if session.state.microphone_clock.generation != clock_generation
+                || session.running_graph_generation() != Some(generation)
+            {
                 return Err(unavailable(
                     "PipeWire graph rate changed while starting microphone effects",
                 ));
             }
+            Some(generation)
         }
         Kind::Surround { .. } => unreachable!("surround uses a stream lease"),
-    }
+    };
     drop(warmup);
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    if matches!(effect.kind, Kind::Microphone(_)) {
+    if let Some(running_generation) = running_generation {
         let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
         let mut output = io::stdout();
         session.hold_lease(|session| {
@@ -607,7 +621,8 @@ fn start_effect(effect: Effect) -> Result<()> {
             match input.read(&mut query) {
                 Ok(0) => Ok(true),
                 Ok(1) if query[0] == logilux::voice::MICROPHONE_ACTIVITY_QUERY => {
-                    let activity = session.microphone_activity(clock_generation)?;
+                    let activity =
+                        session.microphone_activity(clock_generation, running_generation)?;
                     output.write_all(&[activity])?;
                     output.flush()?;
                     Ok(false)
@@ -737,6 +752,8 @@ struct Session {
     node: *mut pw::pw_proxy,
     metadata: *mut pw::pw_proxy,
     metadata_serial: Option<u64>,
+    profiler_loaded: bool,
+    graph_clock: Option<(u64, GraphClock)>,
     capture_bindings: HashMap<u32, CaptureLinkBinding>,
     core_hook: Box<spa::spa_hook>,
     registry_hook: Box<spa::spa_hook>,
@@ -801,6 +818,8 @@ impl Session {
             node: null_mut(),
             metadata: null_mut(),
             metadata_serial: None,
+            profiler_loaded: false,
+            graph_clock: None,
             capture_bindings: HashMap::new(),
             core_hook: Box::new(unsafe { zeroed() }),
             registry_hook: Box::new(unsafe { zeroed() }),
@@ -836,6 +855,15 @@ impl Session {
             client.context = pw::pw_context_new(client.loop_, null_mut(), 0);
             if client.context.is_null() {
                 return Err(unavailable("PipeWire context is unavailable"));
+            }
+            if matches!(client.state.effect.kind, Kind::Microphone(_)) {
+                client.profiler_loaded = !pw::pw_context_load_module(
+                    client.context,
+                    c"libpipewire-module-profiler".as_ptr(),
+                    null(),
+                    null_mut(),
+                )
+                .is_null();
             }
             client.core = pw::pw_context_connect(
                 client.context,
@@ -928,7 +956,59 @@ impl Session {
         Ok(self.state.values.iter().all(Option::is_some))
     }
 
-    fn microphone_activity(&mut self, clock_generation: u64) -> Result<u8> {
+    fn bind_graph_clock(&mut self) -> Result<()> {
+        let (id, version, serial) = self
+            .state
+            .profiler
+            .ok_or_else(|| unavailable("PipeWire does not expose a running graph clock"))?;
+        let (target, _) = self
+            .state
+            .target
+            .ok_or_else(|| self.state.effect.kind.disconnected())?;
+        self.graph_clock = Some((
+            serial,
+            GraphClock::bind(self.registry, id, version, target)?,
+        ));
+        Ok(())
+    }
+
+    fn running_graph_clock(&self) -> Option<(u32, u64)> {
+        let (serial, clock) = self.graph_clock.as_ref()?;
+        if self.state.profiler.map(|(_, _, current)| current) != Some(*serial) {
+            return None;
+        }
+        clock.observed()
+    }
+
+    fn running_graph_generation(&self) -> Option<u64> {
+        self.running_graph_clock().and_then(|(rate, generation)| {
+            pipewire::supports_direct_microphone_rate(rate).then_some(generation)
+        })
+    }
+
+    fn wait_for_graph_clock(&mut self) -> Result<u64> {
+        loop {
+            if let Some((rate, generation)) = self.running_graph_clock() {
+                return if pipewire::supports_direct_microphone_rate(rate) {
+                    Ok(generation)
+                } else {
+                    Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK))
+                };
+            }
+            if Instant::now() >= self.deadline {
+                return Err(unavailable(
+                    "Could not verify the running PipeWire graph clock",
+                ));
+            }
+            self.iterate()?;
+        }
+    }
+
+    fn microphone_activity(
+        &mut self,
+        clock_generation: u64,
+        running_generation: u64,
+    ) -> Result<u8> {
         self.deadline = Instant::now() + Duration::from_millis(250);
         self.watch_metadata(self.state.settings)?;
         let attached = match self.read_curve() {
@@ -936,11 +1016,12 @@ impl Session {
             Err(Error::Timeout) => return Ok(b'2'),
             Err(error) => return Err(error),
         };
-        // A suspended source can omit its controls. The verified clock must
-        // still match the lease, and a running source must expose its graph.
+        // A suspended source can omit its controls and stop delivering clock
+        // samples. Check the actual driver whenever the source is running.
         if !self.microphone_clock_supported()
             || self.state.microphone_clock.generation != clock_generation
-            || (self.state.playing && !attached)
+            || (self.state.playing
+                && (!attached || self.running_graph_generation() != Some(running_generation)))
         {
             Ok(b'2')
         } else if self.capture_linked() {
@@ -1215,6 +1296,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        drop(self.graph_clock.take());
         self.capture_bindings.clear();
         self.unbind_metadata();
         unsafe {
@@ -1408,6 +1490,14 @@ unsafe extern "C" fn global(
     }
     let kind = unsafe { CStr::from_ptr(kind) };
     let state = unsafe { &mut *data.cast::<Watch>() };
+    if kind == c"PipeWire:Interface:Profiler" && matches!(state.effect.kind, Kind::Microphone(_)) {
+        if let Ok(values) = unsafe { ffi::dictionary(props) }
+            && let Some(serial) = serial(&values)
+        {
+            state.profiler = Some((id, version, serial));
+        }
+        return;
+    }
     if kind == c"PipeWire:Interface:Metadata" {
         if let Ok(values) = unsafe { ffi::dictionary(props) }
             && let Some(serial) = serial(&values)
@@ -1494,6 +1584,12 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     {
         state.settings = None;
         state.microphone_clock.update(None, None);
+    }
+    if state
+        .profiler
+        .is_some_and(|(profiler, _, _)| profiler == id)
+    {
+        state.profiler = None;
     }
 }
 
