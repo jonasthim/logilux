@@ -24,6 +24,9 @@ use std::{
 };
 use uuid::Uuid;
 
+const CHANGE_BUDGET: Duration = Duration::from_secs(4);
+const HANDOFF_VERIFICATION_BUDGET: Duration = Duration::from_secs(1);
+
 struct Route {
     helper: PathBuf,
     source: SourceTarget,
@@ -89,12 +92,15 @@ impl Route {
             deadline,
             stop,
         )?;
-        while !lease.is_ready()? {
+        loop {
             if stop.load(Ordering::Acquire) {
                 return Err(Error::Unavailable("Microphone setup cancelled".into()));
             }
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
+            }
+            if lease.is_ready()? {
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -115,14 +121,14 @@ impl Route {
         config: &VoiceConfig,
         deadline: Instant,
         stop: &AtomicBool,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Option<(Self, &'static str)>> {
         if let Some(input) = input
             && input != self.source
         {
             if availability(&self.helper, &input, config, deadline, stop)? != Availability::Ready {
                 return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
             }
-            let release_deadline = deadline - Duration::from_millis(150);
+            let release_deadline = deadline - HANDOFF_VERIFICATION_BUDGET;
             let mut replacement = Self::open(
                 &self.helper,
                 input,
@@ -130,14 +136,33 @@ impl Route {
                 release_deadline - Duration::from_millis(300),
                 stop,
             )?;
+            if Instant::now() >= release_deadline || stop.load(Ordering::Acquire) {
+                return Err(Error::Timeout);
+            }
             match self.lease.release(release_deadline) {
-                // A timeout has already killed and reaped the previous helper.
-                // Its PipeWire client no longer owns the previous input lease.
-                Ok(()) | Err(Error::Timeout) => (),
+                Ok(()) => (),
+                Err(Error::Timeout) => {
+                    // The client is reaped, but WirePlumber may still be removing its graph.
+                    let reply = process::output(
+                        request(
+                            &self.helper,
+                            "verify-mic-detached",
+                            &self.source,
+                            self.graph,
+                            &self.config,
+                        ),
+                        deadline,
+                        stop,
+                    )?;
+                    if reply != b"Detached\n" {
+                        return Err(Error::Protocol("Unexpected microphone detach reply".into()));
+                    }
+                }
                 Err(error) => return Err(error),
             }
-            replacement.lease.ensure_process_live()?;
-            return Ok(Some(replacement));
+            let phase = replacement.confirm_activity(deadline, stop)?;
+            replacement.activity = ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL);
+            return Ok(Some((replacement, phase)));
         }
         self.lease.ensure_process_live()?;
         // A killed helper can have written new controls before the reply.
@@ -153,6 +178,26 @@ impl Route {
         }
         self.lease.ensure_process_live()?;
         Ok(None)
+    }
+
+    fn confirm_activity(&mut self, deadline: Instant, stop: &AtomicBool) -> Result<&'static str> {
+        self.lease.ensure_process_live()?;
+        self.lease.request_microphone_activity()?;
+        loop {
+            if Instant::now() >= deadline || stop.load(Ordering::Acquire) {
+                return Err(Error::Timeout);
+            }
+            match self.lease.read_microphone_activity()? {
+                Some(MicrophoneActivity::Idle) => return Ok("Waiting for audio"),
+                Some(MicrophoneActivity::Processing) => return Ok("Processing"),
+                Some(MicrophoneActivity::GraphMissing | MicrophoneActivity::TimedOut) => {
+                    return Err(Error::Unavailable(
+                        "The replacement microphone graph is unavailable".into(),
+                    ));
+                }
+                None => thread::sleep(Duration::from_millis(5)),
+            }
+        }
     }
 
     fn restore_graph(&mut self, stop: &AtomicBool) -> Result<()> {
@@ -360,10 +405,20 @@ impl Job {
                     }
                     match requests.recv_timeout(Duration::from_millis(20)) {
                         Ok(change) => {
+                            let switching_input = change
+                                .payload
+                                .source
+                                .as_ref()
+                                .is_some_and(|input| input != &route.source);
+                            let budget = if switching_input {
+                                CHANGE_BUDGET + HANDOFF_VERIFICATION_BUDGET
+                            } else {
+                                CHANGE_BUDGET
+                            };
                             let route = &mut route;
                             let graph_missing_since = &mut graph_missing_since;
                             let shared = &shared;
-                            change.execute_prepared(Duration::from_secs(4), |change, deadline| {
+                            change.execute_prepared(budget, |change, deadline| {
                                 let replacement = route.prepare_change(
                                     change.source,
                                     &change.config,
@@ -376,10 +431,10 @@ impl Job {
                                             "Microphone status is unavailable".into(),
                                         )
                                     })?;
-                                    if let Some(replacement) = replacement {
+                                    if let Some((replacement, phase)) = replacement {
                                         *route = replacement;
                                         *graph_missing_since = None;
-                                        status.phase = "Waiting for audio".into();
+                                        status.phase = phase.into();
                                     }
                                     status.input.clone_from(&route.source.source);
                                     status.output.clone_from(&route.source.source);
@@ -516,7 +571,7 @@ mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
 
-    fn microphone_handoff_fixture(replacement_exits: bool) -> (tempfile::TempDir, Job) {
+    fn microphone_handoff_fixture(fault: &str) -> (tempfile::TempDir, Job) {
         let scratch = tempfile::tempdir().unwrap();
         let helper = scratch.path().join("helper");
         fs::write(
@@ -526,8 +581,14 @@ mod tests {
 import json, os, pathlib, select, sys, time
 
 action, payload = sys.argv[1:]
+fault = {fault:?}
 if action == 'probe-mic':
     print({MIC_POLICY:?} + ' yes', flush=True)
+    sys.exit(0)
+if action == 'verify-mic-detached':
+    if fault == 'old-graph-retained':
+        sys.exit('fixture old graph still attached')
+    print('Detached', flush=True)
     sys.exit(0)
 assert action == 'start-mic'
 source = json.loads(payload)['source']['source']
@@ -539,19 +600,21 @@ sys.stdout.flush()
 first = source == 'first-input'
 release = root / 'releasing-first'
 while True:
-    if {replacement_exits} and not first and release.exists():
+    if fault == 'replacement-exits' and not first and release.exists():
         sys.exit('fixture replacement exited after readiness')
     readable, _, _ = select.select([sys.stdin], [], [], 0.01)
     if readable:
         if sys.stdin.buffer.read(1) != b'?':
             break
-        print('2' if first else '1', end='', flush=True)
+        if not first:
+            with (root / 'replacement-queries').open('a') as queries:
+                queries.write('query\n')
+        print('2' if first or fault == 'replacement-graph-missing' else '1', end='', flush=True)
 if first:
     release.touch()
     time.sleep(30)
 "#,
                 ready = crate::playback::HELPER_READY,
-                replacement_exits = u8::from(replacement_exits),
             ),
         )
         .unwrap();
@@ -608,7 +671,7 @@ if first:
 
     #[test]
     fn switching_microphones_keeps_the_ready_input_if_the_previous_helper_stalls() {
-        let (scratch, mut job) = microphone_handoff_fixture(false);
+        let (scratch, mut job) = microphone_handoff_fixture("none");
         let first_pid = sole_handoff_helper(&scratch, "first-input");
         expect_activity(&job, MICROPHONE_ACTIVITY_UNKNOWN);
         let config = handoff_config();
@@ -620,6 +683,16 @@ if first:
         assert_eq!(status.input, "second-input");
         assert_eq!(status.output, "second-input");
         assert_eq!(job.baseline_config().character, config.character);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while fs::read_to_string(scratch.path().join("replacement-queries"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+            < 2
+        {
+            assert!(Instant::now() < deadline, "{:?}", job.status());
+            thread::sleep(Duration::from_millis(10));
+        }
         let second_pid = sole_handoff_helper(&scratch, "second-input");
         assert_eq!(job.stop().phase, "Stopped");
         assert_reaped(second_pid);
@@ -627,16 +700,32 @@ if first:
 
     #[test]
     fn a_replacement_exiting_during_release_cannot_change_the_selected_input() {
-        let (scratch, mut job) = microphone_handoff_fixture(true);
+        assert_handoff_fails(
+            "replacement-exits",
+            "fixture replacement exited after readiness",
+        );
+    }
+
+    #[test]
+    fn a_replacement_without_a_working_graph_cannot_change_the_selected_input() {
+        assert_handoff_fails(
+            "replacement-graph-missing",
+            "replacement microphone graph is unavailable",
+        );
+    }
+
+    #[test]
+    fn a_handoff_requires_confirmation_that_the_previous_graph_is_detached() {
+        assert_handoff_fails("old-graph-retained", "fixture old graph still attached");
+    }
+
+    fn assert_handoff_fails(fault: &str, message: &str) {
+        let (scratch, mut job) = microphone_handoff_fixture(fault);
         let first_pid = sole_handoff_helper(&scratch, "first-input");
         let error = job
             .restart(handoff_input("second-input", 43), &handoff_config())
             .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("fixture replacement exited after readiness")
-        );
+        assert!(error.to_string().contains(message), "{error}");
         let status = job.status();
         assert_eq!(status.input, "first-input");
         assert_eq!(status.output, "first-input");

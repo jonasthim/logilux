@@ -5,12 +5,13 @@ before it releases the previous lease. A stalled release exhausts the existing
 deadline, kills the old helper and reaps it. Previously that timeout also
 dropped the ready replacement, ending microphone processing on both inputs.
 
-The restart reserves time for forced cleanup before its deadline. It checks
-that the replacement is still live after reaping the previous helper, then
-publishes the new input and acknowledges the restart together. A late handoff
-cannot publish the new route after its acknowledgement times out. Each new
-input starts with its own activity status and recovery timer. The two helpers
-target distinct inputs.
+The restart preserves the existing readiness and graceful release windows.
+It reserves a separate second to finish checking the transfer. When it has to
+reap a stalled helper, it waits for WirePlumber to remove that input's controls.
+It confirms the replacement graph reports either waiting or processing before
+publishing the new input and acknowledging the restart together. A late
+handoff cannot publish the new route after its acknowledgement times out.
+Each new input starts with its own activity status and recovery timer.
 
 The focused Rust test uses two owned processes. The previous helper stalls
 after EOF. The regression reproduces the timeout on the previous code and
@@ -19,9 +20,11 @@ the saved Robot effect. It also checks that the previous helper is reaped
 before restart returns and that Stop reaps the replacement. The first helper
 reports missing activity before Restart, and the fixture checks that the
 replacement opens once. A second regression exits the replacement after its
-ready reply. A failed restart keeps the previous input and saved configuration
-in its status. A separate acknowledgement test finishes preparation after the
-waiter times out and verifies that the prepared state is never published.
+ready reply. Two other regressions report that the old graph is still attached
+or the new graph is missing. A failed restart keeps the previous input and saved
+configuration in its status. A separate acknowledgement test finishes
+preparation after the waiter times out and verifies that the prepared state is
+never published.
 These are worker and process checks with generated helper replies.
 
 ```sh
@@ -33,9 +36,10 @@ cargo test --locked --lib switching_microphones_keeps_the_ready_input_if_the_pre
 The 0.40.0 package-preview daemon returned `Operation timed out` when its
 helper stopped forwarding EOF on the first input. The fixture kept the
 native helper's PipeWire connection open until the release deadline. The
-candidate daemon used the same packaged helper and WirePlumber policy.
-It switched to the second source and reported active capture there. The
-fixture used two AUX0 sources at 48 kHz and two already-connected recorders.
+candidate daemon and helper used the same packaged WirePlumber policy. The
+fixture confirmed the new helper's cleanup check succeeded for the first input.
+The daemon switched to the second source and reported active capture there.
+The fixture used two AUX0 sources at 48 kHz and two already-connected recorders.
 
 | Observation | 375 Hz input tone | 305 Hz sideband | 445 Hz sideband |
 | --- | ---: | ---: | ---: |

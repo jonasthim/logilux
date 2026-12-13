@@ -467,6 +467,12 @@ pub(super) fn start_microphone(spec: MicrophoneSpec) -> Result<()> {
     start_effect(Effect::microphone(spec)?)
 }
 
+pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
+    verify_detached(Effect::microphone(spec)?)?;
+    println!("Detached");
+    Ok(())
+}
+
 pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;
@@ -636,6 +642,10 @@ fn start_effect(effect: Effect) -> Result<()> {
         session.hold_lease(|_| Ok(true))?;
     }
     drop(session);
+    verify_detached(effect)
+}
+
+fn verify_detached(effect: Effect) -> Result<()> {
     let mut detached = connect(effect, false)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
