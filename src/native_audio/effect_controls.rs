@@ -1092,8 +1092,10 @@ impl Session {
         }
         let _warmup = self.wait_for_graph("The replacement microphone graph is unavailable")?;
         self.wait_for_graph_clock()?;
+        let playing_generation = self.state.playing_generation;
         self.verify_values(&self.state.effect.expected.clone())?;
         if !self.state.playing
+            || self.state.playing_generation != playing_generation
             || self.state.microphone_clock.generation != clock_generation
             || self.running_graph_generation() != Some(running_generation)
         {

@@ -63,6 +63,10 @@ processing. Restart returns the primary failure before cleanup of the
 unpublished replacement. The final status includes any separate cleanup
 failure. A helper fixture covers the case where the previous graph consumes
 the full verification budget and replacement cleanup is also unconfirmed.
+An independent detach check can also finish a switch after the previous
+helper exits with an error. Readback on the replacement must come from the
+same running adapter state. A cleanup warning survives subsequent settings
+changes, and only a fresh detach check can make another switch eligible.
 A native helper lease test closed the prepared input before sending the
 verification query. The helper exited successfully and the audio endpoints
 stayed the same. A separate socket test rejected an earlier protocol before

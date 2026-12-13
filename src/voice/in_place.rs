@@ -204,18 +204,22 @@ impl Route {
         deadline: Instant,
         stop: &AtomicBool,
     ) -> Result<()> {
-        match self.lease.release(release_deadline) {
-            Ok(()) => return Ok(()),
-            Err(Error::Timeout) => (),
-            Err(error) => return Err(error),
-        }
-        self.verify_detached(deadline, stop)
-            .map_err(|error| match error {
-                Error::Timeout => Error::Unavailable(
-                    "Timed out verifying that the previous microphone effects detached".into(),
-                ),
-                error => error,
-            })
+        let Err(release_error) = self.lease.release(release_deadline) else {
+            return Ok(());
+        };
+        self.lease.stop()?;
+        self.verify_detached(deadline, stop).map_err(|error| {
+            let reason = match error {
+                Error::Timeout => {
+                    "Timed out verifying that the previous microphone effects detached".into()
+                }
+                error => error.to_string(),
+            };
+            match release_error {
+                Error::Timeout => Error::Unavailable(reason),
+                release_error => Error::Unavailable(format!("{release_error}. {reason}")),
+            }
+        })
     }
 
     fn verify_detached(&self, deadline: Instant, stop: &AtomicBool) -> Result<()> {
@@ -422,6 +426,7 @@ impl Job {
                     return;
                 }
                 let mut graph_missing_since = None;
+                let mut pending_detach: Option<(Route, String)> = None;
                 let outcome = loop {
                     if cancel.load(Ordering::Acquire) {
                         break Ok(());
@@ -493,6 +498,18 @@ impl Job {
                             let graph_missing_since = &mut graph_missing_since;
                             let shared = &shared;
                             change.execute_prepared(budget, |change, deadline| {
+                                if switching_input && let Some((abandoned, warning)) = &pending_detach {
+                                    abandoned.verify_detached(
+                                        deadline.min(Instant::now() + Duration::from_millis(750)),
+                                        &cancel,
+                                    ).map_err(|error| Error::Unavailable(format!("{warning}. {error}")))?;
+                                    if let Ok(mut status) = shared.lock()
+                                        && status.error.as_ref() == Some(warning)
+                                    {
+                                        status.error = None;
+                                    }
+                                    pending_detach = None;
+                                }
                                 let phase = current_route.prepare_change(
                                     &change, candidate, shared, deadline, &cancel,
                                 )?;
@@ -507,7 +524,6 @@ impl Job {
                                         *graph_missing_since = None;
                                         status.phase = phase.into();
                                     }
-                                    status.error = None;
                                     status.input.clone_from(&current_route.source.source);
                                     status.output.clone_from(&current_route.source.source);
                                     status.effects_bypassed = change.config.bypass;
@@ -526,19 +542,21 @@ impl Job {
                             }
                             // The caller already has the primary result. Keep ownership of any
                             // unpublished graph here until its separate cleanup deadline.
-                            let cleanup_error = replacement
-                                .and_then(|mut route| route.release_provisional().err())
-                                .map(|error| format!("Replacement microphone cleanup could not be verified. {error}"));
+                            let unresolved = replacement.and_then(|mut route| {
+                                let error = route.release_provisional().err()?;
+                                Some((route, format!("Replacement microphone cleanup could not be verified. {error}")))
+                            });
                             if let Some(error) = failure {
-                                break Err(Error::Unavailable(match cleanup_error {
-                                    Some(cleanup) => format!("{error}. {cleanup}"),
+                                break Err(Error::Unavailable(match unresolved {
+                                    Some((_, cleanup)) => format!("{error}. {cleanup}"),
                                     None => error,
                                 }));
                             }
-                            if let Some(error) = cleanup_error
-                                && let Ok(mut status) = shared.lock()
-                            {
-                                status.error = Some(error);
+                            if let Some((abandoned, error)) = unresolved {
+                                if let Ok(mut status) = shared.lock() {
+                                    status.error = Some(error.clone());
+                                }
+                                pending_detach = Some((abandoned, error));
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
@@ -546,12 +564,23 @@ impl Job {
                     }
                 };
                 let released = route.lease.release(Instant::now() + Duration::from_secs(1));
+                let warning = pending_detach.and_then(|(abandoned, warning)| {
+                    abandoned.verify_detached(Instant::now() + Duration::from_millis(750), &AtomicBool::new(false)).err().map(|_| warning)
+                });
                 if let Ok(mut status) = shared.lock() {
                     match outcome.and(released) {
-                        Ok(()) => status.phase = "Stopped".into(),
+                        Ok(()) => {
+                            status.phase = "Stopped".into();
+                            if status.error.is_some() && warning.is_none() {
+                                status.error = None;
+                            }
+                        }
                         Err(error) => {
                             status.phase = "Failed".into();
-                            status.error = Some(error.to_string());
+                            status.error = Some(match warning {
+                                Some(warning) => format!("{error}. {warning}"),
+                                None => error.to_string(),
+                            });
                         }
                     }
                 }
@@ -677,8 +706,13 @@ import json, os, pathlib, select, sys, time
 
 action, payload = sys.argv[1:]
 fault = {fault:?}
+root = pathlib.Path(__file__).parent
+allow_second = root / 'allow-second'
 if action == 'probe-mic':
     print({MIC_POLICY:?} + ' yes', flush=True)
+    sys.exit(0)
+if action == 'set-mic':
+    print('Verified', flush=True)
     sys.exit(0)
 if action == 'verify-mic-detached':
     source = json.loads(payload)['source']['source']
@@ -688,16 +722,20 @@ if action == 'verify-mic-detached':
         sys.exit('fixture old graph still attached')
     if source == 'second-input' and fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
         sys.exit('fixture replacement graph still attached')
+    if source == 'second-input' and fault == 'unconfirmed-replacement' and not allow_second.exists():
+        sys.exit('fixture replacement graph still attached')
     print('Detached', flush=True)
     sys.exit(0)
 assert action in ('start-mic', 'start-mic-handoff')
 source = json.loads(payload)['source']['source']
-root = pathlib.Path(__file__).parent
 with (root / source).open('a') as starts:
     starts.write(str(os.getpid()) + '\n')
+first = source == 'first-input'
+if not first and fault == 'unconfirmed-replacement' and not allow_second.exists():
+    sys.stdin.buffer.read()
+    time.sleep(30)
 sys.stdout.write({ready:?})
 sys.stdout.flush()
-first = source == 'first-input'
 release = root / 'releasing-first'
 while True:
     if fault == 'replacement-exits' and not first and release.exists():
@@ -710,10 +748,12 @@ while True:
         if not first:
             with (root / 'replacement-queries').open('a') as queries:
                 queries.write(query.decode() + '\n')
-        graph_missing = first or fault in ('replacement-graph-missing', 'replacement-cleanup-stalls')
+        graph_missing = (first and fault != 'unconfirmed-replacement') or fault in ('replacement-graph-missing', 'replacement-cleanup-stalls')
         print('2' if graph_missing else '1', end='', flush=True)
 if first:
     release.touch()
+    if fault == 'old-helper-exits-nonzero':
+        sys.exit('fixture helper timed out releasing the old graph')
     time.sleep(30)
 elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
     time.sleep(30)
@@ -821,6 +861,56 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
     #[test]
     fn a_handoff_requires_confirmation_that_the_previous_graph_is_detached() {
         assert_handoff_fails("old-graph-retained", "fixture old graph still attached");
+    }
+
+    #[test]
+    fn a_reaped_nonzero_helper_can_still_detach_and_finish_the_switch() {
+        let (scratch, mut job) = microphone_handoff_fixture("old-helper-exits-nonzero");
+        let first = sole_handoff_helper(&scratch, "first-input");
+        job.restart(handoff_input("second-input", 43), &handoff_config())
+            .unwrap();
+        assert_reaped(first);
+        assert_eq!(job.status().input, "second-input");
+        assert_eq!(job.stop().phase, "Stopped");
+    }
+
+    #[test]
+    fn a_settings_update_cannot_erase_an_unconfirmed_replacement() {
+        let (scratch, mut job) = microphone_handoff_fixture("unconfirmed-replacement");
+        let config = handoff_config();
+        assert!(
+            job.restart(handoff_input("second-input", 43), &config)
+                .is_err()
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let warning = loop {
+            if let Some(warning) = job.status().error {
+                break warning;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert!(warning.contains("Replacement microphone cleanup could not be verified"));
+        job.restart(handoff_input("first-input", 42), &config)
+            .unwrap();
+        assert_eq!(job.status().error.as_deref(), Some(warning.as_str()));
+        assert!(
+            job.restart(handoff_input("second-input", 43), &config)
+                .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(scratch.path().join("second-input"))
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        fs::write(scratch.path().join("allow-second"), "").unwrap();
+        job.restart(handoff_input("second-input", 43), &config)
+            .unwrap();
+        assert!(job.status().error.is_none());
+        assert_eq!(job.status().input, "second-input");
+        assert_eq!(job.stop().phase, "Stopped");
     }
 
     #[test]
