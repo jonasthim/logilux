@@ -38,7 +38,9 @@ compressor and the limiter. The direct Rust stream now links those stages
 while keeping separate audio on both channels. Private recording tests verified
 shared limiter gain, channel separation and Stop on the same input at 44.1
 and 48 kHz. A full-preset synthetic comparison shows lower stereo waveform
-error. The existing mono reference fixtures pass.
+error. The existing mono reference fixtures pass. The Arch package check
+also exercises all four voices and Off over the original ALSA PipeWire input
+at both graph rates.
 [Stereo measurement and routing checks](research/2026-12-13-linked-stereo-microphone.md).
 
 ## Keep direct microphone effects on 44.1 kHz inputs

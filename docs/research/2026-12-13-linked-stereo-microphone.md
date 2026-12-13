@@ -43,7 +43,17 @@ were 0.00269 and 0.00882. This comparison uses generated PCM and one preset.
 44.1 kHz waveform equivalence, other stereo presets and physical speech
 remain open.
 
-The Rust fixture exercised seven LADSPA tests and 55 native stage and
+A separate generated AUX0 recording through the ALSA PipeWire PCM verified
+Giant, Chipmunk, Robot, Radio and Off on the original input. The published
+0.35.0 helper and plugin passed at 48 kHz. At a forced 44.1 kHz graph rate,
+0.35.0 could not attach the filter and the development build passed. Giant
+shifted the 375 Hz tone to 250.28 Hz, Chipmunk shifted it to 561.87 Hz, Robot
+produced 305 and 445 Hz sidebands, and Radio attenuated the 50 and 12,000 Hz
+tones. Off and Stop restored the original signal. The recorder kept its
+stream identity and the device list and defaults stayed the same. The clean
+Arch package check now exercises this route at both rates.
+
+The Rust fixture exercised eight LADSPA tests and 55 native stage and
 combined tests. The private service started, restarted and stopped the direct
 route for mono and stereo at both rates. The packaged WirePlumber component
 must be loaded for new routes to select the stereo plugin.

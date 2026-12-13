@@ -184,8 +184,9 @@ measures both before removing the package. The test verifies cleanup after
 the helper is killed and when the selected sink disappears. Its WirePlumber
 extension is loaded in the private session's temporary data directory.
 The Arch microphone check uses both PulseAudio clients and the ALSA PipeWire
-PCM. The ALSA case records the normal AUX0 input with `arecord` and verifies
-that the same stream receives each character effect and the restored signal.
+PCM. The ALSA case records the normal AUX0 input with `arecord` in separate
+44.1 and 48 kHz PipeWire sessions and verifies that the same stream receives
+each character effect and the restored signal.
 AppImage and portable tar carry the module inside their payloads.
 `scripts/install-user.sh` from the tar archive installs the module
 and WirePlumber component under the user's prefix. Its

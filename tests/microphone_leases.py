@@ -76,10 +76,12 @@ def input_fixture(runtime, source, channel_map):
             yield
 
 
-def main(helper, auxiliary, alsa):
+def main(helper, auxiliary, alsa, graph_rate):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
+    if graph_rate is not None:
+        command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(graph_rate))
     source = "logilux_input_fixture"
     channel_map = "aux0" if auxiliary else "mono"
     with input_fixture(runtime, source, channel_map):
@@ -231,6 +233,7 @@ def main(helper, auxiliary, alsa):
             assert node_record(stream_name)["info"]["props"]["object.serial"] == first_stream
             assert endpoints() == devices
         print(json.dumps(dict(layout=channel_map, client="ALSA PipeWire PCM" if alsa else "PulseAudio",
+                              forced_graph_rate=graph_rate,
                               baseline=baseline, boosted=boosted, flat=flat, restored=restored,
                               pitch_levels=pitch_levels, robot_sidebands_hz=[305, 445], radio_levels=radio_levels,
                               cleanup_levels=cleanup_levels, retained_capture=first_stream,
@@ -242,5 +245,7 @@ if __name__ == "__main__":
     parser.add_argument("helper")
     parser.add_argument("--aux", action="store_true", help="Use a one-channel AUX0 capture profile")
     parser.add_argument("--alsa", action="store_true", help="Record through the ALSA PipeWire PCM")
+    parser.add_argument("--graph-rate", type=int, choices=(44100, 48000),
+                        help="Force the graph rate of this private PipeWire server")
     args = parser.parse_args()
-    main(args.helper, args.aux, args.alsa)
+    main(args.helper, args.aux, args.alsa, args.graph_rate)
