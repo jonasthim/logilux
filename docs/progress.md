@@ -2911,6 +2911,23 @@ stream on the same generated 48 kHz AUX0 microphone. The audio defaults
 matched the fixture’s initial values after teardown.
 [Dilla mic test](research/2026-12-13-dilla-microphone-loopback.md).
 
+## Match the microphone EQ position in the voice chain
+
+The development build applies three-band EQ after noise reduction and the
+gate/compressor. The original filter matches two generated standalone native
+responses within 1e-6. A separate gate/EQ capture reproduces the old order's
+sample error and verifies the corrected order through irregular reads.
+[Native measurements](research/2026-12-13-native-voice-eq.md).
+
+## Preserve microphone onsets during noise reduction
+
+Generated white and fan-like noise exposed excessive attenuation at speech
+onset. The development stage now lets a clear foreground band recover faster
+and uses the attenuation setting to scale the reduction. Both onset
+regressions pass, the established background stays suppressed, and release
+still shapes ordinary fluctuations.
+[Native comparisons and Rust limits](research/2026-12-13-native-voice-noise.md).
+
 ## Publish and verify Logilux 0.31.0
 
 The stable workflow produced the DEB, RPM, AppImage, portable archive and AUR

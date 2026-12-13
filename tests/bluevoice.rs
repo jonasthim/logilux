@@ -38,6 +38,83 @@ fn bits(x: &[f32]) -> Vec<u32> {
     x.iter().map(|x| x.to_bits()).collect()
 }
 
+fn captured_pcm(pcm: &[u8]) -> Vec<f32> {
+    let (words, rest) = pcm.as_chunks::<4>();
+    assert!(rest.is_empty());
+    words.iter().map(|&word| f32::from_le_bytes(word)).collect()
+}
+
+fn compare_pcm(actual: &[f32], expected: &[f32], tolerance: f32) {
+    assert_eq!(actual.len(), expected.len());
+    assert!(actual.iter().chain(expected).all(|value| value.is_finite()));
+    let worst = actual
+        .iter()
+        .zip(expected)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0., f32::max);
+    assert!(
+        worst <= tolerance,
+        "worst error {worst}, tolerance {tolerance}"
+    );
+}
+
+#[test]
+fn microphone_eq_matches_native_impulses() {
+    let mut broadcaster = disabled();
+    broadcaster.multi_band_eq.enabled = true;
+    let mut mid_only = broadcaster.clone();
+    let eq = &mut mid_only.multi_band_eq;
+    eq.low_band_filter.gain = 0.;
+    eq.mid_band_filter.gain = 10.;
+    eq.mid_band_filter.q = 2.;
+    eq.high_band_filter.gain = 0.;
+    for (settings, pcm) in [
+        (
+            broadcaster,
+            include_bytes!("fixtures/voice-eq/broadcaster-impulse.f32le").as_slice(),
+        ),
+        (
+            mid_only,
+            include_bytes!("fixtures/voice-eq/mid_only-impulse.f32le").as_slice(),
+        ),
+    ] {
+        let expected = captured_pcm(pcm);
+        let mut input = vec![0.; expected.len()];
+        input[0] = 0.25;
+        compare_pcm(&run(&settings, input), &expected, 1e-6);
+    }
+}
+
+#[test]
+fn microphone_gate_tracks_input_before_voice_eq() {
+    let dry = captured_pcm(include_bytes!("fixtures/voice-eq/dry-gate-order.f32le"));
+    let native = captured_pcm(include_bytes!("fixtures/voice-eq/both-gate-order.f32le"));
+    // The full reference wrapper has 128 frames of overhead. The Rust gate
+    // uses 32 frames to adapt arbitrary reads to its DSP block. The core
+    // gate's 128-frame delay is present on both sides.
+    let mut actual = dry[128..].to_vec();
+    let expected = &native[96..96 + actual.len()];
+    let mut settings = disabled();
+    let eq = &mut settings.multi_band_eq;
+    eq.enabled = true;
+    eq.low_band_filter.gain = 0.;
+    eq.mid_band_filter.gain = 10.;
+    eq.mid_band_filter.q = 2.;
+    eq.high_band_filter.gain = 0.;
+    let gate = &mut settings.gating_compressor;
+    gate.noise_gate_enabled = true;
+    gate.noise_gate_threshold = -30.;
+    gate.noise_gate_max_attenuation = -15.;
+    gate.noise_gate_attack = 0.;
+    gate.noise_gate_release = 50.;
+    gate.noise_gate_hold_time = 0.;
+    let mut stream = BlueVoiceStream::new(48000., &settings).unwrap();
+    for block in actual.chunks_mut(157) {
+        stream.process(block).unwrap();
+    }
+    compare_pcm(&actual, expected, 2e-5);
+}
+
 #[test]
 fn all_stages_off_preserves_every_finite_pcm_bit() {
     let x = vec![-0., 0., f32::from_bits(1), -0.5, 0.125, f32::MAX, f32::MIN];
@@ -359,6 +436,95 @@ fn noise(count: usize, seed: &mut u32, amplitude: f32) -> Vec<f32> {
 }
 
 #[test]
+fn noise_reduction_recovers_clear_voice_onsets_without_raising_background() {
+    fn harmonic_amplitude(signal: &[f32], frequencies: &[f64]) -> f64 {
+        frequencies
+            .iter()
+            .map(|&frequency| {
+                let step = std::f64::consts::TAU * frequency / 48_000.;
+                let (real, imaginary) =
+                    signal
+                        .iter()
+                        .enumerate()
+                        .fold((0., 0.), |(real, imaginary), (i, &sample)| {
+                            let (sin, cos) = (step * i as f64).sin_cos();
+                            (
+                                real + f64::from(sample) * cos,
+                                imaginary + f64::from(sample) * sin,
+                            )
+                        });
+                real.powi(2) + imaginary.powi(2)
+            })
+            .sum::<f64>()
+            .sqrt()
+    }
+
+    let mut settings = disabled();
+    settings.noise_reduction.enabled = true;
+    settings.noise_reduction.sensitivity = 5.;
+    settings.noise_reduction.bias = 2.;
+    settings.noise_reduction.max_attenuation = -30.;
+    settings.noise_reduction.release = 270.;
+
+    for (name, fixture, frequencies) in [
+        (
+            "broadband noise then a tone",
+            include_bytes!("fixtures/voice-noise/white-onset.f32le").as_slice(),
+            &[1000.][..],
+        ),
+        (
+            "fan-like noise then a harmonic onset",
+            include_bytes!("fixtures/voice-noise/harmonic-onset.f32le").as_slice(),
+            &[500., 1000., 1500.][..],
+        ),
+    ] {
+        let input = captured_pcm(fixture);
+        let mut output = input.clone();
+        let mut stream = BlueVoiceStream::new(48000., &settings).unwrap();
+        for block in output.chunks_mut(157) {
+            stream.process(block).unwrap();
+        }
+        let delay = 512;
+        let noise_gain = rms(&output[48_000 + delay..57_600 + delay]) / rms(&input[48_000..57_600]);
+        assert!(noise_gain < 0.10, "{name} background gain {noise_gain}");
+        let start = 61_920;
+        let end = 62_880;
+        let onset_gain = harmonic_amplitude(&output[start + delay..end + delay], frequencies)
+            / harmonic_amplitude(&input[start..end], frequencies);
+        assert!(onset_gain > 0.55, "{name} onset gain {onset_gain}");
+    }
+}
+
+#[test]
+fn noise_attenuation_cap_scales_the_same_reduction() {
+    let source = captured_pcm(include_bytes!("fixtures/voice-noise/harmonic-onset.f32le"));
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 5.;
+    noise.bias = 2.;
+    noise.release = 270.;
+    noise.max_attenuation = 0.;
+    let dry = run(&settings, source.clone());
+    settings.noise_reduction.max_attenuation = -30.;
+    let capped = run(&settings, source.clone());
+    assert!(dry.iter().zip(&capped).any(|(a, b)| (a - b).abs() > 0.015));
+
+    let cap_depth = |db: f32| 1. - 10_f32.powf(db / 20.);
+    for limit in [-3., -60.] {
+        settings.noise_reduction.max_attenuation = limit;
+        let actual = run(&settings, source.clone());
+        let scale = cap_depth(limit) / cap_depth(-30.);
+        let expected = dry
+            .iter()
+            .zip(&capped)
+            .map(|(&dry, &wet)| dry + scale * (wet - dry))
+            .collect::<Vec<_>>();
+        compare_pcm(&actual, &expected, 1e-6);
+    }
+}
+
+#[test]
 fn noise_reduction_learns_stationary_noise_and_preserves_a_new_tone() {
     let mut s = disabled();
     s.noise_reduction.enabled = true;
@@ -453,15 +619,16 @@ fn noise_sensitivity_bias_and_release_are_independent_controls() {
         rms(&biased[72000..]) < rms(&mild[72000..]) * 0.8,
         "noise bias was ignored"
     );
-    s.noise_reduction.sensitivity = 15.;
+    s.noise_reduction.sensitivity = 5.;
+    s.noise_reduction.bias = 0.;
     let mut x = x;
-    x.extend(tone(1500., 0.2, 24000));
+    x.extend(noise(24_000, &mut seed, 0.035));
     let fast = run(&s, x.clone());
     s.noise_reduction.release = 1000.;
     let slow = run(&s, x);
     assert!(
         rms(&fast[101000..106000]) > rms(&slow[101000..106000]) * 2.,
-        "noise release was ignored"
+        "noise release was ignored on a moderate rise in background power"
     );
 }
 

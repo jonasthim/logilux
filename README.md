@@ -36,7 +36,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
 - Record timed shortcuts in the Macro editor, edit their steps and play saved macros with cancellable Linux key-code playback. Audio output volume controls are also available.
 
-The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Complete Blue VO!CE equivalence remains open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -415,6 +415,10 @@ voice band. These original Logilux effects extend the existing Rust microphone p
 ![Character voice presets](docs/images/v0.12.0/character-voices.png)
 
 Character controls shown with synthetic fixture data.
+
+In the development build, noise reduction recovers more quickly from clear
+voiced onsets. The maximum attenuation setting scales the amount of
+reduction. [Noise-reduction verification](docs/research/2026-12-13-native-voice-noise.md).
 
 Noise reduction, gate/compressor and limiting together add 20 ms of algorithmic/buffering delay, in addition to audio-server/device latency. With gating/compression disabled, noise reduction and limiting add 14 ms. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
 

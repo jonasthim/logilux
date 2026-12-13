@@ -76,8 +76,9 @@ pub(super) struct NoiseReducer {
     samples: usize,
     frames: usize,
     subtraction: f64,
-    floor: f64,
+    attenuation_depth: f64,
     release: f64,
+    onset_release: f64,
     attack: f64,
     power_smoothing: f64,
     learn_down: f64,
@@ -106,8 +107,9 @@ impl NoiseReducer {
             samples: 0,
             frames: 0,
             subtraction: 10f64.powf(f64::from(s.sensitivity) / 20. + f64::from(s.bias) / 10.),
-            floor: 10f64.powf(f64::from(s.max_attenuation) / 20.),
+            attenuation_depth: 1. - 10f64.powf(f64::from(s.max_attenuation) / 20.),
             release: coefficient(f64::from(s.release)),
+            onset_release: coefficient(f64::from(s.release).min(18.)),
             attack: coefficient(10.),
             power_smoothing: coefficient(30.),
             learn_down: coefficient(200.),
@@ -162,19 +164,30 @@ impl NoiseReducer {
                 }
             }
             let target = (1. - self.subtraction * self.noise[i] / self.power[i].max(1e-30))
-                .clamp(self.floor * self.floor, 1.)
+                .max(0.)
                 .sqrt();
+            // Recover a clear foreground band quickly after learning the
+            // room noise. Use both the instantaneous and averaged power
+            // so that ordinary background fluctuations use the saved release.
+            let clear_onset = self.frames >= 32
+                && observed > 12. * self.noise[i]
+                && self.power[i] > 5. * self.noise[i];
             let c = if target < self.gain[i] {
                 self.attack
+            } else if clear_onset {
+                self.onset_release
             } else {
                 self.release
             };
             self.gain[i] = target + c * (self.gain[i] - target);
-            self.spectrum[i].re *= self.gain[i];
-            self.spectrum[i].im *= self.gain[i];
+            // Scale the resulting reduction without changing the estimator
+            // or its timing when only the attenuation limit is different.
+            let gain = 1. - self.attenuation_depth * (1. - self.gain[i]);
+            self.spectrum[i].re *= gain;
+            self.spectrum[i].im *= gain;
             if i > 0 && i < SIZE / 2 {
-                self.spectrum[SIZE - i].re *= self.gain[i];
-                self.spectrum[SIZE - i].im *= self.gain[i];
+                self.spectrum[SIZE - i].re *= gain;
+                self.spectrum[SIZE - i].im *= gain;
             }
         }
         fft(&mut self.spectrum, true);
