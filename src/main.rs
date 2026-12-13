@@ -127,9 +127,14 @@ fn run() -> Result<()> {
         if action != "status" {
             installer.apply(action == "install")?;
         }
+        let status = installer.status();
         println!(
             "{}",
-            serde_json::json!({"installed": installer.installed()})
+            serde_json::json!({
+                "installed": status.installed(),
+                "setup": status,
+                "different_native_policy": installer.different_native_policy(),
+            })
         );
         return Ok(());
     }
