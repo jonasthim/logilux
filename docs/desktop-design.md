@@ -369,6 +369,14 @@ MJPEG or YUYV frame leaves the current image visible until a valid frame
 arrives. Sustained damage reaches the existing Error and Retry state.
 [Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
 
+Start also records the current USB connection. If the camera reconnects before
+capture opens, the preview reports that the connection changed. Refresh devices
+and choose **Retry preview**. The next attempt records the new connection.
+
+![Preview Retry after reconnecting a synthetic StreamCam](images/camera-preview-reconnected.png)
+
+[Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
 Starting preview picks a rate from the Linux driver's advertised intervals
 for the negotiated format. Drivers without interval enumeration use their
 own rate. [Camera preview negotiation](research/2026-12-11-preview-frame-intervals.md)
@@ -888,7 +896,12 @@ in again. When the service detects foreground apps, the setup button is hidden.
 Linked profiles offer **Apply mouse and keyboard settings when active**. The checkbox
 edits the draft. Save the profile to enable automatic changes to supported
 HID++ mouse and keyboard settings. Both profiles need saved values for the
-device. A brief focus change leaves the hardware alone.
+device. A brief focus change leaves the hardware alone. HID++ settings and
+saved steering range restore the desktop profile on the connection that took
+the override. If that connection was replaced, an active linked profile can
+apply its saved values after verifying the new connection.
+If another tool changes the live steering range during a linked session,
+leaving the app or stopping the service keeps the other tool's setting.
 
 **Use saved playback EQ when active** follows a linked profile on an already
 running playback route for the same device and format. The playback status

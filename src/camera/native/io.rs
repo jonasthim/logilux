@@ -41,8 +41,8 @@ pub struct NativeStreamIo {
     queued: bool,
 }
 impl NativeStreamIo {
-    pub fn open(device: &Device) -> Result<Self> {
-        let file = crate::camera::open_capture(device)?;
+    pub fn open(device: &Device, connection: &str) -> Result<Self> {
+        let file = crate::camera::open_capture(device, connection)?;
         // SAFETY: integer/byte-array ABI structure, queried on the pinned FD.
         let mut cap: crate::camera::Capability = unsafe { std::mem::zeroed() };
         crate::camera::ioctl(&file, crate::camera::QUERY_CAP, &mut cap)?;

@@ -82,7 +82,9 @@ disconnect release the camera and restore its original video format at 30 fps.
 
 Webcam preview skips short runs of damaged or empty buffers. The development
 build also recovers from truncated MJPEG and YUYV frames when a valid frame
-arrives within the same preview session and deadline.
+arrives within the same preview session and deadline. If the camera reconnects
+while preview is starting, refresh devices and choose **Retry preview** to open
+a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 Headphones combines independent playback EQ and supported onboard hardware EQ.
@@ -227,8 +229,13 @@ mouse or keyboard, save settings for that device in both profiles, set the
 fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
 on the linked profile and save. This applies differences in DPI, polling rate and
 lighting after focus settles, and restores the fallback values when leaving the
-linked app. Imported and duplicated profiles start with automatic application
-off. Enable **Use saved playback EQ when active** to switch a running EQ to
+linked app. Automatic HID++ controls and steering range restore only on the
+connection they changed. If that connection was replaced, an active linked
+profile can apply its saved values once the new connection is verified.
+If another tool changes the steering range during a linked session, Logilux
+keeps that range when the link releases it.
+Imported and duplicated profiles start with automatic application off.
+Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the
 same output device and playback format. Leaving the app restores the curve
 you last applied to the running route. Use **Start EQ** to open a route.

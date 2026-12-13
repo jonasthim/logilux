@@ -99,6 +99,10 @@ stale setup and a different native policy. The live audio route is
 reported separately by the Headphones and Microphone controls.
 [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
 
+A camera preview verifies the USB connection from its reservation before and
+after opening the capture node. A replacement with the same catalogue ID needs
+a new preview reservation. [Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
 The direct surround startup tests cover a late audio helper, a temporarily
 missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.
@@ -108,6 +112,16 @@ When a V4L2 driver refuses the first preview format change because the
 camera is busy, the error offers Retry preview with a concrete reason.
 The helper preserves restoration for formats it previously changed.
 [Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+
+Automatic HID++ settings and steering range discard a pending restore when
+the original connection is replaced. Steering range also checks the identity
+of the bound driver attribute. The service fixture covers focus loss and
+shutdown with a replacement before the next discovery scan.
+[Connection verification](research/2026-12-13-profile-restore-connection.md).
+On the same wheel connection, a restore also checks the live range against
+the values the profile could have written. The service fixture covers focus
+loss and shutdown after an outside range change.
+[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
 
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.

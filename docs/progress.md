@@ -128,6 +128,22 @@ and leaves **Refresh pairings** available. Pairing and removal still require
 confirmation. Refreshing another receiver preserves a current approval for
 the first one. [Receiver inventory checks](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
 
+## Keep automatic hardware restoration on its original connection
+
+A simulated wheel replacement kept the same saved device ID but received the
+old profile's fallback range. The service now retires that restore and checks
+the original HID++ connection or wheel driver attribute again before writing.
+The tests cover periodic discovery, immediate focus loss, shutdown, and retry
+after a temporary read failure on the same connection.
+[Connection verification](research/2026-12-13-profile-restore-connection.md).
+
+## Preserve outside wheel range changes
+
+Leaving a linked game or stopping the service preserves a steering range
+changed by another tool. The restoration checks both the connection and the
+range the profile could have written before applying the fallback.
+[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+
 ## Wait for current devices before hardware actions
 
 Apply and lighting mode controls wait for current inventory. The worker
@@ -545,6 +561,14 @@ connected. Review tightened Stop across profile saves, independent restore
 retries and arming other controls during a running toggle. Physical acceptance
 remains open.
 [Verification](research/2026-12-12-profile-button-macros.md).
+
+## Keep webcam preview bound to its reservation
+
+In a private sysfs fixture, a replacement camera reused the same device ID
+after Start and before the helper opened capture. The old daemon proceeded to
+probe the replacement. The helper now verifies the reserved USB connection
+and asks you to retry after reconnection. A fresh lease uses the new connection.
+[Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
 
 ## Run camera acceptance alongside desktop checks
 
