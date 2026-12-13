@@ -319,9 +319,16 @@ impl App {
         let progress = self.editor.snapshot.pairing.as_ref();
         let active = progress.is_some_and(|job| job.phase.active());
         let ready = self.connected && !self.topology_pending && self.pending == 0 && !active;
-        let result = self.pairing_inventory.result(&device.id, epoch);
+        let needs_initial_read = self
+            .pairing_read_visit
+            .as_ref()
+            .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
+        let result = if needs_initial_read {
+            None
+        } else {
+            self.pairing_inventory.result(&device.id, epoch)
+        };
         let matching_job = progress.filter(|job| job.device_id == device.id);
-        let first_read = ready && result.is_none() && matching_job.is_none();
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
             ui.label("Paired devices");
@@ -477,7 +484,9 @@ impl App {
             }
         }
         ui.separator();
-        if refresh || first_read {
+        if refresh || (ready && needs_initial_read) {
+            self.pairing_read_visit = Some((device.id.clone(), epoch));
+            self.pairing_inventory = Default::default();
             self.pairing_confirmation = None;
             self.send(Request::PairingInventory {
                 device_id: device.id.clone(),

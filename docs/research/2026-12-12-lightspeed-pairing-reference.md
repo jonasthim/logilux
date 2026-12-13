@@ -133,7 +133,8 @@ deadlines. Physical receiver inventory and pairing changes remain open.
 The Device page uses the same inventory reader when opened and after the
 receiver reconnects. A failed read clears the displayed rows and offers
 **Refresh pairings** for a retry. The X11 and Wayland fixtures check those
-paths and verify that the inventory flow issues no device writes.
+paths, verify a fresh read when returning to the same receiver page and
+confirm that the inventory flow issues no device writes.
 [Synthetic receiver screenshot](../images/pairing-inventory.png).
 
 

@@ -119,6 +119,7 @@ struct App {
     firmware_updates:
         device_controls::ConnectionRead<crate::devices::firmware::updates::UpdateCheck>,
     pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
+    pairing_read_visit: Option<(String, u64)>,
     pairing_confirmation: Option<device_controls::PairingConfirmation>,
     pairing_poll_at: Option<std::time::Instant>,
     pairing_cancel_pending: Option<uuid::Uuid>,
@@ -1217,6 +1218,9 @@ impl eframe::App for App {
         self.macro_footer(ui);
         self.home_footer(ui);
         self.device_footer(ui);
+        if self.page != Page::Device || self.tab != DeviceTab::Identity {
+            self.pairing_read_visit = None;
+        }
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
