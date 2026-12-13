@@ -55,6 +55,9 @@ impl App {
             firmware: Default::default(),
             pairing_inventory: Default::default(),
             firmware_updates: Default::default(),
+            pairing_confirmation: None,
+            pairing_poll_at: None,
+            pairing_cancel_pending: None,
             onboard: Default::default(),
             onboard_shift_draft: None,
             assignment_inventory: Default::default(),
@@ -181,6 +184,7 @@ impl App {
         };
     }
     pub(super) fn navigate(&mut self, destination: Destination) {
+        self.pairing_confirmation = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {
@@ -340,9 +344,24 @@ impl App {
                 );
                 let button_macro = !self.editor.snapshot.button_macros.is_empty();
                 let button_restore = self.editor.snapshot.button_restore_pending;
+                let pairing = self
+                    .editor
+                    .snapshot
+                    .pairing
+                    .as_ref()
+                    .filter(|progress| {
+                        progress.phase.active()
+                            && progress.phase != crate::protocol::PairingPhase::Verifying
+                    })
+                    .map(|progress| {
+                        (
+                            progress.job_id,
+                            progress.phase == crate::protocol::PairingPhase::Cancelling,
+                        )
+                    });
                 let region_width = if width >= 1100. {
                     390.
-                } else if button_macro || button_restore {
+                } else if button_macro || button_restore || pairing.is_some() {
                     290.
                 } else if self.playback_stop_visible() {
                     260.
@@ -387,6 +406,22 @@ impl App {
                         } else {
                             "Service unavailable"
                         });
+                        if let Some((job_id, cancelling)) = pairing
+                            && ui
+                                .add_enabled(
+                                    self.connected
+                                        && self.pairing_cancel_pending != Some(job_id)
+                                        && !cancelling,
+                                    egui::Button::new(if cancelling {
+                                        "Closing pairing"
+                                    } else {
+                                        "Stop pairing"
+                                    }),
+                                )
+                                .clicked()
+                        {
+                            self.send(Request::PairingCancel { job_id });
+                        }
                         if (self.voice_running() || self.mic_start_pending)
                             && ui
                                 .button(

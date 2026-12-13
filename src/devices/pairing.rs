@@ -9,6 +9,7 @@ use super::{
 };
 use crate::error::{Error, Result};
 pub use legacy::LegacyPairedSlot;
+pub(crate) use legacy::{PairingWindow, ReceiverConnection};
 use serde::Serialize;
 use std::{
     path::Path,
@@ -43,17 +44,9 @@ pub fn legacy_supported(device: &Device) -> bool {
     legacy::supported(device)
 }
 
-pub(crate) fn read_legacy_slots(
-    sysfs: &Path,
-    connections: &Connections,
-    device: &Device,
-) -> Result<Vec<LegacyPairedSlot>> {
-    legacy::read_slots(sysfs, connections, device)
-}
-
 pub fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<LegacyPairedSlot>> {
     let (device, connections) = discover_receiver(sysfs, device_id)?;
-    read_legacy_slots(sysfs, &connections, &device)
+    ReceiverConnection::observe(sysfs, &connections, &device)?.read_slots()
 }
 
 pub fn pair_empty(
@@ -63,7 +56,16 @@ pub fn pair_empty(
     opened: impl FnOnce(),
 ) -> Result<LegacyPairedSlot> {
     let (device, connections) = discover_receiver(sysfs, device_id)?;
-    legacy::pair_empty(sysfs, &connections, &device, cancel, opened)
+    let mut opened = Some(opened);
+    ReceiverConnection::observe(sysfs, &connections, &device)?
+        .pair_empty(cancel, |stage| {
+            if stage == PairingWindow::Open
+                && let Some(opened) = opened.take()
+            {
+                opened();
+            }
+        })?
+        .ok_or_else(|| Error::Unavailable("Pairing cancelled".into()))
 }
 
 fn discover_receiver(sysfs: &Path, device_id: &str) -> Result<(Device, Connections)> {

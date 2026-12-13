@@ -2950,3 +2950,14 @@ and reads the stored slots to confirm the new device. An occupied receiver or
 a changed USB connection prevents the write. Disposable CachyOS, Debian and
 Ubuntu guests verify the unprivileged CLI with an emulated hidraw receiver.
 [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md#pair-one-device-to-an-empty-receiver).
+
+
+## Pair a replacement receiver from the Device page
+
+The Device page offers pairing after reading an empty receiver. The service
+consumes approval for that USB connection and keeps its socket responsive
+while the worker owns the pairing window. Native X11 and Wayland fixtures at
+940×640 exercise confirmation, cancellation and verified success. Disposable
+CachyOS, Debian and Ubuntu guests verify the service with an emulated receiver
+through real kernel hidraw, including rejection after receiver replacement.
+[Desktop and daemon verification](research/2026-12-12-lightspeed-pairing-reference.md#desktop-and-daemon-pairing).

@@ -1,0 +1,34 @@
+{"action":"route","query":"fixture lightspeed receiver device"}
+{"action":"resize","width":940,"height":640}
+{"action":"assert_text","contains":["Paired devices","Read pairings"],"absent":["Pair a device","Start pairing"]}
+{"action":"click_text","text":"Read pairings"}
+{"action":"assert_text","contains":["No paired devices reported","Pair a device"]}
+{"action":"click_text","text":"Pair a"}
+{"action":"assert_text","contains":["15-second pairing window","Start pairing"]}
+{"action":"assert_ops","sequence":["PairingInventory"],"counts":{"PairingInventory":1,"PairingStart":0,"PairingCancel":0}}
+{"action":"click_text","text":"Back","region":[450,538,64,40]}
+{"action":"assert_text","contains":["Pair a device"],"absent":["Start pairing"]}
+{"action":"click_text","text":"Pair a"}
+{"action":"click_text","text":"Start pairing"}
+{"action":"assert_text","contains":["Checking that the receiver is empty","Cancel pairing"]}
+{"action":"pairing_phase","phase":"open"}
+{"action":"assert_text","contains":["Pairing window open","Cancel pairing"]}
+{"action":"capture","path":"pairing-window.png"}
+{"action":"click_text","text":"Cancel pairing"}
+{"action":"assert_text","contains":["Closing the pairing window"]}
+{"action":"pairing_phase","phase":"cancelled"}
+{"action":"assert_text","contains":["Pairing cancelled","Read pairings"],"absent":["Fixture Mouse"]}
+{"action":"click_text","text":"Read pairings"}
+{"action":"click_text","text":"Pair a"}
+{"action":"click_text","text":"Start pairing"}
+{"action":"assert_text","contains":["Checking that the receiver is empty"]}
+{"action":"pairing_phase","phase":"open"}
+{"action":"assert_text","contains":["Pairing window open"]}
+{"action":"pairing_phase","phase":"verifying"}
+{"action":"assert_text","contains":["Verifying stored pairings"],"absent":["Pairing window open","Cancel pairing","Stop pairing"]}
+{"action":"pairing_phase","phase":"paired"}
+{"action":"assert_text","contains":["Pairing verified","Slot 2","Fixture Mouse","40ab"]}
+{"action":"click_text","text":"Read pairings"}
+{"action":"assert_text","contains":["Slot 2","Fixture Mouse","40ab"],"absent":["Pair a device","Start pairing"]}
+{"action":"assert_ops","sequence":["PairingInventory","PairingStart","PairingCancel","PairingInventory","PairingStart","PairingInventory"],"counts":{"PairingInventory":3,"PairingStart":2,"PairingCancel":1,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"quit"}

@@ -967,11 +967,13 @@ with a synthetic receiver.
 The writable CLI requires `--confirm`. Use an emulated receiver for automatic
 tests. Record any physical pairing separately.
 
-The desktop fixture covers reading, permission-error recovery and reconnect.
+The desktop fixtures cover reading, permission-error recovery, reconnect,
+confirmation, cancellation and verified pairing at 940×640.
 Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 
 ```bash
 QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
+QA_MODE=pairing_session python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
 ```
 
 ### Foreground camera controls

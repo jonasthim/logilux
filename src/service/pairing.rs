@@ -1,0 +1,254 @@
+//! Connection-bound pairing approval and the receiver worker lifecycle.
+use crate::{
+    devices::pairing::{PairingWindow, ReceiverConnection},
+    error::{Error, Result},
+    protocol::{PairingPhase, PairingProgress},
+};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU8, Ordering},
+    },
+    thread::{self, JoinHandle},
+};
+use uuid::Uuid;
+
+struct Approval {
+    device_id: String,
+    token: Uuid,
+    connection: ReceiverConnection,
+}
+
+struct Job {
+    cancel: Arc<AtomicBool>,
+    stage: Arc<AtomicU8>,
+    thread: JoinHandle<Result<Option<crate::devices::pairing::LegacyPairedSlot>>>,
+}
+
+#[derive(Default)]
+pub(super) struct Controller {
+    approval: Option<Approval>,
+    job: Option<Job>,
+    progress: Option<PairingProgress>,
+    progress_connection: Option<ReceiverConnection>,
+}
+
+impl Controller {
+    pub fn invalidate_approval(&mut self) {
+        self.approval = None;
+    }
+
+    pub fn approve(&mut self, device_id: String, connection: ReceiverConnection) -> Uuid {
+        let token = Uuid::new_v4();
+        self.approval = Some(Approval {
+            device_id,
+            token,
+            connection,
+        });
+        token
+    }
+
+    pub fn active(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(|job| !job.thread.is_finished())
+    }
+
+    pub fn blocks(&self, device_id: &str) -> bool {
+        self.active()
+            && self.progress.as_ref().is_some_and(|progress| {
+                device_id == progress.device_id
+                    || device_id
+                        .strip_prefix(&progress.device_id)
+                        .is_some_and(|suffix| suffix.starts_with(":hidpp:"))
+            })
+    }
+
+    pub fn start(&mut self, device_id: String, token: Uuid) -> Result<PairingProgress> {
+        if self.active() {
+            return Err(Error::Unavailable(
+                "A receiver pairing window is already active".into(),
+            ));
+        }
+        let Approval { connection, .. } = self
+            .approval
+            .take_if(|approval| approval.device_id == device_id && approval.token == token)
+            .ok_or_else(|| {
+                Error::Unavailable("Read this receiver’s empty pairing inventory again".into())
+            })?;
+        connection.check()?;
+        let observed = connection.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stage = Arc::new(AtomicU8::new(0));
+        let worker_cancel = Arc::clone(&cancel);
+        let worker_stage = Arc::clone(&stage);
+        let thread = thread::Builder::new()
+            .name("receiver pairing".into())
+            .spawn(move || {
+                connection.pair_empty(&worker_cancel, |stage| {
+                    worker_stage.store(stage as u8, Ordering::Release)
+                })
+            })?;
+        self.job = Some(Job {
+            cancel,
+            stage,
+            thread,
+        });
+        let progress = PairingProgress {
+            job_id: Uuid::new_v4(),
+            device_id,
+            phase: PairingPhase::Preparing,
+        };
+        self.progress = Some(progress.clone());
+        self.progress_connection = Some(observed);
+        Ok(progress)
+    }
+
+    pub fn progress(&mut self) -> Option<PairingProgress> {
+        if self
+            .job
+            .as_ref()
+            .is_some_and(|job| job.thread.is_finished())
+        {
+            self.finish();
+        } else if let (Some(job), Some(progress)) = (&self.job, &mut self.progress) {
+            let stage = job.stage.load(Ordering::Acquire);
+            if stage == PairingWindow::Closing as u8 {
+                progress.phase = PairingPhase::Verifying;
+            } else if stage == PairingWindow::Open as u8
+                && progress.phase == PairingPhase::Preparing
+            {
+                progress.phase = PairingPhase::Open;
+            }
+        }
+        if self.job.is_none()
+            && self
+                .progress_connection
+                .as_ref()
+                .is_some_and(|connection| connection.check().is_err())
+        {
+            self.progress_connection = None;
+            self.progress = None;
+        }
+        self.progress.clone()
+    }
+
+    pub fn cancel(&mut self, job_id: Uuid) -> Result<PairingProgress> {
+        if self
+            .progress
+            .as_ref()
+            .is_none_or(|progress| progress.job_id != job_id)
+        {
+            return Err(Error::Unavailable(
+                "This pairing session is no longer current".into(),
+            ));
+        }
+        if let (Some(job), Some(progress)) = (&self.job, &mut self.progress)
+            && !job.thread.is_finished()
+            && job.stage.load(Ordering::Acquire) != PairingWindow::Closing as u8
+        {
+            job.cancel.store(true, Ordering::Relaxed);
+            progress.phase = PairingPhase::Cancelling;
+        }
+        self.progress()
+            .ok_or_else(|| Error::Unavailable("The selected USB receiver changed".into()))
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(job) = &self.job {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        self.finish();
+    }
+
+    fn finish(&mut self) {
+        let Some(job) = self.job.take() else { return };
+        let result = match job.thread.join() {
+            Ok(Ok(Some(slot))) => PairingPhase::Paired(slot),
+            Ok(Ok(None)) => PairingPhase::Cancelled,
+            Ok(Err(error)) => PairingPhase::Failed(error.to_string()),
+            Err(_) => PairingPhase::Failed(
+                "The pairing worker stopped unexpectedly. Read the receiver’s paired slots again."
+                    .into(),
+            ),
+        };
+        if let Some(progress) = &mut self.progress {
+            progress.phase = result;
+        }
+    }
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    fn observed_receiver(
+        sysfs: &std::path::Path,
+    ) -> (String, ReceiverConnection, std::path::PathBuf) {
+        let usb = sysfs.join("devices/usb-test/1-1");
+        let interface = usb.join("1-1:1.2");
+        let endpoint = interface.join("test-hid");
+        fs::create_dir_all(&endpoint).unwrap();
+        fs::write(usb.join("idVendor"), "046d\n").unwrap();
+        fs::write(usb.join("idProduct"), "c539\n").unwrap();
+        fs::write(interface.join("bInterfaceNumber"), "02\n").unwrap();
+        let event = endpoint.join("uevent");
+        fs::write(&event, "HID_ID=0003:0000046D:0000C539\n").unwrap();
+        fs::write(
+            endpoint.join("report_descriptor"),
+            [
+                0x06, 0x00, 0xff, 0x85, 0x10, 0x75, 0x08, 0x95, 0x06, 0x81, 0x02, 0x91, 0x02, 0x85,
+                0x11, 0x95, 0x13, 0x81, 0x02, 0x91, 0x02,
+            ],
+        )
+        .unwrap();
+        let class = sysfs.join("class/hidraw/hidraw999999");
+        fs::create_dir_all(&class).unwrap();
+        symlink(endpoint, class.join("device")).unwrap();
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let device = devices.first().unwrap();
+        let connection = ReceiverConnection::observe(sysfs, &connections, device).unwrap();
+        (device.id.clone(), connection, event)
+    }
+
+    #[test]
+    fn approval_is_scoped_to_one_receiver_and_consumed_when_started() {
+        let root = tempfile::tempdir().unwrap();
+        let (id, connection, _) = observed_receiver(root.path());
+        let mut controller = Controller::default();
+        let token = controller.approve(id.clone(), connection);
+        assert!(
+            controller
+                .start("different-receiver".into(), token)
+                .is_err()
+        );
+        assert!(controller.start(id.clone(), Uuid::new_v4()).is_err());
+        assert!(!controller.active());
+        assert!(controller.start(id.clone(), token).is_ok());
+        controller.stop();
+        assert!(controller.start(id, token).is_err());
+    }
+
+    #[test]
+    fn approval_cannot_start_after_connection_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let (id, connection, event) = observed_receiver(root.path());
+        let mut controller = Controller::default();
+        let token = controller.approve(id.clone(), connection);
+        fs::write(
+            event,
+            "HID_ID=0003:0000046D:0000C539\nHID_UNIQ=replacement\n",
+        )
+        .unwrap();
+        let error = controller.start(id, token).unwrap_err();
+        assert!(error.to_string().contains("USB receiver changed"));
+        assert!(!controller.active());
+    }
+}

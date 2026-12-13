@@ -463,7 +463,16 @@ reported device type, and its wireless product ID. An empty inventory reports
 **No paired devices reported**. A failed read or reconnect clears the old
 records. Use the same button to retry or refresh.
 
+An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
+opening the 15-second window. Put the device into LIGHTSPEED pairing mode when
+the page reports that the window is open. **Cancel pairing** on the Device page
+or **Stop pairing** in the title bar closes the window. The Device page shows
+when the service is closing the window and verifying the saved slot. It shows the
+stored device after the service verifies the slot. A reconnect requires a new
+read before pairing again.
+
 [Synthetic pairing inventory](images/pairing-inventory.png) ·
+[Pairing at 940×640](images/pairing-window.png) ·
 [Supported receivers](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
 
 ## Device buttons in Assignments

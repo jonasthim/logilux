@@ -118,8 +118,10 @@ struct App {
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
     firmware_updates:
         device_controls::ConnectionRead<crate::devices::firmware::updates::UpdateCheck>,
-    pairing_inventory:
-        device_controls::ConnectionRead<Vec<crate::devices::pairing::LegacyPairedSlot>>,
+    pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
+    pairing_confirmation: Option<(String, u64, uuid::Uuid)>,
+    pairing_poll_at: Option<std::time::Instant>,
+    pairing_cancel_pending: Option<uuid::Uuid>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
     onboard_shift_draft: Option<device_controls::GShiftDraft>,
     assignment_inventory:
@@ -181,6 +183,14 @@ pub fn run(state: PathBuf) -> Result<()> {
 }
 impl App {
     fn send(&mut self, request: Request) {
+        let pairing_cancel = if let Request::PairingCancel { job_id } = &request {
+            if self.pairing_cancel_pending == Some(*job_id) {
+                return;
+            }
+            Some(*job_id)
+        } else {
+            None
+        };
         if let Request::DeleteProfile { id } = &request
             && self.camera_live.owns_profile(*id)
         {
@@ -228,6 +238,9 @@ impl App {
                 && (!self.editor.snapshot.button_macros.is_empty()
                     || self.editor.snapshot.button_restore_pending);
         if self.tx.send(request).is_ok() {
+            if let Some(job_id) = pairing_cancel {
+                self.pairing_cancel_pending = Some(job_id);
+            }
             if changes_button_reporting {
                 self.assignment_reporting = Default::default();
             }
@@ -252,6 +265,29 @@ impl App {
             ));
         }
     }
+
+    fn poll_pairing(&mut self, ctx: &egui::Context) {
+        let Some(job_id) = self
+            .editor
+            .snapshot
+            .pairing
+            .as_ref()
+            .filter(|progress| progress.phase.active())
+            .map(|progress| progress.job_id)
+        else {
+            self.pairing_poll_at = None;
+            return;
+        };
+        let interval = std::time::Duration::from_millis(450);
+        let now = std::time::Instant::now();
+        if self.connected && self.pending == 0 && self.pairing_poll_at.is_none_or(|due| now >= due)
+        {
+            self.pairing_poll_at = Some(now + interval);
+            self.send(Request::PairingStatus { job_id });
+        }
+        ctx.request_repaint_after(interval);
+    }
+
     fn modal_open(&self) -> bool {
         self.camera_live.restoring()
             || self.profile_switch.is_some()
@@ -378,7 +414,11 @@ impl App {
                         Ok(Response::PairingInventory {
                             device_id: returned,
                             slots,
-                        }) if returned == device_id => Ok(slots.clone()),
+                            approval,
+                        }) if returned == device_id => Ok(device_controls::PairingInventory {
+                            slots: slots.clone(),
+                            approval: *approval,
+                        }),
                         Ok(_) => Err("The pairing response did not match this receiver".into()),
                         Err(error) => Err(error.message.clone()),
                     };
@@ -388,6 +428,29 @@ impl App {
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
                 }
+            }
+            if let Some(Request::PairingCancel { job_id }) = &request
+                && self.pairing_cancel_pending == Some(*job_id)
+            {
+                self.pairing_cancel_pending = None;
+            }
+            if let Ok(Response::PairingProgress(progress)) = &result {
+                let requested = match &request {
+                    Some(Request::PairingStart { device_id, .. }) => {
+                        progress.device_id == *device_id
+                    }
+                    Some(Request::PairingCancel { job_id } | Request::PairingStatus { job_id }) => {
+                        progress.job_id == *job_id
+                    }
+                    _ => false,
+                };
+                if requested {
+                    self.editor.snapshot.pairing = Some(progress.clone());
+                } else {
+                    self.notice =
+                        Some(("The pairing reply did not match the request".into(), true));
+                }
+                continue;
             }
             if let Some(Request::OnboardProfiles {
                 device_id,
@@ -690,6 +753,7 @@ impl App {
                         | Response::FirmwareVersions { .. }
                         | Response::FirmwareUpdates { .. }
                         | Response::PairingInventory { .. }
+                        | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
                         | Response::OnboardProfiles { .. }
@@ -1038,6 +1102,7 @@ impl eframe::App for App {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // eframe also runs logic while minimized/occluded, without a UI pass.
         self.receive();
+        self.poll_pairing(ctx);
         let (focused, closing) =
             ctx.input(|input| (input.viewport().focused, input.viewport().close_requested()));
         if let Some(delay) = self.advance_macro_run(std::time::Instant::now(), focused, closing) {

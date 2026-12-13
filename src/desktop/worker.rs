@@ -295,6 +295,7 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::FirmwareVersions { .. }
                     | Request::FirmwareUpdates { .. }
                     | Request::PairingInventory { .. }
+                    | Request::PairingStart { .. }
                     | Request::OnboardProfiles { .. }
                     | Request::AssignmentControls { .. }
                     | Request::AssignmentReporting { .. }
@@ -311,6 +312,7 @@ fn run_worker<M: DeviceMonitor>(
             &pending,
             Some(
                 Request::SetCameraControl(_)
+                    | Request::PairingStart { .. }
                     | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
                     | Request::AssignmentReporting {
