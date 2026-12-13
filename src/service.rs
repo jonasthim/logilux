@@ -1091,20 +1091,22 @@ impl Service {
             Ok(device) => device,
             Err(error) => return unavailable(error),
         };
+        if device.hidpp.is_none()
+            || matches!(
+                device.kind.as_str(),
+                "CAMERA" | "HEADSET" | "STEERING_WHEEL"
+            )
+        {
+            return unavailable(Error::Unavailable(
+                "HID++ mouse or keyboard controls are unavailable".into(),
+            ));
+        }
         let Some(connection) = connections.observed_hid(&device) else {
             return unavailable(Error::Unavailable(
                 "Device connection could not be verified".into(),
             ));
         };
-        if !self.track_profile_connection(id, ProfileConnection::Hid(connection.clone())) {
-            return Outcome::ConnectionChanged;
-        }
         let client = (|| {
-            if device.hidpp.is_none() || matches!(device.kind.as_str(), "CAMERA" | "HEADSET") {
-                return Err(Error::Unavailable(
-                    "HID++ mouse or keyboard controls are unavailable".into(),
-                ));
-            }
             let mut client = crate::devices::registry::open_current_verified(
                 &self.sysfs,
                 &connections,
@@ -1128,6 +1130,9 @@ impl Service {
             Ok(client) => client,
             Err(error) => return unavailable(error),
         };
+        if !self.track_profile_connection(id, ProfileConnection::Hid(connection.clone())) {
+            return Outcome::ConnectionChanged;
+        }
         let result = match &action.value {
             Value::Dpi(dpi) => client.set_dpi(*dpi).map(|_| ()),
             Value::ReportRate(rate) => client.set_report_rate(*rate).map(|_| ()),
@@ -3338,7 +3343,13 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         ] {
             let fixture = tempfile::tempdir().unwrap();
             let sysfs = fixture.path().join("sys");
-            let original = interface(&sysfs, "hidraw1", "3-1", "C262", "logitech-hidpp-device");
+            let original = interface(
+                &sysfs,
+                "hidraw987654",
+                "3-1",
+                "C262",
+                "logitech-hidpp-device",
+            );
             let range = original.join("range");
             fs::write(&range, "620\n").unwrap();
             let exe = std::env::current_exe().unwrap();
@@ -3354,10 +3365,12 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             let mut game = Profile::new("Game").unwrap();
             game.application = Some("steam:730".into());
             game.follow_wheel_range = true;
+            game.apply_on_activation = true;
             for (profile, degrees) in [(&mut desktop, 540), (&mut game, 720)] {
                 profile.devices.insert(
                     id.clone(),
                     DeviceSettings {
+                        active_dpi: if profile.apply_on_activation { 2 } else { 1 },
                         wheel_range: Some(degrees),
                         ..Default::default()
                     },
@@ -3379,14 +3392,26 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             };
             tick(&mut service, Some(game.id), 0);
             tick(&mut service, Some(game.id), 400);
-            assert_eq!(fs::read_to_string(&range).unwrap(), "720\n");
+            assert_eq!(fs::read_to_string(&range).unwrap(), "620\n");
+            tick(&mut service, Some(game.id), 450);
+            assert_eq!(
+                fs::read_to_string(&range).unwrap(),
+                "720\n",
+                "unsupported mouse settings must not block a wheel range"
+            );
 
             let retired = if replace_usb {
                 let retired = fixture.path().join("retired-usb");
                 fs::rename(original.parent().unwrap(), &retired).unwrap();
-                fs::remove_file(sysfs.join("class/hidraw/hidraw1/device")).unwrap();
-                interface(&sysfs, "hidraw1", "3-1", "C262", "logitech-hidpp-device");
-                retired.join("hidraw1/range")
+                fs::remove_file(sysfs.join("class/hidraw/hidraw987654/device")).unwrap();
+                interface(
+                    &sysfs,
+                    "hidraw987654",
+                    "3-1",
+                    "C262",
+                    "logitech-hidpp-device",
+                );
+                retired.join("hidraw987654/range")
             } else {
                 let retired = fixture.path().join("retired-range");
                 fs::rename(&range, &retired).unwrap();
@@ -3413,6 +3438,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
 
             tick(&mut service, Some(game.id), 1000);
             tick(&mut service, Some(game.id), 1400);
+            tick(&mut service, Some(game.id), 1450);
             assert_eq!(fs::read_to_string(&range).unwrap(), "720\n");
             tick(&mut service, None, 1500);
             tick(&mut service, None, 1900);

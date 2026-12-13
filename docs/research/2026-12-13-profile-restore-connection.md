@@ -21,7 +21,9 @@ after a discovery scan, and replacement of the range file on the same HID
 interface. It also checks that a new profile activation can apply 720° and
 later restore 540° on that same connection. The existing wheel test verifies
 that a pending restore survives a temporary read failure and succeeds when
-the original attribute returns.
+the original attribute returns. The wheel regression also enables both
+automatic profile options and verifies that a saved DPI difference for a
+wheel cannot prevent steering range from applying.
 
 A separate check ran the published 0.39.0 daemon and the corrected daemon
 through their normal profile sockets and X11 focus monitors. An owned Xvfb
@@ -29,6 +31,8 @@ session supplied the focused-window changes, and a private sysfs tree supplied
 the wheel. After focus left the linked app, the published daemon changed the
 replacement from 680° to 540°. The corrected daemon kept it at 680°. A fresh
 activation then applied 720° and restored 540° on that same replacement.
+The corrected daemon also passed with both automatic profile switches enabled
+and the linked profile carrying an unsupported DPI difference.
 
 Physical reconnection across wheel models and receiver transports remains
 open.
