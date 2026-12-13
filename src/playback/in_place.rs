@@ -165,7 +165,9 @@ impl InPlaceRoute {
                         surround: Some(spec),
                     }));
                 }
-                Ok(reply) if reply == b"ready\n" => {
+                Ok(reply) if matches!(reply.as_slice(), b"ready\n" | b"inactive\n") => {
+                    // This connection can see the policy before its receipt.
+                    // Only an attached receipt is enough to start direct playback.
                     thread::sleep(
                         Duration::from_millis(50)
                             .min(attach_end.saturating_duration_since(Instant::now())),
@@ -236,6 +238,74 @@ mod tests {
     use super::*;
     use crate::audio_layout::ChannelLayout;
     use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn a_surround_receipt_can_be_temporarily_inactive_after_helper_readiness() {
+        for attachment_arrives in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let helper = directory.path().join("helper");
+            fs::write(
+                &helper,
+                format!(
+                    r#"#!/bin/sh
+root=${{0%/*}}
+case "$1" in
+    status-surround)
+        if [ -f "$root/checked" ] && [ -f "$root/attach" ]; then
+            printf 'attached\n'
+        else
+            if [ -f "$root/started" ]; then : > "$root/checked"; fi
+            printf 'inactive\n'
+        fi
+        ;;
+    start-surround)
+        : > "$root/started"
+        printf '%s' '{ready}'
+        cat >/dev/null
+        : > "$root/released"
+        ;;
+    *) exit 2 ;;
+esac
+"#,
+                    ready = crate::playback::HELPER_READY,
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+            if attachment_arrives {
+                fs::write(directory.path().join("attach"), "").unwrap();
+            }
+            let result = InPlaceRoute::try_start(
+                &helper,
+                OutputTarget {
+                    name: "fixture-headset".into(),
+                    index: 7,
+                    serial: 31,
+                    layout: ChannelLayout::Stereo,
+                },
+                PlaybackConfig {
+                    layout: PlaybackLayout::Surround71,
+                    ..Default::default()
+                },
+                Instant::now() + Duration::from_secs(5),
+                &AtomicBool::new(false),
+            )
+            .expect("an inactive receipt is allowed within the attachment deadline");
+            assert!(directory.path().join("checked").exists());
+            if attachment_arrives {
+                let Startup::Active(mut route) = result else {
+                    panic!("direct surround did not attach");
+                };
+                assert!(!directory.path().join("released").exists());
+                route
+                    .close(Instant::now() + Duration::from_secs(1))
+                    .unwrap();
+            } else {
+                assert!(matches!(result, Startup::Unavailable));
+            }
+            assert!(directory.path().join("released").exists());
+        }
+    }
 
     #[test]
     fn a_late_surround_helper_only_allows_fallback_after_clean_release() {
