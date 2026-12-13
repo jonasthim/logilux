@@ -106,7 +106,9 @@ shutdown with a replacement before the next discovery scan.
 The fwupd lookup runs off the daemon loop. A private D-Bus service and
 generated USB camera verify that macro cancellation completes while a
 lookup is waiting, and that a replacement at the same port invalidates
-the pending result. [Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
+the pending result. The desktop also handles other requests while the lookup
+is pending. X11 and Wayland verify the pending and result displays.
+[Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
 native decompiler readiness and the new static processing/gating observations.

@@ -47,6 +47,9 @@ All nine public downloads matched the published digests.
 The firmware lookup now runs on a separate worker. A private service
 test held fwupd's inventory response and confirmed that macro cancellation
 still completed. A generated USB replacement invalidated the pending check.
+The desktop command queue stays available too. X11 and Wayland verified the
+pending label and results. The connected StreamCam and PRO X 2 returned the
+same fwupd result in 0.40.0 and in the candidate.
 [Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
 ## Report the executable build during upgrades

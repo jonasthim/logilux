@@ -488,12 +488,14 @@ receiver and headset responses independently, including loss of headset
 contact. A connection change invalidates the displayed result.
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
-inventory and upgrade metadata. The background service continues processing
-control requests while the lookup is pending. Cameras and audio devices can use this check
-without a HID interface. It shows available versions, an empty result, or why
-the device could not be matched. Firmware installation remains open.
+inventory and upgrade metadata. The button for that device shows
+**Checking…** while the lookup runs. Other desktop controls and daemon
+commands stay available. Cameras and audio devices can use this check without
+a HID interface. It shows available versions, an empty result, or why the
+device could not be matched. Firmware installation remains open.
 
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
+[Synthetic lookup in progress](images/firmware-inventory/checking.png) ·
 [Synthetic headset lookup](images/firmware-inventory/updates.png) ·
 [Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png).
 

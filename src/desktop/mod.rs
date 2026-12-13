@@ -118,6 +118,7 @@ struct App {
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
     firmware_updates:
         device_controls::ConnectionRead<crate::devices::firmware::updates::UpdateCheck>,
+    firmware_check_pending: Option<(String, u64)>,
     pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
     pairing_read_visit: Option<(String, u64)>,
     pairing_confirmation: Option<device_controls::PairingConfirmation>,
@@ -200,6 +201,16 @@ impl App {
     }
 
     fn send(&mut self, request: Request) {
+        let firmware_check = match &request {
+            Request::FirmwareUpdates {
+                device_id,
+                connection_epoch,
+            } => Some((device_id.clone(), *connection_epoch)),
+            _ => None,
+        };
+        if firmware_check.is_some() && self.firmware_check_pending.is_some() {
+            return;
+        }
         let pairing_cancel = if let Request::PairingCancel { job_id } = &request {
             if self.pairing_cancel_pending == Some(*job_id) {
                 return;
@@ -270,7 +281,11 @@ impl App {
             if starting {
                 self.mic_start_pending = true;
             }
-            self.pending += 1;
+            if firmware_check.is_some() {
+                self.firmware_check_pending = firmware_check;
+            } else {
+                self.pending += 1;
+            }
         } else {
             if let Some(command) = camera_command {
                 self.camera_live
@@ -374,6 +389,8 @@ impl App {
             }
             if matches!(request, Some(Request::CameraEditing { .. })) {
                 self.camera_editing.pending = false;
+            } else if matches!(request, Some(Request::FirmwareUpdates { .. })) {
+                self.firmware_check_pending = None;
             } else if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
             }
@@ -417,9 +434,7 @@ impl App {
                     self.firmware_updates
                         .complete(device_id, *connection_epoch, updates);
                 }
-                if result.as_ref().err().is_none_or(|error| error.reachable) {
-                    continue;
-                }
+                continue;
             }
             if let Some(Request::PairingInventory {
                 device_id,
