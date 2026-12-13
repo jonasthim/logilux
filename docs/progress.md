@@ -1,3 +1,13 @@
+## Verify the native microphone band model
+
+REA resolved the native 32-band weighting and separate level and gain
+trackers. An original Rust prototype reproduced 39 of 40 generated mono
+comparisons to within 3.04e-7 absolute sample amplitude. The remaining
+speech-over-fan case reached 4.56e-5. Its causal streaming adapter adds
+256 frames of buffering, and the shipping microphone path remains on its
+existing implementation while integration is verified.
+[Native band model verification](research/2026-12-13-native-noise-band-model.md).
+
 ## Keep pending microphone changes with the running session
 
 The service compares the microphone settings saved for the running profile
