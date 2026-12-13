@@ -119,3 +119,15 @@ Every attack and release variant also reduced error across both signals.
 The default 120 Hz onset still differed by 0.54 dB in the prototype at 25 ms,
 and the default 6 kHz onset differed by 0.45 dB. The prototype is an offline
 measurement and is outside the live microphone path.
+
+## Per-band metering for the next comparison
+
+The standalone multiband API passed 288 guarded 256-frame calls with
+metering enabled. It reported the same 128-frame delay and returned
+identical PCM for all 73,728 samples from the equivalent full-chain
+reference with the other effects disabled. The low and high meters expose
+the selected band gain and the slower gain envelope. At the end of the
+0.35-peak segments, the selected gain reached −8.16 dB at 120 Hz and
+−5.00 dB at 6 kHz. Their corresponding output measurements were −8.16 dB
+and −4.22 dB. The meter lets the comparison isolate gain generation from
+the final band filter mix.
