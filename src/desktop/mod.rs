@@ -115,6 +115,8 @@ struct App {
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
+    pairing_inventory:
+        device_controls::ConnectionRead<Vec<crate::devices::pairing::LegacyPairedSlot>>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
     onboard_shift_draft: Option<device_controls::GShiftDraft>,
     assignment_inventory:
@@ -333,6 +335,27 @@ impl App {
                     };
                     self.firmware
                         .complete(device_id, *connection_epoch, versions);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
+            if let Some(Request::PairingInventory {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let slots = match &result {
+                        Ok(Response::PairingInventory {
+                            device_id: returned,
+                            slots,
+                        }) if returned == device_id => Ok(slots.clone()),
+                        Ok(_) => Err("The pairing response did not match this receiver".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.pairing_inventory
+                        .complete(device_id, *connection_epoch, slots);
                 }
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
@@ -637,6 +660,7 @@ impl App {
                     match response {
                         Response::ServiceInfo(_)
                         | Response::FirmwareVersions { .. }
+                        | Response::PairingInventory { .. }
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
                         | Response::OnboardProfiles { .. }

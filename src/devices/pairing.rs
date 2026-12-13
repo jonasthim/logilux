@@ -1,7 +1,9 @@
 //! Read pairing information from supported USB receivers.
 mod legacy;
 use super::{
+    Device,
     hidpp::{Feature, Hidpp, malformed},
+    observation::Connections,
     registry,
     transport::{Hidraw, Transport},
 };
@@ -36,8 +38,25 @@ pub fn read_slot(sysfs: &Path, device_id: &str, slot: u8) -> Result<PairedSlot> 
     read_verified(sysfs, device_id, |client| read_slot_records(client, slot))
 }
 
+pub fn legacy_supported(device: &Device) -> bool {
+    legacy::supported(device)
+}
+
+pub(crate) fn read_legacy_slots(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<Vec<LegacyPairedSlot>> {
+    legacy::read_slots(sysfs, connections, device)
+}
+
 pub fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<LegacyPairedSlot>> {
-    legacy::read_slots(sysfs, device_id)
+    let (devices, connections) = super::discover_with_connections(sysfs);
+    let device = devices
+        .iter()
+        .find(|device| device.id == device_id)
+        .ok_or_else(|| Error::Unavailable("Selected receiver is no longer connected".into()))?;
+    read_legacy_slots(sysfs, &connections, device)
 }
 
 pub fn read_receiver(sysfs: &Path, device_id: &str) -> Result<ReceiverPairingInfo> {

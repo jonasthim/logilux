@@ -555,6 +555,14 @@ cargo test --locked --lib saved_wheel_range_applies_manually
 QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```
 
+Check receiver pairing inventory with `cargo test --locked --lib devices::pairing`.
+The desktop fixture covers reading, permission-error recovery and reconnect.
+Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
+
+```bash
+QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
+```
+
 Run the onboard profile reader and desktop export against generated HID++
 sectors and a private service. The UI case checks the clipboard JSON and
 retires the result after a read failure or reconnect.

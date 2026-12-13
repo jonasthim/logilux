@@ -118,10 +118,16 @@ JSON `null`. The inventory does not report whether a paired device is awake.
 [Solaar slot iteration](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L339-L365).
 
 Disposable CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 guests tested the
-unprivileged command with an emulated receiver attached through kernel hidraw
-and synthetic USB interface metadata. It returned slots 2 and 7, rejected an
+unprivileged command and desktop's service request with an emulated receiver
+attached through kernel hidraw and synthetic USB interface metadata. It returned slots 2 and 7, rejected an
 ambiguous interface, rejected the wrong interface and returned an error with
 no partial JSON when the count changed. The emulator accepted only register
 reads. Rust fixtures additionally check empty inventories, busy responses,
 interleaved slot reports, malformed replies and expired deadlines. Physical
 receiver inventory and pairing changes remain open.
+
+The Device page uses the same inventory reader. The X11 and Wayland fixtures
+verify that reading is explicit, a failed read clears the displayed rows, and
+reconnecting the receiver requires a fresh read. The fixture makes no device
+writes.
+[Synthetic receiver screenshot](../images/pairing-inventory.png).

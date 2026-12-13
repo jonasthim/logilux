@@ -213,6 +213,57 @@ impl App {
         }
     }
 
+    fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        if !crate::devices::pairing::legacy_supported(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Paired devices");
+            refresh = ui
+                .add_enabled(ready, egui::Button::new("Read pairings"))
+                .clicked();
+        });
+        match self.pairing_inventory.result(&device.id, epoch) {
+            Some(Ok(slots)) if slots.is_empty() => {
+                ui.label("No paired devices reported");
+            }
+            Some(Ok(slots)) => {
+                for slot in slots {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("Slot {}", slot.slot));
+                        let name = slot.name.as_deref().unwrap_or(match slot.device_type {
+                            1 => "Keyboard",
+                            2 => "Mouse",
+                            3 => "Numpad",
+                            4 => "Presenter",
+                            8 => "Trackball",
+                            9 => "Touchpad",
+                            _ => "Unnamed device",
+                        });
+                        ui.label(name);
+                        ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
+                    });
+                }
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            None => {}
+        }
+        ui.separator();
+        if refresh {
+            self.send(Request::PairingInventory {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
+    }
+
     fn wheel_readback(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         if !crate::devices::wheel::supported(device) {
             return;
@@ -710,10 +761,11 @@ impl App {
             self.wheel_readback(ui, d);
             self.onboard_profiles(ui, d);
             self.firmware_versions(ui, d);
+            self.pairing_inventory(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),
-                ("Device pairing", Feature::Pairing),
+                ("Pairing changes", Feature::Pairing),
             ] {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(name);

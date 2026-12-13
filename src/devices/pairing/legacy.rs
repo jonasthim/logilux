@@ -1,11 +1,12 @@
 //! Read the register-based LIGHTSPEED pairing inventory.
 use super::super::{
-    Device, discover_with_connections,
+    Device,
     hidpp::{ReportSupport, malformed},
+    observation::Connections,
     transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::Path,
@@ -19,7 +20,7 @@ const CONNECTION_STATE: u8 = 0x02;
 const RECEIVER_INFO: u8 = 0xb5;
 const LAST_SLOT: u8 = 7;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LegacyPairedSlot {
     pub slot: u8,
     pub wireless_pid: String,
@@ -27,19 +28,18 @@ pub struct LegacyPairedSlot {
     pub name: Option<String>,
 }
 
-pub(super) fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<LegacyPairedSlot>> {
-    let (devices, connections) = discover_with_connections(sysfs);
-    let device = devices
-        .iter()
-        .find(|device| device.id == device_id)
-        .ok_or_else(|| Error::Unavailable("Selected receiver is no longer connected".into()))?;
-    if !supported_receiver(device) {
+pub(super) fn read_slots(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<Vec<LegacyPairedSlot>> {
+    if !supported(device) {
         return Err(Error::Unavailable(
             "Select a supported register-based Logitech LIGHTSPEED receiver".into(),
         ));
     }
     let mut interfaces = connections
-        .physical_interfaces(device_id)
+        .physical_interfaces(&device.id)
         .filter(|(_, observed)| {
             let endpoint = observed.path();
             // Legacy LIGHTSPEED receivers expose their HID++ reports on USB interface 2.
@@ -76,18 +76,22 @@ pub(super) fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<LegacyPair
     Ok(slots)
 }
 
-fn supported_receiver(device: &Device) -> bool {
-    matches!(
-        device.usb_id.as_str(),
-        "046d:c539"
-            | "046d:c53a"
-            | "046d:c53d"
-            | "046d:c53f"
-            | "046d:c541"
-            | "046d:c545"
-            | "046d:c547"
-            | "046d:c54d"
-    )
+pub(super) fn supported(device: &Device) -> bool {
+    device.hid_path.is_some()
+        && device.hidpp.as_ref().is_none_or(|address| {
+            !address.bluetooth && address.index == RECEIVER && address.parent_id.is_none()
+        })
+        && matches!(
+            device.usb_id.as_str(),
+            "046d:c539"
+                | "046d:c53a"
+                | "046d:c53d"
+                | "046d:c53f"
+                | "046d:c541"
+                | "046d:c545"
+                | "046d:c547"
+                | "046d:c54d"
+        )
 }
 
 fn read_inventory(
