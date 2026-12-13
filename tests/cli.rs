@@ -10,6 +10,30 @@ impl Drop for Daemon {
     }
 }
 #[test]
+fn version_reports_the_executable_build_without_user_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_logilux"))
+        .arg("--version")
+        .env_remove("HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env("XDG_RUNTIME_DIR", directory.path())
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("logilux {}\n", logilux::protocol::BUILD_VERSION)
+    );
+    assert!(output.stderr.is_empty());
+    assert!(directory.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
 fn doctor_reports_an_absent_or_stale_service_as_stopped() {
     use std::{
         fs,

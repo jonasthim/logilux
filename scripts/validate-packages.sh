@@ -31,6 +31,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     refresh_ubuntu_package_index
     install_ubuntu_packages /packages/*.deb
     logilux --help
+    logilux --version
     logilux-audio --version
     logilux device-access status
     test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
@@ -83,6 +84,7 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   # The minimal Fedora image excludes %doc by default; exercise our full payload.
   dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
+  logilux --version
   logilux-audio --version
   logilux device-access status
   test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
@@ -119,6 +121,7 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   printf '\n[options]\nNoExtract = !usr/share/doc/logilux/*\n' >> /etc/pacman.conf
   pacman -U --noconfirm ./*.pkg.tar.zst
   logilux --help
+  logilux --version
   logilux-audio --version
   logilux device-access status
   test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
