@@ -51,7 +51,7 @@ impl From<&Device> for Connection {
         Self {
             usb_id: device.usb_id.clone(),
             hid_path: device.hid_path.clone(),
-            usb_path: (device.kind == "CAMERA")
+            usb_path: (device.kind == "CAMERA" || device.hid_path.is_none())
                 .then(|| {
                     device
                         .id

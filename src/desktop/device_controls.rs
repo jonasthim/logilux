@@ -1305,6 +1305,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn alsa_firmware_result_is_retired_on_same_id_reconnect() {
+        use crate::devices::firmware::updates::UpdateCheck;
+
+        let speaker = crate::devices::Device {
+            id: "046d:0a78:usb-path:abcd:devices/pci/usb1/1-2".into(),
+            model_id: "g560".into(),
+            name: "Fixture speakers".into(),
+            kind: "SPEAKER".into(),
+            usb_id: "046d:0a78".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let snapshot = Response::Snapshot(Box::new(crate::protocol::Snapshot {
+            devices: vec![speaker.clone()],
+            ..Default::default()
+        }));
+        let mut readings = readings::Readings::default();
+        let mut firmware = ConnectionRead::default();
+        let at = std::time::SystemTime::UNIX_EPOCH;
+        readings.observe(&snapshot, at);
+        let original = readings.connection_epoch(&speaker.id).unwrap();
+        firmware.complete(
+            &speaker.id,
+            original,
+            Ok(UpdateCheck::Available {
+                installed: Some("1.0".into()),
+                versions: vec!["2.0".into()],
+            }),
+        );
+
+        assert!(!readings.topology_changed(&["/sys/devices/pci/usb1/1-20".into()], &[], false));
+        assert_eq!(readings.connection_epoch(&speaker.id), Some(original));
+        assert!(firmware.result(&speaker.id, original).is_some());
+
+        assert!(readings.topology_changed(
+            &["/sys/devices/pci/usb1/1-2/1-2:1.0".into()],
+            &[],
+            false
+        ));
+        // The intermediate unplug snapshot can be coalesced with the reconnect.
+        readings.observe(&snapshot, at);
+        let replacement = readings.connection_epoch(&speaker.id).unwrap();
+        assert_ne!(replacement, original);
+        assert!(firmware.result(&speaker.id, replacement).is_none());
+    }
+
+    #[test]
     fn g_shift_draft_is_retained_only_for_the_same_device_connection() {
         let directory = tempfile::tempdir().unwrap();
         let (commands, _) = std::sync::mpsc::channel();

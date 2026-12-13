@@ -86,7 +86,9 @@ PRO X 2. No hardware writes or metadata refreshes took place.
 The BRIO `046d:086b` fixture had only a Video4Linux interface. It reached
 the update lookup for its exact model and discarded the result when USB
 enumeration replaced the camera on the same port. The audio fixture rejected
-a replacement ALSA card on the same observed USB port. The X11 and Wayland
+a replacement ALSA card on the same observed USB port. A desktop regression
+also clears the result after a USB event when the inventory keeps the same
+device ID and skips the intermediate unplug snapshot. The X11 and Wayland
 fixtures passed the headset check, error and retry, ambiguous and empty
 results, and an explicit BRIO lookup with distinct versions. The CLI queried
 fwupd for the connected StreamCam using a separate Logilux state directory.
