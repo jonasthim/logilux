@@ -71,6 +71,15 @@ impl VoiceStatus {
 pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 2");
 pub(crate) const MICROPHONE_ACTIVITY_UNKNOWN: &str = "Activity unknown";
 pub const MICROPHONE_ACTIVITY_QUERY: u8 = b'?';
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MicrophoneActivity {
+    Idle,
+    Processing,
+    GraphMissing,
+    TimedOut,
+}
+
 const VIRTUAL_INPUT_REQUIRED: &str =
     "This input uses the virtual microphone. Stop the current processor before switching inputs.";
 

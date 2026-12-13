@@ -1,7 +1,7 @@
 //! Service worker for effects on the selected PipeWire microphone.
 use super::{
-    FollowVoice, MIC_POLICY, MICROPHONE_ACTIVITY_UNKNOWN, VIRTUAL_INPUT_REQUIRED, VoiceProfile,
-    VoiceStatus,
+    FollowVoice, MIC_POLICY, MICROPHONE_ACTIVITY_UNKNOWN, MicrophoneActivity,
+    VIRTUAL_INPUT_REQUIRED, VoiceProfile, VoiceStatus,
 };
 use crate::{
     audio_update::{self, FollowState, Update},
@@ -29,6 +29,7 @@ struct Route {
     source: SourceTarget,
     graph: Uuid,
     lease: AudioHelper,
+    config: VoiceConfig,
     unconfirmed: bool,
     activity: ActivityQuery,
 }
@@ -102,6 +103,7 @@ impl Route {
             source,
             graph,
             lease,
+            config: config.clone(),
             unconfirmed: false,
             activity: ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL),
         })
@@ -144,7 +146,18 @@ impl Route {
             return Err(Error::Protocol("Unexpected microphone readback".into()));
         }
         self.lease.ensure_process_live()?;
+        self.config = config.clone();
         self.unconfirmed = false;
+        Ok(())
+    }
+
+    fn restore_graph(&mut self, stop: &AtomicBool) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        self.lease.release(deadline - Duration::from_secs(3))?;
+        *self = Self::open(&self.helper, self.source.clone(), &self.config, deadline, stop)
+            .map_err(|error| Error::Unavailable(format!(
+                "Could not restore the PipeWire microphone effects ({error}). Start microphone again when the audio input is available."
+            )))?;
         Ok(())
     }
 }
@@ -159,7 +172,11 @@ enum ActivityQuery {
 }
 
 impl ActivityQuery {
-    fn poll(&mut self, lease: &mut AudioHelper, now: Instant) -> Result<Option<&'static str>> {
+    fn poll(
+        &mut self,
+        lease: &mut AudioHelper,
+        now: Instant,
+    ) -> Result<Option<MicrophoneActivity>> {
         match *self {
             Self::Scheduled(due) if now >= due => {
                 lease.request_microphone_activity()?;
@@ -167,16 +184,12 @@ impl ActivityQuery {
             }
             Self::Awaiting(deadline) if now >= deadline => {
                 *self = Self::Draining;
-                return Ok(Some(MICROPHONE_ACTIVITY_UNKNOWN));
+                return Ok(Some(MicrophoneActivity::TimedOut));
             }
             Self::Awaiting(_) => {
-                if let Some(active) = lease.read_microphone_activity()? {
+                if let Some(activity) = lease.read_microphone_activity()? {
                     *self = Self::Scheduled(now + ACTIVITY_INTERVAL);
-                    return Ok(Some(if active {
-                        "Processing"
-                    } else {
-                        "Waiting for audio"
-                    }));
+                    return Ok(Some(activity));
                 }
             }
             Self::Draining => {
@@ -242,6 +255,7 @@ impl Job {
                     let _ = route.lease.release(Instant::now() + Duration::from_secs(1));
                     return;
                 }
+                let mut graph_missing_since = None;
                 let outcome = loop {
                     if cancel.load(Ordering::Acquire) {
                         break Ok(());
@@ -257,9 +271,31 @@ impl Job {
                     // The status query shares the lease without delaying a saved
                     // update or Stop when PipeWire takes longer to reply.
                     match route.activity.poll(&mut route.lease, Instant::now()) {
-                        Ok(Some(phase)) => {
+                        Ok(Some(activity)) => {
+                            let phase = match activity {
+                                MicrophoneActivity::Idle => "Waiting for audio",
+                                MicrophoneActivity::Processing => "Processing",
+                                MicrophoneActivity::GraphMissing | MicrophoneActivity::TimedOut => {
+                                    MICROPHONE_ACTIVITY_UNKNOWN
+                                }
+                            };
                             if let Ok(mut status) = shared.lock() {
                                 status.phase = phase.into();
+                            }
+                            if activity == MicrophoneActivity::GraphMissing {
+                                let missing = graph_missing_since.get_or_insert_with(Instant::now);
+                                if missing.elapsed() >= Duration::from_millis(650) {
+                                    if let Err(error) = route.restore_graph(&cancel) {
+                                        break if cancel.load(Ordering::Acquire) {
+                                            Ok(())
+                                        } else {
+                                            Err(error)
+                                        };
+                                    }
+                                    graph_missing_since = None;
+                                }
+                            } else {
+                                graph_missing_since = None;
                             }
                         }
                         Ok(None) => (),
@@ -428,7 +464,7 @@ mod tests {
                 while [ ! -e "$2" ]; do sleep .01; done
                 printf '1'
                 [ "$(dd bs=1 count=1 2>/dev/null)" = '?' ] || exit 1
-                printf '0'
+                printf '2'
                 cat >/dev/null
             "#,
             "activity-helper",
@@ -448,7 +484,7 @@ mod tests {
         let expired = now + ACTIVITY_REPLY_TIMEOUT;
         assert_eq!(
             query.poll(&mut lease, expired).unwrap(),
-            Some(MICROPHONE_ACTIVITY_UNKNOWN)
+            Some(MicrophoneActivity::TimedOut)
         );
         assert_eq!(query.poll(&mut lease, expired).unwrap(), None);
         std::fs::write(&release_reply, b"").unwrap();
@@ -462,7 +498,7 @@ mod tests {
         }
         loop {
             if let Some(phase) = query.poll(&mut lease, expired).unwrap() {
-                assert_eq!(phase, "Waiting for audio");
+                assert_eq!(phase, MicrophoneActivity::GraphMissing);
                 break;
             }
             assert!(Instant::now() < deadline);

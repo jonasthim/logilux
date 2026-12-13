@@ -9,6 +9,11 @@ pub const MICROPHONE_LABEL: &str = "logilux_microphone";
 pub const STEREO_MICROPHONE_LABEL: &str = "logilux_stereo_microphone";
 pub const EQUALIZER_LABEL: &str = "logilux_equalizer";
 pub const CONTROL_VERSION: f32 = 1.;
+
+pub const fn supports_direct_microphone_rate(rate: u32) -> bool {
+    matches!(rate, 44100 | 48000 | 96000)
+}
+
 pub const EQ_NAMES: [&str; 10] = [
     "eq_31", "eq_62", "eq_125", "eq_250", "eq_500", "eq_1000", "eq_2000", "eq_4000", "eq_8000",
     "eq_16000",

@@ -28,8 +28,7 @@ pub enum UpdateCheck {
 }
 
 pub fn supported(device: &Device) -> bool {
-    device.hid_path.is_some()
-        && device.usb_id.starts_with("046d:")
+    device.usb_id.starts_with("046d:")
         // Discovery uses this prefix only with an observed sysfs USB parent.
         && device
             .id
@@ -45,6 +44,22 @@ pub(crate) fn check(
     connections: &Connections,
     device: &Device,
 ) -> Result<UpdateCheck> {
+    check_with(sysfs, connections, device, |guid| {
+        let connection = Builder::system()
+            .and_then(|builder| builder.method_timeout(Duration::from_secs(3)).build())
+            .map_err(|_| {
+                Error::Unavailable("Could not connect to the system firmware service".into())
+            })?;
+        query(&connection, guid)
+    })
+}
+
+fn check_with(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    lookup: impl FnOnce(Uuid) -> Result<UpdateCheck>,
+) -> Result<UpdateCheck> {
     let changed =
         || Error::Unavailable("Device connection changed during the firmware check".into());
     if !supported(device) {
@@ -53,23 +68,14 @@ pub(crate) fn check(
         ));
     }
     let path = connections
-        .observed_hid(device)
-        .and_then(|hid| hid.usb_path())
-        .ok_or_else(|| Error::Unavailable("No USB connection found for this device".into()))?;
-    if !connections.owns_usb(sysfs, device, path) {
-        return Err(changed());
-    }
+        .current_usb_path(sysfs, device)
+        .ok_or_else(changed)?;
     if !unique_usb_model(sysfs, path, &device.usb_id)? {
         return Ok(UpdateCheck::Ambiguous);
     }
     let guid = model_guid(&device.usb_id).ok_or_else(changed)?;
-    let connection = Builder::system()
-        .and_then(|builder| builder.method_timeout(Duration::from_secs(3)).build())
-        .map_err(|_| {
-            Error::Unavailable("Could not connect to the system firmware service".into())
-        })?;
-    let updates = query(&connection, guid)?;
-    if !connections.owns_usb(sysfs, device, path) {
+    let updates = lookup(guid)?;
+    if connections.current_usb_path(sysfs, device) != Some(path) {
         return Err(changed());
     }
     if !unique_usb_model(sysfs, path, &device.usb_id)? {
@@ -203,7 +209,7 @@ mod tests {
     use zbus::zvariant::Value;
 
     #[test]
-    fn check_requires_observed_usb_even_without_hidpp() {
+    fn check_requires_observed_usb_even_without_hidraw() {
         let mut device: Device = serde_json::from_value(serde_json::json!({
             "id": "046d:0af7:bluetooth-address",
             "model_id": "fixture", "name": "Fixture", "kind": "HEADSET",
@@ -213,9 +219,63 @@ mod tests {
         .unwrap();
         assert!(!supported(&device));
         device.id = "046d:0af7:usb-path::devices/fixture".into();
-        assert!(supported(&device));
         device.hid_path = None;
-        assert!(!supported(&device));
+        assert!(supported(&device));
+        assert!(
+            check_with(
+                Path::new("/unused"),
+                &Connections::default(),
+                &device,
+                |_| { unreachable!("no observed USB connection") }
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn checks_the_observed_brio_and_rejects_reuse_of_its_usb_port() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let bus = root.join("bus/usb/devices");
+        let usb = root.join("devices/usb5/5-2");
+        let video = root.join("class/video4linux/video0");
+        let interface = usb.join("5-2:1.0");
+        for dir in [&bus, &video, &interface] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        for (attr, value) in [
+            ("idVendor", "046d"),
+            ("idProduct", "086b"),
+            ("busnum", "5"),
+            ("devnum", "14"),
+        ] {
+            fs::write(usb.join(attr), value).unwrap();
+        }
+        symlink(&usb, bus.join("5-2")).unwrap();
+        symlink(&interface, video.join("device")).unwrap();
+        let (devices, connections) = crate::devices::discover_with_connections(root);
+        let [device] = devices.as_slice() else {
+            panic!("expected one BRIO camera")
+        };
+        assert!(device.hid_path.is_none());
+        let expected = model_guid("046d:086b").unwrap();
+        let result = check_with(root, &connections, device, |guid| {
+            assert_eq!(guid, expected);
+            Ok(UpdateCheck::NotListed)
+        });
+        assert_eq!(result.unwrap(), UpdateCheck::NotListed);
+
+        let changed = check_with(root, &connections, device, |guid| {
+            assert_eq!(guid, expected);
+            fs::write(usb.join("devnum"), "15").unwrap();
+            Ok(UpdateCheck::Available {
+                installed: None,
+                versions: vec!["2.0".into()],
+            })
+        });
+        assert!(
+            matches!(changed, Err(Error::Unavailable(message)) if message.contains("connection changed"))
+        );
     }
 
     #[derive(Debug, zbus::DBusError)]

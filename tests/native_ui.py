@@ -34,6 +34,8 @@ def device(usb,kind,name):
 headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
 if os.environ.get('QA_MODE')=='firmware_updates':
  headset.update(id='046d:0af7:usb-path::devices/fixture',name='Fixture USB Headset')
+ camera=device('046d:086b','CAMERA','Fixture BRIO 4K Stream')
+ camera.update(id='046d:086b:usb-path::devices/fixture-camera',hid_path=None)
 mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
@@ -267,8 +269,8 @@ def serve():
      assert (pairing_session or unpair_session) and target['job_id']==snapshot['pairing']['job_id']
      result={'PairingProgress':snapshot['pairing']}
     elif op=='FirmwareUpdates':
-     target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
-     result={'FirmwareUpdates':{'device_id':headset['id'],'updates':firmware_update_state}}
+     target=req['request']['data'];assert target['device_id'] in (headset['id'],camera['id']) and target['connection_epoch']>0
+     result={'FirmwareUpdates':{'device_id':target['device_id'],'updates':firmware_update_state}}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}

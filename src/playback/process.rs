@@ -227,10 +227,19 @@ impl AudioHelper {
         Ok(())
     }
 
-    pub(crate) fn read_microphone_activity(&mut self) -> Result<Option<bool>> {
+    pub(crate) fn read_microphone_activity(
+        &mut self,
+    ) -> Result<Option<crate::voice::MicrophoneActivity>> {
+        use crate::voice::MicrophoneActivity;
+
         let mut reply = [0];
         match self.readiness.read(&mut reply) {
-            Ok(1) if matches!(reply[0], b'0' | b'1') => Ok(Some(reply[0] == b'1')),
+            Ok(1) => match reply[0] {
+                b'0' => Ok(Some(MicrophoneActivity::Idle)),
+                b'1' => Ok(Some(MicrophoneActivity::Processing)),
+                b'2' => Ok(Some(MicrophoneActivity::GraphMissing)),
+                _ => Err(Error::Protocol("Invalid microphone activity reply".into())),
+            },
             Ok(_) => Err(Error::Protocol("Invalid microphone activity reply".into())),
             Err(error)
                 if matches!(

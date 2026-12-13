@@ -19,6 +19,21 @@ A direct input disconnect reports which endpoint was lost. A synthetic
 replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
+## Recover direct microphone processing after graph changes
+
+The development build supports 96 kHz PipeWire graphs through the 48 kHz
+microphone processor. It checks the graph before reporting live processing
+and restores the last applied settings on the same input if the graph is lost.
+Private service and ALSA checks verified processed PCM, capture continuity,
+a reported failure at 32 kHz during and between recordings, and recovery at
+a supported rate. The audio helper matches each control reply to its request
+so a delayed reply cannot affect the next graph check. The running source
+clock is checked independently of the configured default. An unforced
+48→96 kHz switch replaced the effects lease, and 32 kHz reported a failure.
+Dilla's private loopback passed all four voices and Off at 96 kHz through
+the original input and playback output.
+[Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
+
 ## Wait for current devices before hardware actions
 
 Apply and lighting mode controls wait for current inventory. The worker
@@ -216,6 +231,14 @@ Bluetooth HID devices without HID++ reports stay ineligible. The local
 fwupd service did not list the connected PRO X 2. The X11 and Wayland
 fixtures verified the explicit check and permission-error recovery.
 [Update discovery](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
+
+## Read firmware offers on direct USB cameras and audio devices
+
+The fwupd check uses the USB instance observed through Video4Linux or ALSA
+when a device has no HID interface. It discards the result if that USB
+connection changed during the lookup. The private BRIO and audio checks
+cover same-port replacement. The native desktop fixture verifies the
+separate BRIO and headset results. [Firmware inventory evidence](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
 
 ## Publish and verify the 0.30.0 downloads
 
