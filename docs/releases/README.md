@@ -253,8 +253,10 @@ both layouts through the real exported route.
 Failure receipts/server logs are retained with packaging diagnostics; a normal
 Cargo test run skips these explicitly opt-in cases and cannot replace this step.
 The same optimized helper and test binaries run a separate Arch service
-suite with the private WirePlumber policy present. The virtual-route
-suite and the in-place suite each check their exact expected inventory.
+suite with the private WirePlumber policy present. A separate Arch session
+restarts WirePlumber during direct stereo playback and checks that the last
+applied curve returns on the original output. Each suite checks its exact
+expected inventory.
 
 The native packages stage the Logilux configuration fragment and Lua component
 under `/usr/share/wireplumber`. Arch package acceptance uses the installed

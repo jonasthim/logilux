@@ -21,6 +21,13 @@ use std::{
 mod associated_audio;
 use associated_audio::{DEVICE_ID, Platform};
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+struct AudioChild(std::process::Child);
+impl Drop for AudioChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
 struct RunningService {
     state: tempfile::TempDir,
     platform: Option<Platform>,
@@ -409,6 +416,161 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
         .unwrap();
     assert_eq!(snapshot(&client).playback.phase, "Stopped");
     assert_eq!(outputs(), before);
+}
+
+#[test]
+#[ignore = "requires an owned private WirePlumber restart"]
+fn direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart() {
+    use std::{
+        process::Command,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
+    let restart = std::path::PathBuf::from(std::env::var_os("LOGILUX_PRIVATE_WP_RESTART").unwrap());
+    let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
+    assert_eq!(restart.parent(), runtime.parent());
+
+    let routes = || {
+        [
+            "list short sinks",
+            "list short sources",
+            "get-default-sink",
+            "get-default-source",
+        ]
+        .map(|operation| {
+            let output = Command::new("pactl")
+                .args(operation.split_whitespace())
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .map(|line| {
+                    line.split_whitespace()
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let server = RunningService::start();
+    let pipewire = |kind: &str, key: &str, value: &str, field: &str| {
+        let output = Command::new("pw-dump").output().unwrap();
+        assert!(output.status.success());
+        let inventory: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let mut matches = inventory
+            .iter()
+            .filter(|item| item["type"] == kind)
+            .filter_map(|item| item["info"].get("props").or_else(|| item.get("props")))
+            .filter(|props| props[key] == value);
+        let property = matches.next().and_then(|props| props.get(field).cloned());
+        assert!(matches.next().is_none(), "{key}: {value}");
+        property
+    };
+    let lease = || {
+        pipewire(
+            "PipeWire:Interface:Client",
+            "logilux.eq.sink",
+            server.output(),
+            "logilux.eq.instance",
+        )
+    };
+    let player_name = "logilux_eq_recovery_player";
+    let player_route = || {
+        let output = Command::new("pactl")
+            .args(["--format=json", "list", "sink-inputs"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let streams: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        streams
+            .into_iter()
+            .find(|row| row["properties"]["node.name"] == player_name)
+            .map(|row| {
+                (
+                    row["properties"]["object.serial"].clone(),
+                    row["sink"].clone(),
+                )
+            })
+            .filter(|(serial, sink)| {
+                serial.is_string() && sink.as_u64().is_some_and(|id| id < u32::MAX as u64)
+            })
+    };
+    let _player = AudioChild(
+        Command::new("paplay")
+            .args([
+                "--raw",
+                "--format=s16le",
+                "--rate=48000",
+                "--channels=2",
+                &format!("--device={}", server.output()),
+                &format!("--property=node.name={player_name}"),
+                "/dev/zero",
+            ])
+            .spawn()
+            .unwrap(),
+    );
+    let player_deadline = Instant::now() + Duration::from_secs(3);
+    let initial_player = loop {
+        if let Some(route) = player_route() {
+            break route;
+        }
+        assert!(Instant::now() < player_deadline, "playback stream missing");
+        thread::sleep(Duration::from_millis(25));
+    };
+    let client = server.client();
+    let mut profile = Profile::new("Restore playback").unwrap();
+    profile
+        .devices
+        .insert(DEVICE_ID.into(), DeviceSettings::default());
+    let mut profile = save(&client, profile);
+    let initial_routes = routes();
+    let started = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    assert!(started.in_place);
+    let previous_lease = lease().expect("direct EQ reservation");
+    assert_eq!(initial_player.1, started.target.unwrap().index);
+
+    profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
+    profile = save(&client, profile);
+    let applied = playback(update(&client, &profile, DEVICE_ID).unwrap());
+    assert_eq!(applied.gains[5], 6.);
+    profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+    let _ = save(&client, profile);
+
+    fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(restart)
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(8);
+    loop {
+        let status = snapshot(&client).playback;
+        assert_ne!(status.phase, "Failed", "{:?}", status.error);
+        if status.phase == "Running" && lease().is_some_and(|current| current != previous_lease) {
+            assert!(status.in_place);
+            assert_eq!(status.target, applied.target);
+            assert_eq!(status.owner, applied.owner);
+            assert_eq!(status.gains, applied.gains);
+            assert_eq!(routes(), initial_routes);
+            break;
+        }
+        assert!(Instant::now() < until, "EQ did not recover: {status:?}");
+        thread::sleep(Duration::from_millis(25));
+    }
+    let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
+    assert!(lease().is_none());
+    assert_eq!(player_route(), Some(initial_player));
+    assert_eq!(routes(), initial_routes);
 }
 
 fn assert_private_audio() {
@@ -846,17 +1008,10 @@ enum SurroundStart {
 fn verify_surround_formats(mode: SurroundStart) {
     use logilux::model::PlaybackLayout;
     use std::{
-        process::{Child, Command, Stdio},
+        process::{Command, Stdio},
         time::{Duration, Instant},
     };
 
-    struct AudioChild(Child);
-    impl Drop for AudioChild {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     struct ForcedQuantum;
     impl ForcedQuantum {
         fn set(frames: &str) -> std::process::ExitStatus {

@@ -1,5 +1,9 @@
 //! Service-owned lifetime of a verified in-place PipeWire playback graph.
-use super::{EQ_POLICY, PlaybackConfig, process, target::OutputTarget};
+use super::{
+    EQ_POLICY, PlaybackConfig, process,
+    server::{Control, Pactl},
+    target::OutputTarget,
+};
 use crate::{
     error::{Error, Result},
     model::PlaybackLayout,
@@ -8,7 +12,7 @@ use serde_json::json;
 use std::{
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -224,6 +228,58 @@ impl InPlaceRoute {
         self.child.ensure_live()?;
         thread::sleep(Duration::from_millis(10));
         Ok(())
+    }
+
+    pub(super) fn stereo_helper_ended(&mut self) -> bool {
+        self.surround.is_none()
+            && matches!(self.child.ensure_process_live(), Err(Error::Unavailable(_)))
+    }
+
+    pub(super) fn restore_stereo(&mut self, gains: [f32; 10], cancel: &AtomicBool) -> Result<()> {
+        const RETRY_INTERVAL: Duration = Duration::from_millis(100);
+        let deadline = Instant::now() + Duration::from_secs(4);
+        self.child.stop()?;
+        loop {
+            let now = Instant::now();
+            let inventory = Pactl.call(
+                &["--format=json", "list", "sinks"],
+                deadline.min(now + Duration::from_millis(500)),
+                cancel,
+            )?;
+            // Names can be reused after a reconnect. Only restore the observed sink.
+            self.endpoint.require_current(&inventory)?;
+            let error = match Self::try_start(
+                &self.helper,
+                self.endpoint.clone(),
+                PlaybackConfig {
+                    gains,
+                    layout: PlaybackLayout::Stereo,
+                },
+                deadline.min(now + Duration::from_millis(1500)),
+                cancel,
+            ) {
+                Ok(Startup::Active(replacement)) => {
+                    *self = *replacement;
+                    return Ok(());
+                }
+                Ok(Startup::PolicyMissing) => {
+                    Error::Unavailable("The WirePlumber playback component is unavailable".into())
+                }
+                Ok(Startup::Unavailable) => {
+                    return Err(Error::Unavailable(
+                        "The original playback output no longer supports direct EQ".into(),
+                    ));
+                }
+                Err(error @ (Error::Timeout | Error::Unavailable(_))) => error,
+                Err(error) => return Err(error),
+            };
+            if cancel.load(Ordering::Acquire)
+                || deadline.saturating_duration_since(Instant::now()) <= RETRY_INTERVAL
+            {
+                return Err(error);
+            }
+            thread::sleep(RETRY_INTERVAL);
+        }
     }
 
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {

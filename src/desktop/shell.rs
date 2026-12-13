@@ -889,12 +889,10 @@ impl App {
                                             .add_enabled(
                                                 intent.is_ok(),
                                                 widgets::primary(
-                                                    if self.editor.snapshot.playback.phase
-                                                        == "Running"
-                                                    {
-                                                        "Update EQ"
-                                                    } else {
-                                                        "Start EQ"
+                                                    match self.editor.snapshot.playback.phase.as_str() {
+                                                        "Running" => "Update EQ",
+                                                        "Recovering" => "Restoring EQ…",
+                                                        _ => "Start EQ",
                                                     },
                                                 ),
                                             )

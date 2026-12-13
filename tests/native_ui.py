@@ -774,6 +774,11 @@ try:
    if 'layout' in command:expected['playback_layout']=command['layout']
    assert actual==expected,actual
    continue
+  if action=='playback_recovery':
+   active=snapshot['playback']
+   assert active['in_place'] and active['phase'] in ('Running','Recovering'),active
+   active['phase']='Recovering' if command['active'] else 'Running'
+   continue
   if action=='assert_playback':
    active=snapshot['playback'];assert active['phase']==command['phase'],active
    if 'target' in command:assert active['target']['name']==command['target'],active

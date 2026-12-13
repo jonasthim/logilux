@@ -949,6 +949,9 @@ impl Service {
             return;
         };
         let status = job.status();
+        if status.phase == "Recovering" {
+            return;
+        }
         let mut desired = None;
         if status.phase == "Running"
             && let Some(base) = &status.owner

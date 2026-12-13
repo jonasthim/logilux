@@ -1,3 +1,12 @@
+## Restore direct stereo EQ after WirePlumber restarts
+
+A private service session reproduced direct stereo EQ failing after an
+isolated WirePlumber restart. Logilux now reacquires the graph on the
+original output and verifies the last applied curve. A newer saved curve
+still requires Update EQ. Stop cancels recovery. The private service
+fixture and desktop flow exercise the retained output and settings.
+[Stereo EQ recovery](research/2026-12-11-in-place-audio-processor.md#recover-after-a-wireplumber-restart).
+
 ## Report the executable build during upgrades
 
 `logilux --version` reports the executable's package version before state

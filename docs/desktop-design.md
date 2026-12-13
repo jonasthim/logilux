@@ -439,6 +439,13 @@ after setup and restart EQ. This guidance clears on Stop.
 The virtual output stays selectable in apps while WirePlumber gives the
 regular output priority for automatic playback.
 
+During direct stereo EQ recovery, Headphones shows **Restoring EQ on the
+selected output**. The output stays pinned and **Stop EQ** remains available.
+Save can still record profile edits. Applying a curve waits until the original
+output has a verified graph again. The fixture uses synthetic devices.
+
+![Headphones showing stereo EQ recovery on the selected output](images/headphones-eq-recovering.png)
+
 Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
 verifies an already playing stream on the selected headset. Starting without
 a compatible stream uses the multichannel export and displays the existing

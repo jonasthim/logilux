@@ -373,6 +373,9 @@ in **Settings**. When the Headphones
 page displays **Logilux Headphones**, select that output in the app you want
 to process. If the page says the direct audio component is not loaded, sign
 out and back in after setup, then stop and start EQ to retry the regular output.
+If WirePlumber restarts during direct stereo playback, Logilux tries to
+restore the last applied curve on the same output. **Stop EQ** cancels the
+attempt. A disconnected output requires starting EQ on the new connection.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
