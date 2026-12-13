@@ -76,17 +76,23 @@ const SOFTWARE_CLUSTERS: u8 = 1;
 
 /// An ambiguous recovery request can still return on this physical HID connection.
 #[derive(Default)]
-pub struct RecoverySoftwareIds(u16);
+pub struct LightingSoftwareIds(u16);
 
-impl RecoverySoftwareIds {
-    fn available(&self, forward: u8) -> Option<u8> {
-        [0x0e, 0x0f, 0x09]
+impl LightingSoftwareIds {
+    pub fn available(&self, active: Option<u8>) -> Option<u8> {
+        [0x0e, 0x0f, 0x09, 0x08, 0x06]
             .into_iter()
-            .find(|&id| id != forward && self.0 & (1 << id) == 0)
+            .find(|&id| Some(id) != active && self.0 & (1 << id) == 0)
     }
 
-    fn retire(&mut self, id: u8) {
+    pub(crate) fn retire(&mut self, id: u8) {
         self.0 |= 1 << id;
+    }
+
+    pub(crate) fn failed_open(&mut self, id: u8, error: &Error) {
+        if matches!(error, Error::Timeout | Error::Io(_) | Error::Protocol(_)) {
+            self.retire(id);
+        }
     }
 }
 
@@ -701,15 +707,7 @@ impl<T: Transport> Hidpp<T> {
         Ok(())
     }
 
-    /// Change active control mode with readback, retaining the device's previous settings on failure where possible.
-    pub fn set_host_mode(
-        mut self,
-        enabled: bool,
-        rollback_deadline: Option<std::time::Instant>,
-        recovery_ids: &mut RecoverySoftwareIds,
-        mut reopen: impl FnMut(u8) -> Result<Self>,
-        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
-    ) -> Result<()> {
+    fn host_mode_plan(&mut self, enabled: bool) -> Result<Vec<ModeChange>> {
         let rgb = self.feature(0x8071)?;
         let legacy = if rgb.is_none() {
             self.feature(0x8070)?
@@ -735,11 +733,35 @@ impl<T: Transport> Hidpp<T> {
         }
         if let Some(feature) = rgb {
             let before = self.read_rgb_control(feature)?;
-            changes.push(ModeChange::Rgb { feature, before });
+            if !changes.is_empty() || before[0] & SOFTWARE_CLUSTERS != u8::from(enabled) {
+                changes.push(ModeChange::Rgb { feature, before });
+            }
         } else if let Some(feature) = legacy {
             changes.push(ModeChange::Legacy { feature, enabled });
         }
-        if !changes.is_empty() && recovery_ids.available(self.software_id()).is_none() {
+        Ok(changes)
+    }
+
+    /// Change active control mode with readback, retaining the device's previous settings on failure where possible.
+    pub fn set_host_mode(
+        mut self,
+        enabled: bool,
+        rollback_deadline: Option<std::time::Instant>,
+        software_ids: &mut LightingSoftwareIds,
+        mut reopen: impl FnMut(u8) -> Result<Self>,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let forward_id = self.software_id();
+        let changes = match self.host_mode_plan(enabled) {
+            Ok(changes) => changes,
+            Err(error) => {
+                if !self.is_healthy() {
+                    software_ids.retire(forward_id);
+                }
+                return Err(error);
+            }
+        };
+        if !changes.is_empty() && software_ids.available(Some(forward_id)).is_none() {
             return Err(unavailable(
                 "Reconnect this device before trying software control again",
             ));
@@ -777,10 +799,12 @@ impl<T: Transport> Hidpp<T> {
                 }
             })();
             if let Err(error) = result {
+                if !self.is_healthy() {
+                    software_ids.retire(forward_id);
+                }
                 let Some(last_attempted) = last_attempted else {
                     return Err(error);
                 };
-                let forward_id = self.software_id();
                 self.set_operation_deadline(rollback_deadline);
                 let mut recovery = Some(self);
                 // Keep the command lock when the reply was complete. A failed
@@ -796,12 +820,10 @@ impl<T: Transport> Hidpp<T> {
                         .as_ref()
                         .is_none_or(|client: &Self| !client.is_healthy())
                     {
-                        if let Some(failed) = recovery.take()
-                            && failed.software_id() != forward_id
-                        {
-                            recovery_ids.retire(failed.software_id());
+                        if let Some(failed) = recovery.take() {
+                            software_ids.retire(failed.software_id());
                         }
-                        let Some(software_id) = recovery_ids.available(forward_id) else {
+                        let Some(software_id) = software_ids.available(Some(forward_id)) else {
                             problems.push(
                                 "Reconnect this device before trying software control again".into(),
                             );
@@ -810,12 +832,7 @@ impl<T: Transport> Hidpp<T> {
                         match reopen(software_id) {
                             Ok(client) => recovery = Some(client),
                             Err(error) => {
-                                if matches!(
-                                    error,
-                                    Error::Timeout | Error::Io(_) | Error::Protocol(_)
-                                ) {
-                                    recovery_ids.retire(software_id);
-                                }
+                                software_ids.failed_open(software_id, &error);
                                 problems.push(error.to_string());
                                 break;
                             }
@@ -845,9 +862,8 @@ impl<T: Transport> Hidpp<T> {
                 }
                 if let Some(client) = recovery.as_ref()
                     && !client.is_healthy()
-                    && client.software_id() != forward_id
                 {
-                    recovery_ids.retire(client.software_id());
+                    software_ids.retire(client.software_id());
                 }
                 return Err(unavailable(&if problems.is_empty() {
                     format!("Control change failed: {error}. Previous control restored.")

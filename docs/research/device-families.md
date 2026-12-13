@@ -23,7 +23,8 @@ physical compatibility with every firmware version.
 - Root ping checks a challenge; transactions match endpoint, feature, function
   and nonzero software ID. Both error formats are recognized. A matched
   rejection completes the request. Transport or framing failure poisons the
-  session, and an ambiguous hardware transaction is never replayed.
+  session, and an ambiguous hardware transaction is never replayed. A deadline
+  that expires before a send leaves the command lock available for rollback.
 - Explicit Read probes direct ff, then receiver slots1–6 where needed.
   Paired endpoints have distinct profile IDs containing slot and unit identity.
   Apply rechecks the unit identity; missing receiver identity disables writes.
@@ -52,13 +53,20 @@ physical compatibility with every firmware version.
   and paired identity immediately before each write. Restoration keeps the
   command lock when the session is healthy and reserves time to verify the
   previous onboard mode before restoring RGB ownership. If the transport
-  fails, restoration opens a fresh handle with a separate HID++ software ID
-  so a delayed forward reply cannot be mistaken for readback. IDs from failed
-  recovery sessions stay retired until the HID connection changes. If every
-  recovery ID is retired, the mode change waits for a new connection. The
-  previous onboard mode may need restoring before the first RGB write was
-  reached. Restoration checks device identity again after the final readback.
-  The subsequent settings refresh also requires the same paired unit ID. Legacy lighting without a
+  fails, restoration opens a fresh handle with a separate HID++ software ID.
+  The service keeps ambiguous forward and recovery IDs retired for the
+  observed HID connection. A mode change reserves a spare ID for recovery when it
+  has writes to perform. A read of an already-correct mode can use the final
+  available ID. The previous onboard mode may need restoring before the
+  first RGB write was reached. Restoration checks device identity again
+  after the final readback. The subsequent settings refresh also requires
+  the same paired unit ID.
+- Lighting reserves six seconds for the forward phase and six for rollback.
+  A paired fixture completes sixteen requests with 250 ms replies inside
+  the forward budget. The client includes a local monotonic deadline so
+  an expired request cannot start after queueing. Apply and lighting require
+  time remaining for their bounded device work before dispatch.
+  [Linux clock reference](https://man7.org/linux/man-pages/man3/clock_gettime.3.html). Legacy lighting without a
   readback reports an unconfirmed result. These commands do not write onboard flash.
   [RGB software control fields](https://openlogi.org/hidpp/features/x8071-rgb-effects#get-sw-control-fn-5).
 

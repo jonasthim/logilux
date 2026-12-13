@@ -307,6 +307,7 @@ fn voice_settings_survive_socket_save_duplicate_import_and_reopen_while_old_writ
         };
         let current = before.profiles.iter().find(|p| p.id == id).unwrap();
         let mut stale = serde_json::to_value(WireRequest {
+            deadline_monotonic_ns: None,
             client_version: None,
             version: 6,
             id: 8,

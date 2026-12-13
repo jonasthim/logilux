@@ -182,7 +182,7 @@ pub(crate) fn try_open_current_verified(
     )
 }
 
-pub(crate) fn open_recovery_verified(
+pub(crate) fn open_lighting_verified(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,

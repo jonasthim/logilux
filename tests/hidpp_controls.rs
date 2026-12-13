@@ -1,13 +1,17 @@
 use logilux::{
     devices::{
         hidpp::{Hidpp, ReportSupport},
-        hidpp_controls::{RecoverySoftwareIds, parse_dpi_list},
+        hidpp_controls::{LightingSoftwareIds, parse_dpi_list},
         transport::Transport,
     },
     error::{Error, Result},
     model::{Lighting, LightingEffect},
+    protocol::HOST_CONTROL_FORWARD_BUDGET,
 };
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 // Real adapters run against literal wire transactions; only the hardware IO is substituted.
 struct Wire {
     steps: VecDeque<(u8, u8, Vec<u8>, Vec<u8>)>,
@@ -15,8 +19,9 @@ struct Wire {
     timeout_at: Option<(u8, u8)>,
     software_id: u8,
     assert_consumed: bool,
-    late_write: Option<u8>,
+    late_write: Option<(u8, u8)>,
     late_reply: Option<Vec<u8>>,
+    reply_delay: Duration,
 }
 impl Drop for Wire {
     fn drop(&mut self) {
@@ -46,10 +51,14 @@ impl Transport for Wire {
         );
         assert_eq!(&data[4..4 + args.len()], args);
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
-        if function == 5 && args == [0] && self.late_write == Some(feature) {
+        if function == 5
+            && args == [0]
+            && let Some((observed_feature, stale_id)) = self.late_write
+            && observed_feature == feature
+        {
             self.late_write = None;
             let mut late = vec![0; 20];
-            late[..7].copy_from_slice(&[17, 255, feature, (function << 4) | 12, 1, 1, 0]);
+            late[..7].copy_from_slice(&[17, 255, feature, (function << 4) | stale_id, 1, 1, 0]);
             self.late_reply = Some(late);
         }
         if self.timeout_at == Some((feature, function)) && self.steps.is_empty() {
@@ -74,7 +83,13 @@ impl Transport for Wire {
         self.reply = Some(reply);
         Ok(())
     }
-    fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+    fn receive(&mut self, remaining: Duration) -> Result<Vec<u8>> {
+        if self.reply_delay >= remaining {
+            return Err(Error::Timeout);
+        }
+        if !self.reply_delay.is_zero() {
+            std::thread::sleep(self.reply_delay);
+        }
         self.late_reply
             .take()
             .or_else(|| self.reply.take())
@@ -93,7 +108,7 @@ fn mock_device(
     software_id: u8,
     timeout_at: Option<(u8, u8)>,
     assert_consumed: bool,
-    late_write: Option<u8>,
+    late_write: Option<(u8, u8)>,
 ) -> Hidpp<Wire> {
     Hidpp::connect_with_software_id(
         Wire {
@@ -104,6 +119,7 @@ fn mock_device(
             assert_consumed,
             late_write,
             late_reply: None,
+            reply_delay: Duration::ZERO,
         },
         255,
         ReportSupport {
@@ -111,6 +127,7 @@ fn mock_device(
             long: true,
             very_long: false,
         },
+        None,
         software_id,
     )
     .unwrap()
@@ -496,7 +513,7 @@ fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
     d.set_host_mode(
         true,
         None,
-        &mut RecoverySoftwareIds::default(),
+        &mut LightingSoftwareIds::default(),
         |_| panic!("the first session succeeds"),
         |_| Ok(()),
     )
@@ -535,7 +552,7 @@ fn rgb_software_control_changes_only_cluster_ownership() {
         d.set_host_mode(
             enabled,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |_| panic!("the first session succeeds"),
             |_| Ok(()),
         )
@@ -575,7 +592,7 @@ fn rejected_rgb_takeover_restores_both_controls_on_the_locked_session() {
         .set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |_| panic!("the device returned complete replies"),
             |_| {
                 verified += 1;
@@ -608,7 +625,7 @@ fn timed_out_onboard_setter_restores_rgb_ownership_before_any_rgb_write() {
         .set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |id| {
                 assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
@@ -656,7 +673,7 @@ fn matched_rgb_rejection_retains_the_command_lock_during_recovery() {
         .set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |_| panic!("The rejection identifies the completed request"),
             |_| Ok(()),
         )
@@ -683,7 +700,7 @@ fn changed_receiver_slot_prevents_the_first_control_write() {
         .set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |_| panic!("no write was attempted"),
             |_| Err(Error::Unavailable("Receiver slot changed".into())),
         )
@@ -714,7 +731,7 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
         .set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |id| {
                 assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
@@ -727,7 +744,7 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
                     id,
                     None,
                     true,
-                    Some(6),
+                    Some((6, 12)),
                 ))
             },
             |_| Ok(()),
@@ -738,9 +755,163 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
     assert!(error.contains("Previous control restored"));
 }
 
+fn timed_out_rgb_read(id: u8) -> Hidpp<Wire> {
+    mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![]),
+        ],
+        id,
+        Some((6, 5)),
+        true,
+        None,
+    )
+}
+
+#[test]
+fn an_unanswered_forward_read_cannot_satisfy_the_next_actions_read() {
+    let mut ids = LightingSoftwareIds::default();
+    let first = ids.available(None).unwrap();
+    let result = timed_out_rgb_read(first).set_host_mode(
+        true,
+        None,
+        &mut ids,
+        |_| panic!("no write to restore"),
+        |_| Ok(()),
+    );
+    assert!(matches!(result, Err(Error::Timeout)));
+
+    let next = ids.available(None).unwrap();
+    assert_ne!(first, next);
+    mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 2]),
+            (6, 5, vec![1, 1, 2], vec![]),
+            (6, 5, vec![0], vec![0, 1, 2]),
+        ],
+        next,
+        None,
+        true,
+        Some((6, first)),
+    )
+    .set_host_mode(
+        true,
+        None,
+        &mut ids,
+        |_| panic!("readback succeeds"),
+        |_| Ok(()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_last_available_id_can_confirm_an_unchanged_control_mode() {
+    let mut ids = LightingSoftwareIds::default();
+    for _ in 0..4 {
+        let id = ids.available(None).unwrap();
+        assert!(matches!(
+            timed_out_rgb_read(id).set_host_mode(
+                true,
+                None,
+                &mut ids,
+                |_| panic!("no write to restore"),
+                |_| Ok(()),
+            ),
+            Err(Error::Timeout)
+        ));
+    }
+    let id = ids.available(None).unwrap();
+    assert!(ids.available(Some(id)).is_none());
+    mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 1, 2]),
+        ],
+        id,
+        None,
+        true,
+        None,
+    )
+    .set_host_mode(
+        true,
+        None,
+        &mut ids,
+        |_| panic!("control mode is already correct"),
+        |_| Ok(()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn forward_budget_allows_slow_valid_paired_lighting_control_replies() {
+    let identity = [
+        (0, 0, vec![0, 3], vec![9, 0, 0]),
+        (9, 0, vec![], vec![0, 1, 2, 3, 4, 0, 0, 6, 5, 4, 3, 2, 1]),
+    ];
+    let mut steps = identity.to_vec();
+    steps.extend([
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+        (10, 2, vec![], vec![1]),
+        (6, 5, vec![0], vec![0, 0, 2]),
+    ]);
+    steps.extend(identity.clone());
+    steps.extend([
+        (10, 1, vec![2], vec![]),
+        (10, 2, vec![], vec![2]),
+        (6, 5, vec![0], vec![0, 0, 2]),
+    ]);
+    steps.extend(identity);
+    steps.extend([
+        (6, 5, vec![1, 1, 2], vec![]),
+        (6, 5, vec![0], vec![0, 1, 2]),
+    ]);
+    let now = Instant::now();
+    let client = Hidpp::connect_with_software_id(
+        Wire {
+            steps: steps.into(),
+            reply: None,
+            timeout_at: None,
+            software_id: 14,
+            assert_consumed: true,
+            late_write: None,
+            late_reply: None,
+            reply_delay: Duration::from_millis(250),
+        },
+        255,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+        Some(now + HOST_CONTROL_FORWARD_BUDGET),
+        14,
+    )
+    .unwrap();
+    let verify_identity = |client: &mut Hidpp<Wire>| {
+        assert_eq!(client.identity()?.as_deref(), Some("01020304060504030201"));
+        Ok(())
+    };
+    let mut client = client;
+    verify_identity(&mut client).unwrap();
+    client
+        .set_host_mode(
+            true,
+            Some(now + Duration::from_secs(12)),
+            &mut LightingSoftwareIds::default(),
+            |_| panic!("each reply is within its timeout"),
+            verify_identity,
+        )
+        .unwrap();
+}
+
 #[test]
 fn ambiguous_recovery_id_is_unavailable_to_a_later_action() {
-    let mut ids = RecoverySoftwareIds::default();
+    let mut ids = LightingSoftwareIds::default();
     let mut ambiguous_id = None;
     let first = timed_out_rgb_takeover().set_host_mode(
         true,
@@ -801,7 +972,7 @@ fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
         .set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |id| {
                 Ok(mock_device(
                     vec![
@@ -838,7 +1009,7 @@ fn changed_receiver_slot_after_restore_prevents_claiming_success() {
         .set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |id| {
                 Ok(mock_device(
                     vec![
@@ -880,7 +1051,7 @@ fn version_zero_led_control_is_rejected_before_any_mode_setter() {
         d.set_host_mode(
             true,
             None,
-            &mut RecoverySoftwareIds::default(),
+            &mut LightingSoftwareIds::default(),
             |_| panic!("there were no writes"),
             |_| Ok(())
         )

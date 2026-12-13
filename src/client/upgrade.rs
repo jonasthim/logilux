@@ -127,6 +127,7 @@ fn exchange(
     let info_request = matches!(request, Request::ServiceInfo);
     let wire = WireRequest {
         client_version: Some(BUILD_VERSION.into()),
+        deadline_monotonic_ns: None,
         version,
         id,
         request,

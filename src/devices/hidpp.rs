@@ -200,9 +200,17 @@ impl<T: Transport> Hidpp<T> {
         transport: T,
         device: u8,
         reports: ReportSupport,
+        operation_deadline: Option<Instant>,
         software_id: u8,
     ) -> Result<Self> {
-        Self::connect_bus_with_id(transport, device, reports, false, None, software_id)
+        Self::connect_bus_with_id(
+            transport,
+            device,
+            reports,
+            false,
+            operation_deadline,
+            software_id,
+        )
     }
 
     pub(super) fn connect_bus(
@@ -273,15 +281,15 @@ impl<T: Transport> Hidpp<T> {
         let frame =
             self.reports
                 .encode(self.device, feature, function, self.software_id, params)?;
+        let deadline = Instant::now() + Duration::from_millis(350);
+        let deadline = self
+            .operation_deadline
+            .map_or(deadline, |operation| operation.min(deadline));
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
         let mut matched_rejection = false;
         let result = (|| {
-            let deadline = Instant::now() + Duration::from_millis(350);
-            let deadline = self
-                .operation_deadline
-                .map_or(deadline, |operation| operation.min(deadline));
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
             self.transport.send(&frame)?;
             for _ in 0..256 {
                 let remaining = deadline.saturating_duration_since(Instant::now());
@@ -388,6 +396,19 @@ mod tests {
             Hidpp::connect_bus(MustNotWrite, 255, reports(), false, Some(Instant::now())),
             Err(Error::Timeout)
         ));
+    }
+
+    #[test]
+    fn presend_expiry_keeps_the_session_for_recovery() {
+        let mut client = Hidpp::connect(PingFixture::default(), 255, reports()).unwrap();
+        client.set_operation_deadline(Some(Instant::now()));
+        assert!(matches!(client.request(2, 0, &[]), Err(Error::Timeout)));
+        assert!(client.is_healthy());
+        assert_eq!(client.transport.writes, 1);
+
+        client.set_operation_deadline(Some(Instant::now() + Duration::from_secs(1)));
+        assert!(client.request(2, 0, &[]).is_ok());
+        assert_eq!(client.transport.writes, 2);
     }
 
     #[test]

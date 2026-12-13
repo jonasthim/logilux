@@ -19,12 +19,12 @@ impl Client {
         }
     }
     pub fn request(&self, request: Request) -> Result<Response> {
-        let timeout = match &request {
-            // One earlier device command and this command's rollback can both
-            // use their full server budgets.
-            Request::SetHostControl { .. } => Duration::from_secs(18),
-            _ => Duration::from_secs(8),
-        };
+        // Leave room for one lighting command already on the service thread.
+        let timeout = HOST_CONTROL_BUDGET
+            + match &request {
+                Request::SetHostControl { .. } => HOST_CONTROL_BUDGET + Duration::from_secs(2),
+                _ => APPLY_DEVICE_WINDOW + Duration::from_secs(1),
+            };
         self.request_until(request, Instant::now() + timeout)
     }
     fn request_until(&self, request: Request, deadline: Instant) -> Result<Response> {
@@ -33,6 +33,11 @@ impl Client {
         let version = if bootstrap { 1 } else { VERSION };
         let body = serde_json::to_vec(&WireRequest {
             client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: if bootstrap {
+                None
+            } else {
+                Some(WireRequest::deadline_at(deadline)?)
+            },
             version,
             id,
             request,
@@ -76,6 +81,7 @@ impl Client {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let request = WireRequest {
             client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: Some(WireRequest::deadline_at(deadline)?),
             version: VERSION,
             id,
             request: Request::StartCameraPreview {

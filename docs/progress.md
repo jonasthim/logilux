@@ -336,8 +336,12 @@ lock, a late RGB reply after reconnect, and a timed-out onboard setter that
 resets RGB ownership. Device identity is checked before writes and after the
 last rollback readback. Generated replies also cover a matched device rejection
 while the command lock stays held and a later action skipping an ambiguous
-recovery ID. The service verifies the paired identity again when refreshing
-settings, and the client allows time for a queued command and rollback.
+recovery ID. The same ID check now covers the forward phase, even when the
+first read fails. Socket checks cover an expired save waiting for dispatch
+and an Apply with too little time left to finish. A slow paired fixture uses
+the longer forward budget, and a command that needs no setter succeeds
+while the last usable software ID is reserved for its reads. The service
+verifies the paired identity again when refreshing settings.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones

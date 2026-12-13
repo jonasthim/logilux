@@ -53,7 +53,7 @@ enum ProfileConnection {
 
 struct LightingRecovery {
     connection: crate::devices::HidConnection,
-    software_ids: crate::devices::hidpp_controls::RecoverySoftwareIds,
+    software_ids: crate::devices::hidpp_controls::LightingSoftwareIds,
 }
 
 pub struct Service {
@@ -1750,7 +1750,6 @@ impl Service {
                         self.remember_headset_battery(&connections, &device, &state);
                     }
                 } else if device.hidpp.is_some() {
-                    // Leave room in the eight-second IPC window for request handling.
                     let deadline = Instant::now() + Duration::from_secs(6);
                     let mut client = crate::devices::registry::open_current_verified(
                         &self.sysfs,
@@ -2031,13 +2030,7 @@ impl Service {
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
                 let now = Instant::now();
-                let deadline = now + Duration::from_millis(7700);
-                let forward = crate::devices::registry::open_current_verified(
-                    &self.sysfs,
-                    &connections,
-                    &device,
-                    now + Duration::from_millis(3400),
-                )?;
+                let deadline = now + HOST_CONTROL_BUDGET;
                 let check_connection = || {
                     connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
@@ -2065,12 +2058,25 @@ impl Service {
                     recovery.connection = connection.clone();
                     recovery.software_ids = Default::default();
                 }
+                let forward_id = recovery.software_ids.available(None).ok_or_else(|| {
+                    Error::Unavailable(
+                        "Reconnect this device before trying software control again".into(),
+                    )
+                })?;
+                let forward = crate::devices::registry::open_lighting_verified(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    now + HOST_CONTROL_FORWARD_BUDGET,
+                    forward_id,
+                )
+                .inspect_err(|error| recovery.software_ids.failed_open(forward_id, error))?;
                 forward.set_host_mode(
                     enabled,
                     Some(deadline),
                     &mut recovery.software_ids,
                     |software_id| {
-                        crate::devices::registry::open_recovery_verified(
+                        crate::devices::registry::open_lighting_verified(
                             &self.sysfs,
                             &connections,
                             &device,
@@ -2378,6 +2384,7 @@ impl Service {
                     build_version: Some(BUILD_VERSION.into()),
                 });
             }
+            wire.check_dispatch_deadline()?;
             self.dispatch(wire.request)
         })();
         let mut response = WireResponse {
@@ -2432,6 +2439,61 @@ impl Drop for Service {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn expired_socket_request_cannot_write_after_waiting_for_dispatch() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let profile = crate::model::Profile::new("Queued profile").unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let deadline = Instant::now() + Duration::from_millis(150);
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: Some(WireRequest::deadline_at(deadline).unwrap()),
+            version: VERSION,
+            id: 1,
+            request: Request::SaveProfile {
+                profile: profile.clone(),
+                expected_revision: 0,
+            },
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        service.handle_connection(stream).unwrap();
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert_eq!(reply.id, wire.id);
+        assert!(reply.result.unwrap_err().message.contains("timed out"));
+        assert!(service.store.profile(profile.id).is_err());
+    }
+
+    #[test]
+    fn apply_with_insufficient_client_time_is_rejected_before_profile_lookup() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: Some(
+                WireRequest::deadline_at(Instant::now() + Duration::from_secs(1)).unwrap(),
+            ),
+            version: VERSION,
+            id: 2,
+            request: Request::ApplyDevice {
+                device_id: "missing mouse".into(),
+                profile_id: uuid::Uuid::nil(),
+                expected_revision: 0,
+            },
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        service.handle_connection(stream).unwrap();
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert_eq!(reply.id, wire.id);
+        assert!(reply.result.unwrap_err().message.contains("timed out"));
+    }
 
     #[test]
     fn pending_button_restore_blocks_only_the_selected_receiver_slot() {

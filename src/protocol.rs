@@ -1,13 +1,20 @@
 use crate::{
     audio::AudioSink,
     devices::{ApplyReport, Device},
+    error::{Error, Result},
     model::{MacroDefinition, Profile},
 };
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 pub const VERSION: u32 = 24;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
+pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
+pub(crate) const HOST_CONTROL_BUDGET: Duration =
+    Duration::from_secs(HOST_CONTROL_FORWARD_BUDGET.as_secs() + 6);
+pub(crate) const APPLY_DEVICE_WINDOW: Duration = Duration::from_secs(8);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApplicationDetection {
@@ -387,10 +394,55 @@ pub enum Response {
 pub struct WireRequest {
     #[serde(default)]
     pub client_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_monotonic_ns: Option<u64>,
     pub version: u32,
     pub id: u64,
     pub request: Request,
 }
+fn monotonic_ns() -> Result<u64> {
+    let mut time = std::mem::MaybeUninit::uninit();
+    // SAFETY: clock_gettime initializes a valid timespec on success.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, time.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let time = unsafe { time.assume_init() };
+    let seconds = u64::try_from(time.tv_sec)
+        .map_err(|_| Error::Protocol("Invalid Linux monotonic clock".into()))?;
+    seconds
+        .checked_mul(1_000_000_000)
+        .and_then(|seconds| seconds.checked_add(time.tv_nsec as u64))
+        .ok_or_else(|| Error::Protocol("Linux monotonic clock overflow".into()))
+}
+
+impl WireRequest {
+    pub(crate) fn deadline_at(deadline: Instant) -> Result<u64> {
+        let clock = monotonic_ns()?;
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(Error::Timeout)?;
+        let nanos = u64::try_from(remaining.as_nanos()).map_err(|_| Error::Timeout)?;
+        clock.checked_add(nanos).ok_or(Error::Timeout)
+    }
+
+    pub(crate) fn check_dispatch_deadline(&self) -> Result<()> {
+        let Some(deadline) = self.deadline_monotonic_ns else {
+            return Ok(());
+        };
+        let now = monotonic_ns()?;
+        let remaining = Duration::from_nanos(deadline.saturating_sub(now));
+        let needed = match self.request {
+            Request::SetHostControl { .. } => HOST_CONTROL_BUDGET + Duration::from_secs(1),
+            Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
+            _ => Duration::ZERO,
+        };
+        if deadline <= now || remaining < needed {
+            return Err(Error::Timeout);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RemoteError {
     pub kind: String,
