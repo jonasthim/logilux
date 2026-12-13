@@ -39,6 +39,24 @@ in Dilla’s private mic test. A read-only check on the connected PRO X 2
 confirmed that both its original input and output support direct processing.
 [Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
 
+## Publish and verify Logilux 0.34.0
+
+All nine release assets matched their public digests and the tagged source.
+The AppImage matched the Dilla preview and repeated all four effects and Off
+on the synthetic input with PulseAudio and ALSA. The extracted preview
+replaced the old service when idle. During live audio it preserved the old
+route until explicit Stop, then opened the new service with both profiles.
+[Release verification](research/2026-12-13-0.34.0-release-acceptance.md).
+
+## Publish and verify Logilux 0.33.0
+
+The stable workflow published nine verified assets, including Debian, RPM,
+AppImage, portable and AUR recipe downloads. The published AppImage’s audio
+helper and DSP matched the preview used in Dilla’s private mic test. The
+public files passed all four character voices and Off on the original input
+with PulseAudio and ALSA PipeWire PCM recorders.
+[Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
 ## Edit DPI using the mouse’s advertised steps
 
 Sensitivity now uses the same discrete values for the slider and number field
