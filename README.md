@@ -82,7 +82,9 @@ disconnect release the camera and restore its original video format at 30 fps.
 
 Webcam preview skips short runs of damaged or empty buffers. The development
 build also recovers from truncated MJPEG and YUYV frames when a valid frame
-arrives within the same preview session and deadline.
+arrives within the same preview session and deadline. If the camera reconnects
+while preview is starting, refresh devices and choose **Retry preview** to open
+a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 Headphones combines independent playback EQ and supported onboard hardware EQ.

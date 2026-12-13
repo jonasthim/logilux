@@ -78,7 +78,13 @@ fn run() -> Result<()> {
         .first()
         .is_some_and(|arg| arg == "camera-preview-helper")
     {
-        if args.len() != 3 || args[1].is_empty() || args[1].len() > 4096 {
+        if !(3..=4).contains(&args.len())
+            || args[1].is_empty()
+            || args[1].len() > 4096
+            || args
+                .get(3)
+                .is_some_and(|connection| connection.is_empty() || connection.len() > 128)
+        {
             return Err(Error::Protocol(
                 "Invalid camera preview helper arguments".into(),
             ));
@@ -88,7 +94,7 @@ fn run() -> Result<()> {
         if session.is_nil() {
             return Err(Error::Protocol("Camera preview session is missing".into()));
         }
-        return logilux::camera::helper::run(&args[1], session);
+        return logilux::camera::helper::run(&args[1], session, args.get(3).map(String::as_str));
     }
     // Administrator setup is independent of HOME, profiles and the user service.
     if args.first().is_some_and(|arg| arg == "device-access") {

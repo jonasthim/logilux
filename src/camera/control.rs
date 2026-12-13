@@ -404,7 +404,7 @@ pub(super) struct NativeControlIo {
 
 impl NativeControlIo {
     pub(super) fn open(device: &Device, write: bool) -> Result<Self> {
-        let (path, file) = super::open_capture_node(device, write)?;
+        let (path, file) = super::open_capture_node(device, write, None)?;
         let mut io = Self {
             file,
             path,

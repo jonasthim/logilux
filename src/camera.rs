@@ -248,12 +248,13 @@ fn find_node_in(
     dev: &Path,
     probe: impl Fn(&Path) -> Result<Option<String>>,
 ) -> Result<PathBuf> {
-    select_capture_in(device, sysfs, dev, probe).map(|(path, _)| path)
+    select_capture_in(device, sysfs, dev, None, probe).map(|(path, _)| path)
 }
 fn select_capture_in<T>(
     device: &Device,
     sysfs: &Path,
     dev: &Path,
+    preview_connection: Option<&str>,
     probe: impl Fn(&Path) -> Result<Option<T>>,
 ) -> Result<(PathBuf, T)> {
     // Bind identity to a physical USB unit before considering node access. A
@@ -271,6 +272,7 @@ fn select_capture_in<T>(
                 "No video interface matches this camera's current identity; refresh devices".into(),
             )
         })?;
+    verify_preview_connection(selected_usb, preview_connection)?;
     let entries = fs::read_dir(sysfs.join("class/video4linux"))
         .map_err(|e| Error::Unavailable(format!("Video devices: {e}")))?;
     let mut matches = Vec::new();
@@ -303,6 +305,7 @@ fn select_capture_in<T>(
             "Camera identity changed while opening capture".into(),
         ));
     }
+    verify_preview_connection(selected_usb, preview_connection)?;
     match matches.len() {
         1 => Ok(matches.remove(0)),
         0 => Err(Error::Unavailable(
@@ -313,6 +316,18 @@ fn select_capture_in<T>(
         )),
     }
 }
+fn verify_preview_connection(usb: &Path, expected: Option<&str>) -> Result<()> {
+    if let Some(expected) = expected
+        && !crate::devices::video::UsbInstance::read(usb)
+            .is_ok_and(|instance| instance.to_string() == expected)
+    {
+        return Err(Error::Unavailable(
+            "Camera connection changed since preview was reserved. Refresh devices and retry preview."
+                .into(),
+        ));
+    }
+    Ok(())
+}
 /// Compare the open file object with the current node without following a new link.
 fn opened_node_is_current(file: &File, path: &Path) -> Result<bool> {
     use std::os::unix::fs::MetadataExt;
@@ -322,24 +337,34 @@ fn opened_node_is_current(file: &File, path: &Path) -> Result<bool> {
         == (current.dev(), current.ino(), current.rdev()))
 }
 /// Return the validated open file description, never reopen a resolved path.
-fn open_capture_node(device: &Device, write: bool) -> Result<(PathBuf, File)> {
+fn open_capture_node(
+    device: &Device,
+    write: bool,
+    preview_connection: Option<&str>,
+) -> Result<(PathBuf, File)> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
-    let (path, file) = select_capture_in(device, Path::new("/sys"), Path::new("/dev"), |path| {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(write)
-            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOFOLLOW)
-            .open(path)?;
-        // SAFETY: this V4L2 ABI contains only integers and byte arrays.
-        let mut cap: Capability = unsafe { std::mem::zeroed() };
-        ioctl(&file, QUERY_CAP, &mut cap)?;
-        let bits = if cap.capabilities & 0x80000000 != 0 {
-            cap.device_caps
-        } else {
-            cap.capabilities
-        };
-        Ok((bits & 1 != 0 && bits & 0x04000000 != 0).then_some(file))
-    })?;
+    let (path, file) = select_capture_in(
+        device,
+        Path::new("/sys"),
+        Path::new("/dev"),
+        preview_connection,
+        |path| {
+            let file = OpenOptions::new()
+                .read(true)
+                .write(write)
+                .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOFOLLOW)
+                .open(path)?;
+            // SAFETY: this V4L2 ABI contains only integers and byte arrays.
+            let mut cap: Capability = unsafe { std::mem::zeroed() };
+            ioctl(&file, QUERY_CAP, &mut cap)?;
+            let bits = if cap.capabilities & 0x80000000 != 0 {
+                cap.device_caps
+            } else {
+                cap.capabilities
+            };
+            Ok((bits & 1 != 0 && bits & 0x04000000 != 0).then_some(file))
+        },
+    )?;
     let meta = file.metadata()?;
     if !meta.file_type().is_char_device() {
         return Err(Error::Unavailable(
@@ -372,8 +397,8 @@ fn open_capture_node(device: &Device, write: bool) -> Result<(PathBuf, File)> {
     }
     Ok((path, file))
 }
-fn open_capture(device: &Device) -> Result<File> {
-    open_capture_node(device, true).map(|(_, file)| file)
+fn open_capture(device: &Device, connection: &str) -> Result<File> {
+    open_capture_node(device, true, Some(connection)).map(|(_, file)| file)
 }
 fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
     use std::os::unix::fs::MetadataExt;
@@ -461,7 +486,7 @@ mod node_identity_tests {
         usb_video(t.path(), "5-3", "BRIO-B", &["video6"]);
         let cameras = crate::devices::discover(t.path());
         let selected = cameras.iter().find(|d| d.id.ends_with("5-2")).unwrap();
-        let result = select_capture_in(selected, t.path(), Path::new("/fake-dev"), |path| {
+        let result = select_capture_in(selected, t.path(), Path::new("/fake-dev"), None, |path| {
             if !path.ends_with("video4") {
                 return Ok(None);
             }
@@ -484,7 +509,7 @@ mod node_identity_tests {
         fs::create_dir(&dev).unwrap();
         fs::write(dev.join("video4"), "opened-selected-node").unwrap();
         let camera = crate::devices::discover(t.path()).remove(0);
-        let (_, mut file) = select_capture_in(&camera, t.path(), &dev, |path| {
+        let (_, mut file) = select_capture_in(&camera, t.path(), &dev, None, |path| {
             let file = File::open(path)?;
             fs::remove_file(path)?;
             Ok(Some(file))
@@ -496,12 +521,52 @@ mod node_identity_tests {
         assert!(!dev.join("video4").exists());
     }
     #[test]
+    fn preview_reservation_rejects_same_id_reenumeration_before_and_during_probe() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "", &["video4"]);
+        let usb = t.path().join("devices/usb5/5-2");
+        fs::write(usb.join("busnum"), "5").unwrap();
+        fs::write(usb.join("devnum"), "10").unwrap();
+        let camera = crate::devices::discover(t.path()).remove(0);
+        let old = crate::devices::video::instances(t.path())[&camera.id].to_string();
+        let dev = Path::new("/fake-dev");
+
+        let interrupted = select_capture_in(&camera, t.path(), dev, Some(&old), |_| {
+            fs::write(usb.join("devnum"), "11")?;
+            Ok(Some(()))
+        });
+        assert!(
+            interrupted
+                .unwrap_err()
+                .to_string()
+                .contains("connection changed")
+        );
+        assert_eq!(crate::devices::discover(t.path()).remove(0).id, camera.id);
+        let stale = select_capture_in::<()>(&camera, t.path(), dev, Some(&old), |_| {
+            panic!("a stale reservation must be rejected before probing nodes")
+        });
+        assert!(
+            stale
+                .unwrap_err()
+                .to_string()
+                .contains("connection changed")
+        );
+        let fresh = crate::devices::video::instances(t.path())[&camera.id].to_string();
+        assert_eq!(
+            select_capture_in(&camera, t.path(), dev, Some(&fresh), |_| Ok(Some(())))
+                .unwrap()
+                .0,
+            dev.join("video4")
+        );
+    }
+
+    #[test]
     fn identity_change_during_capture_probe_rejects_the_opened_candidate() {
         let t = tempfile::tempdir().unwrap();
         usb_video(t.path(), "5-2", "BRIO-A", &["video4"]);
         let camera = crate::devices::discover(t.path()).remove(0);
         assert!(
-            select_capture_in(&camera, t.path(), Path::new("/fake-dev"), |_| {
+            select_capture_in(&camera, t.path(), Path::new("/fake-dev"), None, |_| {
                 fs::write(t.path().join("devices/usb5/5-2/serial"), "BRIO-B")?;
                 Ok(Some(()))
             })

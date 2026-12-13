@@ -196,11 +196,15 @@ impl Service {
         let listener = UnixListener::bind(&socket)?;
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
+        let previews = crate::camera::preview::PreviewSessions::new_with_sysfs(
+            camera_helper.as_ref(),
+            &sysfs,
+        )?;
         Ok(Self {
             listener,
             audio_helper: audio_helper.into(),
             sysfs,
-            previews: crate::camera::preview::PreviewSessions::new(camera_helper.as_ref())?,
+            previews,
             camera_inventory: Box::new(move || crate::devices::discover(&camera_sysfs)),
             camera_controls: crate::camera::control_helper::ControlHelpers::new(
                 camera_helper.as_ref(),

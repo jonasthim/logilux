@@ -516,6 +516,14 @@ retries and arming other controls during a running toggle. Physical acceptance
 remains open.
 [Verification](research/2026-12-12-profile-button-macros.md).
 
+## Keep webcam preview bound to its reservation
+
+In a private sysfs fixture, a replacement camera reused the same device ID
+after Start and before the helper opened capture. The old daemon proceeded to
+probe the replacement. The helper now verifies the reserved USB connection
+and asks you to retry after reconnection. A fresh lease uses the new connection.
+[Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
 ## Run camera acceptance alongside desktop checks
 
 The previous Rust CI run for profile-bound button macros took 48 minutes.

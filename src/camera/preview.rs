@@ -21,7 +21,7 @@ use std::{
             process::CommandExt,
         },
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc,
@@ -49,21 +49,22 @@ pub struct SessionDescriptor {
 /// A factory transfers exclusive ownership of a child with stdin/stdout pipes.
 /// It runs on the retained session thread, never the ordinary request thread.
 pub trait PreviewSourceFactory: Send + Sync {
-    fn spawn(&self, device: &Device, session: Uuid) -> Result<Child>;
+    fn spawn(&self, device: &Device, session: Uuid, connection: Option<&str>) -> Result<Child>;
 }
 impl<F: Fn(&Device, Uuid) -> Result<Child> + Send + Sync> PreviewSourceFactory for F {
-    fn spawn(&self, device: &Device, session: Uuid) -> Result<Child> {
+    fn spawn(&self, device: &Device, session: Uuid, _: Option<&str>) -> Result<Child> {
         self(device, session)
     }
 }
 struct NativeFactory(File);
 impl PreviewSourceFactory for NativeFactory {
-    fn spawn(&self, device: &Device, session: Uuid) -> Result<Child> {
+    fn spawn(&self, device: &Device, session: Uuid, connection: Option<&str>) -> Result<Child> {
         // Resolve the pinned descriptor before CLOEXEC closes it in the new ELF
         // process. A package upgrade may already have replaced its former path.
         let mut command = Command::new(format!("/proc/self/fd/{}", self.0.as_raw_fd()));
+        command.args(["camera-preview-helper", &device.id, &session.to_string()]);
+        command.args(connection);
         command
-            .args(["camera-preview-helper", &device.id, &session.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -92,10 +93,15 @@ struct Session {
 }
 pub struct PreviewSessions {
     factory: Arc<dyn PreviewSourceFactory>,
+    native_sysfs: Option<PathBuf>,
     sessions: BTreeMap<Uuid, Session>,
 }
 impl PreviewSessions {
     pub fn new(helper: impl AsRef<Path>) -> Result<Self> {
+        Self::new_with_sysfs(helper, Path::new("/sys"))
+    }
+
+    pub(crate) fn new_with_sysfs(helper: impl AsRef<Path>, sysfs: &Path) -> Result<Self> {
         let file = File::open(helper)?;
         // Keep the executable away from stdio slots even for an embedded caller
         // that entered with a closed stdin/stdout/stderr.
@@ -106,11 +112,16 @@ impl PreviewSessions {
         }
         // SAFETY: this new descriptor is exclusively owned after successful fcntl.
         let pinned = unsafe { File::from_raw_fd(fd) };
-        Ok(Self::with_factory(Arc::new(NativeFactory(pinned))))
+        Ok(Self {
+            factory: Arc::new(NativeFactory(pinned)),
+            native_sysfs: Some(sysfs.to_owned()),
+            sessions: BTreeMap::new(),
+        })
     }
     pub fn with_factory(factory: Arc<dyn PreviewSourceFactory>) -> Self {
         Self {
             factory,
+            native_sysfs: None,
             sessions: BTreeMap::new(),
         }
     }
@@ -175,6 +186,12 @@ impl PreviewSessions {
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let factory = self.factory.clone();
+        // Reserve the USB instance before a subscriber can open the camera.
+        let connection = self.native_sysfs.as_deref().and_then(|sysfs| {
+            crate::devices::video::instances(sysfs)
+                .get(&device.id)
+                .map(ToString::to_string)
+        });
         let expiry = Instant::now() + LEASE;
         let worker = thread::Builder::new()
             .name("camera-preview-session".into())
@@ -184,7 +201,7 @@ impl PreviewSessions {
                         let _ = terminal(&mut consumer, PreviewPacket::Stopped(session));
                         return;
                     }
-                    serve(&mut consumer, device, session, factory, flag);
+                    serve(&mut consumer, device, session, factory, connection, flag);
                 }
             })?;
         self.sessions.insert(
@@ -366,6 +383,7 @@ fn serve(
     device: Device,
     session: Uuid,
     factory: Arc<dyn PreviewSourceFactory>,
+    connection: Option<String>,
     cancel: Arc<AtomicBool>,
 ) {
     let startup = Instant::now() + STARTUP;
@@ -385,7 +403,7 @@ fn serve(
         let _ = terminal(consumer, PreviewPacket::Stopped(session));
         return;
     }
-    let child = match factory.spawn(&device, session) {
+    let child = match factory.spawn(&device, session, connection.as_deref()) {
         Ok(child) => child,
         Err(error) => {
             let _ = control.finish();
