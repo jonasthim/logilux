@@ -45,6 +45,7 @@ do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
 After a DPI read, the Sensitivity slider follows the mouse’s supported steps.
+Extended DPI uses the complete range reported for each axis.
 The number field accepts those same values. A saved stage the mouse cannot
 apply stays visible with a button to use the closest advertised value. Adding
 a stage uses a value from the reported list. On two-axis mice, the slider,

@@ -418,6 +418,70 @@ fn extended_dpi_preserves_lift_off_distance_and_validates_both_axes() {
 }
 
 #[test]
+fn extended_dpi_reads_a_split_range_and_keeps_high_lift_off_distance() {
+    let mut d = device(vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 3]),
+        (
+            8,
+            2,
+            vec![0, 0, 0],
+            vec![0, 0, 0, 1, 144, 3, 32, 3, 132, 3, 232, 4, 176, 0xe1, 144, 7],
+        ),
+        (8, 2, vec![0, 0, 1], vec![0, 0, 1, 208, 0, 0]),
+        (
+            8,
+            2,
+            vec![0, 1, 0],
+            vec![0, 1, 0, 1, 144, 3, 32, 0xe1, 144, 7, 208, 0, 0],
+        ),
+        (8, 5, vec![0], vec![0, 3, 32, 3, 32, 3, 32, 3, 32, 3]),
+        (8, 6, vec![0, 6, 64, 6, 64, 3], vec![]),
+        (8, 5, vec![0], vec![0, 6, 64, 3, 32, 6, 64, 3, 32, 3]),
+    ]);
+    assert_eq!(d.set_dpi(1600).unwrap(), 1600);
+}
+
+#[test]
+fn extended_dpi_rejects_the_wrong_page_before_any_write() {
+    let mut first_page = vec![0, 0, 0];
+    first_page.extend([1; 13]);
+    let mut d = device(vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 0]),
+        (8, 2, vec![0, 0, 0], first_page),
+        (8, 2, vec![0, 0, 1], vec![0, 1, 1, 1, 0, 0]),
+    ]);
+    assert!(
+        d.set_dpi(257)
+            .unwrap_err()
+            .to_string()
+            .contains("identity mismatch")
+    );
+}
+
+#[test]
+fn extended_dpi_rejects_an_unterminated_stream_without_a_write() {
+    let mut steps = vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 0]),
+    ];
+    for page in 0..16 {
+        let prefix = vec![0, 0, page];
+        let mut reply = prefix.clone();
+        reply.extend([1; 13]);
+        steps.push((8, 2, prefix, reply));
+    }
+    let mut d = device(steps);
+    assert!(
+        d.set_dpi(257)
+            .unwrap_err()
+            .to_string()
+            .contains("page limit")
+    );
+}
+
+#[test]
 fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
     let mut d = device(vec![
         (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
