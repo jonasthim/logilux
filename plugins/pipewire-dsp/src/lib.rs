@@ -297,7 +297,7 @@ unsafe extern "C" fn activate(handle: Handle) {
                 Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
                     voice,
                     channels,
-                    instance.rate,
+                    instance.rate as u32,
                 )))
             } else {
                 Processor::Voice(Box::new(voice))
@@ -629,7 +629,7 @@ mod tests {
         };
         let stereo = &STEREO_VOICE;
         let tones = [(375.0, 0.75), (1650.0, 0.05)];
-        for rate in [44100, 48000, 96000] {
+        for rate in [32000, 44100, 48000, 96000] {
             let phase =
                 |hz: f64, frame: usize| std::f64::consts::TAU * hz * frame as f64 / rate as f64;
             let mut channels = tones.map(|(hz, level)| {
@@ -729,7 +729,7 @@ mod tests {
 
     #[test]
     fn unsupported_voice_rate_does_not_instantiate() {
-        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 32000) };
+        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 24000) };
         assert!(invalid.is_null());
         assert!(ladspa_descriptor(5).is_null());
     }

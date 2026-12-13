@@ -69,3 +69,23 @@ The clock check replaced that stale processing state with **Activity
 unknown**, then **Failed** when the old module could not attach at 96 kHz.
 After replacing the DSP file in the private session with the development
 module, another Start restored Robot at 96 kHz on the original recorder.
+
+## 32 kHz graphs
+
+The packaged 0.37.0 preview could not attach the direct microphone effects
+at a forced 32 kHz PipeWire rate. The development module converts each
+pair of graph frames to three frames at the 48 kHz microphone rate, then
+converts back. The audio service checks the same supported rates as the
+module. The 48 kHz chain and its stereo channel handling are shared with the
+other direct rates.
+
+The private PipeWire checks exercise a retained recording through forced
+48, 96, 32, and 24 kHz graphs. They verify Robot sidebands after recovery at
+supported rates and dry samples with a reported failure at 24 kHz. A second
+fixture changes the actual graph rate through newly opened recorders while
+the configured rate stays at 48 kHz. The ALSA PipeWire PCM and PulseAudio
+clients each kept the same input and recording stream at a forced 32 kHz
+graph rate through all four character voices and Off. Their Giant and
+Chipmunk tones measured 250.28 Hz and 561.87 Hz from a 375 Hz input. Live
+limiter boost, band cleanup, bypass, and dry audio after Stop also passed.
+These checks use generated signals. Physical speech remains open.
