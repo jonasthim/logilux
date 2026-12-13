@@ -33,12 +33,25 @@ frames 8,832–11,232.
 | Broadcaster 1 | −1.29 dB | −10.00 dB | −0.26 dB | −6.06 dB |
 | AM | −1.79 dB | −29.98 dB | −0.36 dB | −6.57 dB |
 
-The Rust estimator reaches the configured attenuation floor early in these
-generated cases and reduces the later tone substantially more than the native
-reference. This baseline does not justify a constant scaling factor or a
-different production delay. Longer background periods, speech-like level
-changes, and isolated sensitivity, bias and release sweeps are needed to
-identify where the two responses diverge.
+## Longer background measurement
+
+The same two settings were measured with 1.28 seconds of background before
+the tone and 1.28 seconds with the tone. The native harness completed 2,400
+guarded calls for mono and another 2,400 for stereo, retaining the first
+channel. The Rust estimator still reached the attenuation floor during
+the 1.0–1.2 second background window. The native attenuation remained
+much smaller.
+
+| Settings | Broadband dB at 1.0–1.2 s, native / Rust | Tone dB at 1.5–1.7 s, native / Rust | Tone dB at 2.2–2.4 s, native / Rust |
+|---|---:|---:|---:|
+| Broadcaster 1 | −1.98 / −10.00 | −0.31 / −2.07 | −0.31 / −0.16 |
+| AM | −2.82 / −30.00 | −0.39 / −0.95 | −0.40 / −0.14 |
+
+The Rust estimator cuts more background and takes longer to recover the
+tone. Its later tone response loses less amplitude than the native response.
+The results distinguish background attenuation from recovery at tone onset.
+Isolated sensitivity, bias and release sweeps and speech-like level changes
+remain open. Production noise reduction retains its current algorithm.
 
 ## Retained provenance
 
@@ -54,5 +67,8 @@ No vendor binary or decompiled implementation is distributed.
 | Factory-setting harness C | `95e5e9157670656bd73c6cb992001479f75610f6c31534113db8974be065a1ef` |
 | Factory-setting mono output | `0d4ffb4e7ae8f5dfb37dc6b0b2042016d232a1bac1c809a022c9f25330dd46af` |
 | Factory-setting stereo output | `dde57e2d86077a9f1044f4e1ef7c4552e2f415639116751ea753903b5bc169f9` |
+| Longer measurement harness C | `17847a58ad093fcc8b7cba6799b04e51d2c069ff3b49ec71e2b15332a143d72f` |
+| Longer mono output | `3bda2ca2e0411b7e73e9f9664342af677edd0888f6ce11a74e7ef93b89e2f578` |
+| Longer stereo output | `0e6586a47e88c7e44f88d45b4564d83e6f833e7dfb157197386a8542f681800d` |
 
 [Verified microphone EQ and gate order](2026-12-13-native-voice-eq.md).
