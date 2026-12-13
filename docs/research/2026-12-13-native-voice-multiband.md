@@ -29,8 +29,26 @@ during the quiet segment following the strongest 120 Hz tone. With both
 bands off, all 73,600 overlapping samples equal the dry output exactly
 after the 128-frame delay.
 
+## Threshold and attenuation limits
+
+Disassembly shows separate thresholds at offsets `0x00` and `0x04` inside
+the multiband block. The low and high attenuation limits are at `0x10` and
+`0x1c`. A second 1,728-call sweep changed one of those fields per case.
+The reference thresholds were −20 dB and the reference attenuation limits
+were −20 dB. The table shows the corresponding band at 0.35 peak.
+
+| Parameter change | 120 Hz gain | 6 kHz gain |
+| --- | ---: | ---: |
+| Reference | −8.16 dB | −4.22 dB |
+| Low threshold to −30 dB | −15.65 dB | −4.22 dB |
+| High threshold to −30 dB | −8.16 dB | −8.47 dB |
+| Low attenuation limit to −3 dB | −3.00 dB | −4.22 dB |
+| High attenuation limit to −3 dB | −8.16 dB | −2.62 dB |
+
+The high-band limit applies inside the band stage. The measured output
+includes the combined filters, which can retain energy outside the reduced
+component.
+
 Logilux 0.34.0 uses independent bandpass detectors for these controls.
-The native frequency, threshold, attack, release and maximum-attenuation
-mappings need individual comparisons before replacing that implementation.
-Mixed transients, alternate rates, stereo behavior and full-chain
-equivalence remain open.
+Frequency, width, time constants, mixed transients, alternate rates, stereo
+behavior and full-chain equivalence still need measurable comparisons.
