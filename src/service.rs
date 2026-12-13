@@ -46,11 +46,11 @@ struct HeadsetBattery {
     charging: bool,
 }
 
-type FirmwareLookup = (
+type FirmwareLookup = Result<(
     crate::devices::Device,
     crate::devices::Connections,
-    Result<crate::devices::firmware::updates::UpdateCheck>,
-);
+    crate::devices::firmware::updates::UpdateCheck,
+)>;
 
 struct PendingFirmwareCheck {
     reply: Option<(UnixStream, u64, u32)>,
@@ -2305,7 +2305,7 @@ impl Service {
                 .spawn(move || {
                     let result =
                         crate::devices::firmware::updates::check(&sysfs, &connections, &device);
-                    let _ = send.send((device, connections, result));
+                    let _ = send.send(result.map(|updates| (device, connections, updates)));
                 })?;
             Ok(receive)
         };
@@ -2326,8 +2326,22 @@ impl Service {
         let Some(pending) = &mut self.firmware_check else {
             return Ok(());
         };
-        let outcome = match pending.result.try_recv() {
-            Ok((device, connections, result)) => result.and_then(|updates| {
+        // The bus may stall before method timeouts start. Release the caller
+        // within its deadline and retain one worker until it returns.
+        if Instant::now() >= pending.expires
+            && let Some((stream, id, version)) = pending.reply.take()
+        {
+            Self::write_reply(stream, id, version, Err(Error::Timeout))?;
+        }
+        let result = match pending.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
+                "The firmware update check ended early.".into(),
+            )),
+            Err(mpsc::TryRecvError::Empty) => return Ok(()),
+        };
+        if let Some((stream, id, version)) = self.firmware_check.take().unwrap().reply {
+            let outcome = result.and_then(|(device, connections, updates)| {
                 let updates = crate::devices::firmware::updates::verify_result(
                     &self.sysfs,
                     &connections,
@@ -2338,22 +2352,7 @@ impl Service {
                     device_id: device.id,
                     updates,
                 })
-            }),
-            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
-                "The firmware update check ended early.".into(),
-            )),
-            Err(mpsc::TryRecvError::Empty) => {
-                // The bus may stall before method timeouts start. Release the
-                // caller within its deadline and retain one worker until it returns.
-                if Instant::now() >= pending.expires
-                    && let Some((stream, id, version)) = pending.reply.take()
-                {
-                    Self::write_reply(stream, id, version, Err(Error::Timeout))?;
-                }
-                return Ok(());
-            }
-        };
-        if let Some((stream, id, version)) = self.firmware_check.take().unwrap().reply {
+            });
             Self::write_reply(stream, id, version, outcome)?;
         }
         Ok(())
@@ -2465,7 +2464,68 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::{Child, Command, Stdio};
+    use std::{
+        io::BufRead,
+        process::{Child, Command, Stdio},
+    };
+
+    #[test]
+    fn expired_firmware_check_closes_its_reply_but_owns_the_slot_until_completion() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let error = |client, expected_id| {
+            let mut reader = BufReader::new(client);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let reply: WireResponse = serde_json::from_str(&line).unwrap();
+            assert_eq!((reply.id, reply.version), (expected_id, VERSION));
+            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+            reply.result.unwrap_err().message
+        };
+
+        for result_already_queued in [false, true] {
+            let (send, result) = mpsc::sync_channel(1);
+            let (client, stream) = UnixStream::pair().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            service.firmware_check = Some(PendingFirmwareCheck {
+                reply: Some((stream, 1, VERSION)),
+                result,
+                expires: Instant::now(),
+            });
+            let queue_result = || {
+                send.send(Err(Error::Unavailable("Late firmware reply".into())))
+                    .unwrap();
+            };
+            if result_already_queued {
+                queue_result();
+            }
+            service.poll_firmware_check().unwrap();
+            assert_eq!(error(client, 1), Error::Timeout.to_string());
+
+            if !result_already_queued {
+                let (client, stream) = UnixStream::pair().unwrap();
+                service
+                    .start_firmware_check(stream, 2, VERSION, "camera")
+                    .unwrap();
+                assert!(error(client, 2).contains("already running"));
+                queue_result();
+                service.poll_firmware_check().unwrap();
+            }
+            assert!(service.firmware_check.is_none());
+            let (client, stream) = UnixStream::pair().unwrap();
+            service
+                .start_firmware_check(stream, 3, VERSION, "camera")
+                .unwrap();
+            assert!(error(client, 3).contains("Device is disconnected"));
+        }
+    }
 
     #[test]
     fn pending_button_restore_blocks_only_the_selected_receiver_slot() {

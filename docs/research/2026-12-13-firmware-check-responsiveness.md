@@ -13,6 +13,11 @@ observed USB connection again before sending its answer. The fixture
 changes the camera's USB device number at the same port and confirms that
 the old request fails instead of reporting upgrades for the replacement.
 
+Service tests exercise the timeout with a Unix socket pair. The service
+sends one timeout and closes the reply, including when a result is already
+queued at the expiry check. A stalled worker still occupies the lookup
+slot. Its late result is discarded and frees the slot for the next check.
+
 The fixture uses `bwrap`, `dbus-run-session`, Python D-Bus bindings and
 PyGObject. It supplies its own bus and USB inventory.
 
