@@ -4,8 +4,11 @@
 {"action":"capture","path":"settings-direct-audio.png"}
 {"action":"click_text","text":"Update direct audio setup"}
 {"action":"assert_text","contains":["Audio files match this AppImage","Update direct audio setup","Remove setup"]}
-{"action":"click_text","text":"Remove setup"}
-{"action":"assert_text","contains":["Set up direct audio"],"absent":["Remove setup"]}
+{"action":"route","query":"gear"}
+{"action":"assert_text","contains":["Your gear"],"absent":["Direct audio setup"]}
+{"action":"external_remove_audio_setup"}
+{"action":"route","query":"settings"}
+{"action":"assert_text","contains":["Set up direct audio"],"absent":["Remove setup"],"timeout_seconds":4}
 {"action":"click_text","text":"Set up direct audio"}
 {"action":"assert_text","contains":["Audio files match this AppImage","Remove setup"]}
 {"action":"click_text","text":"Remove setup"}

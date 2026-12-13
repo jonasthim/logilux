@@ -927,6 +927,9 @@ try:
    xc.sync()
   elif action=='route':
    key(['Control_L','k']);time.sleep(.25);type_text(command['query']);time.sleep(.25);key(['Return'])
+  elif action=='external_remove_audio_setup':
+   assert os.environ.get('QA_MODE')=='appimage_audio'
+   subprocess.run([binary,'audio-setup','remove'],env=env,check=True,capture_output=True,timeout=12)
   elif action=='restart_reply_input':restart_reply_input=command['input']
   elif action=='firmware_update_state':
    firmware_update_state=command['value']

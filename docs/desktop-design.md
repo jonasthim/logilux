@@ -669,7 +669,8 @@ after deferred activation, with explicit administrator authentication.
 The AppImage offers **Set up direct audio** in Settings. It installs
 the bundled PipeWire and WirePlumber component for the current user
 in a local job. The same card reports whether the staged audio files
-match this AppImage. If a staged file is missing or different, it asks
+match this AppImage. It checks in the background when Settings opens or
+the window regains focus. If a staged file is missing or different, it asks
 the user to update the setup. It also names a different policy installed
 by a native package, since the standard search paths can load that policy
 first. Users can remove the setup from the same card. Signing out and back
