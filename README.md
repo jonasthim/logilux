@@ -24,7 +24,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
-- On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device → Read pairings** shows stored slots and wireless product IDs. A verified empty replacement receiver offers **Pair a device** in development builds. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
+- On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device → Read pairings** shows stored slots and wireless product IDs. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
 - Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. Writing G-SHIFT changes to the mouse remains open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
@@ -612,7 +612,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.32.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.33.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -653,7 +653,7 @@ background service. For a supported register-based LIGHTSPEED receiver,
 product IDs, device types and available names. Use the same `logilux devices`
 lookup for its ID.
 
-For an empty replacement receiver on that list, the development build
+For an empty replacement receiver on that list, Logilux 0.33.0
 supports `logilux pairing-start RECEIVER_ID --confirm`. Wait for the prompt,
 then put the intended device in LIGHTSPEED pairing mode. The receiver opens
 a 15-second window. Press **Ctrl+C** to cancel. Success returns the new slot
@@ -662,8 +662,11 @@ Read the inventory again if the receiver could not confirm the result.
 The same flow is available under **Device → Read pairings → Pair a device**.
 Choose **Start pairing**, wait for the open-window message, then put the device
 in pairing mode. Use **Cancel pairing** on the Device page or **Stop pairing**
-in the title bar. Tests used emulated receivers. Physical pairing, adding to
-occupied receivers and removing pairings remain open.
+in the title bar. To remove a pairing, select **Unpair**
+beside the intended slot and choose **Confirm unpair**. The device disconnects.
+Logilux shows the remaining slots after it verifies the result. Slots without a
+usable device identity are read-only. Adding a device to an occupied receiver
+and testing both changes on physical receivers remain open.
 [LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
 
 Use the camera ID from `logilux devices` to read that camera's controls.

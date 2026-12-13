@@ -2978,3 +2978,14 @@ while the worker owns the pairing window. Native X11 and Wayland fixtures at
 CachyOS, Debian and Ubuntu guests verify the service with an emulated receiver
 through real kernel hidraw, including rejection after receiver replacement.
 [Desktop and daemon verification](research/2026-12-12-lightspeed-pairing-reference.md#desktop-and-daemon-pairing).
+
+## Remove a selected legacy LIGHTSPEED pairing
+
+The development Device page offers **Unpair** for slots that report a distinct
+device identity. After confirmation, the daemon checks the receiver, slot,
+product and device serial, sends one Disconnect command and verifies the
+remaining slots. The ordinary-user daemon rejected a same-slot, same-model
+replacement in emulated CachyOS, Debian and Ubuntu guests before it sent any
+write. X11 and Wayland fixtures cover confirmation and the resulting inventory.
+Physical removal remains open.
+[Removal evidence](research/2026-12-12-lightspeed-pairing-reference.md#remove-one-verified-legacy-slot).

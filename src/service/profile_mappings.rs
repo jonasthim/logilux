@@ -50,6 +50,10 @@ impl ProfileMappings {
         !self.recoveries.is_empty()
     }
 
+    pub fn has_pending_device(&self, matches: impl Fn(&str) -> bool) -> bool {
+        self.recoveries.keys().any(|(device, _)| matches(device))
+    }
+
     pub fn reserves(&self, device: &str, control: u16) -> bool {
         let key = (device.to_owned(), control);
         self.recoveries.contains_key(&key)
@@ -121,12 +125,13 @@ impl ProfileMappings {
             .cloned()
     }
 
-    fn apply_next(&self, now: Instant) -> Option<(Key, u16)> {
+    fn apply_next(&self, now: Instant, available: impl Fn(&str) -> bool) -> Option<(Key, u16)> {
         if self.ready_at.is_some_and(|ready| now < ready) {
             return None;
         }
         self.desired.iter().find_map(|(key, &target)| {
-            (!self.confirmed.contains_key(key)
+            (available(&key.0)
+                && !self.confirmed.contains_key(key)
                 && !self.recoveries.contains_key(key)
                 && !self.suppressed.contains_key(key)
                 && self.due(key, now))
@@ -179,7 +184,9 @@ impl Service {
         self.refresh_profile_mapping_reservations(persistent, foreground, now)?;
         if let Some(key) = self.profile_mappings.restore_next(now) {
             self.restore_profile_mapping(key, now + IO_BUDGET);
-        } else if let Some((key, target)) = self.profile_mappings.apply_next(now)
+        } else if let Some((key, target)) = self
+            .profile_mappings
+            .apply_next(now, |id| !self.pairing.blocks(id))
             && let Err(error) = self.claim_profile_mapping(&key, target, now + IO_BUDGET)
         {
             self.profile_mappings.record_error(key, error);

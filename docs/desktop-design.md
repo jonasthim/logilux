@@ -471,8 +471,17 @@ when the service is closing the window and verifying the saved slot. It shows th
 stored device after the service verifies the slot. A reconnect requires a new
 read before pairing again.
 
+For an occupied receiver, eligible slots offer **Unpair**. **Confirm unpair**
+disconnects the named device from its slot. **Back** dismisses the confirmation.
+While Logilux verifies removal, the Device page shows progress. On success it
+shows the removed slot number and the remaining pairings. Slots without a
+usable extended device identity are read-only. If removal is blocked by a
+button macro or automatic mapping, use **Stop macro**, **Restore button**,
+or turn off automatic button mappings as prompted, then retry.
+
 [Synthetic pairing inventory](images/pairing-inventory.png) ·
 [Pairing at 940×640](images/pairing-window.png) ·
+[Confirming slot removal at 940×640](images/unpair-slot.png) ·
 [Supported receivers](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
 
 ## Device buttons in Assignments

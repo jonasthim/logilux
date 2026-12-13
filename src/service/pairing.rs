@@ -1,6 +1,6 @@
 //! Connection-bound pairing approval and the receiver worker lifecycle.
 use crate::{
-    devices::pairing::{PairingWindow, ReceiverConnection},
+    devices::pairing::{PairingWindow, ReceiverConnection, RemovalTarget},
     error::{Error, Result},
     protocol::{PairingPhase, PairingProgress},
 };
@@ -17,12 +17,18 @@ struct Approval {
     device_id: String,
     token: Uuid,
     connection: ReceiverConnection,
+    scope: ApprovalScope,
+}
+
+pub(super) enum ApprovalScope {
+    Pair,
+    Remove(Vec<RemovalTarget>),
 }
 
 struct Job {
     cancel: Arc<AtomicBool>,
     stage: Arc<AtomicU8>,
-    thread: JoinHandle<Result<Option<crate::devices::pairing::LegacyPairedSlot>>>,
+    thread: JoinHandle<Result<PairingPhase>>,
 }
 
 #[derive(Default)]
@@ -38,12 +44,18 @@ impl Controller {
         self.approval = None;
     }
 
-    pub fn approve(&mut self, device_id: String, connection: ReceiverConnection) -> Uuid {
+    pub fn approve(
+        &mut self,
+        device_id: String,
+        connection: ReceiverConnection,
+        scope: ApprovalScope,
+    ) -> Uuid {
         let token = Uuid::new_v4();
         self.approval = Some(Approval {
             device_id,
             token,
             connection,
+            scope,
         });
         token
     }
@@ -65,17 +77,78 @@ impl Controller {
     }
 
     pub fn start(&mut self, device_id: String, token: Uuid) -> Result<PairingProgress> {
+        let Approval { connection, .. } = self.take_approval(&device_id, token, |scope| {
+            matches!(scope, ApprovalScope::Pair)
+        })?;
+        self.start_job(
+            device_id,
+            connection,
+            PairingPhase::Preparing,
+            |connection, cancel, window| {
+                Ok(connection
+                    .pair_empty(cancel, |stage| window.store(stage as u8, Ordering::Release))?
+                    .map_or(PairingPhase::Cancelled, PairingPhase::Paired))
+            },
+        )
+    }
+
+    pub fn remove(&mut self, device_id: String, token: Uuid, slot: u8) -> Result<PairingProgress> {
+        let Approval { connection, scope, .. } = self.take_approval(&device_id, token, |scope| {
+            matches!(scope, ApprovalScope::Remove(targets) if targets.iter().any(|target| target.slot == slot))
+        })?;
+        let ApprovalScope::Remove(targets) = scope else {
+            return Err(Error::Unavailable(
+                "The selected slot is unavailable for removal".into(),
+            ));
+        };
+        let target = targets
+            .into_iter()
+            .find(|target| target.slot == slot)
+            .ok_or_else(|| {
+                Error::Unavailable("The selected slot is unavailable for removal".into())
+            })?;
+        self.start_job(
+            device_id,
+            connection,
+            PairingPhase::Removing,
+            move |connection, _, _| {
+                let remaining = connection.remove(&target)?;
+                Ok(PairingPhase::Removed { slot, remaining })
+            },
+        )
+    }
+
+    fn take_approval(
+        &mut self,
+        device_id: &str,
+        token: Uuid,
+        permitted: impl FnOnce(&ApprovalScope) -> bool,
+    ) -> Result<Approval> {
         if self.active() {
             return Err(Error::Unavailable(
-                "A receiver pairing window is already active".into(),
+                "A receiver pairing operation is already active".into(),
             ));
         }
-        let Approval { connection, .. } = self
-            .approval
-            .take_if(|approval| approval.device_id == device_id && approval.token == token)
+        self.approval
+            .take_if(|approval| {
+                approval.device_id == device_id
+                    && approval.token == token
+                    && permitted(&approval.scope)
+            })
             .ok_or_else(|| {
-                Error::Unavailable("Read this receiver’s empty pairing inventory again".into())
-            })?;
+                Error::Unavailable("Read this receiver’s pairing inventory again".into())
+            })
+    }
+
+    fn start_job(
+        &mut self,
+        device_id: String,
+        connection: ReceiverConnection,
+        phase: PairingPhase,
+        operate: impl FnOnce(ReceiverConnection, &AtomicBool, &AtomicU8) -> Result<PairingPhase>
+        + Send
+        + 'static,
+    ) -> Result<PairingProgress> {
         connection.check()?;
         let observed = connection.clone();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -84,11 +157,7 @@ impl Controller {
         let worker_stage = Arc::clone(&stage);
         let thread = thread::Builder::new()
             .name("receiver pairing".into())
-            .spawn(move || {
-                connection.pair_empty(&worker_cancel, |stage| {
-                    worker_stage.store(stage as u8, Ordering::Release)
-                })
-            })?;
+            .spawn(move || operate(connection, &worker_cancel, &worker_stage))?;
         self.job = Some(Job {
             cancel,
             stage,
@@ -97,7 +166,7 @@ impl Controller {
         let progress = PairingProgress {
             job_id: Uuid::new_v4(),
             device_id,
-            phase: PairingPhase::Preparing,
+            phase,
         };
         self.progress = Some(progress.clone());
         self.progress_connection = Some(observed);
@@ -147,6 +216,11 @@ impl Controller {
             && !job.thread.is_finished()
             && job.stage.load(Ordering::Acquire) != PairingWindow::Closing as u8
         {
+            if progress.phase == PairingPhase::Removing {
+                return Err(Error::Unavailable(
+                    "Wait for the receiver to confirm removal".into(),
+                ));
+            }
             job.cancel.store(true, Ordering::Relaxed);
             progress.phase = PairingPhase::Cancelling;
         }
@@ -164,8 +238,7 @@ impl Controller {
     fn finish(&mut self) {
         let Some(job) = self.job.take() else { return };
         let result = match job.thread.join() {
-            Ok(Ok(Some(slot))) => PairingPhase::Paired(slot),
-            Ok(Ok(None)) => PairingPhase::Cancelled,
+            Ok(Ok(phase)) => phase,
             Ok(Err(error)) => PairingPhase::Failed(error.to_string()),
             Err(_) => PairingPhase::Failed(
                 "The pairing worker stopped unexpectedly. Read the receiver’s paired slots again."
@@ -223,7 +296,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (id, connection, _) = observed_receiver(root.path());
         let mut controller = Controller::default();
-        let token = controller.approve(id.clone(), connection);
+        let token = controller.approve(id.clone(), connection, ApprovalScope::Pair);
         assert!(
             controller
                 .start("different-receiver".into(), token)
@@ -241,7 +314,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (id, connection, event) = observed_receiver(root.path());
         let mut controller = Controller::default();
-        let token = controller.approve(id.clone(), connection);
+        let token = controller.approve(id.clone(), connection, ApprovalScope::Pair);
         fs::write(
             event,
             "HID_ID=0003:0000046D:0000C539\nHID_UNIQ=replacement\n",

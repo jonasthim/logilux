@@ -32,6 +32,14 @@ pub struct LegacyPairedSlot {
     pub name: Option<String>,
 }
 
+/// Internal slot identity. Never included in the desktop protocol or diagnostics.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct RemovalTarget {
+    pub slot: u8,
+    wireless_pid: String,
+    serial: [u8; 4],
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PairingWindow {
     Open = 1,
@@ -117,6 +125,20 @@ impl ReceiverConnection {
         Ok(slots)
     }
 
+    pub(crate) fn inspect_slots(&self) -> Result<(Vec<LegacyPairedSlot>, Vec<RemovalTarget>)> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut transport = self.open(deadline, true)?;
+        let inventory = inspect_inventory(&mut transport, deadline)?;
+        self.check()?;
+        Ok(inventory)
+    }
+
+    pub(crate) fn remove(&self, target: &RemovalTarget) -> Result<Vec<LegacyPairedSlot>> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut transport = self.open(deadline, false)?;
+        unpair(&mut transport, &|| self.check(), deadline, target)
+    }
+
     pub(crate) fn pair_empty(
         &self,
         cancel: &AtomicBool,
@@ -149,6 +171,105 @@ pub(super) fn supported(device: &Device) -> bool {
         )
 }
 
+fn inspect_inventory(
+    transport: &mut impl Transport,
+    deadline: Instant,
+) -> Result<(Vec<LegacyPairedSlot>, Vec<RemovalTarget>)> {
+    let slots = read_inventory(transport, deadline)?;
+    let mut targets = Vec::new();
+    for slot in &slots {
+        // Some receivers return names and IDs without usable extended identity.
+        if let Ok(Some(serial)) = slot_serial(transport, deadline, slot.slot) {
+            targets.push(RemovalTarget {
+                slot: slot.slot,
+                wireless_pid: slot.wireless_pid.clone(),
+                serial,
+            });
+        }
+    }
+    // A duplicated serial cannot bind an approval to one physical device.
+    let duplicate: Vec<_> = targets
+        .iter()
+        .filter(|target| {
+            targets
+                .iter()
+                .any(|other| other.slot != target.slot && other.serial == target.serial)
+        })
+        .map(|target| target.slot)
+        .collect();
+    targets.retain(|target| !duplicate.contains(&target.slot));
+    Ok((slots, targets))
+}
+
+fn slot_serial(
+    transport: &mut impl Transport,
+    deadline: Instant,
+    slot: u8,
+) -> Result<Option<[u8; 4]>> {
+    if !(1..=LAST_SLOT).contains(&slot) {
+        return Err(malformed(
+            "Pairing slot is outside the receiver’s address range",
+        ));
+    }
+    Ok(read_slot_register(transport, deadline, 0x30 + (slot - 1))?
+        .and_then(|record| record.get(1..5)?.try_into().ok())
+        .filter(|serial| *serial != [0; 4] && *serial != [0xff; 4]))
+}
+
+fn unpair(
+    transport: &mut impl Transport,
+    verify: &dyn Fn() -> Result<()>,
+    deadline: Instant,
+    target: &RemovalTarget,
+) -> Result<Vec<LegacyPairedSlot>> {
+    let changed = || {
+        Error::Unavailable("The selected pairing changed. Read the receiver’s slots again.".into())
+    };
+    let before = read_inventory(transport, deadline)?;
+    if !before
+        .iter()
+        .any(|slot| slot.slot == target.slot && slot.wireless_pid == target.wireless_pid)
+        || slot_serial(transport, deadline, target.slot)? != Some(target.serial)
+    {
+        return Err(changed());
+    }
+    verify()?;
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    // Send Disconnect once. An absent acknowledgement can still leave the slot removed.
+    if let Ok(RegisterReply::Rejected(code)) = write_pairing(transport, deadline, 3, target.slot, 0)
+    {
+        return Err(Error::Unavailable(format!(
+            "The receiver rejected removing slot {} ({code:02x})",
+            target.slot
+        )));
+    }
+    let expected: Vec<_> = before
+        .iter()
+        .filter(|slot| slot.slot != target.slot)
+        .cloned()
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let unconfirmed =
+        || Error::Unavailable("Could not verify removal. Read the receiver’s slots again.".into());
+    for attempt in 0..3 {
+        verify()?;
+        let after = read_inventory(transport, deadline).map_err(|_| unconfirmed())?;
+        verify()?;
+        if after == expected {
+            return Ok(after);
+        }
+        if after != before || attempt == 2 || Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(
+            Duration::from_millis(75).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
+    Err(unconfirmed())
+}
+
 fn pair(
     transport: &mut impl Transport,
     verify: &dyn Fn() -> Result<()>,
@@ -169,9 +290,9 @@ fn pair(
         return Ok(None);
     }
     let started = Instant::now();
-    match write_lock(transport, deadline, 1, PAIRING_WINDOW_SECONDS) {
-        Ok(LockReply::Acknowledged) => {}
-        Ok(LockReply::Rejected(code)) => {
+    match write_pairing(transport, deadline, 1, 0, PAIRING_WINDOW_SECONDS) {
+        Ok(RegisterReply::Acknowledged) => {}
+        Ok(RegisterReply::Rejected(code)) => {
             return Err(Error::Unavailable(format!(
                 "The receiver rejected opening the pairing window ({code:02x})"
             )));
@@ -241,7 +362,7 @@ fn await_pairing(
 }
 
 #[derive(Debug)]
-enum LockReply {
+enum RegisterReply {
     Acknowledged,
     Rejected(u8),
 }
@@ -250,8 +371,8 @@ fn close_window(transport: &mut impl Transport, verify: &dyn Fn() -> Result<()>)
     verify()?;
     let deadline = Instant::now() + Duration::from_millis(350);
     if matches!(
-        write_lock(transport, deadline, 2, 0),
-        Ok(LockReply::Acknowledged)
+        write_pairing(transport, deadline, 2, 0, 0),
+        Ok(RegisterReply::Acknowledged)
     ) {
         Ok(())
     } else {
@@ -261,17 +382,18 @@ fn close_window(transport: &mut impl Transport, verify: &dyn Fn() -> Result<()>)
     }
 }
 
-fn write_lock(
+fn write_pairing(
     transport: &mut impl Transport,
     deadline: Instant,
     action: u8,
+    device: u8,
     seconds: u8,
-) -> Result<LockReply> {
+) -> Result<RegisterReply> {
     let deadline = deadline.min(Instant::now() + Duration::from_millis(350));
     if Instant::now() >= deadline {
         return Err(Error::Timeout);
     }
-    transport.send(&[0x10, RECEIVER, SET_SHORT, PAIRING, action, 0, seconds])?;
+    transport.send(&[0x10, RECEIVER, SET_SHORT, PAIRING, action, device, seconds])?;
     for _ in 0..256 {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -282,9 +404,11 @@ fn write_lock(
             break;
         }
         match report.as_slice() {
-            [0x10, RECEIVER, SET_SHORT, PAIRING, _, _, _] => return Ok(LockReply::Acknowledged),
+            [0x10, RECEIVER, SET_SHORT, PAIRING, _, _, _] => {
+                return Ok(RegisterReply::Acknowledged);
+            }
             [0x10, RECEIVER, 0x8f, SET_SHORT, PAIRING, code, _] => {
-                return Ok(LockReply::Rejected(*code));
+                return Ok(RegisterReply::Rejected(*code));
             }
             _ => {}
         }
@@ -419,6 +543,7 @@ mod tests {
     struct Receiver {
         exchanges: VecDeque<Exchange>,
         replies: VecDeque<Vec<u8>>,
+        remove_slot: Option<u8>,
     }
 
     impl Transport for Receiver {
@@ -430,7 +555,15 @@ mod tests {
             } else {
                 0
             };
-            assert_eq!(frame, [0x10, RECEIVER, op, register, selector, 0, seconds]);
+            let device = if op == SET_SHORT && register == PAIRING && selector == 3 {
+                self.remove_slot.expect("unexpected Disconnect")
+            } else {
+                0
+            };
+            assert_eq!(
+                frame,
+                [0x10, RECEIVER, op, register, selector, device, seconds]
+            );
             self.replies.extend(replies);
             Ok(())
         }
@@ -444,6 +577,7 @@ mod tests {
         Receiver {
             exchanges: exchanges.into_iter().collect(),
             replies: VecDeque::new(),
+            remove_slot: None,
         }
     }
 
@@ -493,11 +627,15 @@ mod tests {
     }
 
     fn sample_inventory(slot: Option<u8>) -> Vec<Exchange> {
-        let count_value = u8::from(slot.is_some());
+        fixture_inventory(slot.as_slice())
+    }
+
+    fn fixture_inventory(slots: &[u8]) -> Vec<Exchange> {
+        let count_value = slots.len() as u8;
         let mut exchanges = vec![count(count_value)];
         for number in 1..=LAST_SLOT {
             let selector = 0x20 + (number - 1);
-            if Some(number) == slot {
+            if slots.contains(&number) {
                 exchanges.push((
                     GET_LONG,
                     RECEIVER_INFO,
@@ -525,6 +663,134 @@ mod tests {
             None => Vec::new(),
         };
         (SET_SHORT, PAIRING, action, frames)
+    }
+
+    const REMOVAL_SERIAL: [u8; 4] = [1, 2, 3, 4];
+
+    fn removal_target() -> RemovalTarget {
+        RemovalTarget {
+            slot: 2,
+            wireless_pid: "40ab".into(),
+            serial: REMOVAL_SERIAL,
+        }
+    }
+
+    fn extended_serial(slot: u8, serial: [u8; 4]) -> Exchange {
+        let selector = 0x30 + (slot - 1);
+        (
+            GET_LONG,
+            RECEIVER_INFO,
+            selector,
+            vec![record(selector, &serial)],
+        )
+    }
+
+    #[test]
+    fn only_a_distinct_extended_identity_makes_a_reported_slot_removable() {
+        let slots = [1, 2, 3, 5, 6, 7];
+        let mut endpoint = receiver(fixture_inventory(&slots).into_iter().chain([
+            extended_serial(1, REMOVAL_SERIAL),
+            extended_serial(2, REMOVAL_SERIAL),
+            extended_serial(3, [0; 4]),
+            extended_serial(5, [0xff; 4]),
+            rejected(0x35, 2),
+            extended_serial(7, [1, 2, 3, 5]),
+        ]));
+        let (reported, eligible) = inspect_inventory(&mut endpoint, deadline()).unwrap();
+        assert_eq!(
+            reported.iter().map(|slot| slot.slot).collect::<Vec<_>>(),
+            slots
+        );
+        assert_eq!(
+            eligible
+                .iter()
+                .map(|target| target.slot)
+                .collect::<Vec<_>>(),
+            [7]
+        );
+        assert!(endpoint.exchanges.is_empty());
+    }
+
+    #[test]
+    fn unpairs_only_the_selected_slot_even_when_acknowledgement_is_lost() {
+        for acknowledgement in [Some(0), None] {
+            let mut endpoint = receiver(
+                fixture_inventory(&[2, 7])
+                    .into_iter()
+                    .chain([extended_serial(2, REMOVAL_SERIAL), lock(3, acknowledgement)])
+                    .chain(fixture_inventory(&[7])),
+            );
+            endpoint.remove_slot = Some(2);
+            let remaining =
+                unpair(&mut endpoint, &|| Ok(()), deadline(), &removal_target()).unwrap();
+            assert_eq!(
+                remaining.iter().map(|slot| slot.slot).collect::<Vec<_>>(),
+                [7]
+            );
+            assert!(endpoint.exchanges.is_empty());
+        }
+    }
+
+    #[test]
+    fn changed_or_unidentifiable_targets_never_send_disconnect() {
+        for identity in [
+            extended_serial(2, [1, 2, 3, 5]),
+            extended_serial(2, [0; 4]),
+            extended_serial(2, [0xff; 4]),
+            rejected(0x31, 2),
+        ] {
+            let mut endpoint = receiver(fixture_inventory(&[2, 7]).into_iter().chain([identity]));
+            assert!(
+                unpair(&mut endpoint, &|| Ok(()), deadline(), &removal_target())
+                    .unwrap_err()
+                    .to_string()
+                    .contains("selected pairing changed")
+            );
+            assert!(endpoint.exchanges.is_empty());
+        }
+        let mut endpoint = receiver(
+            fixture_inventory(&[2, 7])
+                .into_iter()
+                .chain([extended_serial(2, REMOVAL_SERIAL)]),
+        );
+        assert!(
+            unpair(
+                &mut endpoint,
+                &|| Err(Error::Timeout),
+                deadline(),
+                &removal_target()
+            )
+            .is_err()
+        );
+        assert!(endpoint.exchanges.is_empty());
+    }
+
+    #[test]
+    fn verifies_remaining_inventory_and_never_retries_disconnect() {
+        for (acknowledgement, readback, expected_error) in [
+            (Some(7), vec![], "rejected removing"),
+            (Some(0), fixture_inventory(&[2]), "Could not verify removal"),
+            (
+                Some(0),
+                (0..3).flat_map(|_| fixture_inventory(&[2, 7])).collect(),
+                "Could not verify removal",
+            ),
+        ] {
+            let mut endpoint = receiver(
+                fixture_inventory(&[2, 7])
+                    .into_iter()
+                    .chain([extended_serial(2, REMOVAL_SERIAL), lock(3, acknowledgement)])
+                    .chain(readback),
+            );
+            endpoint.remove_slot = Some(2);
+            assert!(
+                unpair(&mut endpoint, &|| Ok(()), deadline(), &removal_target())
+                    .unwrap_err()
+                    .to_string()
+                    .contains(expected_error)
+            );
+            assert!(endpoint.exchanges.is_empty());
+        }
     }
 
     #[test]

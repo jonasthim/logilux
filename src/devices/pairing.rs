@@ -9,7 +9,7 @@ use super::{
 };
 use crate::error::{Error, Result};
 pub use legacy::LegacyPairedSlot;
-pub(crate) use legacy::{PairingWindow, ReceiverConnection};
+pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
 use serde::Serialize;
 use std::{
     path::Path,
