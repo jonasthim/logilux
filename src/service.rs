@@ -1350,6 +1350,7 @@ impl Service {
             | Request::AssignmentReporting { device_id, .. }
             | Request::ApplyDevice { device_id, .. }
             | Request::SetHostControl { device_id, .. }
+            | Request::ArmButtonMacro { device_id, .. }
             | Request::ApplyButtonMappings { device_id, .. } => Some(device_id),
             _ => None,
         };

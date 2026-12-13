@@ -57,6 +57,7 @@ pub enum PairingPhase {
     Preparing,
     Open,
     Cancelling,
+    Verifying,
     Removing,
     Removed {
         slot: u8,
@@ -69,10 +70,11 @@ pub enum PairingPhase {
 
 impl PairingPhase {
     pub fn active(&self) -> bool {
-        matches!(
-            self,
-            Self::Preparing | Self::Open | Self::Cancelling | Self::Removing
-        )
+        self.cancellable() || matches!(self, Self::Cancelling | Self::Verifying | Self::Removing)
+    }
+
+    pub fn cancellable(&self) -> bool {
+        matches!(self, Self::Preparing | Self::Open)
     }
 }
 

@@ -341,6 +341,9 @@ impl App {
                 PairingPhase::Cancelling => {
                     ui.label("Closing the pairing window…");
                 }
+                PairingPhase::Verifying => {
+                    ui.label("Verifying stored pairings…");
+                }
                 PairingPhase::Removing => {
                     ui.label("Removing pairing…");
                 }
@@ -363,7 +366,7 @@ impl App {
             }
             if job.phase.active() {
                 let job_id = job.job_id;
-                if job.phase != PairingPhase::Removing
+                if !matches!(job.phase, PairingPhase::Removing | PairingPhase::Verifying)
                     && ui
                         .add_enabled(
                             self.connected

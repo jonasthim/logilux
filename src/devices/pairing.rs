@@ -9,7 +9,7 @@ use super::{
 };
 use crate::error::{Error, Result};
 pub use legacy::LegacyPairedSlot;
-pub(crate) use legacy::{ReceiverConnection, RemovalTarget};
+pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
 use serde::Serialize;
 use std::{
     path::Path,
@@ -56,8 +56,15 @@ pub fn pair_empty(
     opened: impl FnOnce(),
 ) -> Result<LegacyPairedSlot> {
     let (device, connections) = discover_receiver(sysfs, device_id)?;
+    let mut opened = Some(opened);
     ReceiverConnection::observe(sysfs, &connections, &device)?
-        .pair_empty(cancel, opened)?
+        .pair_empty(cancel, |stage| {
+            if stage == PairingWindow::Open
+                && let Some(opened) = opened.take()
+            {
+                opened();
+            }
+        })?
         .ok_or_else(|| Error::Unavailable("Pairing cancelled".into()))
 }
 
