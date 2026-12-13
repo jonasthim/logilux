@@ -957,7 +957,8 @@ protocol and result when adding hardware acceptance.
 
 Run `cargo test --locked --lib devices::pairing` for inventory and pairing
 regressions. The pairing tests check the open and close commands, empty-slot
-preflight, cancellation and missing acknowledgements with a synthetic receiver.
+preflight, timeout, cancellation during polling and missing acknowledgements
+with a synthetic receiver.
 The writable CLI requires `--confirm`. Use an emulated receiver for automatic
 tests. Record any physical pairing separately.
 

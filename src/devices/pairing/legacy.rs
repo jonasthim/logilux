@@ -583,6 +583,70 @@ mod tests {
         }
     }
 
+    struct PollReceiver<'a> {
+        endpoint: Receiver,
+        open: bool,
+        poll_pending: bool,
+        polls: usize,
+        interrupt: Option<&'a AtomicBool>,
+    }
+
+    impl Transport for PollReceiver<'_> {
+        fn send(&mut self, frame: &[u8]) -> Result<()> {
+            match frame {
+                [0x10, RECEIVER, SET_SHORT, PAIRING, action, 0, _] => self.open = *action == 1,
+                [0x10, RECEIVER, GET_SHORT, CONNECTION_STATE, 0, 0, 0] if self.open => {
+                    self.poll_pending = true;
+                    return Ok(());
+                }
+                _ => {}
+            }
+            self.endpoint.send(frame)
+        }
+
+        fn receive(&mut self, timeout: Duration) -> Result<Vec<u8>> {
+            if std::mem::take(&mut self.poll_pending) {
+                self.polls += 1;
+                if let Some(interrupt) = self.interrupt {
+                    interrupt.store(true, Ordering::Relaxed);
+                }
+                Ok(vec![0x10, RECEIVER, GET_SHORT, CONNECTION_STATE, 0, 0, 0])
+            } else {
+                self.endpoint.receive(timeout)
+            }
+        }
+    }
+
+    #[test]
+    fn timeout_and_cancellation_during_empty_polling_close_the_window() {
+        for interrupt in [false, true] {
+            let cancel = AtomicBool::new(false);
+            let endpoint = receiver(
+                sample_inventory(None)
+                    .into_iter()
+                    .chain([lock(1, Some(0)), lock(2, Some(0))])
+                    .chain(sample_inventory(None)),
+            );
+            let mut receiver = PollReceiver {
+                endpoint,
+                open: false,
+                poll_pending: false,
+                polls: 0,
+                interrupt: interrupt.then_some(&cancel),
+            };
+            let error = pair(&mut receiver, &|| Ok(()), deadline(), &cancel, || {}).unwrap_err();
+            let expected = if interrupt {
+                "Pairing cancelled"
+            } else {
+                "closed without a saved device"
+            };
+            assert!(error.to_string().contains(expected), "{error}");
+            assert!(receiver.polls >= 1);
+            assert!(!receiver.open);
+            assert!(receiver.endpoint.exchanges.is_empty());
+        }
+    }
+
     #[test]
     fn acknowledgement_loss_never_reports_success_and_rejected_open_writes_nothing_else() {
         for (set_commands, message) in [
