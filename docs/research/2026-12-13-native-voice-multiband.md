@@ -99,3 +99,23 @@ used the existing microphone processor with its other effects disabled and
 implementation. It applies more low-band reduction than the native
 reference in the measured windows. Mixed transients, alternate rates, stereo
 behavior and full-chain equivalence still need measurable comparisons.
+
+## Original Rust prototype
+
+The decompiled processing loop analyzes filtered peaks in 32-frame blocks.
+It applies the shared ratio and band limits, then uses two linked gain
+smoothers and interpolates the output gain across each delayed block.
+The original Rust prototype reuses the measured gate/compressor's level
+history and smoothing model with fresh bandpass filters. It runs both
+band detectors on the same input and applies their gains to a 128-frame
+delayed signal.
+
+A separate 1,728-call sweep combined a 1 kHz tone with isolated and
+overlapping 120 Hz and 6 kHz bursts. The existing Logilux output was
+aligned by 128 samples for comparison. With default controls, waveform
+RMS error against the native reference fell from 0.01777 to 0.01067 on the
+single-tone trajectory and from 0.02476 to 0.01537 on the mixed trajectory.
+Every attack and release variant also reduced error across both signals.
+The default 120 Hz onset still differed by 0.54 dB in the prototype at 25 ms,
+and the default 6 kHz onset differed by 0.45 dB. The prototype is an offline
+measurement and is outside the live microphone path.
