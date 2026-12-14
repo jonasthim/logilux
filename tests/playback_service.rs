@@ -263,6 +263,7 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
             source: "logilux_qa_baseline.monitor".into(),
             profile_id: b.id,
             device_id: DEVICE_ID.into(),
+            expected_revision: b.revision,
         })
         .unwrap();
     let initial_mic = progressing_microphone(&client, 0);
@@ -880,6 +881,7 @@ exec "$LOGILUX_REAL_PACTL" "$@"
             source: "logilux_qa_baseline.monitor".into(),
             profile_id: profile.id,
             device_id: DEVICE_ID.into(),
+            expected_revision: profile.revision,
         })
         .unwrap();
     let initial_mic = progressing_microphone(&client, 0);

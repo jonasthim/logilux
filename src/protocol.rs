@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -262,11 +262,13 @@ pub enum Request {
         source: crate::audio::CaptureChoice,
         profile_id: Uuid,
         device_id: String,
+        expected_revision: u64,
     },
     RestartMicrophone {
         source: crate::audio::CaptureChoice,
         profile_id: Uuid,
         device_id: String,
+        expected_revision: u64,
     },
     StopMicrophone,
     StartPlaybackEq {

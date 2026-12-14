@@ -59,6 +59,7 @@ pub struct VoiceStatus {
 pub struct VoiceSettingsStatus {
     pub profile_id: uuid::Uuid,
     pub device_id: String,
+    pub revision: u64,
     pub update_pending: bool,
 }
 

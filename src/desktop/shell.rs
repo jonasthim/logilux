@@ -140,6 +140,7 @@ impl App {
                 source,
                 profile_id: profile.id,
                 device_id,
+                expected_revision: profile.revision,
             });
         }
     }
@@ -1090,6 +1091,7 @@ mod tests {
         app.editor.snapshot.voice.settings = Some(crate::voice::VoiceSettingsStatus {
             profile_id: app.editor.snapshot.selected.unwrap(),
             device_id: "headset".into(),
+            revision: 1,
             update_pending: false,
         });
         (app, requests, events, t)
@@ -1558,7 +1560,7 @@ mod tests {
         a.restart_voice();
         assert!(
             matches!(requests.recv().unwrap(),Request::RestartMicrophone{
-            source,profile_id,device_id}
+            source,profile_id,device_id,expected_revision: 1}
             if source.name()=="synthetic"&&profile_id==id&&device_id=="headset")
         );
         assert!(requests.try_recv().is_err());
@@ -1576,11 +1578,14 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
     #[test]
-    fn microphone_restart_requires_an_active_status_for_the_requested_input() {
+    fn microphone_restart_requires_an_active_status_for_the_requested_settings() {
         for failure in [
             "rejected",
             "wrong reply",
             "wrong source",
+            "wrong profile",
+            "wrong revision",
+            "missing settings",
             "worker failed",
             "stopped",
         ] {
@@ -1596,6 +1601,18 @@ mod tests {
                 "wrong reply" => Ok(Response::Message("unexpected reply".into())),
                 "wrong source" => {
                     snapshot.voice.input = "another source".into();
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
+                }
+                "wrong profile" => {
+                    snapshot.voice.settings.as_mut().unwrap().profile_id = uuid::Uuid::new_v4();
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
+                }
+                "wrong revision" => {
+                    snapshot.voice.settings.as_mut().unwrap().revision = 2;
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
+                }
+                "missing settings" => {
+                    snapshot.voice.settings = None;
                     Ok(Response::MicrophoneRestarted(snapshot.voice))
                 }
                 "worker failed" => {
@@ -2328,6 +2345,7 @@ mod tests {
             source: "synthetic".into(),
             profile_id,
             device_id: "headset".into(),
+            expected_revision: 1,
         };
         a.send(request.clone());
         assert!(a.mic_start_pending);
@@ -2360,6 +2378,7 @@ mod tests {
             source: "synthetic".into(),
             profile_id: app.editor.draft.as_ref().unwrap().id,
             device_id: "headset".into(),
+            expected_revision: 1,
         };
         for phase in ["Failed", "Waiting for audio"] {
             app.send(start.clone());
@@ -2370,6 +2389,12 @@ mod tests {
             let mut snapshot = app.editor.snapshot.clone();
             snapshot.voice.phase = phase.into();
             snapshot.voice.input = "synthetic".into();
+            snapshot.voice.settings = Some(crate::voice::VoiceSettingsStatus {
+                profile_id: app.editor.draft.as_ref().unwrap().id,
+                device_id: "headset".into(),
+                revision: 1,
+                update_pending: false,
+            });
             events
                 .send(worker::Event::Reply {
                     request: Some(start.clone()),

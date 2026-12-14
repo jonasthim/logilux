@@ -966,6 +966,22 @@ impl Service {
             .map(|job| job.status())
             .unwrap_or_else(|| self.last_playback_status.clone())
     }
+    fn microphone_settings(
+        store: &crate::store::Store,
+        profile_id: uuid::Uuid,
+        device_id: &str,
+        expected_revision: u64,
+    ) -> Result<crate::dsp::VoiceConfig> {
+        let profile = store.profile(profile_id)?;
+        if profile.revision != expected_revision {
+            return Err(crate::store::StoreError::Conflict.into());
+        }
+        let settings = profile.devices.get(device_id).ok_or_else(|| {
+            Error::Unavailable("Save microphone settings in this profile first".into())
+        })?;
+        Ok(settings.voice.clone())
+    }
+
     fn playback_settings(
         &self,
         profile_id: uuid::Uuid,
@@ -1626,6 +1642,7 @@ impl Service {
             voice.settings = Some(crate::voice::VoiceSettingsStatus {
                 profile_id: binding.profile.id,
                 device_id: binding.device_id.clone(),
+                revision: binding.profile.revision,
                 update_pending,
             });
         }
@@ -2490,6 +2507,7 @@ impl Service {
                 source,
                 profile_id,
                 device_id,
+                expected_revision,
             } => {
                 self.voice_status();
                 if self.voice_job.is_some() {
@@ -2503,18 +2521,16 @@ impl Service {
                         "Choose Stop microphone to finish verifying the previous cleanup before starting again.".into(),
                     ));
                 }
-                let profile = self.store.profile(profile_id)?;
-                let config = &profile
-                    .devices
-                    .get(&device_id)
-                    .ok_or_else(|| {
-                        Error::Unavailable("Save microphone settings in this profile first".into())
-                    })?
-                    .voice;
+                let config = Self::microphone_settings(
+                    &self.store,
+                    profile_id,
+                    &device_id,
+                    expected_revision,
+                )?;
                 let job = match crate::voice::SessionJob::start_verified(
                     &self.state_dir,
                     source.name(),
-                    config,
+                    &config,
                     &self.audio_helper,
                     |rows| source.verify(&self.sysfs, &device_id, rows),
                     &mut self.voice_cleanup,
@@ -2542,7 +2558,7 @@ impl Service {
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
-                        revision: profile.revision,
+                        revision: expected_revision,
                     },
                     device_id,
                 });
@@ -2551,6 +2567,7 @@ impl Service {
                 source,
                 profile_id,
                 device_id,
+                expected_revision,
             } => {
                 self.voice_status();
                 let job = self.voice_job.as_mut().ok_or_else(|| {
@@ -2558,15 +2575,13 @@ impl Service {
                         "Microphone processing is no longer running; start it first".into(),
                     )
                 })?;
-                let profile = self.store.profile(profile_id)?;
-                let config = &profile
-                    .devices
-                    .get(&device_id)
-                    .ok_or_else(|| {
-                        Error::Unavailable("Save microphone settings in this profile first".into())
-                    })?
-                    .voice;
-                job.restart_verified(source.name(), config, |rows| {
+                let config = Self::microphone_settings(
+                    &self.store,
+                    profile_id,
+                    &device_id,
+                    expected_revision,
+                )?;
+                job.restart_verified(source.name(), &config, |rows| {
                     source.verify(&self.sysfs, &device_id, rows)
                 })?;
                 self.last_voice_status = job.status();
@@ -2575,13 +2590,14 @@ impl Service {
                     status.settings = Some(crate::voice::VoiceSettingsStatus {
                         profile_id,
                         device_id: device_id.clone(),
+                        revision: expected_revision,
                         update_pending: false,
                     });
                 }
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
-                        revision: profile.revision,
+                        revision: expected_revision,
                     },
                     device_id,
                 });
@@ -3290,6 +3306,7 @@ printf 'Detached\n'
                     source: "second-input".into(),
                     device_id: "fixture".into(),
                     profile_id: uuid::Uuid::nil(),
+                    expected_revision: 0,
                 })
                 .unwrap_err()
                 .to_string()
@@ -3368,6 +3385,7 @@ printf 'Detached\n'
                     source: "fixture-input".into(),
                     device_id: "device".into(),
                     profile_id: uuid::Uuid::nil(),
+                    expected_revision: 0,
                 })
                 .unwrap_err()
                 .to_string()
@@ -4290,11 +4308,22 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         ])
         .unwrap();
         let module = std::str::from_utf8(&module).unwrap().trim();
+        assert!(matches!(
+            service.dispatch(Request::StartMicrophone {
+                source: source.clone().into(),
+                profile_id: baseline.id,
+                device_id: device.into(),
+                expected_revision: baseline.revision - 1,
+            }),
+            Err(Error::Store(crate::store::StoreError::Conflict))
+        ));
+        assert!(service.voice_job.is_none());
         service
             .dispatch(Request::StartMicrophone {
                 source: source.clone().into(),
                 profile_id: baseline.id,
                 device_id: device.into(),
+                expected_revision: baseline.revision,
             })
             .unwrap();
         let output = service.voice_status().output;
@@ -4444,17 +4473,36 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             assert!(observed.update_pending);
         }
 
+        assert!(matches!(
+            service.dispatch(Request::RestartMicrophone {
+                source: source.clone().into(),
+                profile_id: changed.id,
+                device_id: device.into(),
+                expected_revision: unrelated.revision,
+            }),
+            Err(Error::Store(crate::store::StoreError::Conflict))
+        ));
+        let current = service.snapshot().unwrap().voice;
+        let settings = current.settings.unwrap();
+        assert_eq!(settings.revision, baseline.revision);
+        assert!(settings.update_pending);
+        assert_eq!(current.output, output);
+        assert_eq!(known_source(), exported);
+
         let Response::MicrophoneRestarted(status) = service
             .dispatch(Request::RestartMicrophone {
                 source: source.clone().into(),
                 profile_id: changed.id,
                 device_id: device.into(),
+                expected_revision: changed.revision,
             })
             .unwrap()
         else {
             panic!("expected microphone restart status");
         };
-        assert!(!status.settings.unwrap().update_pending);
+        let settings = status.settings.unwrap();
+        assert_eq!(settings.revision, changed.revision);
+        assert!(!settings.update_pending);
         assert_eq!(status.input, source);
         assert_eq!(status.output, output);
         assert_eq!(known_source(), exported);

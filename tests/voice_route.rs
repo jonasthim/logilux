@@ -314,6 +314,7 @@ fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
                 source: source.into(),
                 profile_id: original.id,
                 device_id: device_id.into(),
+                expected_revision: 1,
             })
             .unwrap(),
     );
@@ -379,6 +380,7 @@ fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
                 source: source.into(),
                 profile_id: edited.id,
                 device_id: device_id.into(),
+                expected_revision: 1,
             })
             .unwrap(),
     );
@@ -429,6 +431,7 @@ fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
                 source: "missing-microphone".into(),
                 profile_id: original.id,
                 device_id: device_id.into(),
+                expected_revision: 2,
             })
             .is_err()
     );
@@ -520,6 +523,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
             source: format!("{name}.monitor").into(),
             profile_id: profile.id,
             device_id: "test".into(),
+            expected_revision: 1,
         })
         .unwrap()
     else {
@@ -622,6 +626,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
             source: format!("{name}.monitor").into(),
             profile_id: b.id,
             device_id: "test".into(),
+            expected_revision: 1,
         })
         .unwrap()
     else {
@@ -1065,7 +1070,8 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
             .request(Request::RestartMicrophone {
                 source: source.clone().into(),
                 profile_id: a.id,
-                device_id: "synthetic".into()
+                device_id: "synthetic".into(),
+                expected_revision: 1,
             })
             .is_err()
     );
@@ -1074,6 +1080,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
             source: source.clone().into(),
             profile_id: a.id,
             device_id: "synthetic".into(),
+            expected_revision: 1,
         })
         .unwrap()
     else {
@@ -1086,6 +1093,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
             source: source.clone().into(),
             profile_id: b.id,
             device_id: "synthetic".into(),
+            expected_revision: 1,
         })
         .unwrap()
     else {
@@ -1106,7 +1114,8 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
             .request(Request::RestartMicrophone {
                 source: source.clone().into(),
                 profile_id: b.id,
-                device_id: "synthetic".into()
+                device_id: "synthetic".into(),
+                expected_revision: 1,
             })
             .is_err(),
         "unready capture was committed"
@@ -1128,7 +1137,8 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
                 .request(Request::RestartMicrophone {
                     source: input.into(),
                     profile_id,
-                    device_id: device_id.into()
+                    device_id: device_id.into(),
+                    expected_revision: 1,
                 })
                 .is_err()
         );
@@ -1167,7 +1177,8 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
             .request(Request::RestartMicrophone {
                 source: source.into(),
                 profile_id: b.id,
-                device_id: "synthetic".into()
+                device_id: "synthetic".into(),
+                expected_revision: 1,
             })
             .is_err()
     );

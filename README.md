@@ -375,6 +375,10 @@ route. Restart stays available if you reopen the app while the running profile
 and device have saved microphone changes. Saving another profile leaves the
 running session alone. A background device read queues the restart until that
 read finishes.
+In the development build, **Start microphone** and **Restart microphone** use
+the saved profile revision shown in the app. If another window saves a newer
+revision first, review the updated settings and try again. A rejected
+restart leaves the running microphone session active.
 If the service reports a different input, **Restart microphone** retries
 the originally requested input. You can also choose another input.
 **Stop microphone** removes the effects or virtual source and keeps

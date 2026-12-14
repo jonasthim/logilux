@@ -348,18 +348,19 @@ impl App {
                     phase => phase,
                 };
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
-                let saved = self
+                let saved_revision = self
                     .editor
                     .snapshot
                     .profiles
                     .iter()
-                    .any(|p| p.id == profile_id && p.devices.contains_key(device_id));
+                    .find(|p| p.id == profile_id && p.devices.contains_key(device_id))
+                    .map(|p| p.revision);
                 let can_start = !running
                     && !self.mic_start_pending
                     && !self.editor.dirty
                     && !*changed
                     && self.pending == 0
-                    && saved
+                    && saved_revision.is_some()
                     && self.microphone_input_available();
                 let start = if can_start {
                     widgets::primary("Start microphone")
@@ -368,11 +369,13 @@ impl App {
                 };
                 if ui.add_enabled(can_start, start).clicked()
                     && let Some(source) = self.microphone_input(device_id)
+                    && let Some(expected_revision) = saved_revision
                 {
                     self.send(Request::StartMicrophone {
                         source,
                         profile_id,
                         device_id: device_id.into(),
+                        expected_revision,
                     });
                 }
                 if ui

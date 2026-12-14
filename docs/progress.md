@@ -488,6 +488,24 @@ different per-axis lists, a normal profile save and no hardware commands
 from editing.
 [DPI verification](research/device-families.md#advertised-dpi-steps)
 
+## Bind microphone Start and Restart to the saved profile revision
+
+The development desktop submits the revision it displayed with each
+microphone Start and Restart. The service rejects a stale revision before
+opening a source or changing a running audio graph. Replies identify the
+applied baseline profile, device and revision. The desktop checks those
+fields before confirming a running session. This uses IPC 27 and retains
+profile schema 11.
+
+A private generated-audio test against the public 0.42.0 AppImage accepted
+a Start from revision 2 after revision 3 had been saved. The development
+build rejected that request and started only with revision 3. A separate
+linked-microphone test kept the running export and its PipeWire identity
+when a stale Restart was rejected. A private handoff from the published IPC
+26 build to the development IPC 27 build kept the same recorder, source and
+audio defaults across an explicit restart. The restart fixture also passed on
+X11 and Weston Wayland.
+
 ## Confirm microphone Start and Restart on the requested input
 
 The desktop now checks the reported input and active state before clearing
