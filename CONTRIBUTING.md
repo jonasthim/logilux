@@ -629,6 +629,19 @@ LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.p
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
 ```
 
+To check an upgrade between two built or extracted releases, set `OLD` and
+`NEW` to their package roots. The microphone fixture discovers the build and
+IPC version from each service. It verifies a busy upgrade, the saved profile,
+and audio continuity on the same generated input and capture stream.
+
+```bash
+LADSPA_PATH="$NEW/usr/lib/ladspa" python3 tests/private_audio.py \
+  --out /var/tmp/logilux-microphone-handoff \
+  --packaged-wireplumber-eq-leases "$OLD/usr/share/wireplumber" -- \
+  python3 tests/microphone_release_handoff.py \
+    "$OLD/usr/bin/logilux" "$NEW/usr/bin/logilux"
+```
+
 Run the foreground selection integration check with Xvfb, Openbox and
 `python3-xlib` installed. It starts an isolated X11 window manager and a
 private Logilux daemon using the built app and its adjacent audio helper.

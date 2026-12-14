@@ -1,3 +1,11 @@
+## Verify the published 0.41.0 packages and Dilla microphone
+
+All nine public downloads matched the published digests. The AppImage
+passed Dilla's generated-audio microphone check at 48 and 96 kHz on the
+existing input and output. A read-only candidate check read mixer gain and
+mute on the physical PRO X 2 receiver while the headset was disconnected.
+[Release verification](research/2026-12-14-0.41.0-release-acceptance.md).
+
 ## Release the service instance lock after shutdown
 
 Hosted headless CI reported that a replacement service could not open the same
@@ -8,13 +16,12 @@ including when a concurrently started helper still shares the old descriptor.
 The microphone recovery check keeps the duplicate open while it starts the
 replacement and verifies that the replacement sees the pending cleanup.
 
-## Verify the published 0.41.0 packages and Dilla microphone
+## Published 0.22.0 and 0.25.0 package records
 
-All nine public downloads matched the published digests. The AppImage
-passed Dilla's generated-audio microphone check at 48 and 96 kHz on the
-existing input and output. A read-only candidate check read mixer gain and
-mute on the physical PRO X 2 receiver while the headset was disconnected.
-[Release verification](research/2026-12-14-0.41.0-release-acceptance.md).
+The archived releases each still serve all nine named files. A fresh download
+matched all nine published digests and all eight entries in each release's
+checksum manifest. The notes preserve the desktop and kernel tests run at
+publication. [0.22.0 public downloads](research/2026-12-11-0.22.0-release-acceptance.md) · [0.25.0 public downloads](research/2026-12-12-0.25.0-release-acceptance.md).
 
 ## Verify the published 0.40.0 packages and Dilla microphone
 
@@ -133,6 +140,18 @@ initialization. A CLI test passed with HOME and XDG_STATE_HOME unset and
 confirmed the private runtime directory was left empty. All seven CLI tests
 passed. The package checks exercise the flag and compare the AppImage output
 with the intended release version.
+
+## Verify microphone upgrades across service protocol versions
+
+The shared upgrade fixture discovers each running service's build and protocol
+from its bootstrap response. The public 0.35.0 and 0.36.0 AppImage pair passed
+on protocol 24. The public 0.41.0 AppImage and the local 0.42.0 preview passed
+across protocols 25 and 26. The [preview source](https://github.com/jonasthim/logilux/commit/4fa20231b510f124f38a9f86ec1b78eef26f28e4)
+kept the same generated source, capture stream and defaults. Robot stayed
+active when automatic replacement was refused. Explicit Stop returned the
+recorder to dry audio, and the new service reopened the saved profile and
+restored the effect. The preview also passed the separate retired-endpoint
+check with two PipeWire servers. These tests used generated audio.
 
 ## Report direct microphone activity on the selected input
 
