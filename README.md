@@ -512,6 +512,9 @@ builds: profiles remain readable, but camera preferences saved under old IDs mus
 be entered and saved again for the newly identified camera. Discovery can list a camera before video-node access is available;
 **Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
+If the driver reports a control but its current value cannot be read, Image
+marks it **Value unreadable**. **Refresh controls** retries the read. **Use
+defaults** adjusts controls with a readable baseline so Discard can restore them.
 
 Supported BRIO webcams that report the expected Logitech extension show
 **Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.

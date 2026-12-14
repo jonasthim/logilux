@@ -1488,6 +1488,20 @@ camera helper read of a missing device. It still checks that an adjustment
 against that missing device is rejected and that the pinned app survives
 until the daemon shuts down.
 
+## Show unreadable camera values
+
+A published build displayed a default value and a hardware verification
+badge when the driver reported a control without returning its current value.
+Image now identifies the unreadable row and reports the count of verified
+values. Applying defaults skips missing baselines so other controls can
+still change and Discard can restore them. The generated fixture verifies
+a read with no current values, a mixed read, and a default and restore on
+the readable control on X11 and Weston Wayland. A private candidate service
+moved Contrast on a physical StreamCam (046d:0893) by one driver step and
+verified the readback. The service restored the original contrast on the
+same connection. All 17 current values matched the initial read after
+restoration. This test did not start video. The partial-read case was synthetic.
+
 ## Foreground camera release fixture
 
 The GitHub pull request build caught a reader opening the generated camera

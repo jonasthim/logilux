@@ -1617,7 +1617,7 @@ mod integration_tests {
                 settings,
                 app.camera_live.touched(&context, 1)
             ),
-            25
+            Some(25)
         );
     }
     #[test]

@@ -480,7 +480,7 @@ mod tests {
         );
     }
     #[test]
-    fn empty_camera_read_replaces_old_controls_and_verified_proof() {
+    fn unreadable_and_empty_camera_reads_replace_old_values_and_proof() {
         let mut r = Readings::default();
         let controls = vec![crate::camera::CameraControl {
             id: 0x00980900,
@@ -494,6 +494,8 @@ mod tests {
             flags: 0,
             menu: Default::default(),
         }];
+        let mut unreadable = controls[0].clone();
+        unreadable.current = None;
         r.observe(
             &Response::CameraControls {
                 connection: "fixture-connection-1".into(),
@@ -503,6 +505,16 @@ mod tests {
             UNIX_EPOCH + Duration::from_secs(100),
         );
         assert!(r.verified("camera", Feature::Image));
+        r.observe(
+            &Response::CameraControls {
+                connection: "fixture-connection-1".into(),
+                device_id: "camera".into(),
+                controls: vec![unreadable],
+            },
+            UNIX_EPOCH + Duration::from_secs(150),
+        );
+        assert_eq!(r.cameras["camera"][0].current, None);
+        assert!(!r.verified("camera", Feature::Image));
         r.observe(
             &Response::CameraControls {
                 connection: "fixture-connection-1".into(),
