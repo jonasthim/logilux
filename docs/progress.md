@@ -1,3 +1,11 @@
+## Verify the published 0.41.0 packages and Dilla microphone
+
+All nine public downloads matched the published digests. The AppImage
+passed Dilla's generated-audio microphone check at 48 and 96 kHz on the
+existing input and output. A read-only candidate check read mixer gain and
+mute on the physical PRO X 2 receiver while the headset was disconnected.
+[Release verification](research/2026-12-14-0.41.0-release-acceptance.md).
+
 ## Verify the published 0.40.0 packages and Dilla microphone
 
 All nine public downloads matched the release digests. The AppImage
