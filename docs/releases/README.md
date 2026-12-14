@@ -125,11 +125,24 @@ Create an AUR account and register a dedicated SSH public key there. Add:
 - Secret `AUR_KNOWN_HOSTS`: verified `aur.archlinux.org` host key entries,
   obtained from the official AUR SSH fingerprints through a trusted channel.
 
-Stable manual publications then push PKGBUILD and .SRCINFO to `logilux-bin`
-after the GitHub release succeeds. SSH requires the configured host key and
-pushes without force. Prereleases never update AUR automatically. With no
-account configured, GitHub packaging/releasing still works; download the AUR
-recipe artifact for review and local `makepkg -si` installation.
+Stable manual publications then push PKGBUILD, .SRCINFO and the install hook
+to `logilux-bin` after the GitHub release succeeds. SSH requires the configured
+host key and pushes without force. The publisher rejects a version older than
+the one already in AUR.
+
+If AUR publication was skipped or failed, run **Publish existing release to
+AUR** on `main` from the Actions tab, or dispatch the same workflow with:
+
+```sh
+gh workflow run aur.yml --ref main
+```
+
+This selects the latest stable GitHub release. Both workflows validate the
+recipe against the uploaded digest and check that its source downloads the
+matching portable archive with the published SHA-256. A retry of an identical
+recipe leaves the AUR history unchanged. Drafts and prereleases are rejected.
+GitHub still ships the recipe archive for local `makepkg -si` installation
+when AUR account credentials are unavailable.
 
 ## Local verification
 
