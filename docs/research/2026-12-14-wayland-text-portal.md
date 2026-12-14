@@ -3,8 +3,9 @@
 A disposable KDE Wayland session used KWin 6.8.4,
 xdg-desktop-portal-kde 6.8.4 and xdg-desktop-portal 1.22.1. The session
 used a virtual output, a private D-Bus instance and a synthetic GTK
-text field. Logilux text macro playback still needs an adapter for this
-path. This test exercised the compositor and portal directly.
+text field. This test exercised the compositor and portal directly. The
+separate [KDE text macro change](https://github.com/jonasthim/logilux/pull/233)
+records the application-level verification.
 
 ## Application identity and keyboard permission
 
@@ -49,8 +50,17 @@ third run first sent a virtual Shift release and moved the emoji ahead of
 `A`. It produced the same field content and event sequence. The portal
 acknowledged each keysym call in both runs.
 
+A follow-up sent a virtual Shift press and release before typing. This time
+GTK received both events for the initial `a` and the field contained `aAY€`.
+The direct emoji still produced zero events. The GTK widget also received
+`Control+Shift+U`, then the key events for `1f980` and Return. Its text ended
+in the literal `1f980`. This run used the isolated GNOME Shell 50.1 image
+without an IBus daemon. It establishes a way to initialize the portal
+keyboard before the first letter. Unicode composition still needs a
+separate verified input path.
+
 A complete macro needs to deliver its first character and every character
 the editor advertised. Requesting keyboard access before the focus
 countdown keeps the permission dialog out of playback. The session can
 close between consent and playback. The GNOME delivery differences,
-application integration and physical desktop acceptance remain open.
+and physical desktop acceptance remain open.

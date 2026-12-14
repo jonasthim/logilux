@@ -91,6 +91,8 @@ no device access and left the field intact. GNOME 50.1 granted the same
 keyboard mask and accepted the keysym calls. Two runs dropped the first
 letter and the emoji. Application integration and physical desktop
 acceptance remain open.
+A complete Shift press and release before the next GNOME run restored the
+initial letter. The emoji still produced zero events.
 [Wayland portal verification](research/2026-12-14-wayland-text-portal.md).
 
 ## Keep the direct microphone dry when all effects are off
