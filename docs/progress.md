@@ -1,3 +1,13 @@
+## Keep direct microphone recovery visible after Stop
+
+The Microphone page remembers when its last start needed the virtual input
+because WirePlumber had yet to load the Logilux policy. After Stop, native
+packages keep the sign-out instructions visible and the AppImage keeps its
+direct audio setup shortcut. X11 and Wayland verified the stopped state. The
+installed 0.45.0 package also passed Dilla’s generated microphone test at 48
+and 96 kHz on the original input and output in a fresh private audio session.
+[Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
+
 ## Verify the published 0.45.0 release
 
 All nine downloads matched their published digests. The public AppImage
