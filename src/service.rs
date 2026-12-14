@@ -8,7 +8,6 @@ use crate::{
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::{self, File, OpenOptions, TryLockError},
-    io::Write,
     os::unix::{
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -25,14 +24,16 @@ mod lighting_journal;
 mod pairing;
 mod profile_buttons;
 mod profile_mappings;
+mod reply_frame;
 mod request_frame;
+use reply_frame::{ReplyFrame, WriteProgress};
 use request_frame::RequestFrame;
 type MacroJob = (
     Arc<AtomicBool>,
     std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
 );
 pub static TERMINATE: AtomicBool = AtomicBool::new(false);
-const MAX_PENDING_REQUESTS: usize = 8;
+const MAX_OPEN_CLIENTS: usize = 8;
 const PROFILE_DEVICE_INTERVAL: Duration = Duration::from_millis(250);
 const PROFILE_DEVICE_BUDGET: Duration = Duration::from_millis(300);
 const PROFILE_BUTTON_DISCOVERY_BUDGET: Duration = Duration::from_millis(1200);
@@ -115,6 +116,7 @@ pub struct Service {
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
     firmware_check: Option<PendingFirmwareCheck>,
+    replies: VecDeque<ReplyFrame>,
     pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
     button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
@@ -274,6 +276,7 @@ impl Service {
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
             firmware_check: None,
+            replies: VecDeque::new(),
             pairing: Default::default(),
             assignment_observation: None,
             button_macros: BTreeMap::new(),
@@ -346,8 +349,13 @@ impl Service {
             if let Err(error) = self.poll_firmware_check() {
                 eprintln!("Firmware check reply: {error}");
             }
-            let mut progressed = false;
-            if incoming.len() < MAX_PENDING_REQUESTS {
+            let mut progressed = self.flush_replies();
+            let firmware_reader = self
+                .firmware_check
+                .as_ref()
+                .is_some_and(|check| check.reply.is_some());
+            if incoming.len() + self.replies.len() + usize::from(firmware_reader) < MAX_OPEN_CLIENTS
+            {
                 match self.listener.accept() {
                     Ok((stream, _)) => {
                         progressed = true;
@@ -379,6 +387,7 @@ impl Service {
             }
         }
         drop(incoming);
+        self.replies.clear();
         self.firmware_check.take();
         self.pairing.stop();
         self.restore_profile_cameras();
@@ -2835,21 +2844,22 @@ impl Service {
                 });
                 Ok(())
             }
-            Err(error) => Self::write_reply(stream, id, version, Err(error)),
+            Err(error) => self.send_reply(stream, id, version, Err(error)),
         }
     }
 
     fn poll_firmware_check(&mut self) -> Result<()> {
-        let Some(pending) = &mut self.firmware_check else {
-            return Ok(());
-        };
         // The bus may stall before method timeouts start. Release the caller
         // within its deadline and retain one worker until it returns.
-        if Instant::now() >= pending.expires
+        if let Some(pending) = &mut self.firmware_check
+            && Instant::now() >= pending.expires
             && let Some((stream, id, version)) = pending.reply.take()
         {
-            Self::write_reply(stream, id, version, Err(Error::Timeout))?;
+            self.send_reply(stream, id, version, Err(Error::Timeout))?;
         }
+        let Some(pending) = &self.firmware_check else {
+            return Ok(());
+        };
         let result = match pending.result.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
@@ -2870,14 +2880,12 @@ impl Service {
                     updates,
                 })
             });
-            Self::write_reply(stream, id, version, outcome)?;
+            self.send_reply(stream, id, version, outcome)?;
         }
         Ok(())
     }
 
     fn handle_request(&mut self, stream: UnixStream, message: Result<Vec<u8>>) -> Result<()> {
-        stream.set_nonblocking(false)?;
-        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let mut id = 0;
         let mut response_version = VERSION;
         let request = (|| {
@@ -2902,18 +2910,17 @@ impl Service {
             Ok((Request::FirmwareUpdates { device_id, .. }, _)) => {
                 self.start_firmware_check(stream, id, response_version, &device_id)
             }
-            Ok((request, deadline)) => Self::write_reply(
-                stream,
-                id,
-                response_version,
-                self.dispatch_until(request, deadline),
-            ),
-            Err(error) => Self::write_reply(stream, id, response_version, Err(error)),
+            Ok((request, deadline)) => {
+                let result = self.dispatch_until(request, deadline);
+                self.send_reply(stream, id, response_version, result)
+            }
+            Err(error) => self.send_reply(stream, id, response_version, Err(error)),
         }
     }
 
-    fn write_reply(
-        mut stream: UnixStream,
+    fn send_reply(
+        &mut self,
+        stream: UnixStream,
         id: u64,
         response_version: u32,
         result: Result<Response>,
@@ -2940,9 +2947,36 @@ impl Service {
             });
             body = serde_json::to_vec(&response)?;
         }
-        stream.write_all(&body)?;
-        stream.write_all(b"\n")?;
+        body.push(b'\n');
+        let mut reply = ReplyFrame::new(stream, body)?;
+        if self.shutdown_requested {
+            // Complete the shutdown acknowledgement before tearing down the service.
+            return reply.finish_shutdown();
+        }
+        if !matches!(reply.send()?, WriteProgress::Complete) {
+            self.replies.push_back(reply);
+        }
         Ok(())
+    }
+
+    fn flush_replies(&mut self) -> bool {
+        let mut progressed = false;
+        for _ in 0..self.replies.len() {
+            let mut reply = self.replies.pop_front().expect("pending reply");
+            match reply.send() {
+                Ok(WriteProgress::Waiting) => self.replies.push_back(reply),
+                Ok(WriteProgress::Partial) => {
+                    self.replies.push_back(reply);
+                    progressed = true;
+                }
+                Ok(WriteProgress::Complete) => progressed = true,
+                Err(error) => {
+                    eprintln!("Service reply: {error}");
+                    progressed = true;
+                }
+            }
+        }
+        progressed
     }
 }
 pub(crate) fn boot_id() -> Result<String> {
@@ -2985,7 +3019,7 @@ mod tests {
     use crate::client::read_message;
     use std::io::BufReader;
     use std::{
-        io::BufRead,
+        io::{BufRead, Write},
         process::{Child, Command, Stdio},
     };
 
