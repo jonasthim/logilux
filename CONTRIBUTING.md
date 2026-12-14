@@ -635,6 +635,8 @@ LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.p
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
 ```
 
+### Microphone release handoff
+
 To check an upgrade between two built or extracted releases, set `OLD` and
 `NEW` to their package roots. The microphone fixture discovers the build and
 IPC version from each service. It verifies a busy upgrade, the saved profile,
@@ -647,6 +649,14 @@ LADSPA_PATH="$NEW/usr/lib/ladspa" python3 tests/private_audio.py \
   python3 tests/microphone_release_handoff.py \
     "$OLD/usr/bin/logilux" "$NEW/usr/bin/logilux"
 ```
+
+Use `--profile-schemas 8 11` after the two executable paths when testing
+0.27.0 to 0.43.0. This permits exactly that schema identifier change and
+compares every other field. For the direct route, choose the current policy
+with `--packaged-wireplumber-eq-leases "$NEW/usr/share/wireplumber"`. Use the
+old policy and add `--expect-virtual-fallback` after the executable paths
+to verify that the regular recording stays dry and the virtual microphone
+receives the processed signal. Both paths verify endpoints and defaults.
 
 Run the foreground selection integration check with Xvfb, Openbox and
 `python3-xlib` installed. It starts an isolated X11 window manager and a

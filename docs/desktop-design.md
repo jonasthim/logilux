@@ -190,8 +190,8 @@ The virtual route identifies **Logilux
 Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the
-page explains how to reload the audio session after installing Logilux and retry
-direct processing. In the development AppImage, **Open direct audio setup**
+page tells native package users who installed or updated Logilux to sign out
+and back in, then start direct processing again. In the development AppImage, **Open direct audio setup**
 opens the existing Settings card while the virtual microphone keeps running.
 When a running session carries unprocessed audio, its
 status shows **Bypassed** until the worker applies updated processing
@@ -518,7 +518,7 @@ the format change from 5.1 to 7.1 and the required restart.
 When the AppImage falls back to Logilux Headphones because the direct audio
 component is unavailable, **Open direct audio setup** opens the Settings card
 without changing the running EQ or the playback device. Native packages
-continue to display the audio-session reload guidance.
+include the sign-out and sign-in instructions for installs and updates.
 
 ![AppImage Headphones showing the direct audio setup button with synthetic device data](images/in-place-playback/appimage-headphones-direct-setup.png)
 
