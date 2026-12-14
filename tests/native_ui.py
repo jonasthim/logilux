@@ -210,6 +210,11 @@ def serve():
      service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
     elif op=='StartCameraPreview':result={'CameraPreviewSession':preview.start(req['request']['data'],snapshot['devices'])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
+    elif op=='SetAudioVolume':
+     data=req['request']['data']
+     sink=next(row for row in snapshot['audio'] if row['name']==data['sink'])
+     sink['volume']=data['percent']
+     result={'Snapshot':snapshot}
     elif op=='AutomaticReadDevice':
      target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':camera_connection(),'controls':controls}}
@@ -713,6 +718,9 @@ try:
    continue
   if action=='assert_ops':
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
+   if 'volume_requests' in command:
+    actual=[row['data'] for row in request_details if row['op']=='SetAudioVolume']
+    assert actual==command['volume_requests'],actual
    if 'voice_start_source' in command:
     last_start=[row['data']['source'] for row in request_details if row['op']=='StartMicrophone'][-1]
     assert last_start==command['voice_start_source'],(last_start,command['voice_start_source'])

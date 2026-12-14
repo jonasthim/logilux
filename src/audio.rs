@@ -185,11 +185,32 @@ fn verify_device_source(
 pub struct AudioSink {
     pub name: String,
     pub description: String,
-    pub volume: u8,
+    pub volume: u16,
     pub muted: bool,
     pub device_id: Option<String>,
     pub playback_error: Option<String>,
 }
+fn channel_volumes(row: &Value) -> Result<Vec<u16>> {
+    let channels = row
+        .get("volume")
+        .and_then(Value::as_object)
+        .ok_or_else(|| Error::Protocol("Audio volume is missing".into()))?;
+    if channels.is_empty() {
+        return Err(Error::Protocol("Audio volume has no channels".into()));
+    }
+    channels
+        .values()
+        .map(|channel| {
+            channel
+                .get("value_percent")
+                .and_then(Value::as_str)
+                .and_then(|s| s.strip_suffix('%'))
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| Error::Protocol("Audio channel volume is invalid".into()))
+        })
+        .collect()
+}
+
 pub fn parse_sinks(json: &[u8]) -> Result<Vec<AudioSink>> {
     let data: serde_json::Value = serde_json::from_slice(json)?;
     let rows = data
@@ -211,29 +232,12 @@ pub fn parse_sinks(json: &[u8]) -> Result<Vec<AudioSink>> {
                 .get("mute")
                 .and_then(|v| v.as_bool())
                 .ok_or_else(|| Error::Protocol("Audio mute state is missing".into()))?;
-            let channels = row
-                .get("volume")
-                .and_then(|v| v.as_object())
-                .ok_or_else(|| Error::Protocol("Audio volume is missing".into()))?;
-            let values: Vec<u16> = channels
-                .values()
-                .map(|channel| {
-                    channel
-                        .get("value_percent")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| s.strip_suffix('%'))
-                        .and_then(|s| s.parse::<u16>().ok())
-                        .ok_or_else(|| Error::Protocol("Audio channel volume is invalid".into()))
-                })
-                .collect::<Result<_>>()?;
-            if values.is_empty() {
-                return Err(Error::Protocol("Audio volume has no channels".into()));
-            }
+            let values = channel_volumes(row)?;
             let average = values.iter().map(|v| u32::from(*v)).sum::<u32>() / values.len() as u32;
             Ok(AudioSink {
                 name,
                 description,
-                volume: average.min(100) as u8,
+                volume: average as u16,
                 muted,
                 device_id: None,
                 playback_error: crate::audio_layout::ChannelLayout::from_inventory(row)
@@ -261,13 +265,66 @@ pub fn sinks_for_devices(
     Ok(sinks)
 }
 pub fn set_volume(sink: &str, percent: u8) -> Result<()> {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(5);
+    set_volume_using(sink, percent, |args| pactl_until(args, deadline))
+}
+
+fn output_identity(row: &Value) -> Result<(u32, Option<u64>)> {
+    let index = row["index"]
+        .as_u64()
+        .and_then(|index| u32::try_from(index).ok())
+        .ok_or_else(|| Error::Protocol("Audio output index is missing or invalid".into()))?;
+    let serial = crate::playback::links::number(&row["properties"]["object.serial"]);
+    Ok((index, serial))
+}
+
+fn volume_output<'a>(rows: &'a [Value], sink: &str) -> Result<&'a Value> {
+    let mut matching = rows.iter().filter(|row| row["name"].as_str() == Some(sink));
+    matching
+        .next()
+        .filter(|_| matching.next().is_none())
+        .ok_or_else(|| Error::Unavailable("Audio output is missing or ambiguous".into()))
+}
+
+fn set_volume_using(
+    sink: &str,
+    percent: u8,
+    mut run: impl FnMut(&[&str]) -> Result<Vec<u8>>,
+) -> Result<()> {
     if percent > 100 {
         return Err(Error::Protocol("Volume must be between 0 and 100".into()));
     }
-    if !sinks()?.iter().any(|s| s.name == sink) {
-        return Err(Error::Unavailable("Audio output no longer exists".into()));
+    let inventory = ["--format=json", "list", "sinks"];
+    let before: Vec<Value> = serde_json::from_slice(&run(&inventory)?)?;
+    let identity = output_identity(volume_output(&before, sink)?)?;
+    run(&[
+        "set-sink-volume",
+        &identity.0.to_string(),
+        &format!("{percent}%"),
+    ])?;
+
+    let verify = (|| {
+        let after: Vec<Value> = serde_json::from_slice(&run(&inventory)?)?;
+        let output = volume_output(&after, sink)?;
+        if output_identity(output)? != identity {
+            return Err(Error::Unavailable("The audio output changed".into()));
+        }
+        if channel_volumes(output)?
+            .iter()
+            .any(|&value| value != u16::from(percent))
+        {
+            return Err(Error::Unavailable(
+                "The reported channel levels differ".into(),
+            ));
+        }
+        Ok(())
+    })();
+    if let Err(error) = verify {
+        return Err(Error::Unavailable(format!(
+            "The volume change could not be verified. {error}."
+        )));
     }
-    pactl(&["set-sink-volume", sink, &format!("{percent}%")])?;
     Ok(())
 }
 /// A service Start passes its original deadline, including device preflight.
@@ -340,6 +397,56 @@ pub(crate) fn pactl(args: &[&str]) -> Result<Vec<u8>> {
         )));
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod volume_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn inventory(index: u32, serial: u32, left: u8, right: u8) -> Vec<u8> {
+        serde_json::to_vec(&json!([{
+            "name": "headset",
+            "index": index,
+            "properties": {"object.serial": serial},
+            "volume": {
+                "left": {"value_percent": format!("{left}%")},
+                "right": {"value_percent": format!("{right}%")}
+            },
+        }]))
+        .unwrap()
+    }
+
+    #[test]
+    fn verifies_the_original_output_and_every_channel_after_setting_volume() {
+        for (index, serial, left, right, expected_error) in [
+            (7, 91, 40, 40, None),
+            (7, 91, 39, 41, Some("reported channel levels differ")),
+            (8, 92, 40, 40, Some("audio output changed")),
+            (7, 92, 40, 40, Some("audio output changed")),
+        ] {
+            let mut replies = [
+                (["--format=json", "list", "sinks"], inventory(7, 91, 60, 60)),
+                (["set-sink-volume", "7", "40%"], Vec::new()),
+                (
+                    ["--format=json", "list", "sinks"],
+                    inventory(index, serial, left, right),
+                ),
+            ]
+            .into_iter();
+            let result = set_volume_using("headset", 40, |args| {
+                let (expected, reply) = replies.next().unwrap();
+                assert_eq!(args, expected);
+                Ok(reply)
+            });
+            assert!(replies.next().is_none());
+            if let Some(message) = expected_error {
+                assert!(result.unwrap_err().to_string().contains(message));
+            } else {
+                assert!(result.is_ok());
+            }
+        }
+    }
 }
 
 #[cfg(test)]

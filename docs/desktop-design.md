@@ -355,6 +355,17 @@ and starts as a published0.8.4/IPC8 peer; newer-only activity fields are omitted
 for that older peer. Native X11/Wayland verification is rerun for final preview
 integration. The current camera controller is described below.
 
+## Settings audio output
+
+The Audio output card shows the level reported by the audio server and
+holds a user edit until Apply. The slider follows the reported level when
+there is no edit. A snapshot that omits the selected output clears the
+previous edit from any page. Settings asks for an available output while
+the selection is missing. If the same output reconnects, the slider shows
+its latest reading.
+
+![Settings audio output with a synthetic speaker and verified current level](images/settings-audio-volume.png)
+
 ## Camera preview (0.10.0 development)
 
 For a BRIO that reports the field-of-view extension, **Image → Framing and

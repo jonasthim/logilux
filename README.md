@@ -306,6 +306,13 @@ Report preview with synthetic fixture data.
 
 ## Device settings and microphone effects
 
+In **Settings → Audio output**, choose an output, adjust the level and select
+**Apply volume**. The app shows the current server level alongside your
+edit. If the selected output disappears, Logilux clears the edit even while
+another page is open. If the output returns, the slider follows its current
+level. You can also choose another available output. Logilux verifies the
+result on each channel.
+
 Create a profile and open a device. **Save profile** persists settings;
 **Apply to device** separately writes saved hardware settings. Camera controls
 preview immediately, and **Discard** restores their prior values.
