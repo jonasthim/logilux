@@ -3,8 +3,9 @@
 All nine downloads matched their published digests. The public AppImage
 replaced the idle 0.44.0 service and preserved the generated profile. The
 shipped app, audio helper and DSP match the hosted preview tested against
-emulated LIGHTSPEED pairing and unpairing. The AUR recipe staged from its
-public archive. The hosted AUR registry upload was skipped.
+emulated LIGHTSPEED pairing and unpairing. The public AppImage also passed
+Dilla’s generated microphone test at 48 and 96 kHz on the original input and
+output. The AUR recipe staged from its public archive. The hosted AUR registry upload was skipped.
 [Release verification](research/2026-12-14-0.45.0-release-acceptance.md).
 
 ## Verify the published 0.44.0 packages and Arch audio upgrade
