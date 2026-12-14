@@ -345,6 +345,7 @@ impl App {
                     .small()
                     .color(MUTED),
             );
+            self.direct_audio_setup_link(ui);
         }
         if let Some(error) =
             self.playback_ui

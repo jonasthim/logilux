@@ -103,16 +103,13 @@ impl App {
             ui.label(RichText::new("Microphone effects are bypassed.").color(MUTED));
         }
         if running && status.started_without_direct_policy {
-            let setup_available = self.portable_audio.available();
-            let help = if setup_available {
+            let help = if self.portable_audio.available() {
                 "Direct audio was unavailable at startup. After setup, sign out and back in, then start the microphone again."
             } else {
                 "Direct audio was unavailable at startup. After a new install, restart your audio session, then stop and start the microphone."
             };
             ui.label(RichText::new(help).small().color(MUTED));
-            if setup_available && ui.button("Open direct audio setup").clicked() {
-                self.page = Page::Settings;
-            }
+            self.direct_audio_setup_link(ui);
         }
         ui.add_space(10.);
         self.microphone_transport(ui, &device.id, profile_id, config, changed);

@@ -445,7 +445,7 @@ def serve():
       mode=os.environ.get('QA_MODE')
       in_place=(mode=='in_place_playback' and layout=='Stereo') or (mode=='in_place_surround' and layout!='Stereo')
       snapshot['playback'].update(in_place=in_place,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'},
-                                  started_without_direct_policy=mode=='missing_playback_policy' and layout=='Stereo')
+                                  started_without_direct_policy=mode in ('missing_playback_policy','appimage_audio') and layout=='Stereo')
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
       assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'
@@ -793,6 +793,7 @@ try:
   if action=='assert_playback':
    active=snapshot['playback'];assert active['phase']==command['phase'],active
    if 'target' in command:assert active['target']['name']==command['target'],active
+   if 'output' in command:assert active['output']==command['output'],active
    if 'revision' in command:assert active['owner']['revision']==command['revision'],active
    if 'gains' in command:assert active['gains']==command['gains'],active
    if 'layout' in command:assert active.get('layout','Stereo')==command['layout'],active
