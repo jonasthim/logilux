@@ -142,6 +142,14 @@ pending label and results. The connected StreamCam and PRO X 2 returned the
 same fwupd result in 0.40.0 and in the candidate.
 [Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
+## Keep explicit service restart approval with the queued action
+
+The desktop now queues each approved restart with its inspected service peer.
+A startup status refresh and an earlier queued command run before the explicit
+restart. The worker regression exercises those calls followed by the restart
+and a later refresh. The upgrade fixture checks that clicking Restart still
+sends one shutdown to the older service and opens Gear after the handoff.
+
 ## Report the executable build during upgrades
 
 `logilux --version` reports the executable's package version before state

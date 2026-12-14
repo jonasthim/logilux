@@ -339,8 +339,10 @@ described below.
 Before showing gear or profile creation, an unavailable or mismatched service
 shows a connecting/upgrade state. Older idle services upgrade automatically.
 Microphone processing, playback EQ, macros, reserved camera previews or unknown work require an explicit
-Restart action explaining that it stops processing; the action targets the peer inspected by this window. Newer services
-are preserved. Device-read failures from a reachable service do not mark it
+Restart action explaining that it stops processing. The development app queues
+the restart with the peer this window inspected. Earlier queued requests and
+periodic status reads use their usual service calls. Newer services are
+preserved. Device-read failures from a reachable service do not mark it
 unavailable, and version recovery never replays a failed settings write.
 
 ![Synthetic active service upgrade](images/v0.9.0/service-upgrade-active.png)

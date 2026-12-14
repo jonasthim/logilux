@@ -671,8 +671,10 @@ service automatically. Reserved microphone, playback, macro, camera and
 receiver mixer operations can hold an upgrade. Unknown legacy activity also
 shows **Restart service · stops active work**. The notice identifies the
 older version and lists the specific work it still holds. Restart when you
-are ready to end those sessions. Gear shows any required device access setup
-after the upgrade. A newer service asks you to reopen the newer app.
+are ready to end those sessions. The development app handles earlier queued
+commands before issuing the restart to the service you reviewed. Gear shows
+any required device access setup after the upgrade. A newer service asks you
+to reopen the newer app.
 The app checks both package and protocol versions before using the service.
 Interrupted upgrade transactions restore the old listener on the next launch.
 AppImages launch their daemon through the original AppImage, giving it a separate

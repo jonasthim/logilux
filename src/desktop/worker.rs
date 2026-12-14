@@ -15,7 +15,7 @@ use std::{
     },
     path::PathBuf,
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Weak,
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     time::{Duration, Instant},
@@ -118,31 +118,57 @@ impl From<Error> for Failure {
         }
     }
 }
+enum WorkerCommand {
+    Request(Request),
+    Restart(ServicePeer),
+}
+
+#[derive(Clone)]
+enum CommandSender {
+    Worker(Sender<WorkerCommand>),
+    #[cfg(test)]
+    Fixture(Sender<Request>),
+}
+
 /// A request queue with a pollable wakeup. Dropping the last sender also wakes
 /// the worker through socket EOF; no monitor thread retains the queue sender.
 #[derive(Clone)]
 pub(super) struct RequestSender {
-    tx: Sender<Request>,
+    tx: CommandSender,
     wake: Option<Arc<UnixStream>>,
-    restart: Arc<Mutex<Option<ServicePeer>>>,
 }
+
+#[cfg(test)]
 impl From<Sender<Request>> for RequestSender {
     fn from(tx: Sender<Request>) -> Self {
         Self {
-            tx,
+            tx: CommandSender::Fixture(tx),
             wake: None,
-            restart: Arc::default(),
         }
     }
 }
+
 impl RequestSender {
     pub fn restart_service(&self, peer: ServicePeer) -> Result<(), ()> {
-        let mut pending = self.restart.lock().map_err(|_| ())?;
-        *pending = Some(peer);
-        self.send(Request::Snapshot)
+        self.enqueue(WorkerCommand::Restart(peer))
     }
+
     pub fn send(&self, request: Request) -> Result<(), ()> {
-        self.tx.send(request).map_err(|_| ())?;
+        self.enqueue(WorkerCommand::Request(request))
+    }
+
+    fn enqueue(&self, command: WorkerCommand) -> Result<(), ()> {
+        match &self.tx {
+            CommandSender::Worker(tx) => tx.send(command).map_err(|_| ())?,
+            #[cfg(test)]
+            CommandSender::Fixture(tx) => {
+                let request = match command {
+                    WorkerCommand::Request(request) => request,
+                    WorkerCommand::Restart(_) => Request::Snapshot,
+                };
+                tx.send(request).map_err(|_| ())?;
+            }
+        }
         if let Some(wake) = &self.wake {
             // A full nonblocking wake socket is already readable. Other failures
             // retain the periodic fallback; the queued command is never lost.
@@ -151,16 +177,16 @@ impl RequestSender {
         Ok(())
     }
 }
-fn request_channel() -> io::Result<(RequestSender, Receiver<Request>, UnixStream)> {
+
+fn request_channel() -> io::Result<(RequestSender, Receiver<WorkerCommand>, UnixStream)> {
     let (writer, reader) = UnixStream::pair()?;
     writer.set_nonblocking(true)?;
     reader.set_nonblocking(true)?;
     let (tx, rx) = mpsc::channel();
     Ok((
         RequestSender {
-            tx,
+            tx: CommandSender::Worker(tx),
             wake: Some(Arc::new(writer)),
-            restart: Arc::default(),
         },
         rx,
         reader,
@@ -172,7 +198,6 @@ pub(super) fn spawn(
 ) -> io::Result<(RequestSender, Receiver<Event>)> {
     let (tx, rx, wake) = request_channel()?;
     let (out, events) = mpsc::channel();
-    let restart = tx.restart.clone();
     let firmware_client = Client::new(&state);
     let background = BackgroundFirmware {
         read: Arc::new(move |request| firmware_client.request(request).map_err(Failure::from)),
@@ -197,29 +222,30 @@ pub(super) fn spawn(
                 monitor,
                 out,
                 (Duration::from_secs(3), Some(background)),
-                |operation| {
-                    let forced = restart.lock().ok().and_then(|mut slot| slot.take());
-                    let result = if let Some(peer) = forced {
-                        restart_service(&state, &peer).and_then(|_| client.request(operation))
-                    } else {
-                        let snapshot = matches!(operation, Request::Snapshot);
-                        client.request(operation.clone()).or_else(|error| {
-                            // Recover inventory only. A failed mutation is never
-                            // silently replayed against a replacement service.
-                            if snapshot
-                                && matches!(
-                                    error,
-                                    Error::Io(_)
-                                        | Error::Json(_)
-                                        | Error::Timeout
-                                        | Error::ServiceBuild { .. }
-                                )
-                            {
-                                ensure_service(&state).and_then(|_| client.request(operation))
-                            } else {
-                                Err(error)
-                            }
-                        })
+                |command| {
+                    let result = match command {
+                        WorkerCommand::Restart(peer) => restart_service(&state, &peer)
+                            .and_then(|_| client.request(Request::Snapshot)),
+                        WorkerCommand::Request(operation) => {
+                            let snapshot = matches!(operation, Request::Snapshot);
+                            client.request(operation.clone()).or_else(|error| {
+                                // Recover inventory only. Replaying a failed change
+                                // could affect a replacement device or service.
+                                if snapshot
+                                    && matches!(
+                                        error,
+                                        Error::Io(_)
+                                            | Error::Json(_)
+                                            | Error::Timeout
+                                            | Error::ServiceBuild { .. }
+                                    )
+                                {
+                                    ensure_service(&state).and_then(|_| client.request(operation))
+                                } else {
+                                    Err(error)
+                                }
+                            })
+                        }
                     };
                     result.map_err(Failure::from)
                 },
@@ -309,12 +335,12 @@ struct PendingFirmware {
 }
 
 fn run_worker<M: DeviceMonitor>(
-    rx: Receiver<Request>,
+    rx: Receiver<WorkerCommand>,
     mut wake: UnixStream,
     monitor: Option<M>,
     out: Sender<Event>,
     (interval, background): (Duration, Option<BackgroundFirmware>),
-    mut request: impl FnMut(Request) -> Result<Response, Failure>,
+    mut execute: impl FnMut(WorkerCommand) -> Result<Response, Failure>,
     repaint: impl Fn(),
 ) {
     let mut hotplug = HotplugState {
@@ -335,7 +361,7 @@ fn run_worker<M: DeviceMonitor>(
         alive
     };
     let send = |pending: Option<Request>,
-                request: &mut dyn FnMut(Request) -> Result<Response, Failure>,
+                execute: &mut dyn FnMut(WorkerCommand) -> Result<Response, Failure>,
                 hotplug: &mut HotplugState<M>| {
         let mutation = matches!(
             &pending,
@@ -381,7 +407,9 @@ fn run_worker<M: DeviceMonitor>(
         let mut result = if queued_change {
             Err("Device topology changed before this adjustment; refresh controls before continuing.".into())
         } else {
-            request(pending.clone().unwrap_or(Request::Snapshot))
+            execute(WorkerCommand::Request(
+                pending.clone().unwrap_or(Request::Snapshot),
+            ))
         };
         let changed = device_bound && {
             let drained = hotplug.drain();
@@ -401,7 +429,7 @@ fn run_worker<M: DeviceMonitor>(
         }
         publish(pending, result)
     };
-    if !send(None, &mut request, &mut hotplug) {
+    if !send(None, &mut execute, &mut hotplug) {
         return;
     }
     let mut next_status = Instant::now() + interval;
@@ -434,7 +462,18 @@ fn run_worker<M: DeviceMonitor>(
         // All device observations still pass through this worker's topology fence.
         // Only the read-only firmware socket waits outside the command queue.
         match rx.try_recv() {
-            Ok(command @ Request::FirmwareUpdates { .. }) if background.is_some() => {
+            Ok(WorkerCommand::Restart(peer)) => {
+                if !publish(
+                    Some(Request::Snapshot),
+                    execute(WorkerCommand::Restart(peer)),
+                ) {
+                    return;
+                }
+                continue;
+            }
+            Ok(WorkerCommand::Request(command @ Request::FirmwareUpdates { .. }))
+                if background.is_some() =>
+            {
                 let result = if firmware.is_some() {
                     Err("A firmware update check is already running.".into())
                 } else {
@@ -468,8 +507,8 @@ fn run_worker<M: DeviceMonitor>(
                 }
                 continue;
             }
-            Ok(command) => {
-                if !send(Some(command), &mut request, &mut hotplug) {
+            Ok(WorkerCommand::Request(command)) => {
+                if !send(Some(command), &mut execute, &mut hotplug) {
                     return;
                 }
                 continue;
@@ -493,7 +532,7 @@ fn run_worker<M: DeviceMonitor>(
                 return;
             }
             repaint();
-            if !send(None, &mut request, &mut hotplug) {
+            if !send(None, &mut execute, &mut hotplug) {
                 return;
             }
             next_status = Instant::now() + interval;
@@ -559,6 +598,13 @@ mod tests {
         time::Instant,
     };
 
+    fn expected_request(command: WorkerCommand) -> Request {
+        match command {
+            WorkerCommand::Request(request) => request,
+            WorkerCommand::Restart(_) => panic!("unexpected restart"),
+        }
+    }
+
     struct FakeMonitor(UnixDatagram);
     impl DeviceMonitor for FakeMonitor {
         fn fd(&self) -> RawFd {
@@ -603,7 +649,8 @@ mod tests {
                 Some(FakeMonitor(monitor)),
                 out,
                 (interval, None),
-                move |request| {
+                move |command| {
+                    let request = expected_request(command);
                     seen.lock().unwrap().push(request);
                     Ok(Response::Snapshot(Box::default()))
                 },
@@ -613,6 +660,46 @@ mod tests {
         events.recv_timeout(Duration::from_secs(1)).unwrap(); // Initial snapshot.
         (tx, events, trigger, worker, calls)
     }
+    #[test]
+    fn restart_approval_belongs_to_the_queued_restart() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (out, events) = mpsc::channel();
+        let peer = ServicePeer {
+            pid: 12,
+            uid: 1000,
+            device: 42,
+            inode: 99,
+        };
+        tx.send(Request::CancelMacro).unwrap();
+        tx.restart_service(peer.clone()).unwrap();
+        tx.send(Request::Snapshot).unwrap();
+        drop(tx);
+
+        let mut executed = Vec::new();
+        run_worker::<FakeMonitor>(
+            rx,
+            wake,
+            None,
+            out,
+            (Duration::from_secs(60), None),
+            |command| {
+                executed.push(command);
+                Ok(Response::Snapshot(Box::default()))
+            },
+            || {},
+        );
+        assert!(matches!(
+            executed.as_slice(),
+            [
+                WorkerCommand::Request(Request::Snapshot),
+                WorkerCommand::Request(Request::CancelMacro),
+                WorkerCommand::Restart(observed),
+                WorkerCommand::Request(Request::Snapshot)
+            ] if observed == &peer
+        ));
+        assert_eq!(events.try_iter().count(), 4);
+    }
+
     #[test]
     fn pending_firmware_keeps_commands_responsive_and_rejects_replaced_devices() {
         let (tx, rx, wake) = request_channel().unwrap();
@@ -647,7 +734,7 @@ mod tests {
                 Some(FakeMonitor(monitor)),
                 out,
                 (Duration::from_secs(60), Some(background)),
-                |request| match request {
+                |command| match expected_request(command) {
                     Request::Snapshot => Ok(Response::Snapshot(Box::default())),
                     Request::CancelMacro => Ok(Response::Message("Macro stopped".into())),
                     _ => panic!("firmware lookup blocked the command queue"),
@@ -809,7 +896,8 @@ mod tests {
                 Some(FakeMonitor(monitor)),
                 out,
                 (Duration::from_secs(60), None),
-                move |request| {
+                move |command| {
+                    let request = expected_request(command);
                     if !matches!(request, Request::Snapshot) {
                         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
@@ -917,7 +1005,8 @@ mod tests {
                 Some(FakeMonitor(monitor)),
                 out,
                 (Duration::from_secs(60), None),
-                move |request| {
+                move |command| {
+                    let request = expected_request(command);
                     if !matches!(request, Request::Snapshot) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();
