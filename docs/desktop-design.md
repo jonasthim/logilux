@@ -991,7 +991,13 @@ automatic settings and refreshes the controls before enabling sliders.
 Pending live edits keep the camera reserved for Save or Discard when the
 desktop moves to another window. This also applies when preview is stopped. When a USB camera reconnects, the foreground
 profile measures a fresh baseline for that connection before applying its
-saved values. A pending manual edit retains priority.
+saved values. Changing an automatic mode requires a stable reading of the
+manual control it can overwrite. A pending manual edit retains priority.
+Profile Apply and restore check the relevant mode again before writing a
+dependent setting. A readable, stable mode can guard the write even when the
+driver marks the mode read-only. Independent settings can still apply if a
+dependent setting loses its mode or manual baseline during profile Apply.
+Restoration checks the recorded values before it starts.
 
 Camera **Apply to device** also uses one bounded device session. Camera mode
 settings are applied before their dependent values. A final read checks the

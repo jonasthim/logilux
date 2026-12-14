@@ -1614,6 +1614,27 @@ verified the readback. The service restored the original contrast on the
 same connection. All 17 current values matched the initial read after
 restoration. This test did not start video. The partial-read case was synthetic.
 
+## Preserve manual camera settings when a linked profile changes a mode
+
+A linked profile could turn on autofocus even when the camera failed to
+read the manual focus value needed for restoration. The profile now refuses
+that mode change, and the worker verifies the baseline again before writing.
+Synthetic service and driver checks cover an unreadable manual value, a
+change between preparation and write, and a return to the original automatic
+mode. [Foreground camera verification](research/2026-12-11-foreground-camera.md).
+
+## Recheck camera modes immediately before dependent profile writes
+
+A guarded camera batch now skips a dependent write when the relevant mode
+changed or became unreadable. The worker also rechecks a mode after it
+sets and verifies that mode itself. A synthetic shutter-priority to manual
+change left exposure writable under both modes. Logilux kept the exposure
+value in that changed mode and continued the independent brightness write.
+The production helper tests confirm that brightness can still apply when a
+lost manual baseline blocks the affected mode and dependent setting.
+Restoration keeps its initial checks.
+[Foreground camera verification](research/2026-12-11-foreground-camera.md#dependent-settings-and-mode-changes).
+
 ## Foreground camera release fixture
 
 The GitHub pull request build caught a reader opening the generated camera

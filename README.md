@@ -266,9 +266,13 @@ For a linked app that needs a camera preset, save its image settings, enable
 captures the connected camera's current values, applies the preset after
 focus settles and restores those values when you leave the app. Opening
 **Image** to edit the camera releases the profile's settings first. The editor keeps control while focused or while live edits are unsaved. Camera profiles leave
-capture running and require a readable baseline on the current connection. A USB camera that connects or
-reconnects while its linked app is already active picks up the saved settings
-after the service sees the new connection.
+capture running and require a readable baseline on the current connection,
+including any manual value that a saved automatic mode may overwrite.
+A USB camera that connects or reconnects while its linked app is active picks
+up the saved settings after the service sees the new connection. Logilux skips
+a dependent camera setting if its mode changes or becomes unreadable before
+the write. If a manual reading changes after profile preparation, independent
+settings can still apply on the same connection.
 If a restore is interrupted, Logilux rereads the camera before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement

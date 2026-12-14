@@ -50,3 +50,36 @@ The service fixture interrupts a restore, checks that the editor is still
 waiting, and verifies that the original values return when the helper recovers.
 Controller tests cover partial restoration and a mode write that exposes a
 previously unreadable manual control.
+
+A foreground mode change includes a baseline for the currently writable
+manual control, even if the linked profile only saves the automatic mode.
+Missing or volatile readings prevent the profile from applying that mode.
+The worker compares the manual value again immediately before the write.
+The restore can still return a control to its original automatic mode where
+there was no manual baseline. A service fixture presents unreadable manual
+focus and verifies that the profile leaves autofocus unchanged. Driver
+fixtures cover changed, unreadable and newly available values at the write
+boundary, plus restoration to the previous automatic mode.
+
+## Dependent settings and mode changes
+
+Synthetic camera batches reproduced two writes that used an outdated mode.
+Exposure time remained writable after an outside application changed from
+shutter priority to manual, and it stayed writable when an outside change
+followed Logilux's verified mode write. A guarded batch now reads the
+relevant mode immediately before changing the dependent setting. If the
+mode is unreadable or has changed, it reports the affected setting and
+continues independent writes. Exposure time still applies when the
+baseline or the verified mode stays current. These cases use generated
+control values.
+
+The production helper allows an independent write when a manual reading
+changes or disappears after profile preparation. It checks the original
+manual reading before the mode write, then skips a dependent write if the
+mode is unavailable or the helper cannot establish a reversible manual
+baseline. Tests with exposure and brightness verify this through the
+helper's regular apply path. If the driver exposes a mode, the helper
+requires a verified baseline or a mode change confirmed by the current
+batch. A stable read-only mode can serve as the baseline. A driver that
+exposes only the manual setting can still apply that setting. The same
+changed manual baseline still prevents a restoration attempt.
