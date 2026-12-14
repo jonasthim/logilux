@@ -81,20 +81,26 @@ pub(crate) const RECONNECT_LIGHTING_DEVICE: &str = "Reconnect the USB receiver f
 pub struct LightingSoftwareIds(u16);
 
 impl LightingSoftwareIds {
-    const IDS: [u8; 3] = [0x0e, 0x09, 0x06];
+    const LIGHTING_IDS: [u8; 3] = [0x0e, 0x09, 0x06];
+    const BACKGROUND_IDS: [u8; 5] = [0x05, 0x07, 0x08, 0x0a, 0x0b];
 
-    pub(crate) fn all_reserved() -> Self {
-        let mut ids = Self::default();
-        for id in Self::IDS {
-            ids.retire(id);
+    pub(crate) fn reserve_lighting(mut self) -> Self {
+        for id in Self::LIGHTING_IDS {
+            self.retire(id);
         }
-        ids
+        self
     }
 
     pub fn available(&self, active: Option<u8>) -> Option<u8> {
-        Self::IDS
+        Self::LIGHTING_IDS
             .into_iter()
             .find(|&id| Some(id) != active && self.0 & (1 << id) == 0)
+    }
+
+    pub(crate) fn available_background(&self) -> Option<u8> {
+        Self::BACKGROUND_IDS
+            .into_iter()
+            .find(|&id| self.0 & (1 << id) == 0)
     }
 
     pub(crate) fn retire(&mut self, id: u8) {
@@ -820,8 +826,14 @@ impl<T: Transport> Hidpp<T> {
                 "This lighting version has no supported software takeover; no mode was changed",
             ));
         }
+        let onboard = self.feature(0x8100)?;
+        if onboard.is_none() && rgb.is_none() && legacy.is_none() {
+            return Err(unavailable(
+                "This device does not advertise onboard or software lighting control",
+            ));
+        }
         let mut changes = Vec::new();
-        if let Some(feature) = self.feature(0x8100)? {
+        if let Some(feature) = onboard {
             let before = self.read_onboard_mode(feature)?;
             let after = if enabled { 2 } else { 1 };
             if before != after {
@@ -1023,13 +1035,14 @@ impl<T: Transport> Hidpp<T> {
         identity: Option<&str>,
         verify: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<HidppState> {
-        self.state_confirmed_with_reply_status(identity, verify)
+        self.state_confirmed_with_reply_status(identity, true, verify)
             .map_err(|(error, _)| error)
     }
 
     pub(crate) fn state_confirmed_with_reply_status(
         mut self,
         identity: Option<&str>,
+        full_settings: bool,
         mut verify: impl FnMut(&mut Self) -> Result<()>,
     ) -> std::result::Result<HidppState, (Error, bool)> {
         let unconfirmed = || {
@@ -1042,11 +1055,17 @@ impl<T: Transport> Hidpp<T> {
             identity: identity.map(str::to_owned),
             ..Default::default()
         };
-        // Keep this observation on one session so a late reply cannot be
-        // mistaken for a fresh read on a new session.
-        let mut client = self
-            .read_state(&mut state, || Err(unconfirmed()))
-            .map_err(|error| (error, true))?;
+        // Profile activation needs the paired unit's type, not every setting.
+        // Keep both forms of the observation on the verified session.
+        let mut client = if full_settings {
+            self.read_state(&mut state, || Err(unconfirmed()))
+                .map_err(|error| (error, true))?
+        } else {
+            state.kind = self
+                .device_kind()
+                .map_err(|error| (error, !self.is_healthy()))?;
+            self
+        };
         if !client.is_healthy() {
             return Err((unconfirmed(), true));
         }

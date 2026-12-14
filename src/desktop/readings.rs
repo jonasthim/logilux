@@ -176,11 +176,9 @@ impl Readings {
     pub fn observe_for(&mut self, request: Option<&Request>, response: &Response, at: SystemTime) {
         if let (
             Some(
-                Request::ProbeDevice { device_id }
-                | Request::AutomaticReadDevice { device_id, .. }
-                | Request::SetHostControl { device_id, .. },
+                Request::ProbeDevice { device_id } | Request::AutomaticReadDevice { device_id, .. },
             ),
-            Response::HidppStates(entries) | Response::LightingControlAcknowledged(entries),
+            Response::HidppStates(entries),
         ) = (request, response)
         {
             for previous in self.scope(device_id) {
@@ -478,6 +476,22 @@ mod tests {
         assert!(r.status("b").is_none());
         assert!(!r.verified("a", Feature::Battery));
     }
+    #[test]
+    fn receiver_lighting_reply_keeps_unlisted_paired_devices() {
+        let receiver = device("receiver", None);
+        let child = device("mouse", Some("receiver"));
+        let request = Request::SetHostControl {
+            device_id: receiver.id.clone(),
+            enabled: true,
+        };
+        let mut r = Readings::default();
+        r.observe(&response(&[receiver.clone(), child]), at(100));
+        let reply = response(std::slice::from_ref(&receiver));
+        r.observe_for(Some(&request), &reply, at(200));
+        assert!(r.verified("mouse", Feature::Battery));
+        assert_eq!(r.last_read("receiver"), Some(at(200)));
+    }
+
     #[test]
     fn empty_receiver_scan_replaces_old_children_without_touching_another_receiver() {
         let a = device("a", Some("receiver"));

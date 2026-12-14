@@ -94,6 +94,13 @@ impl Drop for ServiceLock {
     }
 }
 
+#[derive(Clone, Copy)]
+enum HidppRead {
+    Manual,
+    Automatic,
+    Profile,
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -1703,6 +1710,7 @@ impl Service {
                 "Finish pairing before using other controls on this receiver".into(),
             ));
         }
+        let automatic_read = matches!(request, Request::AutomaticReadDevice { .. });
         match request {
             Request::CameraEditing { session, devices } => {
                 if session.is_nil()
@@ -2005,8 +2013,12 @@ impl Service {
                         },
                     )?;
                     if connections.owns_hid(&self.sysfs, &device)
-                        && let Ok(entries) =
-                            self.read_hidpp_current(&connections, &device, deadline)
+                        && let Ok(entries) = self.read_hidpp_current(
+                            &connections,
+                            &device,
+                            deadline,
+                            HidppRead::Manual,
+                        )
                         && connections.owns_hid(&self.sysfs, &device)
                     {
                         self.device_registry.replace(&device, entries);
@@ -2039,32 +2051,32 @@ impl Service {
                 });
             }
             Request::SetAudioVolume { sink, percent } => crate::audio::set_volume(&sink, percent)?,
-            Request::AutomaticReadDevice { device_id, .. } => {
-                let physical = crate::devices::discover(&self.sysfs);
-                let device = self.device_registry.resolve(&physical, &device_id)?;
-                if device.kind == "CAMERA" {
-                    return self.dispatch(Request::CameraControls { device_id });
-                }
-                if device.has_pro_x2_hid()
-                    || device
-                        .hidpp
-                        .as_ref()
-                        .is_some_and(|address| address.reports.available())
-                {
-                    return self.dispatch(Request::ProbeDevice { device_id });
-                }
-                return Err(Error::Unavailable(
-                    "No read adapter is implemented for this device".into(),
-                ));
-            }
-            Request::ProbeDevice { device_id } => {
+            Request::AutomaticReadDevice { device_id, .. } | Request::ProbeDevice { device_id } => {
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
+                if automatic_read && device.kind == "CAMERA" {
+                    return self.dispatch(Request::CameraControls { device_id });
+                }
                 if !device.has_pro_x2_hid() {
+                    if automatic_read
+                        && !device
+                            .hidpp
+                            .as_ref()
+                            .is_some_and(|address| address.reports.available())
+                    {
+                        return Err(Error::Unavailable(
+                            "No read adapter is implemented for this device".into(),
+                        ));
+                    }
                     let entries = self.read_hidpp_current(
                         &connections,
                         &device,
                         Instant::now() + Duration::from_secs(5),
+                        if automatic_read {
+                            HidppRead::Automatic
+                        } else {
+                            HidppRead::Manual
+                        },
                     )?;
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
@@ -2289,9 +2301,7 @@ impl Service {
                 let connection = connections.observed_hid(&device).ok_or_else(|| {
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
                 })?;
-                use crate::devices::hidpp_controls::{
-                    LightingSoftwareIds, RECONNECT_LIGHTING_DEVICE,
-                };
+                use crate::devices::hidpp_controls::RECONNECT_LIGHTING_DEVICE;
                 let boot_id = boot_id()?;
                 let journal = lighting_journal::Journal::acquire(
                     &hid_path,
@@ -2308,7 +2318,7 @@ impl Service {
                 // have a reply pending if the daemon exits in the middle.
                 let now = Instant::now();
                 check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
-                journal.write(LightingSoftwareIds::all_reserved())?;
+                journal.write(software_ids.reserve_lighting())?;
                 let mut switch_and_read = || -> Result<_> {
                     let now = Instant::now();
                     check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
@@ -2354,7 +2364,7 @@ impl Service {
                             &mut software_ids,
                         )?;
                         let entries = crate::devices::registry::read_tracked_device(
-                            client, &device, &mut software_ids
+                            client, &device, true, &mut software_ids
                         )?;
                         check_connection()?;
                         Ok(entries)
@@ -2372,7 +2382,9 @@ impl Service {
                 )))?;
                 drop(journal);
                 let (entries, verified) = result?;
-                self.device_registry.replace(&device, entries.clone());
+                for entry in &entries {
+                    self.device_registry.observe_endpoint(entry.clone());
+                }
                 return Ok(if verified {
                     Response::HidppStates(entries)
                 } else {
@@ -2655,6 +2667,7 @@ impl Service {
         connections: &crate::devices::Connections,
         device: &crate::devices::Device,
         deadline: Instant,
+        read: HidppRead,
     ) -> Result<Vec<crate::devices::registry::ProbedDevice>> {
         use crate::devices::registry;
         let Some(address) = device
@@ -2683,11 +2696,14 @@ impl Service {
         let journal = lighting_journal::Journal::acquire(endpoint, address.index, &boot, observed)?;
         check_connection()?;
         let mut ids = journal.read()?;
-        let id = ids.available(None).ok_or_else(|| {
-            Error::Unavailable(
-                "Reconnect the USB receiver, then read the paired device again.".into(),
-            )
-        })?;
+        let id = match read {
+            HidppRead::Manual => ids.available(None),
+            HidppRead::Automatic | HidppRead::Profile => ids.available_background(),
+        }
+        .ok_or_else(|| Error::Unavailable(match read {
+            HidppRead::Manual => "Reconnect the USB receiver, then read the paired device again.",
+            HidppRead::Automatic | HidppRead::Profile => "Background reads paused on this connection. Read the device manually or reconnect the receiver.",
+        }.into()))?;
         let mut in_flight = ids;
         in_flight.retire(id);
         journal.write(in_flight)?;
@@ -2699,7 +2715,14 @@ impl Service {
             id,
             &mut ids,
         )
-        .and_then(|client| registry::read_tracked_device(client, device, &mut ids));
+        .and_then(|client| {
+            registry::read_tracked_device(
+                client,
+                device,
+                !matches!(read, HidppRead::Profile),
+                &mut ids,
+            )
+        });
         check_connection()?;
         journal.write(ids)?;
         result

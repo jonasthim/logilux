@@ -62,8 +62,10 @@ acknowledgement and marks lighting ownership as unverified. If the command
 completed and the refresh failed, read the current control mode before retrying. If the
 service cannot safely reuse a command ID, the error asks you to reconnect
 the receiver or the directly connected device. Restarting the service keeps
-the affected IDs reserved on the same connection. Reads of an identified
-paired unit also skip IDs that may still receive a reply.
+the affected IDs reserved on the same connection. A lighting change refreshes
+the selected endpoint and keeps other paired devices visible. Automatic reads
+use separate command IDs. If automatic reads pause after repeated timeouts,
+use **Read device** to check the selected unit.
 
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
