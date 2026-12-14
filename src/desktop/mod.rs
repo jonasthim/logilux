@@ -303,9 +303,7 @@ impl App {
             .snapshot
             .firmware_install
             .as_ref()
-            .is_some_and(|progress| {
-                progress.phase == crate::protocol::FirmwareInstallPhase::Running
-            })
+            .is_some_and(|progress| progress.phase.active())
     }
 
     fn poll_pairing(&mut self, ctx: &egui::Context) {
@@ -451,10 +449,7 @@ impl App {
                             .snapshot
                             .firmware_install
                             .as_ref()
-                            .is_some_and(|job| {
-                                job.device_id == *device_id
-                                    && job.phase != crate::protocol::FirmwareInstallPhase::Running
-                            })
+                            .is_some_and(|job| job.device_id == *device_id && !job.phase.active())
                     {
                         self.editor.snapshot.firmware_install = None;
                     }

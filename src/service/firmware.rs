@@ -25,9 +25,14 @@ struct Approval {
 #[derive(Default)]
 pub(super) struct InstallController {
     approvals: BTreeMap<String, Approval>,
-    result: Option<mpsc::Receiver<Result<InstallResult>>>,
+    result: Option<mpsc::Receiver<WorkerUpdate>>,
     progress: Option<FirmwareInstallProgress>,
     job_connection: Option<Arc<Approval>>,
+}
+
+enum WorkerUpdate {
+    WaitingForDaemon,
+    Finished(Result<InstallResult>),
 }
 
 impl InstallController {
@@ -153,7 +158,7 @@ impl InstallController {
             phase: FirmwareInstallPhase::Running,
         };
         let sysfs = sysfs.to_owned();
-        let (sender, receiver) = mpsc::sync_channel(1);
+        let (sender, receiver) = mpsc::channel();
         std::thread::Builder::new()
             .name("firmware-install".into())
             .spawn(move || {
@@ -167,8 +172,11 @@ impl InstallController {
                         target_id: &approval.target.id,
                         checksum: &approval.target.versions[&version],
                     }),
+                    || {
+                        let _ = sender.send(WorkerUpdate::WaitingForDaemon);
+                    },
                 );
-                let _ = sender.send(outcome);
+                let _ = sender.send(WorkerUpdate::Finished(outcome));
             })?;
         self.result = Some(receiver);
         self.progress = Some(progress.clone());
@@ -180,15 +188,24 @@ impl InstallController {
         let Some(result) = &self.result else {
             return;
         };
-        let phase = match result.try_recv() {
-            Ok(Ok(InstallResult::Verified)) => FirmwareInstallPhase::Verified,
-            Ok(Ok(InstallResult::CheckAgain)) => FirmwareInstallPhase::CheckAgain,
-            Ok(Err(error)) => FirmwareInstallPhase::Failed(error.to_string()),
-            Err(mpsc::TryRecvError::Disconnected) => FirmwareInstallPhase::Failed(
+        let outcome = match result.try_recv() {
+            Ok(WorkerUpdate::WaitingForDaemon) => {
+                if let Some(progress) = &mut self.progress {
+                    progress.phase = FirmwareInstallPhase::WaitingForDaemon;
+                }
+                return;
+            }
+            Ok(WorkerUpdate::Finished(outcome)) => outcome,
+            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
                 "The firmware worker ended early. Check the installed version before retrying."
                     .into(),
-            ),
+            )),
             Err(mpsc::TryRecvError::Empty) => return,
+        };
+        let phase = match outcome {
+            Ok(InstallResult::Verified) => FirmwareInstallPhase::Verified,
+            Ok(InstallResult::CheckAgain) => FirmwareInstallPhase::CheckAgain,
+            Err(error) => FirmwareInstallPhase::Failed(error.to_string()),
         };
         self.result = None;
         if let Some(progress) = &mut self.progress {

@@ -167,6 +167,11 @@ pub fn install_firmware(
         installed,
         selected,
         None,
+        || {
+            eprintln!(
+                "Lost the response from fwupd. Waiting for the firmware service to exit. Keep the device connected."
+            )
+        },
     )
 }
 

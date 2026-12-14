@@ -79,9 +79,17 @@ pub struct FirmwareApproval {
 #[serde(rename_all = "snake_case")]
 pub enum FirmwareInstallPhase {
     Running,
+    WaitingForDaemon,
     Verified,
     CheckAgain,
     Failed(String),
+}
+
+#[cfg(feature = "desktop")]
+impl FirmwareInstallPhase {
+    pub(crate) fn active(&self) -> bool {
+        matches!(self, Self::Running | Self::WaitingForDaemon)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

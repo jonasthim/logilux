@@ -793,7 +793,11 @@ device. Review the installed and target versions and choose **Confirm firmware
 update**. Keep the device connected and follow any system prompts. Logilux
 shows the operation in the title bar and verifies the installed version after
 updating. If fwupd stages the upgrade or the device reconnects, run **Check for
-updates** again after any requested restart or reconnect.
+updates** again after any requested restart or reconnect. If fwupd requires
+manual update mode, Logilux shows its instructions. If Logilux loses the
+installation reply, it keeps device work paused until the original fwupd
+process exits. Keep the device connected and check the installed version before
+trying again.
 
 The CLI also installs a selected upgrade. Use the installed and target versions from the check.
 For example, `logilux firmware-install DEVICE_ID 1.0 2.0 --confirm` asks the

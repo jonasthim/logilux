@@ -320,6 +320,10 @@ impl App {
                     ui.colored_label(CAUTION, format!("Installing firmware {version}…"));
                     ui.label("Keep the device connected and follow any system prompts.");
                 }
+                FirmwareInstallPhase::WaitingForDaemon => {
+                    ui.colored_label(CAUTION, "Lost the response from fwupd");
+                    ui.label("Keep the device connected while Logilux waits for the firmware service to exit.");
+                }
                 FirmwareInstallPhase::Verified => {
                     ui.colored_label(OK, format!("Firmware {version} installed and verified"));
                 }

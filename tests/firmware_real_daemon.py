@@ -7,6 +7,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import ssl
 import subprocess
@@ -184,20 +185,24 @@ def fwupd_devices():
     return None
 
 
-def verify_inner(daemon_path, polkit_path):
+def verify_inner(daemon_path, polkit_path, drop_reply):
     assert os.environ.get('LOGILUX_PRIVATE_FWUPD_TEST') == '1'
     assert not Path('/dev/bus/usb').exists() and not Path('/run/dbus/system_bus_socket').exists()
     assert not Path('/sys/firmware').exists() and not Path('/sys/devices').exists()
-    os.environ['DBUS_SYSTEM_BUS_ADDRESS'] = os.environ['DBUS_SESSION_BUS_ADDRESS']
+    address = 'unix:path=/run/logilux-test-bus'
+    os.environ['DBUS_SYSTEM_BUS_ADDRESS'] = address
+    os.environ['DBUS_SESSION_BUS_ADDRESS'] = address
     stage_usb()
     with ExitStack() as stack:
+        bus = start(stack, 'bus', 'dbus-daemon', '--session', '--nofork', '--address', address)
+        until(Path('/run/logilux-test-bus').is_socket, 'isolated message bus')
         stage_remote(stack, stage_certificates())
         start(stack, 'polkit', polkit_path, '--replace', '--no-debug')
         until(lambda: 'true' in run_command('gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
                                            '--object-path', '/org/freedesktop/DBus', '--method',
                                            'org.freedesktop.DBus.NameHasOwner', 'org.freedesktop.PolicyKit1',
                                            text=True).stdout, 'isolated PolicyKit')
-        start(stack, 'fwupd', daemon_path, '--verbose')
+        firmware = start(stack, 'fwupd', daemon_path, '--verbose')
         devices = until(fwupd_devices, 'isolated fwupd inventory')
         assert len(devices) == 1 and devices[0]['Plugin'] == 'test', devices
         assert devices[0]['Version'] == '1.2.2', devices
@@ -222,8 +227,40 @@ def verify_inner(daemon_path, polkit_path):
         assert 'Err' in request('Shutdown')
         assert 'Err' in request('InstallFirmware', approval)
 
+        def progress():
+            return request('Snapshot')['Ok']['Snapshot']['firmware_install']['phase']
+
+        if drop_reply:
+            # Keep the actual simulated update in progress while its client
+            # loses the reply. Both processes are inside the private namespace.
+            until(lambda: 'install phase now install' in (WORK / 'fwupd.log').read_text(), 'simulated flash')
+            firmware.send_signal(signal.SIGSTOP)
+            try:
+                bus.terminate()
+                bus.wait(timeout=5)
+                until(lambda: progress() == 'waiting_for_daemon', 'lost-reply progress')
+                assert firmware.poll() is None
+                assert request('ServiceInfo')['Ok']['ServiceInfo']['firmware_install_active']
+                assert 'Err' in request('ShutdownIfIdle')
+                assert 'Err' in request('Shutdown')
+                assert 'Err' in request('InstallFirmware', approval)
+            finally:
+                firmware.kill()
+                firmware.wait(timeout=5)
+
+            def failure_progress():
+                phase = progress()
+                return phase if isinstance(phase, dict) else None
+
+            failure = until(failure_progress, 'daemon exit')
+            assert 'check the installed version' in failure['failed'].lower(), failure
+            assert not request('ServiceInfo')['Ok']['ServiceInfo']['firmware_install_active']
+            assert 'Ok' in request('Shutdown') and process.wait(timeout=5) == 0
+            print('Logilux retained the install reservation after the reply was lost until the original fwupd daemon exited.')
+            return
+
         def terminal():
-            phase = request('Snapshot')['Ok']['Snapshot']['firmware_install']['phase']
+            phase = progress()
             return phase if phase != 'running' else None
 
         assert (phase := until(terminal, 'firmware result', timeout=18)) == 'verified', phase
@@ -235,7 +272,7 @@ def verify_inner(daemon_path, polkit_path):
         print('Logilux installed the checked upgrade on the isolated fwupd test device and verified 1.2.4.')
 
 
-def verify_outer(binary):
+def verify_outer(binary, drop_reply):
     app = binary.parent
     assert binary.name == 'logilux' and (app / 'logilux-audio').is_file(), app
     daemon = next(path for path in ('/usr/lib/fwupd/fwupd', '/usr/libexec/fwupd/fwupd') if Path(path).is_file())
@@ -270,7 +307,9 @@ def verify_outer(binary):
                 command += ['--symlink', os.readlink(original), str(original)]
             elif original.is_dir():
                 command += ['--ro-bind', str(original), str(original)]
-        command += ['dbus-run-session', '--', 'python3', '/verify.py', '--inside', daemon, polkit]
+        command += ['python3', '/verify.py', '--inside', daemon, polkit]
+        if drop_reply:
+            command.append('--drop-reply')
         if result := subprocess.run(command, timeout=50).returncode:
             for log in sorted(work.glob('*.log')):
                 print(f'Last lines of {log.name}', file=sys.stderr)
@@ -279,9 +318,13 @@ def verify_outer(binary):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 4 and sys.argv[1] == '--inside':
-        verify_inner(sys.argv[2], sys.argv[3])
-    elif len(sys.argv) == 2:
-        verify_outer(Path(sys.argv[1]).resolve(strict=True))
+    args = sys.argv[1:]
+    drop_reply = bool(args and args[-1] == '--drop-reply')
+    if drop_reply:
+        args.pop()
+    if len(args) == 3 and args[0] == '--inside':
+        verify_inner(args[1], args[2], drop_reply)
+    elif len(args) == 1:
+        verify_outer(Path(args[0]).resolve(strict=True), drop_reply)
     else:
-        raise SystemExit(f'Usage: {sys.argv[0]} path/to/logilux')
+        raise SystemExit(f'Usage: {sys.argv[0]} path/to/logilux [--drop-reply]')

@@ -1,51 +1,63 @@
 {"action":"route","query":"fixture usb headset device"}
-{"action":"assert_text","contains":["Installed firmware","Check for updates"],"absent":["Available 1.43"]}
+{"action":"assert_text","contains":["Installed firmware","Check for updates"],"absent":["Available 1.43"],"timeout_seconds":3}
 {"action":"assert_ops","sequence":[],"counts":{"FirmwareUpdates":0}}
 {"action":"hold","ops":["FirmwareUpdates"]}
-{"action":"click_text","text":"Check for updates"}
-{"action":"assert_text","contains":["Checking"],"absent":["Available 1.43"]}
+{"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
+{"action":"assert_text","contains":["Checking"],"absent":["Available 1.43"],"timeout_seconds":3}
 {"action":"capture","path":"firmware-checking.png"}
 {"action":"release"}
-{"action":"assert_text","contains":["Installed 1.42","Available 1.43","Available 1.44"]}
+{"action":"assert_text","contains":["Installed 1.42","Available 1.43","Available 1.44"],"timeout_seconds":3}
 {"action":"move","x":931,"y":743}
 {"action":"scroll","count":3}
 {"action":"capture","path":"firmware-updates.png"}
 {"action":"fail","ops":["FirmwareUpdates"]}
-{"action":"click_text","text":"Check for updates"}
-{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Available 1.43"]}
+{"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
+{"action":"assert_text","contains":["permission denied reading this device"],"absent":["Available 1.43"],"timeout_seconds":3}
 {"action":"fail","ops":[]}
 {"action":"firmware_update_state","value":{"state":"ambiguous"}}
-{"action":"click_text","text":"Check for updates"}
-{"action":"assert_text","contains":["More than one USB device"],"absent":["Available 1.43"]}
+{"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
+{"action":"assert_text","contains":["More than one USB device"],"absent":["Available 1.43"],"timeout_seconds":3}
 {"action":"firmware_update_state","value":{"state":"no_upgrades","installed":"1.44"}}
-{"action":"click_text","text":"Check for updates"}
-{"action":"assert_text","contains":["Installed 1.44","No upgrades reported by fwupd"]}
+{"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
+{"action":"assert_text","contains":["Installed 1.44","No upgrades reported by fwupd"],"timeout_seconds":3}
 {"action":"route","query":"fixture brio 4k stream device"}
-{"action":"assert_text","contains":["Fixture BRIO 4K Stream","4kpro","Check for updates"],"absent":["Installed 1.44"]}
+{"action":"assert_text","contains":["Fixture BRIO 4K Stream","4kpro","Check for updates"],"absent":["Installed 1.44"],"timeout_seconds":3}
 {"action":"firmware_update_state","value":{"state":"available","installed":"1.0","versions":["2.0"]}}
-{"action":"click_text","text":"Check for updates"}
-{"action":"assert_text","contains":["Installed 1.0","Available 2.0"]}
+{"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
+{"action":"assert_text","contains":["Installed 1.0","Available 2.0"],"timeout_seconds":3}
 {"action":"capture","path":"camera-updates.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":5,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
-{"action":"assert_text","contains":["Install 2.0"]}
-{"action":"click_text","text":"Install 2.0"}
-{"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"]}
+{"action":"assert_text","contains":["Install 2.0"],"timeout_seconds":3}
+{"action":"click_text","text":"Install 2.0","hold_before_release":0.08}
+{"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"],"timeout_seconds":3}
 {"action":"capture","path":"camera-firmware-confirm.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"InstallFirmware":0}}
-{"action":"click_text","text":"Back","region":[341,648,62,41]}
-{"action":"assert_text","contains":["Install 2.0"],"absent":["Confirm firmware update"]}
-{"action":"click_text","text":"Install 2.0"}
-{"action":"click_text","text":"Confirm firmware update"}
-{"action":"assert_text","contains":["Installing firmware 2.0","Updating firmware","Keep the device connected"],"absent":["Confirm firmware update","installed and verified"]}
+{"action":"click_text","text":"Back","region":[341,648,62,41],"hold_before_release":0.08}
+{"action":"assert_text","contains":["Install 2.0"],"absent":["Confirm firmware update"],"timeout_seconds":3}
+{"action":"click_text","text":"Install 2.0","hold_before_release":0.08}
+{"action":"click_text","text":"Confirm firmware update","hold_before_release":0.08}
+{"action":"assert_text","contains":["Installing firmware 2.0","Updating firmware","Keep the device connected"],"absent":["Confirm firmware update","installed and verified"],"timeout_seconds":3}
 {"action":"firmware_install_phase","value":"check_again"}
 {"action":"assert_text","contains":["fwupd accepted firmware 2.0","Check the installed version again"],"absent":["installed and verified"],"timeout_seconds":6}
 {"action":"firmware_update_state","value":{"state":"available","installed":"2.0","versions":["2.1"]}}
-{"action":"click_text","text":"Check for updates"}
+{"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
 {"action":"assert_text","contains":["Installed 2.0","Install 2.1"],"absent":["fwupd accepted firmware 2.0"],"timeout_seconds":6}
-{"action":"click_text","text":"Install 2.1"}
-{"action":"click_text","text":"Confirm firmware update"}
-{"action":"assert_text","contains":["Installing firmware 2.1"]}
+{"action":"click_text","text":"Install 2.1","hold_before_release":0.08}
+{"action":"click_text","text":"Confirm firmware update","hold_before_release":0.08}
+{"action":"assert_text","contains":["Installing firmware 2.1"],"timeout_seconds":3}
 {"action":"firmware_install_phase","value":"verified"}
 {"action":"assert_text","contains":["Firmware 2.1 installed and verified"],"timeout_seconds":6}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","InstallFirmware","FirmwareUpdates","InstallFirmware"],"counts":{"FirmwareUpdates":6,"InstallFirmware":2,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"firmware_update_state","value":{"state":"available","installed":"2.1","versions":["2.2"]}}
+{"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
+{"action":"assert_text","contains":["Installed 2.1","Install 2.2"],"timeout_seconds":3}
+{"action":"click_text","text":"Install 2.2","hold_before_release":0.08}
+{"action":"click_text","text":"Confirm firmware update","hold_before_release":0.08}
+{"action":"assert_text","contains":["Installing firmware 2.2"],"timeout_seconds":3}
+{"action":"firmware_install_phase","value":"waiting_for_daemon"}
+{"action":"assert_text","contains":["Lost the response from fwupd","while Logilux waits for the firmware service to exit","Updating firmware"],"absent":["Install 2.2","installed and verified"],"timeout_seconds":6}
+{"action":"capture","path":"camera-firmware-waiting.png"}
+{"action":"firmware_install_phase","value":{"failed":"fwupd did not confirm the result. Check the installed version before retrying."}}
+{"action":"assert_text","contains":["Check the installed version before retrying"],"absent":["Updating firmware"],"timeout_seconds":6}
+{"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","InstallFirmware","FirmwareUpdates","InstallFirmware","FirmwareUpdates","InstallFirmware"],"counts":{"FirmwareUpdates":7,"InstallFirmware":3,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"quit"}

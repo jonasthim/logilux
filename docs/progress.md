@@ -232,7 +232,11 @@ requests, restart protection and verified readback. The desktop uses IPC 28
 for firmware approval and progress. A separate end-to-end fixture uses real
 fwupd and a private HTTPS remote. It reproduced a rejected cabinet whose
 checksum record included the remote ID, then verified the update after the
-parser accepted that matching record.
+parser accepted that matching record. When the fixture drops D-Bus during the
+simulated write, Logilux holds its reservation until the original fwupd
+process exits. The two shutdown requests and a second install stay blocked
+while it waits. Peer tests cover the USB device changing during final readback
+and instructions from a device that requires manual update mode.
 [Firmware installation evidence](research/2026-12-11-firmware-inventory.md#install-one-fwupd-upgrade).
 
 ## Keep explicit service restart approval with the queued action

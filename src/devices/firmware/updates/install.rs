@@ -7,12 +7,17 @@ use crate::{
     devices::{Connections, Device},
     error::{Error, Result},
 };
+use rustix::{
+    event::{PollFd, PollFlags, poll},
+    process::{Pid, PidfdFlags, pidfd_open},
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::File,
     io::{Read, Seek, Write},
+    os::fd::{AsFd, OwnedFd},
     path::Path,
     time::{Duration, Instant},
 };
@@ -30,7 +35,6 @@ use zbus::{
 
 const MAX_CABINET_BYTES: u64 = 256 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(90);
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -63,9 +67,14 @@ pub(crate) fn install(
     installed: &str,
     selected: &str,
     checked: Option<ConfirmedOffer<'_>>,
+    on_uncertain: impl Fn(),
 ) -> Result<InstallResult> {
     let lookup = system_connection(Duration::from_secs(3))?;
-    let installer = system_connection(INSTALL_TIMEOUT)?;
+    // A client timeout cannot cancel an Install that has already reached fwupd.
+    let installer = Connection::system().map_err(|_| system_unavailable())?;
+    if installer.server_guid() != lookup.server_guid() {
+        return Err(system_unavailable());
+    }
     let bus = DBusProxy::new(&lookup).map_err(|_| system_unavailable())?;
     let service = SERVICE.try_into().expect("static fwupd bus name");
     let owner = match bus.get_name_owner(SERVICE.try_into().expect("static fwupd bus name")) {
@@ -78,10 +87,13 @@ pub(crate) fn install(
         }
         Err(_) => return Err(system_unavailable()),
     };
+    let process = daemon_process(&bus, &lookup, (&owner).into())?;
     let bus = FirmwareBus {
         lookup: Proxy::new(&lookup, owner.clone(), "/", SERVICE)
             .map_err(|_| system_unavailable())?,
         installer: Proxy::new(&installer, owner, "/", SERVICE).map_err(|_| system_unavailable())?,
+        process: Some(&process),
+        on_uncertain: &on_uncertain,
     };
     install_with(
         sysfs,
@@ -100,6 +112,40 @@ pub(crate) fn install(
 struct FirmwareBus<'a> {
     lookup: Proxy<'a>,
     installer: Proxy<'a>,
+    process: Option<&'a OwnedFd>,
+    on_uncertain: &'a dyn Fn(),
+}
+
+fn daemon_process(
+    bus: &DBusProxy<'_>,
+    connection: &Connection,
+    owner: zbus::names::BusName<'_>,
+) -> Result<OwnedFd> {
+    let unavailable = || {
+        Error::Unavailable("Could not track the system firmware service for installation".into())
+    };
+    let credentials = bus
+        .get_connection_credentials(owner.clone())
+        .map_err(|_| unavailable())?;
+    if let Some(fd) = credentials.process_fd() {
+        return fd.as_fd().try_clone_to_owned().map_err(|_| unavailable());
+    }
+    // Older buses only report a numeric PID. Confirm that the bus sees our
+    // PID namespace and that the unique peer survived opening its process FD.
+    let own_name = connection.unique_name().ok_or_else(unavailable)?;
+    if bus.get_connection_unix_process_id(own_name.into()).ok() != Some(std::process::id()) {
+        return Err(unavailable());
+    }
+    let pid = credentials
+        .process_id()
+        .and_then(|pid| i32::try_from(pid).ok())
+        .and_then(Pid::from_raw)
+        .ok_or_else(unavailable)?;
+    let fd = pidfd_open(pid, PidfdFlags::empty()).map_err(|_| unavailable())?;
+    if !bus.name_has_owner(owner).unwrap_or(false) {
+        return Err(unavailable());
+    }
+    Ok(fd)
 }
 
 fn system_connection(timeout: Duration) -> Result<Connection> {
@@ -174,23 +220,30 @@ fn install_with(
             "Firmware installation was cancelled before submission".into(),
         ));
     }
-    let options = Row::new();
-    let result: Option<()> = bus
-        .installer
-        .call_with_flags(
-            "Install",
-            MethodFlags::AllowInteractiveAuth.into(),
-            &(target.id.as_str(), Fd::from(&cabinet), options),
-        )
-        .map_err(install_error)?;
-    if result.is_none() {
-        return Err(install_unconfirmed());
+    let result: zbus::Result<Option<()>> = bus.installer.call_with_flags(
+        "Install",
+        MethodFlags::AllowInteractiveAuth.into(),
+        &(target.id.as_str(), Fd::from(&cabinet), Row::new()),
+    );
+    match result {
+        Ok(Some(())) => {}
+        Err(error) if terminal_install_error(&bus.installer, &error) => {
+            return Err(install_error(error));
+        }
+        _ => {
+            (bus.on_uncertain)();
+            if let Some(process) = bus.process {
+                wait_for_daemon_exit(process);
+            }
+            return Err(install_unconfirmed());
+        }
     }
     // fwupd can apply an update later or reconnect the hardware while flashing.
     // Only claim a verified live version on the still-observed connection.
     if check_usb().is_ok()
         && matches!(fwupd_target(fwupd, guid), Ok(TargetMatch::Matched(current))
         if current.id == target.id && current.installed.as_deref() == Some(selected))
+        && check_usb().is_ok()
     {
         Ok(InstallResult::Verified)
     } else {
@@ -495,13 +548,54 @@ fn install_unconfirmed() -> Error {
     )
 }
 
+fn terminal_install_error(installer: &Proxy<'_>, error: &zbus::Error) -> bool {
+    let zbus::Error::MethodError(name, _, reply) = error else {
+        return false;
+    };
+    let header = reply.header();
+    let sender = header.sender().map(|name| name.as_str());
+    !installer.connection().is_bus()
+        || sender == Some(installer.destination().as_str())
+        || (sender == Some("org.freedesktop.DBus")
+            && name.as_str() == "org.freedesktop.DBus.Error.AccessDenied")
+}
+
+fn wait_for_daemon_exit(process: &OwnedFd) {
+    // A lost connection can precede completion. Only exit of the pinned daemon
+    // proves that it can no longer be executing this update.
+    let mut fds = [PollFd::new(process, PollFlags::IN)];
+    loop {
+        match poll(&mut fds, None) {
+            Ok(_) if fds[0].revents().intersects(PollFlags::IN | PollFlags::HUP) => break,
+            Err(rustix::io::Errno::INTR) => continue,
+            _ => std::thread::sleep(Duration::from_secs(1)),
+        }
+    }
+}
+
 fn install_error(error: zbus::Error) -> Error {
-    if let zbus::Error::MethodError(name, _, _) = error {
+    if let zbus::Error::MethodError(name, detail, _) = error {
         return match name.as_str() {
             "org.freedesktop.fwupd.AuthFailed" | "org.freedesktop.DBus.Error.AccessDenied" => {
                 Error::Unavailable(
                     "Firmware installation authorization was denied or unavailable".into(),
                 )
+            }
+            "org.freedesktop.fwupd.NeedsUserAction" => {
+                let instructions: String = detail
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|character| !character.is_control() || *character == '\n')
+                    .take(500)
+                    .collect();
+                let instructions = instructions.trim();
+                if instructions.is_empty() {
+                    Error::Unavailable("fwupd requires the device to be put in update mode. Check for updates again afterward.".into())
+                } else {
+                    Error::Unavailable(format!(
+                        "fwupd needs you to prepare the device. {instructions} Check for updates again afterward."
+                    ))
+                }
             }
             "org.freedesktop.fwupd.InvalidFile" => {
                 Error::Unavailable("fwupd rejected the firmware cabinet or its signature".into())
@@ -609,8 +703,16 @@ mod tests {
         Unsigned,
         ReplacedOffer,
         MismatchedCabinetDigest,
+        ReconnectDuringReadback,
+        NeedsUserAction,
         Staged,
         Composite,
+    }
+
+    #[derive(Debug, zbus::DBusError)]
+    #[zbus(prefix = "org.freedesktop.fwupd")]
+    enum InstallFailure {
+        NeedsUserAction(String),
     }
 
     struct FirmwareService {
@@ -618,12 +720,16 @@ mod tests {
         inspected: bool,
         installed: bool,
         scenario: Scenario,
+        usb_devnum: std::path::PathBuf,
         calls: Arc<Mutex<Vec<&'static str>>>,
     }
 
     #[zbus::interface(name = "org.freedesktop.fwupd")]
     impl FirmwareService {
         fn get_devices(&self) -> Vec<Row> {
+            if self.installed && self.scenario == Scenario::ReconnectDuringReadback {
+                fs::write(&self.usb_devnum, "15\n").unwrap();
+            }
             let version = if self.installed && self.scenario != Scenario::Staged {
                 "2.0"
             } else {
@@ -692,13 +798,24 @@ mod tests {
             ]
         }
 
-        fn install(&mut self, id: &str, cabinet: OwnedFd, options: Row) {
+        fn install(
+            &mut self,
+            id: &str,
+            cabinet: OwnedFd,
+            options: Row,
+        ) -> std::result::Result<(), InstallFailure> {
             self.calls.lock().unwrap().push("install");
             assert!(self.inspected);
             assert_eq!(id, DEVICE_ID);
             assert!(options.is_empty(), "fwupd must use normal install policy");
             Self::read_cabinet(cabinet);
+            if self.scenario == Scenario::NeedsUserAction {
+                return Err(InstallFailure::NeedsUserAction(
+                    "Hold the camera button, then reconnect the USB cable.".into(),
+                ));
+            }
             self.installed = true;
+            Ok(())
         }
     }
 
@@ -750,6 +867,16 @@ mod tests {
                 ["inspect", "install"].as_slice(),
             ),
             (
+                Scenario::ReconnectDuringReadback,
+                Ok(InstallResult::CheckAgain),
+                ["inspect", "install"].as_slice(),
+            ),
+            (
+                Scenario::NeedsUserAction,
+                Err("Hold the camera button, then reconnect the USB cable."),
+                ["inspect", "install"].as_slice(),
+            ),
+            (
                 Scenario::Unsigned,
                 Err("one trusted release"),
                 ["inspect"].as_slice(),
@@ -770,6 +897,7 @@ mod tests {
                 [].as_slice(),
             ),
         ] {
+            fs::write(usb.join("devnum"), "14\n").unwrap();
             let (a, b) = UnixStream::pair().unwrap();
             let calls = Arc::new(Mutex::new(Vec::new()));
             let fixture = FirmwareService {
@@ -777,6 +905,7 @@ mod tests {
                 inspected: false,
                 installed: false,
                 scenario,
+                usb_devnum: usb.join("devnum"),
                 calls: calls.clone(),
             };
             let server = std::thread::spawn(move || {
@@ -800,6 +929,8 @@ mod tests {
             let bus = FirmwareBus {
                 lookup: super::super::proxy(&connection).unwrap(),
                 installer: super::super::proxy(&connection).unwrap(),
+                process: None,
+                on_uncertain: &|| panic!("the fixture did not send a terminal install reply"),
             };
             let actual = install_with(
                 root,

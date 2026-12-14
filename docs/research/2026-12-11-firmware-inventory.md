@@ -120,10 +120,18 @@ payload, and one matching release. The checker verifies the exact USB
 connection, fwupd entry and upgrade again after download. It submits the open
 file to the same fwupd process with interactive system authorization and no
 install overrides. It only reports a verified result after a readback of the
-selected version on the same connection. A staged update or a connection reset
-requires a fresh read.
+selected version on the same connection. The USB connection is checked before
+and after the final fwupd read. A staged update or connection reset requires a
+fresh read. A fwupd `NeedsUserAction` reply preserves its update-mode instructions
+and asks the user to check again before resubmitting. A client timeout cannot
+cancel a submitted install. Logilux reserves the operation until fwupd replies.
+If the reply is lost, the reservation waits for the original fwupd process to
+exit using a Linux process descriptor. Where D-Bus cannot provide the descriptor,
+Logilux obtains it on Linux 5.3 or later after checking the peer identity.
 [fwupd D-Bus methods](https://github.com/fwupd/fwupd/blob/2.1.10/src/org.freedesktop.fwupd.xml) ·
-[fwupd cabinet signing](https://github.com/fwupd/fwupd/blob/2.1.10/docs/only-trusted.md).
+[fwupd cabinet signing](https://github.com/fwupd/fwupd/blob/2.1.10/docs/only-trusted.md) ·
+[fwupd update-mode handling](https://github.com/fwupd/fwupd/blob/2.1.10/src/fu-engine.c#L3229-L3245) ·
+[Linux process descriptors](https://man7.org/linux/man-pages/man2/pidfd_open.2.html).
 
 A private HTTPS server and D-Bus fixture exercised the actual CLI with a
 generated USB camera. It checked the configured mirror and idle daemon handoff,
@@ -158,7 +166,11 @@ accepts the record when its SHA-256 matches the selected download. It still
 rejects a second versioned release or a different cabinet checksum. The
 Logilux service twice rejected shutdown during the test update, verified
 1.2.4 afterward, and reported 1.2.4 with no pending upgrade on the next check.
-The script creates no trust roots or update history on the host. Physical
-install and recovery remain open.
+In the `--drop-reply` rehearsal, the fixture stops the private bus during the
+simulated write and holds fwupd's process alive. Logilux reports the lost
+reply, keeps both shutdown requests and a second install blocked, and releases
+the reservation after that process exits. The previous binary failed the same
+check. The script creates no trust roots or update history on the host.
+Physical installation and recovery remain open.
 [fwupd cabinet detail construction](https://github.com/fwupd/fwupd/blob/2.1.10/src/fu-engine.c#L4978-L5018) ·
 [Synthetic confirmation](../images/firmware-inventory/camera-firmware-confirm.png).
