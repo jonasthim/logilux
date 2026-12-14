@@ -273,6 +273,12 @@ while it waits. Peer tests cover the USB device changing during final readback
 and instructions from a device that requires manual update mode.
 [Firmware installation evidence](research/2026-12-11-firmware-inventory.md#install-one-fwupd-upgrade).
 
+A Wayland check clicked **Confirm firmware update** as an automatic device
+read began. The confirmation stayed open without sending the install
+request. The desktop now defers automatic reads while the confirmation
+is open on the selected device. The scheduler regression verifies that a
+due read waits and resumes after dismissal.
+
 ## Keep explicit service restart approval with the queued action
 
 The desktop now queues each approved restart with its inspected service peer.

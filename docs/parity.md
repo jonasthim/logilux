@@ -154,6 +154,9 @@ generated USB camera verify that macro cancellation completes while a
 lookup is waiting, and that a replacement at the same port invalidates
 the pending result. The desktop also handles other requests while the lookup
 is pending. X11 and Wayland verify the pending and result displays.
+During the visible installation confirmation, automatic reads wait for the
+user to confirm or dismiss it. The desktop scheduler test verifies that
+the camera read resumes after dismissal.
 [Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
 The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
