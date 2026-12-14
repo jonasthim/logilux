@@ -69,7 +69,10 @@ the affected IDs reserved on the same connection. Logilux checks the original
 unit after lighting readback and refreshes only the requested endpoint. Other
 paired devices stay visible. If automatic reads use up their separate command
 IDs, the last verified settings stay visible. Use **Read live settings** for a
-manual refresh or reconnect the receiver to resume automatic reads.
+manual refresh or reconnect the receiver to resume automatic reads. The same
+physical connection has one Linux account owner for tracked HID++ commands.
+After an account switch, reconnect the receiver or directly connected device
+when Logilux reports that the first account owns the connection.
 
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays

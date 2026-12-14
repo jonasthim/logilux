@@ -487,8 +487,13 @@ The journal lives in the Linux account's home directory at
 `.local/state/logilux/hidpp-lighting/<boot-id>`. Daemons with different
 `HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
 reservations. Hosts sharing the account home use separate boot directories.
-Reservations across a change of active Linux user on the same connected
-receiver remain under review.
+An empty account-owned claim in `/run/logilux-hidpp` binds tracked HID++
+commands to the first Linux account on that boot and physical connection. The
+installed udev policy creates the directory on device add or refresh. The
+claim contains no device or profile data and survives account logout. Logind
+can remove per-user files in `/dev/shm` during IPC cleanup. A second account
+can use the tracked commands after reconnecting the receiver or device.
+[Logind IPC cleanup](https://github.com/systemd/systemd/blob/main/src/shared/clean-ipc.c).
 Under the interface lock, the service rechecks the connection before accessing
 the journal. Releasing the journal unlocks it even if a fork briefly holds an
 inherited descriptor. A test keeps a duplicate descriptor open while it

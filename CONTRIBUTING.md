@@ -858,7 +858,10 @@ access** when needed; authenticate the one-shot helper only. Keep the GUI and
 session daemon unprivileged. `python3 tests/device_access_install.py` and
 `python3 tests/release_packaging.py` use inert binaries/temporary destinations;
 Rust policy tests use temporary filesystems. Do not trigger host udev or load
-modules for synthetic QA. Full package activation/removal checks belong in the
+modules for synthetic QA. The HID++ guest checks the account handoff using a
+private stand-in for the `/run/logilux-hidpp` directory that udev creates. Verify
+rule syntax with `udevadm verify packaging/60-logilux.rules`. Full package
+activation and removal checks belong in the
 disposable containers used by `scripts/validate-packages.sh`. Missing
 images have up to three pull attempts. The Ubuntu containers also allow
 up to three attempts for a complete signed APT index refresh. Installation

@@ -18,6 +18,12 @@ from macro_uinput_guest import (
 )
 
 
+def prepare_connection_claims():
+    directory = Path('/run/logilux-hidpp')
+    directory.mkdir(parents=True, exist_ok=True)
+    directory.chmod(0o1777)
+
+
 def start(cleanup, argv, **kwargs):
     process = subprocess.Popen(argv, **kwargs)
 
@@ -1015,7 +1021,62 @@ def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, end
     return daemon
 
 
+def test_lighting_claim_after_account_change():
+    other = USER + 1
+    other_home = Path('/home/second')
+    other_state = Path('/second-state')
+    for directory in (other_home, other_state):
+        directory.mkdir(mode=0o700)
+        os.chown(directory, other, other)
+    with Path('/etc/passwd').open('a') as accounts:
+        accounts.write(f'second:x:{other}:{other}:fixture:{other_home}:/bin/false\n')
+    as_other = dict(user=other, group=other, extra_groups=[], env={
+        'HOME': str(other_home), 'PATH': '/usr/bin:/bin',
+    })
+
+    def attached(path, state=STATE, uid=USER):
+        entries = request('Snapshot', state=state, uid=uid)['Ok']['Snapshot']['devices']
+        return next(device['id'] for device in entries if device['hid_path'] == str(path))
+
+    def set_control(device, enabled, state=STATE, uid=USER):
+        return request('SetHostControl', {'device_id': device, 'enabled': enabled},
+                       state=state, uid=uid)
+
+    def mode(device, state, uid):
+        reply = request('ProbeDevice', {'device_id': device}, state=state, uid=uid)
+        return reply['Ok']['HidppStates'][0]['state']['onboard_mode']
+
+    with ExitStack() as cleanup:
+        emulator, path = start_emulator(cleanup)
+        first = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+        until(lambda: (STATE / 'service.sock').exists(), 'first lighting owner')
+        device = attached(path)
+        assert 'Ok' in set_control(device, True)
+        assert 'Message' in request('Shutdown')['Ok']
+        assert first.wait(timeout=4) == 0
+
+        os.chown(path, other, other)
+        second = start(cleanup, [APP, 'daemon', '--state-dir', str(other_state)], **as_other)
+        until(lambda: (other_state / 'service.sock').exists(), 'second lighting owner')
+        device = attached(path, other_state, other)
+        original = mode(device, other_state, other)
+        refused = set_control(device, False, other_state, other)
+        assert 'Another Linux account owns' in refused['Err']['message'], refused
+        assert mode(device, other_state, other) == original
+
+        emulator.terminate()
+        emulator.wait(timeout=3)
+        until(lambda: not path.exists(), 'first lighting connection removed')
+        _, replacement = start_emulator(cleanup)
+        os.chown(replacement, other, other)
+        device = attached(replacement, other_state, other)
+        assert 'Ok' in set_control(device, True, other_state, other)
+        assert 'Message' in request('Shutdown', state=other_state, uid=other)['Ok']
+        assert second.wait(timeout=4) == 0
+
+
 def main():
+    prepare_connection_claims()
     macro_service = Path('/hidpp-macro-service').exists()
     focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
     kwin_guest = Path('/hidpp-kwin-profile').exists()
@@ -1102,6 +1163,9 @@ def main():
             ready = poller.poll(2000)
             assert ready and ready[0][1] & (select.POLLERR | select.POLLHUP), ready
         until(lambda: not path.exists(), 'hidraw node removal')
+    if PROTOCOL >= 26:
+        test_lighting_claim_after_account_change()
+        until(lambda: hidraw() is None, 'cross-account lighting fixture removal')
     if rust is not None:
         test_replacement(rust_binary)
         until(lambda: hidraw() is None, 'replacement hidraw node removal')
@@ -1121,6 +1185,7 @@ def main():
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
                       'lighting_reservation_shared_after_restart': PROTOCOL >= 26,
+                      'lighting_claim_isolated_after_account_change': PROTOCOL >= 26,
                       'saved_native_mapping': PROTOCOL >= 23,
                       'profile_native_mapping': PROTOCOL >= 24,
                       'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,
