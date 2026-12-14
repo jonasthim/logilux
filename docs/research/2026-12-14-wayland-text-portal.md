@@ -1,4 +1,4 @@
-# Keyboard consent for text macros on KDE Wayland
+# Keyboard consent and text delivery on Wayland
 
 A disposable KDE Wayland session used KWin 6.8.4,
 xdg-desktop-portal-kde 6.8.4 and xdg-desktop-portal 1.22.1. The session
@@ -21,7 +21,7 @@ and had clipboard access disabled. Consent took place in the disposable
 compositor.
 [RemoteDesktop session and keyboard methods](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html).
 
-## Text delivery and cancellation
+## KDE text delivery and cancellation
 
 Once the synthetic text field had focus, `NotifyKeyboardKeysym` delivered
 `A`, `€`, `🦀` and Return. GTK observed a press and release for each symbol
@@ -33,8 +33,24 @@ A separate session requested keyboard permission again. Escape dismissed
 the prompt with response `1` and no granted device mask. The field content
 and recorded key-event count stayed the same.
 
-The macro editor can use this evidence to request keyboard permission
-before the existing focus countdown. A verified grant must survive until
-playback starts, and denial, portal restart or session closure must prevent
-any queued text from being typed. GNOME and portal backends without keyboard
-support still need separate acceptance.
+## GNOME text delivery
+
+A separate private Ubuntu 26.04.1 container ran GNOME Shell 50.1,
+xdg-desktop-portal-gnome 50.0 and xdg-desktop-portal 1.21.1. The registry
+accepted Logilux when the desktop entry pointed to the packaged executable.
+The consent dialog used the generic **Remote Desktop** title. Selecting
+**Allow Remote Interaction** and **Share** granted device mask `1`.
+
+The repeated probe focused the GTK field after consent and waited 800 ms
+before sending input. It requested `aAY€🦀` followed by Return. GTK recorded
+only the release of the initial `a`, both events for `A`, `Y`, the euro sign
+and Return, and zero events for the emoji. The field contained `AY€`. A
+third run first sent a virtual Shift release and moved the emoji ahead of
+`A`. It produced the same field content and event sequence. The portal
+acknowledged each keysym call in both runs.
+
+A complete macro needs to deliver its first character and every character
+the editor advertised. Requesting keyboard access before the focus
+countdown keeps the permission dialog out of playback. The session can
+close between consent and playback. The GNOME delivery differences,
+application integration and physical desktop acceptance remain open.
