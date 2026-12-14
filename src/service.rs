@@ -2155,7 +2155,7 @@ impl Service {
                 }
                 let forward_id = recovery.software_ids.available(None).ok_or_else(|| {
                     Error::Unavailable(
-                        "Reconnect this device before trying software control again".into(),
+                        crate::devices::hidpp_controls::RECONNECT_LIGHTING_DEVICE.into(),
                     )
                 })?;
                 let forward = crate::devices::registry::open_lighting_verified(

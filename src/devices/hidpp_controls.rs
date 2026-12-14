@@ -74,6 +74,8 @@ pub struct LightingState {
 const WAVE_EFFECT: u16 = 0x16;
 const SOFTWARE_CLUSTERS: u8 = 1;
 
+pub(crate) const RECONNECT_LIGHTING_DEVICE: &str = "Reconnect the USB receiver for paired gear, or reconnect a directly connected device. Then retry software control.";
+
 /// An ambiguous recovery request can still return on this physical HID connection.
 #[derive(Default)]
 pub struct LightingSoftwareIds(u16);
@@ -756,9 +758,7 @@ impl<T: Transport> Hidpp<T> {
             }
         };
         if !changes.is_empty() && software_ids.available(Some(forward_id)).is_none() {
-            return Err(unavailable(
-                "Reconnect this device before trying software control again",
-            ));
+            return Err(unavailable(RECONNECT_LIGHTING_DEVICE));
         }
         let mut last_attempted = None;
         for (index, change) in changes.iter().copied().enumerate() {
@@ -822,9 +822,7 @@ impl<T: Transport> Hidpp<T> {
                             software_ids.retire(failed.software_id());
                         }
                         let Some(software_id) = software_ids.available(Some(forward_id)) else {
-                            problems.push(
-                                "Reconnect this device before trying software control again".into(),
-                            );
+                            problems.push(RECONNECT_LIGHTING_DEVICE.into());
                             break;
                         };
                         match reopen(software_id, software_ids) {

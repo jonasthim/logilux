@@ -366,7 +366,8 @@ different ownership flags during the next action. The fixture verifies that
 only the current reply sets those flags. Socket checks cover an expired save
 waiting for dispatch and an Apply with too little time left to finish. A slow paired fixture uses
 the longer forward budget, and a command that needs no setter succeeds
-while the last usable software ID is reserved for its reads. The service
+while the last usable software ID is reserved for its reads. When IDs run out,
+the error directs users of paired gear to reconnect the receiver. The service
 verifies the paired identity again when refreshing settings. Fixtures also
 cover a stray RGB setter echo before the current readback, contention before
 a recovery session sends, and a legacy deadline expiring before its setter.
