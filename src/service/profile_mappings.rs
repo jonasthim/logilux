@@ -2,7 +2,7 @@ use super::{Service, boot_id};
 use crate::{
     devices::{
         assignment_controls::{MappingRecovery, Restoration, apply_profile_mapping},
-        discover_with_connections, registry,
+        discover_with_connections,
     },
     error::{Error, Result},
     model::Profile,
@@ -229,7 +229,8 @@ impl Service {
             .device_registry
             .resolve_profile_endpoint(&physical, device_id)?;
         if device.kind == "UNKNOWN" {
-            let endpoint = registry::probe_until(&device, deadline)?
+            let endpoint = self
+                .read_hidpp_current(&connections, &device, deadline)?
                 .into_iter()
                 .find(|reply| reply.device.id == *device_id)
                 .ok_or_else(|| Error::Unavailable("The saved receiver unit is missing".into()))?;

@@ -228,17 +228,26 @@ pub(crate) fn open_lighting_verified(
     Ok(client)
 }
 
-pub(crate) fn read_lighting_device(
-    client: Hidpp<Hidraw>,
+pub(crate) fn read_tracked_device<T: Transport>(
+    client: Hidpp<T>,
     device: &Device,
+    software_ids: &mut super::hidpp_controls::LightingSoftwareIds,
 ) -> Result<Vec<ProbedDevice>> {
     let address = device
         .hidpp
         .as_ref()
         .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
-    let state = client.state_confirmed(address.identity.as_deref(), |client| {
-        verify_identity(client, address)
-    })?;
+    let software_id = client.software_id();
+    let state = client
+        .state_confirmed_with_reply_status(address.identity.as_deref(), |client| {
+            verify_identity(client, address)
+        })
+        .map_err(|(error, reply_pending)| {
+            if reply_pending {
+                software_ids.retire(software_id);
+            }
+            error
+        })?;
     let mut parent = device.clone();
     if let Some(parent_id) = &address.parent_id {
         parent.id.clone_from(parent_id);
@@ -462,6 +471,115 @@ fn saved_receiver_endpoint(physical: &[Device], id: &str) -> Option<Device> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ModeProbe {
+        retired_reply: Option<Vec<u8>>,
+        withhold_mode: bool,
+        unit: u8,
+        replies: std::collections::VecDeque<Vec<u8>>,
+    }
+
+    impl Transport for ModeProbe {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            let mut reply = vec![0; 20];
+            reply[..4].copy_from_slice(&[0x11, data[1], data[2], data[3]]);
+            match (data[2], data[3] >> 4) {
+                (0, 1) => reply[4..7].copy_from_slice(&[2, 0, data[6]]),
+                (0, 0) => {
+                    reply[4] = match u16::from_be_bytes([data[4], data[5]]) {
+                        3 => 2,
+                        0x8100 => 6,
+                        _ => 0,
+                    };
+                }
+                (2, 0) => {
+                    reply[4..17].copy_from_slice(&[1, 0, 0, 0, self.unit, 0, 0, 0, 1, 0, 2, 0, 3]);
+                }
+                (6, 2) => {
+                    if self.withhold_mode {
+                        return Ok(());
+                    }
+                    if let Some(retired) = self.retired_reply.take() {
+                        self.replies.push_back(retired);
+                    }
+                    reply[4] = 1;
+                }
+                _ => panic!("unexpected HID++ probe request: {data:?}"),
+            }
+            self.replies.push_back(reply);
+            Ok(())
+        }
+
+        fn receive(&mut self, _timeout: Duration) -> Result<Vec<u8>> {
+            self.replies.pop_front().ok_or(Error::Timeout)
+        }
+    }
+
+    #[test]
+    fn a_timed_out_getter_cannot_supply_the_next_paired_probe() {
+        use super::super::hidpp_controls::LightingSoftwareIds;
+
+        let reports = ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        };
+        let device = Device {
+            id: "receiver:hidpp:1:00000001000100020003".into(),
+            model_id: "fixture".into(),
+            name: "Fixture receiver".into(),
+            kind: "MOUSE".into(),
+            usb_id: "046d:0000".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: Some(HidppAddress {
+                index: 1,
+                bluetooth: false,
+                reports,
+                parent_id: Some("receiver".into()),
+                identity: Some("00000001000100020003".into()),
+            }),
+        };
+        let open = |id, unit, withhold_mode, retired_reply| {
+            Hidpp::connect_with_software_id(
+                ModeProbe {
+                    retired_reply,
+                    withhold_mode,
+                    unit,
+                    replies: Default::default(),
+                },
+                1,
+                reports,
+                None,
+                id,
+            )
+            .unwrap()
+        };
+        let mut ids = LightingSoftwareIds::default();
+        let first = ids.available(None).unwrap();
+        assert!(read_tracked_device(open(first, 1, true, None), &device, &mut ids).is_err());
+        let next = ids.available(None).unwrap();
+        assert_ne!(first, next);
+
+        let mut late = vec![0; 20];
+        late[..5].copy_from_slice(&[0x11, 1, 6, 0x20 | first, 2]);
+        let observed =
+            read_tracked_device(open(next, 1, false, Some(late)), &device, &mut ids).unwrap();
+        assert_eq!(observed[0].state.onboard_mode, Some(1));
+
+        assert!(read_tracked_device(open(next, 2, false, None), &device, &mut ids).is_err());
+        assert_eq!(ids.available(None), Some(next));
+
+        let mut expired = open(next, 1, false, None);
+        expired.set_operation_deadline(Some(Instant::now()));
+        assert!(matches!(
+            read_tracked_device(expired, &device, &mut ids),
+            Err(Error::Timeout)
+        ));
+        assert_eq!(ids.available(None), Some(next));
+    }
 
     #[test]
     fn a_cold_receiver_endpoint_keeps_its_saved_unit_identity() {

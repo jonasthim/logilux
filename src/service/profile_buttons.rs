@@ -1,7 +1,7 @@
 use super::Service;
 use crate::{
     button_macro::ButtonMacro,
-    devices::{assignment_controls::TemporaryDiversion, registry},
+    devices::assignment_controls::TemporaryDiversion,
     error::{Error, Result},
     model::Profile,
 };
@@ -233,7 +233,8 @@ impl Service {
             .device_registry
             .resolve_profile_endpoint(&physical, device_id)?;
         if device.kind == "UNKNOWN" {
-            let observed = registry::probe_until(&device, deadline)?
+            let observed = self
+                .read_hidpp_current(&connections, &device, deadline)?
                 .into_iter()
                 .find(|reply| reply.device.id == device_id)
                 .ok_or_else(|| Error::Unavailable("The saved receiver unit is missing".into()))?;

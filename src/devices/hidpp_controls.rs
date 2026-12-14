@@ -1019,27 +1019,38 @@ impl<T: Transport> Hidpp<T> {
     }
 
     pub(crate) fn state_confirmed(
+        self,
+        identity: Option<&str>,
+        verify: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<HidppState> {
+        self.state_confirmed_with_reply_status(identity, verify)
+            .map_err(|(error, _)| error)
+    }
+
+    pub(crate) fn state_confirmed_with_reply_status(
         mut self,
         identity: Option<&str>,
         mut verify: impl FnMut(&mut Self) -> Result<()>,
-    ) -> Result<HidppState> {
+    ) -> std::result::Result<HidppState, (Error, bool)> {
         let unconfirmed = || {
             unavailable(
                 "Could not confirm settings after a failed HID++ request. Read the device again.",
             )
         };
-        verify(&mut self)?;
+        verify(&mut self).map_err(|error| (error, !self.is_healthy()))?;
         let mut state = HidppState {
             identity: identity.map(str::to_owned),
             ..Default::default()
         };
         // Keep this observation on one session so a late reply cannot be
         // mistaken for a fresh read on a new session.
-        let mut client = self.read_state(&mut state, || Err(unconfirmed()))?;
+        let mut client = self
+            .read_state(&mut state, || Err(unconfirmed()))
+            .map_err(|error| (error, true))?;
         if !client.is_healthy() {
-            return Err(unconfirmed());
+            return Err((unconfirmed(), true));
         }
-        verify(&mut client)?;
+        verify(&mut client).map_err(|error| (error, !client.is_healthy()))?;
         Ok(state)
     }
 

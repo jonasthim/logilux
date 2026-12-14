@@ -19,6 +19,18 @@ fn main() {
         std::process::exit(1);
     }
 }
+fn state_directory() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
+        let path = PathBuf::from(path);
+        if path.is_absolute() {
+            return Ok(path.join("logilux"));
+        }
+    }
+    let home = std::env::var_os("HOME").ok_or_else(|| {
+        Error::Unavailable("Set HOME or XDG_STATE_HOME to a private state location".into())
+    })?;
+    Ok(PathBuf::from(home).join(".local/state/logilux"))
+}
 fn sole_camera_id(devices: &[Device]) -> Result<&str> {
     let mut cameras = devices.iter().filter(|device| device.kind == "CAMERA");
     let camera = cameras
@@ -132,7 +144,7 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
-    let mut state = logilux::store::default_state_directory()?;
+    let mut state = state_directory()?;
     if let Some(index) = args.iter().position(|a| a == "--state-dir") {
         if index + 1 >= args.len() {
             return Err(Error::Protocol("--state-dir requires a directory".into()));

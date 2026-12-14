@@ -464,16 +464,18 @@ the longer forward budget, and a command that needs no setter succeeds
 while the last usable software ID is reserved for its reads. When IDs run out,
 the error directs users of paired gear to reconnect the receiver. The
 reserve is written to the user's shared HID++ journal before a command sends.
-The journal lives under Logilux's per-user XDG state directory, and changing
-`--state-dir` still uses the same lighting journal. Under the interface lock,
-the service rechecks the connection before reading or writing reservations.
-The post-command refresh runs under that lock with a tracked lighting ID.
-It verifies the paired identity again before publishing settings and retires
-the ID if the read cannot be confirmed. The CachyOS guest confirmed both
-control-mode changes by readback and verified that an interrupted command's
-reservations survived a service restart and an alternate `--state-dir`.
-Ordinary paired reads stop at an uncertain reply. A fixture leaves a late reply pending and verifies that the
-failed probe opens no new handle. Fixtures cover a stray RGB setter echo before the current
+The journal lives in the Linux account's home directory at
+`.local/state/logilux/hidpp-lighting`. Daemons with different launch-time
+`HOME`, `XDG_STATE_HOME` or `--state-dir` values share those reservations.
+Under the interface lock, the service rechecks the connection before reading or
+writing reservations. Paired device reads and the post-command refresh use
+tracked IDs, retiring an ID only when a reply may still arrive. A synthetic
+test delivers a delayed onboard-mode reply during the next probe and verifies
+that it uses the fresh reply. A matched identity failure and a timeout
+before sending leave the ID available. The CachyOS guest passed both
+control-mode changes and verified recovery after an interrupted command and
+restart under different launch environments.
+Fixtures cover a stray RGB setter echo before the current
 readback, contention before a recovery session sends, and a legacy deadline
 expiring before its setter. On devices with a readable legacy lighting
 owner, takeover preserves the sync-event setting and verifies both values
