@@ -78,6 +78,12 @@ cargo test --locked --workspace --all-features
 cargo test --release --locked --test highpass --test native_limiter --test native_gating --test bluevoice
 ```
 
+The desktop CI jobs share one executable artifact from the Rust build. Each
+job retries a failed download once after clearing the partial files.
+Verification checks the commit and both executable checksums before running
+the fixtures. A second download failure or a verification failure fails the
+job.
+
 Camera packet and generated-image decoder checks run without opening hardware:
 
 ```sh
