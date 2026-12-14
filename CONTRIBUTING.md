@@ -332,6 +332,19 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
 Pass `--aux` after the helper path to exercise the one-channel AUX0 profile
 reported by the PRO X 2 receiver.
 
+#### Microphone endpoint recovery
+
+The release audio checks also exercise a failed direct microphone startup
+with two private PipeWire servers. Run the same case with matching application
+and helper builds and the staged LADSPA module.
+
+```sh
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/microphone-endpoint --timeout 85 --wireplumber-eq-leases -- \
+  python3 tests/microphone_endpoint_recovery.py "$PWD/target/release/logilux" \
+  "$PWD/target/release/logilux-audio"
+```
+
 For the native profile-switch interaction check, install the QA tools and run:
 
 ```sh

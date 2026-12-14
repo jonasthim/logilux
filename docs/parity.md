@@ -97,6 +97,12 @@ the original preset asset and applies the measured default when selecting
 a factory preset. The Release control remains adjustable for custom
 profiles. [AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
 
+A private two-server release check verifies startup through a fallback
+PipeWire socket, measures Robot during interrupted readiness, and clears the
+recovery record after the original server exits. While the original server
+is alive and detach is unconfirmed, changing cores leaves the record intact.
+[Endpoint recovery check](../CONTRIBUTING.md#microphone-endpoint-recovery).
+
 The AppImage checks whether its staged LADSPA module, WirePlumber script
 and configuration match the running AppImage. Settings can identify a
 stale setup and a different native policy. The live audio route is

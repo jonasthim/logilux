@@ -27,6 +27,18 @@ it acknowledges retirement. Legacy export recovery tracks its own cleanup
 failures independently of microphone processing errors.
 [Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
 
+## Keep microphone endpoint recovery in release verification
+
+A private dual-server test now runs in the Arch release rehearsal. It
+retains the startup recording and finds Robot in that capture. The check
+keeps the processed window even when timeout cleanup restores the dry input
+before the recording is analyzed.
+The service connects through an ordered fallback, retains the original
+socket record while that server is alive and detach is unconfirmed, and
+clears it after the server and socket disappear. The local rehearsal used generated audio and the
+default test server stayed up.
+[Running the audio check](../CONTRIBUTING.md#microphone-endpoint-recovery).
+
 ## Keep a ready direct microphone during input handoff
 
 Restart timed out after starting the new input when the previous helper
