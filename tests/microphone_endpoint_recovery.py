@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from in_place_audio import capture_command, command, running_client
 from microphone_leases import input_fixture, voice_config
-from microphone_release_handoff import spectrum, wait_for
+from microphone_release_handoff import tone_amplitude, wait_for
 
 
 def stall_readiness(action, spec):
@@ -60,6 +60,25 @@ def process(args, env):
             yield child
         finally:
             stop_process(child)
+
+
+def retained_robot_window(recording, start):
+    # The helper can attach near the Start deadline. Read the capture already
+    # made during startup so samples after cleanup cannot replace that window.
+    start -= start % 2
+    end = os.fstat(recording.fileno()).st_size
+    window = 9_600  # 100 ms of 48 kHz mono S16LE PCM
+    stride = 2_400
+    frequencies = (375, 305, 445)
+    best = None
+    strength = 0
+    for offset in range(start, end - window + 1, stride):
+        pcm = os.pread(recording.fileno(), window, offset)
+        sides = min(tone_amplitude(pcm, hz) for hz in frequencies[1:])
+        if best is None or sides > strength:
+            best, strength = pcm, sides
+    assert best is not None, 'The retained recorder did not produce a startup window'
+    return {f'{hz:.2f}': round(tone_amplitude(best, hz), 2) for hz in frequencies}
 
 
 def run(binary, helper):
@@ -138,11 +157,12 @@ def run(binary, helper):
                             request('SaveProfile', dict(profile=profile, expected_revision=profile['revision']))
                             start = dict(source=source, profile_id=profile['id'], device_id=device)
                             with ThreadPoolExecutor() as worker:
+                                capture_start = os.fstat(recording.fileno()).st_size
                                 startup = worker.submit(request, 'StartMicrophone', start, 'Operation timed out')
                                 wait_for(marker.is_file, 'The helper did not attach microphone effects')
-                                levels = spectrum(recording, (375, 305, 445))
-                                assert min(levels['305.00'], levels['445.00']) > 600, levels
                                 assert 'cleanup could not be verified' in startup.result(timeout=10)
+                                levels = retained_robot_window(recording, capture_start)
+                                assert min(levels['305.00'], levels['445.00']) > 600, levels
                             assert request('Snapshot')['voice']['phase'] == 'Failed'
                             pending, = state.glob('direct-mic-*.json')
                             original = json.loads(pending.read_text())

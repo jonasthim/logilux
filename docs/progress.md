@@ -23,7 +23,9 @@ failures independently of microphone processing errors.
 ## Keep microphone endpoint recovery in release verification
 
 A private dual-server test now runs in the Arch release rehearsal. It
-measures Robot on the selected source while a late Start waits for readiness.
+retains the startup recording and finds Robot in that capture. The check
+keeps the processed window even when timeout cleanup restores the dry input
+before the recording is analyzed.
 The service connects through an ordered fallback, retains the original
 socket record while that server is alive and detach is unconfirmed, and
 clears it after the server and socket disappear. The local rehearsal used generated audio and the
