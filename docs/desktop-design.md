@@ -281,15 +281,21 @@ service checks the saved revision before opening an input device.
 
 Use **+ Text** in the steps card to add a multiline text field. On X11
 the same countdown applies to a saved macro with **Text** steps.
-The macro editor explains near the playback controls when the session
-cannot play text or when a text step follows a key that is still held. The
-daemon lists unavailable characters in its diagnostics. Native Wayland still
-supports recorded key steps.
+On KDE Wayland, **Allow text playback** asks the desktop for keyboard access
+before the countdown. The Run control becomes available after approval. During
+the prompt, **Cancel permission request** closes it. After approval, **Remove
+keyboard access** stops text playback and withdraws access. The editor
+explains when permission is required and when a text step follows a key that
+is still held. The service reports unavailable characters in its diagnostics.
+On other Wayland desktops, use recorded key steps.
+
+![A saved macro awaiting keyboard permission on KDE Wayland](images/macro-text-wayland.png)
 
 ![A saved macro with a multiline text step on X11](images/macro-text-x11.png)
 
 [Macro countdown verification](research/2026-12-12-macro-playback-focus.md) ·
-[X11 text verification](research/2026-12-14-x11-text-macros.md).
+[X11 text verification](research/2026-12-14-x11-text-macros.md) ·
+[KDE Wayland text verification](research/2026-12-15-kde-wayland-text-macros.md).
 
 ## Character voice control design
 

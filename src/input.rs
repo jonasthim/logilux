@@ -8,6 +8,7 @@ use std::{
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
 };
 pub(crate) mod keyboard;
+pub(crate) mod keyboard_portal;
 #[doc(hidden)]
 pub use keyboard::layout_helper as keyboard_layout_helper;
 

@@ -2,29 +2,60 @@ use crate::{
     error::{Error, Result},
     input::keyboard::Keymap,
     model::{MacroDefinition, MacroStep, RepeatMode},
+    protocol::MacroTextAccess,
 };
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-pub(crate) fn manual_playback_limit(definition: &MacroDefinition) -> Option<&'static str> {
+pub(crate) fn manual_playback_limit(
+    definition: &MacroDefinition,
+    access: &MacroTextAccess,
+) -> Option<&'static str> {
     if definition.mode == RepeatMode::WhileHeld {
         return Some("Arm while-held macros from the device’s Assignments page");
     }
-    playback_limit(definition)
+    playback_limit(definition, access)
 }
 
-pub(crate) fn requires_keymap(definition: &MacroDefinition) -> bool {
+pub(crate) fn has_text(definition: &MacroDefinition) -> bool {
     definition
         .steps
         .iter()
         .any(|step| matches!(step, MacroStep::Text(text) if !text.is_empty()))
 }
 
-pub(crate) fn playback_limit(definition: &MacroDefinition) -> Option<&'static str> {
-    if requires_keymap(definition) {
-        if crate::application_focus::wayland_session() || std::env::var_os("DISPLAY").is_none() {
-            return Some("Text playback needs an active X11 keyboard layout");
+pub(crate) fn portal_text(definition: &MacroDefinition) -> bool {
+    crate::application_focus::wayland_session() && has_text(definition)
+}
+
+pub(crate) fn needs_uinput(definition: &MacroDefinition) -> bool {
+    !portal_text(definition)
+        || definition
+            .steps
+            .iter()
+            .any(|step| matches!(step, MacroStep::KeyDown(_) | MacroStep::KeyUp(_)))
+}
+
+pub(crate) fn playback_limit(
+    definition: &MacroDefinition,
+    access: &MacroTextAccess,
+) -> Option<&'static str> {
+    if has_text(definition) {
+        if crate::application_focus::wayland_session() {
+            match access {
+                MacroTextAccess::Unavailable => {
+                    return Some("Text playback is unavailable on this Wayland desktop");
+                }
+                MacroTextAccess::Ready => {}
+                _ => {
+                    return Some(
+                        "Allow text playback in Macros before running or arming this macro",
+                    );
+                }
+            }
+        } else if std::env::var_os("DISPLAY").is_none() {
+            return Some("Text playback needs an active desktop keyboard layout");
         }
         let mut held = 0usize;
         for step in &definition.steps {
@@ -43,7 +74,7 @@ pub(crate) fn playback_limit(definition: &MacroDefinition) -> Option<&'static st
 
 pub trait EventSink {
     fn key(&mut self, code: u16, pressed: bool) -> Result<()>;
-    fn text(&mut self, _text: &str) -> Result<()> {
+    fn text(&mut self, _text: &str) -> Result<u32> {
         Err(Error::Unavailable(
             "Text macros require a keyboard-layout adapter".into(),
         ))
@@ -55,11 +86,7 @@ pub struct ExecutionReport {
     pub events_sent: u32,
     pub cancelled: bool,
 }
-pub(crate) fn supports_linux_playback(definition: &MacroDefinition) -> bool {
-    playback_limit(definition).is_none()
-}
-
-fn text_chars(text: &str) -> impl Iterator<Item = char> {
+pub(crate) fn text_chars(text: &str) -> impl Iterator<Item = char> {
     let mut chars = text.chars().peekable();
     std::iter::from_fn(move || {
         chars.next().map(|character| {
@@ -176,7 +203,7 @@ pub(crate) fn execute_with_keymap(
                                 }
                             }
                         } else {
-                            sink.text(text)?;
+                            report.events_sent += sink.text(text)?;
                         }
                     }
                     MacroStep::Delay(ms) => {

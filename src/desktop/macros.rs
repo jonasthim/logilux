@@ -1,4 +1,5 @@
 use super::*;
+use crate::protocol::MacroTextAccess;
 use std::time::{Duration, Instant};
 
 const MACRO_START_DELAY: Duration = Duration::from_secs(3);
@@ -17,7 +18,8 @@ impl App {
             && self.pending == 0
             && self.macro_recording.is_none()
             && self.editor.snapshot.button_macros.is_empty()
-            && crate::macros::manual_playback_limit(draft).is_none()
+            && crate::macros::manual_playback_limit(draft, &self.editor.snapshot.macro_text_access)
+                .is_none()
             && self
                 .editor
                 .snapshot
@@ -134,7 +136,7 @@ impl App {
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.label(
                         RichText::new(
-                            "Playback needs /dev/uinput. Record captures keys in this window.",
+                            "Key playback uses /dev/uinput. Record captures keys in this window.",
                         )
                         .small()
                         .color(MUTED),
@@ -190,7 +192,66 @@ impl App {
                 });
             });
     }
+    fn macro_text_permission(&mut self, ui: &mut egui::Ui) {
+        let access = &self.editor.snapshot.macro_text_access;
+        let has_text = self
+            .macro_draft
+            .as_ref()
+            .is_some_and(crate::macros::has_text)
+            || self
+                .editor
+                .snapshot
+                .macros
+                .iter()
+                .any(crate::macros::has_text);
+        let (message, action, request, color) = match access {
+            MacroTextAccess::NeedsPermission if has_text => (
+                "Wayland asks for keyboard access before Logilux can type text.",
+                "Allow text playback",
+                Request::AuthorizeMacroText,
+                MUTED,
+            ),
+            MacroTextAccess::AwaitingPermission => (
+                "Respond to the desktop’s keyboard access prompt.",
+                "Cancel permission request",
+                Request::RevokeMacroText,
+                CAUTION,
+            ),
+            MacroTextAccess::Ready => (
+                "The desktop has granted keyboard access for text macros.",
+                "Remove keyboard access",
+                Request::RevokeMacroText,
+                MUTED,
+            ),
+            MacroTextAccess::Failed(error) if has_text => (
+                error.as_str(),
+                "Allow text playback",
+                Request::AuthorizeMacroText,
+                CAUTION,
+            ),
+            _ => return,
+        };
+        let clicked = ui
+            .horizontal_wrapped(|ui| {
+                ui.label(RichText::new(message).color(color));
+                ui.add_enabled(
+                    self.connected && self.pending == 0,
+                    egui::Button::new(action),
+                )
+                .clicked()
+            })
+            .inner;
+        if clicked {
+            self.scheduled_macro = None;
+            self.send(request);
+        }
+        ui.add_space(8.);
+    }
+
     pub(super) fn macro_editor(&mut self, ui: &mut egui::Ui) {
+        if self.macro_recording.is_none() {
+            self.macro_text_permission(ui);
+        }
         let Some(mut d) = self.macro_draft.clone() else {
             ui.heading("Build your first macro");
             ui.label("Create a named key sequence with explicit timing and playback mode.");
@@ -260,7 +321,9 @@ impl App {
                 RichText::new("Stop the armed button macro before running a macro manually.")
                     .color(MUTED),
             );
-        } else if let Some(reason) = crate::macros::manual_playback_limit(&d) {
+        } else if let Some(reason) =
+            crate::macros::manual_playback_limit(&d, &self.editor.snapshot.macro_text_access)
+        {
             ui.label(RichText::new(reason).color(MUTED));
         } else if let Some(s) = &self.editor.snapshot.macro_status {
             ui.label(RichText::new(s).color(MUTED));

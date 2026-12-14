@@ -1,0 +1,32 @@
+# KDE Wayland text macro playback
+
+An isolated KDE Plasma session ran KWin 6.8.4, xdg-desktop-portal 1.22.1 and
+xdg-desktop-portal-kde 6.8.4. The built Rust service used a private session bus,
+a synthetic GTK3 target and a separate state directory. The daemon ran with
+an empty sysfs and a private `/dev` without `/dev/uinput`.
+
+The portal prompt identified Logilux. The service validated the keyboard
+grant, then typed `A€🦀` and one Return from the saved macro’s CRLF. The target
+received four paired presses and releases. Starting the macro before consent
+left the target empty. On a second macro, withdrawing permission after `x`
+stopped playback before `y`. Dismissing a later prompt left the text and all
+ten recorded events as they were. A subsequent Run returned a permission error.
+
+In the native app, **Allow text playback** opened the same portal prompt.
+The three-second countdown cancelled when the Logilux window retained focus.
+On the next run, moving focus to GTK typed the saved `Hello from Logilux!`
+greeting with 19 presses and 19 releases.
+[Synthetic permission screen](../images/macro-text-wayland.png).
+
+The service registers its desktop entry with the portal, requests the keyboard
+with session persistence disabled and waits for explicit consent. Text-only
+macros use the desktop portal. A macro with physical key steps still needs
+access to `/dev/uinput` for those steps. The grant belongs to the running
+service, and Logilux can remove it from Macros. KDE can also end the session.
+[Portal keyboard API](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) ·
+[Portal application registration](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html).
+
+The earlier GNOME probe lost the initial letter and emoji, so the development
+build makes the portal workflow available on KDE. Hardware-triggered text,
+GNOME and other Wayland compositors remain open. The verification covered an
+isolated keyboard target and synthetic data.
