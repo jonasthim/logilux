@@ -1,3 +1,13 @@
+## Verify the published 0.43.0 packages and microphone handoff
+
+All nine downloads matched their published digests. The AppImage runtime
+matched its provenance record. The native packages, portable archive and
+AppImage carry the same application, audio helper and WirePlumber policy.
+The public 0.43.0 binaries passed the Dilla check on the regular input and
+output at 48 and 96 kHz, and a private upgrade from 0.42.0 kept the recorder
+connected during the replacement.
+[Release verification](research/2026-12-14-0.43.0-release-acceptance.md).
+
 ## Retry AUR publication from a stable GitHub release
 
 A missed AUR upload can be retried after the GitHub release has finished.
