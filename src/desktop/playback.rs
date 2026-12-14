@@ -148,6 +148,9 @@ impl App {
             .into();
         }
         let active = &self.editor.snapshot.playback;
+        if active.phase == "Stopping" {
+            return "Stopping EQ…".into();
+        }
         if active.phase == "Recovering" {
             return "Restoring EQ on the selected output…".into();
         }
@@ -517,21 +520,13 @@ impl App {
         {
             self.editor.snapshot.playback = status.clone();
             self.playback_ui.error = None;
-            if let Some(error) = &status.error {
-                self.notice = Some((error.clone(), true));
+            self.notice = if let Some(error) = &status.error {
+                Some((error.clone(), true))
             } else {
-                self.notice = Some((
-                    if pending.stopping() {
-                        "Playback EQ stopped".into()
-                    } else {
-                        format!(
-                            "Playback EQ running · revision {}",
-                            status.owner.as_ref().unwrap().revision
-                        )
-                    },
-                    false,
-                ));
-            }
+                pending
+                    .stopping()
+                    .then(|| ("Playback EQ stopped".into(), false))
+            };
         } else {
             let error = "The service did not confirm the requested EQ revision. Check its status and retry.";
             self.playback_ui.error = Some(error.into());
@@ -692,6 +687,18 @@ mod tests {
         a.editor.snapshot.playback = active;
         assert_eq!(a.playback_summary(), "Following Linked game · revision 3");
     }
+    #[test]
+    fn summary_keeps_stopping_visible_during_failure_cleanup() {
+        let (mut a, _, _, _state) = app();
+        a.editor.snapshot.playback = status(&a, 2, [0.; 10]);
+        a.editor.snapshot.playback.phase = "Stopping".into();
+        assert_eq!(a.playback_summary(), "Stopping EQ…");
+        a.editor.snapshot.playback.error = Some("Playback output check timed out".into());
+        assert_eq!(a.playback_summary(), "Stopping EQ…");
+        a.editor.snapshot.playback.phase = "Failed".into();
+        assert_eq!(a.playback_summary(), "EQ failed · Stop to retry cleanup");
+    }
+
     fn reply(a: &mut App, events: &Sender<worker::Event>, request: Request, response: Response) {
         events
             .send(worker::Event::Reply {
@@ -838,7 +845,8 @@ mod tests {
             "logilux_headphones_fixture"
         );
         assert!(a.playback_ui.error.is_none());
-        assert!(a.notice.as_ref().is_some_and(|(_, failed)| !failed));
+        assert!(a.notice.is_none());
+        assert!(a.playback_summary().contains("revision 2"));
     }
     #[test]
     fn stop_during_start_ignores_late_start_reply_and_preserves_dirty_draft() {
