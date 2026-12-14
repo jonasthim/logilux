@@ -38,6 +38,214 @@ impl ReportingRead {
         })
     }
 }
+#[derive(Default)]
+pub(super) struct ButtonMacroPicker {
+    connection: Option<(String, u64)>,
+    control: Option<u16>,
+    macro_id: Option<uuid::Uuid>,
+}
+
+enum ButtonMacroAction {
+    Read(u16),
+    Arm {
+        control_id: u16,
+        macro_id: uuid::Uuid,
+        proof: crate::protocol::ButtonMacroProof,
+    },
+    Stage {
+        control_id: u16,
+        macro_id: uuid::Uuid,
+    },
+    Stop,
+}
+
+impl ButtonMacroPicker {
+    fn select_device(&mut self, device_id: &str, epoch: u64) {
+        if self
+            .connection
+            .as_ref()
+            .is_none_or(|(id, previous)| id != device_id || *previous != epoch)
+        {
+            *self = Self {
+                connection: Some((device_id.into(), epoch)),
+                ..Default::default()
+            };
+        }
+    }
+
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        inventory: &Inventory,
+        reporting: &ReportingRead,
+        snapshot: &crate::protocol::Snapshot,
+        ready: bool,
+        has_profile: bool,
+    ) -> Option<ButtonMacroAction> {
+        let (device_id, epoch) = self.connection.as_ref()?;
+        card()
+            .show(ui, |ui| {
+                ui.label(title("Button macro", 14.));
+                let arm_ready = ready && snapshot.button_macros.is_empty();
+                if !snapshot.button_macros.is_empty() {
+                    let mut local = false;
+                    for binding in snapshot
+                        .button_macros
+                        .iter()
+                        .filter(|binding| binding.device_id == *device_id)
+                    {
+                        local = true;
+                        let name = snapshot
+                            .macros
+                            .iter()
+                            .find(|m| m.id == binding.macro_id)
+                            .map_or("Saved macro", |m| m.name.as_str());
+                        ui.label(format!(
+                            "{name} armed on control 0x{:04X}",
+                            binding.control_id
+                        ));
+                    }
+                    if !local {
+                        ui.label("Button macros are armed on other devices.");
+                    }
+                    let restore = if snapshot.button_macros.len() == 1 {
+                        "Restore button"
+                    } else {
+                        "Restore buttons"
+                    };
+                    if ui.add_enabled(ready, egui::Button::new(restore)).clicked() {
+                        return Some(ButtonMacroAction::Stop);
+                    }
+                    if !has_profile {
+                        return None;
+                    }
+                }
+                if snapshot.button_restore_pending {
+                    ui.label("Button restoration pending");
+                    if ui
+                        .add_enabled(ready, egui::Button::new("Retry restore"))
+                        .clicked()
+                    {
+                        return Some(ButtonMacroAction::Stop);
+                    }
+                }
+
+                let controls = || {
+                    inventory
+                        .controls
+                        .iter()
+                        .filter(|row| row.supports_macro_trigger())
+                };
+                let macros = || {
+                    snapshot
+                        .macros
+                        .iter()
+                        .filter(|m| crate::macros::supports_linux_playback(m))
+                };
+                if !controls().any(|row| self.control == Some(row.id)) {
+                    self.control = controls().next().map(|row| row.id);
+                }
+                if !macros().any(|m| self.macro_id == Some(m.id)) {
+                    self.macro_id = None;
+                }
+                let Some(control) = self.control else {
+                    ui.label("This device has no eligible macro buttons.");
+                    return None;
+                };
+                if macros().next().is_none() {
+                    ui.label("Save a key-based macro in Macros to use it here.");
+                    return None;
+                }
+                ui.add_enabled_ui(ready, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        egui::ComboBox::from_id_salt(("trigger_button", device_id))
+                            .selected_text(format!("Control 0x{control:04X}"))
+                            .show_ui(ui, |ui| {
+                                for row in controls() {
+                                    ui.selectable_value(
+                                        &mut self.control,
+                                        Some(row.id),
+                                        format!("Control 0x{:04X}", row.id),
+                                    );
+                                }
+                            });
+                        egui::ComboBox::from_id_salt(("trigger_macro", device_id))
+                            .selected_text(
+                                macros()
+                                    .find(|m| self.macro_id == Some(m.id))
+                                    .map_or("Choose saved macro", |m| m.name.as_str()),
+                            )
+                            .show_ui(ui, |ui| {
+                                for m in macros() {
+                                    ui.selectable_value(&mut self.macro_id, Some(m.id), &m.name);
+                                }
+                            });
+                    });
+                });
+                let control = self.control?;
+                let proof = if reporting.shows(device_id, *epoch, control) {
+                    match &reporting.result {
+                        Some(Ok(mapping)) if !mapping.reporting.is_diverted() => {
+                            Some(mapping.observation)
+                        }
+                        Some(Ok(_)) => {
+                            ui.label("This button is already sending its input to software.");
+                            None
+                        }
+                        Some(Err(message)) => {
+                            ui.colored_label(CAUTION, message);
+                            None
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                ui.horizontal_wrapped(|ui| {
+                    let read = ui
+                        .add_enabled(arm_ready, egui::Button::new("Read trigger button"))
+                        .clicked();
+                    let selected = macros().find(|m| self.macro_id == Some(m.id));
+                    let arm = proof.zip(selected);
+                    let start = ui
+                        .add_enabled(
+                            arm_ready && arm.is_some(),
+                            widgets::primary("Arm button macro"),
+                        )
+                        .clicked();
+                    let stage = has_profile
+                        && ui
+                            .add_enabled(
+                                ready && selected.is_some(),
+                                egui::Button::new("Add to profile draft"),
+                            )
+                            .clicked();
+                    if read {
+                        Some(ButtonMacroAction::Read(control))
+                    } else if start && let Some((observation, m)) = arm {
+                        Some(ButtonMacroAction::Arm {
+                            control_id: control,
+                            macro_id: m.id,
+                            proof: crate::protocol::ButtonMacroProof {
+                                observation,
+                                macro_revision: m.revision,
+                            },
+                        })
+                    } else if stage {
+                        selected.map(|m| ButtonMacroAction::Stage {
+                            control_id: control,
+                            macro_id: m.id,
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .inner
+            })
+            .inner
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct AssignmentDraft {
     pub kind: usize,
@@ -175,6 +383,7 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         device: &crate::devices::Device,
+        profile_draft: Option<(&mut Profile, &mut bool)>,
     ) {
         if !crate::devices::assignment_controls::supported_connection(device) {
             return;
@@ -187,6 +396,9 @@ impl App {
         let mut refresh = false;
         let mut inspect = None;
         let mut apply = None;
+        let mut stage_mapping = None;
+        let mut button_action = None;
+        self.button_macro_picker.select_device(&device.id, epoch);
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Device buttons", 14.));
             refresh = ui
@@ -207,6 +419,16 @@ impl App {
                     "buttons"
                 };
                 ui.label(format!("{configurable} reprogrammable {noun} reported"));
+                if crate::devices::assignment_controls::known_endpoint(device) {
+                    button_action = self.button_macro_picker.show(
+                        ui,
+                        inventory,
+                        &self.assignment_reporting,
+                        &self.editor.snapshot,
+                        ready,
+                        profile_draft.is_some(),
+                    );
+                }
                 egui::CollapsingHeader::new("Reported physical controls")
                     .id_salt(&device.id)
                     .show(ui, |ui| {
@@ -234,7 +456,7 @@ impl App {
                             if self
                                 .assignment_reporting
                                 .shows(&device.id, epoch, control.id)
-                                && let Some(change) = show_reporting(
+                                && let Some(action) = show_reporting(
                                     ui,
                                     &mut self.assignment_reporting,
                                     inventory,
@@ -242,9 +464,17 @@ impl App {
                                         && crate::devices::assignment_controls::known_endpoint(
                                             device,
                                         ),
+                                    profile_draft.is_some(),
                                 )
                             {
-                                apply = Some((control.id, change));
+                                match action {
+                                    NativeMappingAction::Apply(change) => {
+                                        apply = Some((control.id, change));
+                                    }
+                                    NativeMappingAction::Stage(target) => {
+                                        stage_mapping = Some((control.id, target));
+                                    }
+                                }
                             }
                         }
                     });
@@ -258,6 +488,52 @@ impl App {
             None => {
                 ui.label("Waiting for device buttons…");
             }
+        }
+        match button_action {
+            Some(ButtonMacroAction::Read(control_id)) => inspect = Some(control_id),
+            Some(ButtonMacroAction::Arm {
+                control_id,
+                macro_id,
+                proof,
+            }) => {
+                self.send(Request::ArmButtonMacro {
+                    id: macro_id,
+                    device_id: device.id.clone(),
+                    control_id,
+                    proof: Some(proof),
+                });
+                return;
+            }
+            Some(ButtonMacroAction::Stop) => {
+                self.send(Request::CancelMacro);
+                return;
+            }
+            Some(ButtonMacroAction::Stage {
+                control_id,
+                macro_id,
+            }) => {
+                if let Some((profile, changed)) = profile_draft {
+                    let previous = profile
+                        .button_macros
+                        .entry(device.id.clone())
+                        .or_default()
+                        .insert(control_id, macro_id);
+                    *changed |= previous != Some(macro_id);
+                }
+                return;
+            }
+            None => {}
+        }
+        if let Some((control, target)) = stage_mapping
+            && let Some((profile, changed)) = profile_draft
+        {
+            let previous = profile
+                .button_mappings
+                .entry(device.id.clone())
+                .or_default()
+                .insert(control, target);
+            *changed |= previous != Some(target);
+            return;
         }
         if refresh {
             self.assignment_reporting = ReportingRead::default();
@@ -374,18 +650,45 @@ impl App {
         changed: &mut bool,
     ) {
         ui.heading("Assignments");
-        self.assignment_controls(ui, device);
+        self.assignment_controls(ui, device, Some((profile, changed)));
+        self.saved_button_mappings(ui, device, profile, changed);
+        if let Some(bindings) = profile.button_macros.get_mut(&device.id) {
+            let mut remove = None;
+            card().show(ui, |ui| {
+                ui.label(title("Profile button macros", 14.));
+                for (&control_id, &macro_id) in bindings.iter() {
+                    let name = self
+                        .editor
+                        .snapshot
+                        .macros
+                        .iter()
+                        .find(|m| m.id == macro_id)
+                        .map_or("Missing macro", |m| m.name.as_str());
+                    ui.push_id(control_id, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(mono(format!("Control 0x{control_id:04X}"), 12.));
+                            ui.label(name);
+                            if ui.small_button("Remove button macro").clicked() {
+                                remove = Some(control_id);
+                            }
+                        });
+                    });
+                }
+            });
+            if let Some(control_id) = remove {
+                bindings.remove(&control_id);
+                if bindings.is_empty() {
+                    profile.button_macros.remove(&device.id);
+                }
+                *changed = true;
+            }
+        }
         ui.add_space(16.);
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Saved bindings", 14.));
             widgets::badge(ui, presentation::Support::SavedOnly);
         });
-        ui.label(
-            RichText::new(
-                "Bindings use Linux key codes. Physical button triggers are not connected yet.",
-            )
-            .color(MUTED),
-        );
+        ui.label(RichText::new("These profile bindings use Linux key codes.").color(MUTED));
         egui::Grid::new("binding_table")
             .num_columns(3)
             .spacing([20., 12.])
@@ -498,6 +801,76 @@ impl App {
             }
         });
     }
+
+    fn saved_button_mappings(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        profile: &mut Profile,
+        changed: &mut bool,
+    ) {
+        let Some(mappings) = profile.button_mappings.get_mut(&device.id) else {
+            return;
+        };
+        let can_apply = self.connected
+            && !self.topology_pending
+            && self.pending == 0
+            && !self.editor.dirty
+            && !*changed
+            && crate::devices::assignment_controls::supported_connection(device)
+            && crate::devices::assignment_controls::known_endpoint(device)
+            && self.editor.snapshot.profiles.iter().any(|saved| {
+                saved.id == profile.id
+                    && saved.revision == profile.revision
+                    && saved.button_mappings.get(&device.id) == Some(mappings)
+            });
+        let mut remove = None;
+        let mut apply = false;
+        card().show(ui, |ui| {
+            ui.label(title("Profile button mappings", 14.));
+            for (&source, &target) in mappings.iter() {
+                ui.push_id(source, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(mono(format!("Control 0x{source:04X}"), 12.));
+                        ui.label(native_mapping_name(source, target));
+                        if ui.small_button("Remove mapping").clicked() {
+                            remove = Some(source);
+                        }
+                    });
+                });
+            }
+            apply = ui
+                .add_enabled(can_apply, egui::Button::new("Apply saved button mappings"))
+                .clicked();
+        });
+        if let Some(source) = remove {
+            mappings.remove(&source);
+            if mappings.is_empty() {
+                profile.button_mappings.remove(&device.id);
+            }
+            *changed = true;
+        } else if apply {
+            self.assignment_reporting = ReportingRead::default();
+            self.send(Request::ApplyButtonMappings {
+                device_id: device.id.clone(),
+                profile_id: profile.id,
+                expected_revision: profile.revision,
+            });
+        }
+    }
+}
+
+enum NativeMappingAction {
+    Apply(Remap),
+    Stage(u16),
+}
+
+fn native_mapping_name(source: u16, target: u16) -> String {
+    if source == target {
+        "Use default action".into()
+    } else {
+        format!("Native action 0x{target:04X}")
+    }
 }
 
 fn show_reporting(
@@ -505,7 +878,8 @@ fn show_reporting(
     read: &mut ReportingRead,
     inventory: &Inventory,
     ready: bool,
-) -> Option<Remap> {
+    can_stage: bool,
+) -> Option<NativeMappingAction> {
     match &read.result {
         Some(Ok(current)) => {
             let reporting = &current.reporting;
@@ -529,29 +903,24 @@ fn show_reporting(
                 }
             });
             let source = reporting.control_id;
-            let mut available = inventory.targets(source).peekable();
-            if reporting.is_diverted() || available.peek().is_none() {
+            let available: Vec<_> = inventory.targets(source).collect();
+            if reporting.is_diverted() || available.is_empty() {
                 return None;
             }
             let current_target = reporting.mapped_to.unwrap_or(source);
             let target = read.target.get_or_insert(current_target);
-            let label = |id| {
-                if id == source {
-                    "Use default action".into()
-                } else {
-                    format!("Native action 0x{id:04X}")
-                }
-            };
+            let label = |id| native_mapping_name(source, id);
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(ready, |ui| {
                     egui::ComboBox::from_id_salt(("native_mapping", source))
                         .selected_text(label(*target))
                         .show_ui(ui, |ui| {
-                            for control in available {
+                            for control in &available {
                                 ui.selectable_value(target, control.id, label(control.id));
                             }
                         });
                 });
+                let ready = ready && available.iter().any(|control| control.id == *target);
                 if ui
                     .add_enabled(
                         ready && *target != current_target,
@@ -559,10 +928,16 @@ fn show_reporting(
                     )
                     .clicked()
                 {
-                    Some(Remap {
+                    Some(NativeMappingAction::Apply(Remap {
                         observation: current.observation,
                         target_id: *target,
-                    })
+                    }))
+                } else if can_stage
+                    && ui
+                        .add_enabled(ready, egui::Button::new("Save mapping to draft"))
+                        .clicked()
+                {
+                    Some(NativeMappingAction::Stage(*target))
                 } else {
                     None
                 }

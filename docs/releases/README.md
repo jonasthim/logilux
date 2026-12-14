@@ -4,6 +4,13 @@ The **Release packages** GitHub Actions workflow builds x86_64 `.deb`, `.rpm`,
 AppImage and portable archives on Ubuntu 22.04. A checksum-pinned `logilux-bin`
 AUR recipe and `.SRCINFO` are included. Every package uses the same tested
 Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
+Native packages, the AppImage and the portable installer include AppStream metadata.
+The AppImage root launcher uses the AppStream component ID so the builder
+can find and validate it. The desktop entry installed by native packages and
+the portable installer keeps its existing name.
+The installed package checks run `logilux --version`. The AppImage check
+compares the executable version with the release version.
+[AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
 1. Update the version in both workspace manifests and `Cargo.lock`, and author
    `docs/releases/vX.Y.Z.md`.
@@ -18,18 +25,26 @@ Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
    prerelease, use `gh release edit vX.Y.Z --prerelease=false --latest` and
    publish its validated AUR recipe manually; assets are not rebuilt or replaced.
 
-A manual run without Publish is a build preview. Pull requests affecting
-packaging build and install packages and exercise the GUI with synthetic devices and private IPC, without publication or AUR secrets.
+A manual run without Publish is a build preview.
+Preflight lets manual runs and pull-request previews proceed without looking
+up a release. Publication requires a successful build, and the AUR job also
+requires successful GitHub publication.
+Pull requests affecting packaging build and install packages and exercise the
+GUI with synthetic devices and private IPC, without publication or AUR secrets.
 Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
-build/test/package/install steps must all pass first. Publication checks the
-live tag and build receipt, creates a draft, uploads the nine verified files
-and checks the resulting tag after publication. The draft always names the
-tested source SHA, including when a matching tag already exists. Existing releases are never
-overwritten. If a failed upload leaves a draft, inspect and delete that draft
-before retrying. Do not move released tags or replace published assets.
+build, test and package checks must all pass first. A tag push skips the
+build if the tag already has a public release. The publisher checks the live
+tag, build receipt and existing GitHub releases again before creating a draft.
+It compares the names, upload states and SHA-256 digests of all nine uploaded
+files with the build artifact. The publisher then publishes the draft by its
+numeric release ID and verifies that release ID and the resulting tag.
+An explicit publish request for an existing release or draft stops before
+uploading. Inspect any abandoned draft before deciding whether to recover it
+or remove it. Preserve published tags and assets.
+[Duplicate draft incident and guard](../research/2026-12-12-duplicate-release-prevention.md).
 
 ## Optional GitHub release publishing credential
 
@@ -62,7 +77,11 @@ release assets remain available. BUILD_INFO.txt records the exact source SHA
 and Rust toolchain. APPIMAGE_TOOLS.json keeps the verified official appimagetool
 asset identity and labels the runtime as a Logilux build with source, patch and
 build inputs and its actual SHA256. The custom runtime has no official binary asset ID.
-Official appimagetool follows its continuous release. Action dependencies are pinned to commit SHAs.
+Official appimagetool follows its continuous release. The packaging job uses
+its read-only Actions token for the GitHub API metadata request. The asset
+download still checks the official SHA-256 digest and receives no token.
+For local builds, set `LOGILUX_APPIMAGE_GITHUB_TOKEN` if unauthenticated
+GitHub API requests are rate limited. Action dependencies are pinned to commit SHAs.
 
 Checksum assembly first enumerates and sorts the asset names, excluding any
 existing SHA256SUMS, then hashes that fixed Bash array and checks the result.
@@ -79,12 +98,13 @@ release write access can publish that run's verified artifact.
 1. Download `logilux-release` from the stable run. Match the commit in
    BUILD_INFO.txt to the run's source SHA and confirm it is on main. Verify
    all eight payloads with `sha256sum --strict --check SHA256SUMS`.
-2. Use the same version, source commit and RELEASE_NOTES.md to create a
-   draft. Upload the eight manifest entries and SHA256SUMS. Check that the
-   draft reports the expected source, notes and all nine file digests.
-3. Publish the draft as stable. Verify the public tag and downloads against
-   the original build. If the newly created tag starts another packaging run,
-   cancel that duplicate after the public release appears.
+2. Run `scripts/publish-release.sh` with the exact source SHA and version as
+   above. It creates and publishes the verified draft when the tag is available.
+   If GitHub already has a draft, inspect its numeric release ID, source,
+   notes and all nine file digests. Check that the tag has no public release
+   before deciding whether to resume the draft by its numeric ID.
+3. Verify the public tag and downloads against the original build. The
+   tag workflow skips packaging when it sees the published release.
 
 [Logilux 0.24.0 recovery and verification](../research/2026-12-12-0.24.0-release-acceptance.md).
 
@@ -136,6 +156,10 @@ cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-ad
 scripts/validate-packages.sh dist/local-check
 ```
 
+The AppImage fixtures limit the size of one extracted file without filling the
+filesystem. A short write must report the affected file, return an error
+before launching AppRun and remove the private extraction directory.
+
 Build both `logilux` and its sibling `logilux-audio`; the default Cargo build
 above produces both. A custom `--binary` path must also have the matching helper
 beside it. Native packages, AppDir, portable tar and AUR payloads include both
@@ -161,6 +185,10 @@ starts, changes and stops EQ on one with the installed audio helper and
 measures both before removing the package. The test verifies cleanup after
 the helper is killed and when the selected sink disappears. Its WirePlumber
 extension is loaded in the private session's temporary data directory.
+The Arch microphone check uses both PulseAudio clients and the ALSA PipeWire
+PCM. The ALSA case records the normal AUX0 input with `arecord` in separate
+44.1 and 48 kHz PipeWire sessions and verifies that the same stream receives
+each character effect and the restored signal.
 AppImage and portable tar carry the module inside their payloads.
 `scripts/install-user.sh` from the tar archive installs the module
 and WirePlumber component under the user's prefix. Its
@@ -171,9 +199,15 @@ not restart the audio server. Check install, replacement and ownership
 preservation with `python3 tests/device_access_install.py`.
 The AppImage bundles the same unprivileged installer. Settings and
 `audio-setup install` install the AppImage's own module and policy.
-`audio-setup remove` removes the user setup. Package acceptance
-checks the extracted AppImage's installed module bytes and exercises
-setup and removal in Settings with a synthetic service and home.
+`audio-setup remove` removes the user setup. `audio-setup status` reports
+`not_installed`, `needs_update` or `current` in the `setup` field. The
+`installed` flag records whether the registration belongs to Logilux.
+The `different_native_policy` flag tells whether the native WirePlumber
+script at a standard system location differs from the bundled script.
+These checks describe the files on disk. The audio session loads the files
+after it restarts. Package acceptance checks the staged module bytes and
+exercises stale setup, update, removal and fresh setup in Settings with a
+synthetic service and home.
 
 Camera preview uses an internal mode of `logilux`, rather than a third packaged
 executable. The native factory pins the running app before an upgrade can replace
@@ -225,8 +259,10 @@ both layouts through the real exported route.
 Failure receipts/server logs are retained with packaging diagnostics; a normal
 Cargo test run skips these explicitly opt-in cases and cannot replace this step.
 The same optimized helper and test binaries run a separate Arch service
-suite with the private WirePlumber policy present. The virtual-route
-suite and the in-place suite each check their exact expected inventory.
+suite with the private WirePlumber policy present. A separate Arch session
+restarts WirePlumber during direct stereo playback and checks that the last
+applied curve returns on the original output. Each suite checks its exact
+expected inventory.
 
 The native packages stage the Logilux configuration fragment and Lua component
 under `/usr/share/wireplumber`. Arch package acceptance uses the installed
@@ -320,21 +356,23 @@ The native audio gate compiles six integration suites and the linked-profile
 library tests on Ubuntu 22.04. It optimizes the embedded Logilux service and
 checks byte-for-byte copies of the packaged app and audio helper before
 launch. Ubuntu 22.04, Ubuntu 26.04 and Arch run the identical test binaries
-and packaged executables. Each private session must pass 37 functional cases,
-report zero hardware devices and retain its audio defaults. The linked
+and packaged executables. Each stack must pass all 39 fallback cases. Each
+private session must report zero hardware devices and retain its audio defaults. The linked
 microphone and playback tests measure the processing change and restoration
 while retaining the audio endpoints. The guarded daemon child runs as part
 of its parent case.
 
 The Ubuntu 26.04 and Arch runs each pass the baseline `compiled-inputs.json`
 to `--compare-receipt`. A changed app, helper or test hash fails the check.
-Failure artifacts retain logs for the stacks that ran.
+Failure artifacts retain logs and the observed defaults for the stacks that ran.
 `python3 -m unittest discover -s tests -p test_compiled_audio.py` checks that
 empty binaries, unrelated tests and incomplete runs fail.
 See the [audio acceptance results](../research/2026-12-10-headset-audio-routing-acceptance.md).
 
-A server
-reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
-a stale marker without a live module. The retained test export belongs to the
-outer private server until it shuts down. The other tested server versions
-must unload the exact owned modules and preserve unrelated exports.
+The Ubuntu 26.04 stack runs 38 cases together and runs the legacy microphone
+case in a separate private server. A server reporting PipeWire 1.6.2 must
+retain the active legacy export and clear a stale marker without a live module.
+The dedicated fixture pins its synthetic default input and keeps the old export
+until that private server shuts down. The main routing suite still checks
+automatic defaults. The other tested server versions must unload the exact
+owned modules and preserve unrelated exports.

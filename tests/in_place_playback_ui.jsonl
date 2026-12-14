@@ -1,9 +1,16 @@
 {"action":"route","query":"pro x 2 headphones"}
 {"action":"click_text","text":"Start EQ"}
 {"action":"assert_playback","phase":"Running","layout":"Stereo"}
-{"action":"assert_text","contains":["EQ is active on your selected output."]}
+{"action":"assert_text","contains":["EQ is active on your selected output."],"absent":["Direct audio component is not loaded.","Select Logilux Headphones"]}
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"headphones-in-place.png"}
+{"action":"playback_recovery","active":true}
+{"action":"assert_text","timeout_seconds":8,"contains":["Restoring EQ on the selected output","Stop EQ"],"absent":["EQ is active on your selected output."]}
+{"action":"capture","path":"headphones-eq-recovering.png"}
+{"action":"playback_recovery","active":false}
+{"action":"assert_text","timeout_seconds":8,"contains":["EQ is active on your selected output."]}
+{"action":"playback_recovery","active":true}
+{"action":"assert_text","timeout_seconds":8,"contains":["Restoring EQ on the selected output","Stop EQ"]}
 {"action":"click_text","text":"Stop EQ"}
 {"action":"assert_playback","phase":"Stopped"}
 {"action":"quit"}

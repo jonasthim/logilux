@@ -1,5 +1,9 @@
 //! Service-owned lifetime of a verified in-place PipeWire playback graph.
-use super::{EQ_POLICY, PlaybackConfig, process, target::OutputTarget};
+use super::{
+    EQ_POLICY, PlaybackConfig, process,
+    server::{Control, Pactl},
+    target::OutputTarget,
+};
 use crate::{
     error::{Error, Result},
     model::PlaybackLayout,
@@ -8,7 +12,7 @@ use serde_json::json;
 use std::{
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -20,6 +24,12 @@ pub(super) struct InPlaceRoute {
     helper: PathBuf,
     child: process::AudioHelper,
     surround: Option<String>,
+}
+
+pub(super) enum Startup {
+    Active(Box<InPlaceRoute>),
+    Unavailable,
+    PolicyMissing,
 }
 
 fn command(
@@ -50,9 +60,15 @@ impl InPlaceRoute {
         config: PlaybackConfig,
         deadline: Instant,
         cancel: &AtomicBool,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Startup> {
         if config.layout != PlaybackLayout::Stereo {
-            return Self::try_start_surround(helper, endpoint, config, deadline, cancel);
+            return Self::try_start_surround(helper, endpoint, config, deadline, cancel).map(
+                |route| {
+                    route.map_or(Startup::Unavailable, |route| {
+                        Startup::Active(Box::new(route))
+                    })
+                },
+            );
         }
         let instance = Uuid::new_v4();
         let reply = process::output(
@@ -60,13 +76,15 @@ impl InPlaceRoute {
             deadline.min(Instant::now() + Duration::from_secs(1)),
             cancel,
         )?;
-        if reply == format!("{EQ_POLICY} no\n").as_bytes() {
-            return Ok(None);
-        }
-        if reply != format!("{EQ_POLICY} yes\n").as_bytes() {
-            return Err(Error::Protocol(
-                "Unexpected in-place EQ policy reply".into(),
-            ));
+        match reply.strip_prefix(EQ_POLICY.as_bytes()) {
+            Some(b" no\n") => return Ok(Startup::Unavailable),
+            Some(b" no-policy\n") => return Ok(Startup::PolicyMissing),
+            Some(b" yes\n") => {}
+            _ => {
+                return Err(Error::Protocol(
+                    "Unexpected in-place EQ policy reply".into(),
+                ));
+            }
         }
         let mut child = process::AudioHelper::spawn(
             command(helper, "start-eq", &endpoint, instance, config.gains),
@@ -74,13 +92,13 @@ impl InPlaceRoute {
             cancel,
         )?;
         child.wait_ready(deadline, cancel)?;
-        Ok(Some(Self {
+        Ok(Startup::Active(Box::new(Self {
             endpoint,
             instance,
             helper: helper.to_owned(),
             child,
             surround: None,
-        }))
+        })))
     }
 
     fn try_start_surround(
@@ -151,7 +169,9 @@ impl InPlaceRoute {
                         surround: Some(spec),
                     }));
                 }
-                Ok(reply) if reply == b"ready\n" => {
+                Ok(reply) if matches!(reply.as_slice(), b"ready\n" | b"inactive\n") => {
+                    // This connection can see the policy before its receipt.
+                    // Only an attached receipt is enough to start direct playback.
                     thread::sleep(
                         Duration::from_millis(50)
                             .min(attach_end.saturating_duration_since(Instant::now())),
@@ -212,6 +232,71 @@ impl InPlaceRoute {
         Ok(())
     }
 
+    pub(super) fn stereo_helper_ended(&mut self, deadline: Instant, cancel: &AtomicBool) -> bool {
+        if self.surround.is_some() {
+            return false;
+        }
+        loop {
+            match self.child.ensure_process_live() {
+                Err(Error::Unavailable(_)) => return true,
+                Err(_) => return false,
+                Ok(()) => {}
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || cancel.load(Ordering::Acquire) {
+                return false;
+            }
+            thread::sleep(remaining.min(Duration::from_millis(10)));
+        }
+    }
+
+    pub(super) fn restore_stereo(&mut self, gains: [f32; 10], cancel: &AtomicBool) -> Result<()> {
+        const RETRY_INTERVAL: Duration = Duration::from_millis(100);
+        let deadline = Instant::now() + Duration::from_secs(4);
+        self.child.stop()?;
+        loop {
+            let now = Instant::now();
+            let inventory = Pactl.call(
+                &["--format=json", "list", "sinks"],
+                deadline.min(now + Duration::from_millis(500)),
+                cancel,
+            )?;
+            // Names can be reused after a reconnect. Only restore the observed sink.
+            self.endpoint.require_current(&inventory)?;
+            let error = match Self::try_start(
+                &self.helper,
+                self.endpoint.clone(),
+                PlaybackConfig {
+                    gains,
+                    layout: PlaybackLayout::Stereo,
+                },
+                deadline.min(now + Duration::from_millis(1500)),
+                cancel,
+            ) {
+                Ok(Startup::Active(replacement)) => {
+                    *self = *replacement;
+                    return Ok(());
+                }
+                Ok(Startup::PolicyMissing) => {
+                    Error::Unavailable("The WirePlumber playback component is unavailable".into())
+                }
+                Ok(Startup::Unavailable) => {
+                    return Err(Error::Unavailable(
+                        "The original playback output no longer supports direct EQ".into(),
+                    ));
+                }
+                Err(error @ (Error::Timeout | Error::Unavailable(_))) => error,
+                Err(error) => return Err(error),
+            };
+            if cancel.load(Ordering::Acquire)
+                || deadline.saturating_duration_since(Instant::now()) <= RETRY_INTERVAL
+            {
+                return Err(error);
+            }
+            thread::sleep(RETRY_INTERVAL);
+        }
+    }
+
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
         self.child.release(deadline)
     }
@@ -222,6 +307,74 @@ mod tests {
     use super::*;
     use crate::audio_layout::ChannelLayout;
     use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn a_surround_receipt_can_be_temporarily_inactive_after_helper_readiness() {
+        for attachment_arrives in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let helper = directory.path().join("helper");
+            fs::write(
+                &helper,
+                format!(
+                    r#"#!/bin/sh
+root=${{0%/*}}
+case "$1" in
+    status-surround)
+        if [ -f "$root/checked" ] && [ -f "$root/attach" ]; then
+            printf 'attached\n'
+        else
+            if [ -f "$root/started" ]; then : > "$root/checked"; fi
+            printf 'inactive\n'
+        fi
+        ;;
+    start-surround)
+        : > "$root/started"
+        printf '%s' '{ready}'
+        cat >/dev/null
+        : > "$root/released"
+        ;;
+    *) exit 2 ;;
+esac
+"#,
+                    ready = crate::playback::HELPER_READY,
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+            if attachment_arrives {
+                fs::write(directory.path().join("attach"), "").unwrap();
+            }
+            let result = InPlaceRoute::try_start(
+                &helper,
+                OutputTarget {
+                    name: "fixture-headset".into(),
+                    index: 7,
+                    serial: 31,
+                    layout: ChannelLayout::Stereo,
+                },
+                PlaybackConfig {
+                    layout: PlaybackLayout::Surround71,
+                    ..Default::default()
+                },
+                Instant::now() + Duration::from_secs(5),
+                &AtomicBool::new(false),
+            )
+            .expect("an inactive receipt is allowed within the attachment deadline");
+            assert!(directory.path().join("checked").exists());
+            if attachment_arrives {
+                let Startup::Active(mut route) = result else {
+                    panic!("direct surround did not attach");
+                };
+                assert!(!directory.path().join("released").exists());
+                route
+                    .close(Instant::now() + Duration::from_secs(1))
+                    .unwrap();
+            } else {
+                assert!(matches!(result, Startup::Unavailable));
+            }
+            assert!(directory.path().join("released").exists());
+        }
+    }
 
     #[test]
     fn a_late_surround_helper_only_allows_fallback_after_clean_release() {
@@ -269,7 +422,7 @@ esac
             assert!(directory.path().join("started").exists());
             assert_eq!(directory.path().join("released").exists(), release_succeeds);
             if release_succeeds {
-                assert!(matches!(result, Ok(None)));
+                assert!(matches!(result, Ok(Startup::Unavailable)));
             } else {
                 assert!(
                     matches!(result, Err(Error::Unavailable(message)) if message.contains("fixture release failed"))

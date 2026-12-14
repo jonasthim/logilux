@@ -1,0 +1,15 @@
+{"action":"route","query":"g502 x device"}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"assert_text","contains":["2 onboard profiles read and checksums verified","G-SHIFT bindings","Copy backup JSON"]}
+{"action":"click_text","text":"G-SHIFT bindings"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Onboard profile 1","G-SHIFT trigger slots: 2","Button slot 1","Play/Pause","92 EE AA BB"]}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Onboard profile 2","No G-SHIFT button assigned","Left click","No action","DPI Shift"]}
+{"action":"capture","path":"onboard-shift.png"}
+{"action":"click_text","text":"Copy backup JSON"}
+{"action":"assert_clipboard_onboard"}
+{"action":"assert_ops","sequence":["OnboardProfiles"],"counts":{"OnboardProfiles":1,"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}
+{"action":"quit"}

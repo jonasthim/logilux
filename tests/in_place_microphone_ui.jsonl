@@ -1,8 +1,30 @@
 {"action":"route","query":"pro x 2 microphone"}
 {"action":"click_text","text":"Start microphone"}
-{"action":"assert_text","contains":["Microphone effects are active on your selected input.","Processing"],"absent":["Logilux Microphone","0 frames"]}
+{"action":"assert_text","timeout_seconds":6,"contains":["Start recording with your usual microphone.","Waiting for audio"],"absent":["Logilux Microphone","Microphone effects are active"]}
+{"action":"assert_text","timeout_seconds":4,"contains":["ready","Stop"],"absent":["live"],"region":[805,3,170,41]}
+{"action":"capture","path":"microphone-waiting-for-audio.png"}
+{"action":"microphone_activity","active":true}
+{"action":"assert_text","timeout_seconds":6,"contains":["Microphone effects are active on your selected input.","Processing"],"absent":["Logilux Microphone","Direct audio was unavailable","0 frames"]}
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"microphone-in-place.png"}
+{"action":"microphone_activity","active":null}
+{"action":"assert_text","timeout_seconds":6,"contains":["Checking the microphone effects and recording connection.","Activity unknown"],"absent":["Microphone effects are active"]}
+{"action":"assert_text","timeout_seconds":4,"contains":["unknown","Stop"],"absent":["live"],"region":[755,3,220,41]}
+{"action":"capture","path":"microphone-activity-unknown.png"}
 {"action":"click_text","text":"Stop microphone"}
-{"action":"assert_ops","sequence":["StopMicrophone"],"counts":{"StartMicrophone":1,"StopMicrophone":1}}
+{"action":"click_text","text":"Processing"}
+{"action":"assert_text","contains":["Turn on Processing and save to use your microphone effects."]}
+{"action":"click_text","text":"Save profile"}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_text","contains":["Microphone effects are bypassed on your selected input.","Waiting for audio"],"absent":["Microphone effects are active","Logilux Microphone"]}
+{"action":"capture","path":"microphone-bypassed.png"}
+{"action":"click_text","text":"Processing"}
+{"action":"assert_text","contains":["Microphone effects are bypassed on your selected input.","unsaved change"]}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_text","contains":["Microphone effects are bypassed on your selected input.","Restart microphone"]}
+{"action":"click_text","text":"Restart microphone"}
+{"action":"assert_text","timeout_seconds":6,"contains":["Waiting for audio"],"absent":["Bypassed","Logilux Microphone"]}
+{"action":"assert_text","timeout_seconds":4,"contains":["ready","Stop"],"absent":["live"],"region":[805,3,170,41]}
+{"action":"click_text","text":"Stop microphone"}
+{"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone","SaveProfile","StartMicrophone","SaveProfile","RestartMicrophone","StopMicrophone"],"counts":{"SaveProfile":2,"StartMicrophone":2,"RestartMicrophone":1,"StopMicrophone":2}}
 {"action":"quit"}

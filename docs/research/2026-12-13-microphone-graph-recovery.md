@@ -1,0 +1,122 @@
+# Direct microphone graph recovery
+
+The 0.36.0 package preview reported an eligible direct input at 96 kHz, but
+Start failed when WirePlumber tried to attach its effects. In a separate
+private session, Robot produced 305 Hz and 445 Hz sidebands on a 375 Hz input
+at 48 kHz. Forcing the graph to 96 kHz removed both sidebands while the service
+still reported **Processing**. Returning the graph to 48 kHz kept the signal
+dry and the recorder connected.
+[0.36.0 package preview](https://github.com/jonasthim/logilux/actions/runs/49096977607).
+
+The development processor keeps its DSP stages at 48 kHz and converts samples
+from a 96 kHz PipeWire graph in both directions. Its stereo limiter shares
+gain without mixing the channels. The helper checks the PipeWire clock
+settings and verifies the effects controls before reporting live processing.
+A clock change invalidates the previous graph observation because PipeWire
+can keep exposing its old control values. A brief loss shows **Activity
+unknown**. If the loss persists, the service opens a fresh effects lease
+on the same input with the last applied settings. It reports a failed
+restoration when the replacement graph cannot attach. The helper also checks
+for a verified clock when no recorder is connected. A suspended source can
+omit its controls while idle. The helper uses the native enumeration sequence
+to ignore Props replies from previous requests.
+[PipeWire node enumeration](https://docs.pipewire.org/group__pw__node.html).
+
+PipeWire can select an allowed rate while the graph is idle. Its `clock.rate`
+setting remains the configured default. A private remapped microphone kept
+`clock.rate` at 48 kHz and `clock.force-rate` at zero as successive recorders
+selected running rates of 48, 96 and 32 kHz. The earlier helper kept the old
+effects lease at 96 kHz. The corrected helper reads the running driver clock
+for the selected source from PipeWire's profiler. It opened a new lease at
+96 kHz and reported failure at 32 kHz. The fixture kept the endpoint list and
+defaults stable and restored its private routes on completion.
+[PipeWire clock configuration](https://github.com/PipeWire/pipewire/blob/f0db3ddb7ce17b15df2aca860a10472f2aa6da5c/doc/dox/programs/pipewire.1.md#L55-L64) ·
+[PipeWire profiler records](https://docs.pipewire.org/group__spa__param.html).
+
+The private service test started Robot directly at 96 kHz, then applied the
+preset through a saved-profile restart at 48 kHz. It measured processed PCM
+after switching to 96 kHz and back to 48 kHz. A forced 32 kHz graph caused a
+reported failure and dry capture. The test switched to 48 kHz, started the
+effects again, and verified Stop restored the dry signal. With the recorder
+closed, forcing the clock to 32 kHz reproduced the old helper getting stuck
+in **Waiting for audio**. The corrected helper reported the failed recovery.
+Deleting the effective clock setting during an active recording also produced
+a reported failure and dry capture. Restoring the setting allowed Start to
+process the original recording stream again.
+During the recording, the source and recording identities stayed the same.
+The device list and defaults stayed the same throughout. Mono AUX0 capture
+passed gain, all four character voices, bypass and cleanup checks at 44.1 kHz
+through PulseAudio and 96 kHz through the ALSA PipeWire PCM. Generated signals
+and private servers supplied the audio. Physical speech remains open.
+
+The locally built 0.37.0 release candidate also ran Dilla 0.2.0-alpha.36's
+**Let’s check** loopback on a 96 kHz private graph. The original AUX0 input
+and playback output stayed selected across all four voices and Off. Dilla's
+375 Hz test tone shifted to 250.28 Hz for Giant and 561.87 Hz for Chipmunk.
+Robot produced 305 and 445 Hz sidebands. Radio reduced the 12 kHz tone to
+2.1% of the carrier amplitude, and Off restored its 15.5% ratio. The recording
+and playback streams, device list and defaults stayed the same throughout.
+The Dilla run held the graph at 96 kHz. It used generated audio and no
+physical headset or live call.
+
+The installed Arch package checks exercise these paths with the packaged
+executable, audio helper, DSP module and WirePlumber script.
+
+The mixed-version test loaded the published 0.36.0 DSP module and WirePlumber
+policy with the development service. A change from 48 to 96 kHz initially
+left the recorder dry while PipeWire still exposed the old effects controls.
+The clock check replaced that stale processing state with **Activity
+unknown**, then **Failed** when the old module could not attach at 96 kHz.
+After replacing the DSP file in the private session with the development
+module, another Start restored Robot at 96 kHz on the original recorder.
+
+## 32 kHz graphs
+
+The packaged 0.37.0 preview could not attach the direct microphone effects
+at a forced 32 kHz PipeWire rate. The development module converts each
+pair of graph frames to three frames at the 48 kHz microphone rate, then
+converts back. The audio service checks the same supported rates as the
+module. The 48 kHz chain and its stereo channel handling are shared with the
+other direct rates.
+
+The private PipeWire checks exercise a retained recording through forced
+48, 96, 32, and 24 kHz graphs. They verify Robot sidebands after recovery at
+supported rates and dry samples with a reported failure at 24 kHz. A second
+fixture changes the actual graph rate through newly opened recorders while
+the configured rate stays at 48 kHz. The ALSA PipeWire PCM and PulseAudio
+clients each kept the same input and recording stream at a forced 32 kHz
+graph rate through all four character voices and Off. Their Giant and
+Chipmunk tones measured 250.28 Hz and 561.87 Hz from a 375 Hz input. Live
+limiter boost, band cleanup, bypass, and dry audio after Stop also passed.
+These checks use generated signals. Physical speech remains open.
+
+## Transient clock recovery
+
+A private recorder reproduced the worker stopping after a brief forced
+24 kHz graph, even when PipeWire returned to 48 kHz on the same input. The
+worker now checks the original input and retries opening the effects within
+its four-second recovery window. Playback defaults and input identity stay
+the same. Stop cancels recovery, and a graph that stays incompatible reports
+an actionable failure once the window expires. The private fixture checks
+Robot PCM after the rate returns, dry PCM after Stop and the retained stream
+and endpoint identities. A second check passed when PipeWire switched clocks
+with the configured default held at 48 kHz. Both checks use generated audio.
+
+If the helper stops answering activity queries, the service gives a late
+reply time to arrive before retiring the old helper. A verified replacement
+uses the same input and settings. The worker regression also checks the case
+where the first recovery probe times out and a later probe succeeds.
+
+An active Dilla loopback exposed a second problem. PipeWire reports samples
+from multiple drivers. The helper used SPA's property search to read a list
+of followers. That search wraps, so a sample containing only unrelated
+followers could stall clock verification. The helper now stops when the
+search returns to its first follower. A native regression verifies the
+selected driver, a matching follower, and a sample with no matching follower.
+[PipeWire 1.6.12 property iterator](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/include/spa/pod/iter.h).
+
+The corrected helper passed an independent ALSA duplex test and Dilla's
+private mic test through a forced 32→24→32 kHz change. In Dilla's test the
+Robot sidebands returned after recovery, and the original microphone input,
+headphone output, both streams, and system defaults stayed the same. The
+private tests used generated audio. Physical speech remains open.

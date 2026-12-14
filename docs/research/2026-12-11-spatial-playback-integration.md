@@ -131,6 +131,14 @@ release within the same overall startup deadline. A release failure stays
 visible as an error. Cancellation and invalid replies keep their existing
 error paths.
 
+The helper verifies its lease before acknowledging startup. A second
+PipeWire connection can briefly report that the same receipt is missing.
+The service now continues checking within the existing attachment
+deadline. It requires an attached receipt to use the regular output.
+If the receipt stays missing, it verifies lease release before opening
+the virtual output. The regression covers both a late attachment and a
+missing receipt through the full trial.
+
 `cargo test --locked --lib a_late_surround_helper_only_allows_fallback_after_clean_release`
 uses an owned helper that waits for the service to close input without
 acknowledging readiness. The original implementation failed to close it
@@ -148,3 +156,16 @@ export then runs the real audio helper. Both 5.1 and 7.1 cases measure
 directional PCM at the selected synthetic headset sink, reject a live
 format change and verify that Stop restores the original output inventory.
 The release workflow runs this case in the generated-audio suite.
+
+### Verify with the packaged DSP
+
+A local 7.1 comparison held the private servers, service test and generated
+sources constant and changed only the LADSPA module. With the optimized
+0.38.0 AppImage preview module, the 0.38 baseline passed three runs.
+With a debug-built module the same baseline missed its directional PCM
+threshold in one of three runs. Changing the
+PulseAudio monitor request from 10 to 90 ms produced one pass in four runs at
+each setting. Use the optimized module for the release's real-time playback
+check. The comparison used generated PCM and zero hardware devices.
+
+[Hosted 0.38 package preview](https://github.com/jonasthim/logilux/actions/runs/49115456052).

@@ -1,15 +1,15 @@
 //! Independent Rust voice processing for recovered PRO X 2 preset parameters.
-//! High-pass, gating/compression and the default limiter have native comparisons.
-//! Other stages are original algorithms; the full chain is not native-verified.
-mod dynamics;
+//! High-pass, gating/compression, microphone EQ and the default limiter have native comparisons.
+//! Noise reduction uses the recovered band model. De-popping and de-essing are original algorithms. Full-chain equivalence remains open.
 mod filters;
+mod multiband;
 mod noise;
 use super::native_gating::NativeGatingCompressorStream;
 use super::native_limiter::{NativeLimiterConfig, NativeLimiterStream};
 use super::{HighPass, HighPassConfig};
 use crate::error::{Error, Result};
-use dynamics::BandReducer;
 use filters::VoiceEq;
+use multiband::Multiband;
 use noise::NoiseReducer;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -101,8 +101,15 @@ pub struct VoicePreset {
 pub fn presets() -> &'static [VoicePreset] {
     static PRESETS: OnceLock<Vec<VoicePreset>> = OnceLock::new();
     PRESETS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../assets/bluevoice/pro-x2-presets.json"))
-            .expect("bundled recovered voice presets must remain valid")
+        let mut presets: Vec<VoicePreset> =
+            serde_json::from_str(include_str!("../../assets/bluevoice/pro-x2-presets.json"))
+                .expect("bundled recovered voice presets must remain valid");
+        // The native noise stage uses fixed recovery for factory presets.
+        // Set Logilux's adjustable control to the measured reference value.
+        for preset in &mut presets {
+            preset.settings.noise_reduction.release = noise::REFERENCE_RELEASE_MS;
+        }
+        presets
     })
 }
 
@@ -197,62 +204,75 @@ impl BlueVoiceSettings {
     }
 }
 
-/// Mono 48 kHz processing. Noise reduction adds 512 samples of latency and the
+/// Mono or interleaved stereo 48 kHz processing. Noise reduction adds 1,024 samples of latency and the
 /// limiter adds 160 (128 core + 32 adapter). Gate/compressor add 288 together
-/// (256 core + 32 adapter), or 160 for one stage. All enabled total 960 samples
-/// / 20 ms. Disabled stages add no latency. State follows samples, never caller read
+/// (256 core + 32 adapter), or 160 for one stage. The band cleanup stage adds
+/// 160 when either band is enabled. All enabled stages total 1,632 samples
+/// (34 ms). Disabled stages add no latency. State persists across caller read
 /// boundaries. No device or audio-server I/O occurs.
 pub struct BlueVoiceStream {
     high_pass: HighPass,
-    equalizer: VoiceEq,
-    noise: Option<NoiseReducer>,
+    equalizers: Vec<VoiceEq>,
+    noise: Vec<Option<NoiseReducer>>,
     gating: Option<NativeGatingCompressorStream>,
-    de_popper: Option<BandReducer>,
-    de_esser: Option<BandReducer>,
+    multiband: Vec<Option<Multiband>>,
     limiter: Option<NativeLimiterStream>,
     active: bool,
 }
 impl BlueVoiceStream {
+    pub const MAX_LATENCY_MS: usize =
+        (noise::BUFFERED_LATENCY + 288 + multiband::BUFFERED_LATENCY + 160).div_ceil(48);
     pub fn new(rate: f32, settings: &BlueVoiceSettings) -> Result<Self> {
+        Self::for_channels(rate, 1, settings)
+    }
+
+    pub(super) fn for_channels(
+        rate: f32,
+        channels: usize,
+        settings: &BlueVoiceSettings,
+    ) -> Result<Self> {
         settings.validate()?;
-        if rate != 48000. {
+        if rate != 48000. || !(1..=2).contains(&channels) {
             return Err(Error::Protocol(
-                "Blue VO!CE processing requires mono 48000 Hz PCM".into(),
+                "Blue VO!CE processing requires 48000 Hz mono/stereo PCM".into(),
             ));
         }
         let s = settings;
         Ok(Self {
             high_pass: HighPass::new(
                 rate,
-                1,
+                channels,
                 &HighPassConfig {
                     enabled: s.high_pass_filter.enabled,
                     cutoff_hz: s.high_pass_filter.frequency,
                 },
             )?,
-            equalizer: VoiceEq::new(rate, &s.multi_band_eq),
-            noise: s
-                .noise_reduction
-                .enabled
-                .then(|| NoiseReducer::new(rate, &s.noise_reduction)),
+            equalizers: (0..channels)
+                .map(|_| VoiceEq::new(rate, &s.multi_band_eq))
+                .collect(),
+            noise: (0..channels)
+                .map(|_| {
+                    s.noise_reduction
+                        .enabled
+                        .then(|| NoiseReducer::new(rate, &s.noise_reduction))
+                })
+                .collect(),
             gating: (s.gating_compressor.noise_gate_enabled
                 || s.gating_compressor.compressor_enabled)
-                .then(|| NativeGatingCompressorStream::new(rate, &s.gating_compressor))
+                .then(|| {
+                    NativeGatingCompressorStream::for_channels(rate, channels, &s.gating_compressor)
+                })
                 .transpose()?,
-            de_popper: s
-                .de_popper
-                .enabled
-                .then(|| BandReducer::new(rate, &s.de_popper)),
-            de_esser: s
-                .de_esser
-                .enabled
-                .then(|| BandReducer::new(rate, &s.de_esser)),
+            multiband: (0..channels)
+                .map(|_| Multiband::new(&s.de_popper, &s.de_esser))
+                .collect(),
             limiter: s
                 .hard_limiter
                 .enabled
                 .then(|| {
-                    NativeLimiterStream::new(
+                    NativeLimiterStream::for_channels(
                         rate,
+                        channels,
                         &NativeLimiterConfig {
                             enabled: true,
                             attack_ms: s.hard_limiter.attack,
@@ -273,44 +293,47 @@ impl BlueVoiceStream {
         })
     }
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
-        // Validate the entire read before mutating PCM or any stage history.
-        if samples.iter().any(|x| !x.is_finite()) {
+        let channels = self.equalizers.len();
+        // Validate the entire read before mutating PCM or stage history.
+        if !samples.len().is_multiple_of(channels) || samples.iter().any(|x| !x.is_finite()) {
             return Err(Error::Protocol(
-                "Blue VO!CE PCM contains non-finite samples".into(),
+                "Blue VO!CE PCM has an incomplete frame or non-finite samples".into(),
             ));
         }
         if !self.active {
             return Ok(());
         }
-        self.high_pass.process(samples)?;
-        for sample in samples {
-            let mut x = self.equalizer.sample(f64::from(sample.clamp(-1., 1.)));
-            if let Some(stage) = &mut self.noise {
-                x = stage.sample(x);
+        for frame in samples.chunks_exact_mut(channels) {
+            let muted = [frame[0] == 0., frame.get(1) == Some(&0.)];
+            self.high_pass.process_frame(frame);
+            let mut values = [0.0; 2];
+            for (channel, &sample) in frame.iter().enumerate() {
+                let sample = f64::from(sample.clamp(-1., 1.));
+                values[channel] = self.noise[channel]
+                    .as_mut()
+                    .map_or(sample, |stage| stage.sample(sample, muted[channel]));
             }
+            // Application-domain bounds protect the linked processors from EQ
+            // and other upstream boosts without altering in-range PCM.
             if let Some(stage) = &mut self.gating {
-                // Bound boosted upstream effects to the core's application
-                // domain before processing; this is not a vendor input limit.
-                let mut gated = [x.clamp(-16., 16.) as f32];
-                stage.process(&mut gated)?;
-                x = f64::from(gated[0]);
+                let mut gated = values.map(|x| x.clamp(-16., 16.) as f32);
+                stage.process(&mut gated[..channels])?;
+                values = gated.map(f64::from);
             }
-            if let Some(stage) = &mut self.de_popper {
-                x = stage.sample(x);
-            }
-            if let Some(stage) = &mut self.de_esser {
-                x = stage.sample(x);
+            for (channel, value) in values[..channels].iter_mut().enumerate() {
+                *value = self.equalizers[channel].sample(*value);
+                if let Some(stage) = &mut self.multiband[channel] {
+                    *value = f64::from(stage.sample(value.clamp(-16., 16.) as f32));
+                }
             }
             if let Some(stage) = &mut self.limiter {
-                // This application bound protects the limiter's accepted input
-                // domain after potentially boosted effects; it is not a claim
-                // about the vendor full-chain normalization policy.
-                let mut limited = [x.clamp(-16., 16.) as f32];
-                stage.process(&mut limited)?;
-                x = f64::from(limited[0]);
+                let mut limited = values.map(|x| x.clamp(-16., 16.) as f32);
+                stage.process(&mut limited[..channels])?;
+                values = limited.map(f64::from);
             }
-            // Bound enabled chains even when the optional limiter is disabled.
-            *sample = x.clamp(-1., 1.) as f32;
+            for (sample, value) in frame.iter_mut().zip(values) {
+                *sample = value.clamp(-1., 1.) as f32;
+            }
         }
         Ok(())
     }

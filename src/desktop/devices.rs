@@ -267,7 +267,10 @@ self.page=Page::Catalogue;
                         ("Return control to device", false),
                     ] {
                         if ui
-                            .add_enabled(self.pending == 0, egui::Button::new(label))
+                            .add_enabled(
+                                self.device_action_ready(&device.id),
+                                egui::Button::new(label),
+                            )
                             .clicked()
                         {
                             self.send(Request::SetHostControl {
@@ -400,7 +403,7 @@ self.page=Page::Catalogue;
             }
             if self.tab == DeviceTab::Assignments {
                 ui.heading("Assignments");
-                self.assignment_controls(ui, &device);
+                self.assignment_controls(ui, &device, None);
             }
             ui.add_space(20.);
             ui.heading("Create a profile first");

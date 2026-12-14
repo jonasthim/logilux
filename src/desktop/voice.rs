@@ -1,6 +1,7 @@
 use super::*;
 use crate::audio::{CaptureChoice, unique_device_source};
 use crate::dsp::VoiceConfig;
+use crate::dsp::bluevoice::BlueVoiceStream;
 impl App {
     pub(super) fn microphone_input_available(&self) -> bool {
         self.editor.selected_device.as_deref().is_some_and(|id| {
@@ -11,15 +12,37 @@ impl App {
             })
         })
     }
+    pub(super) fn microphone_changes_pending(&self) -> bool {
+        let Some(settings) = &self.editor.snapshot.voice.settings else {
+            return false;
+        };
+        settings.update_pending
+            && self.voice_running()
+            && self.editor.selected_device.as_deref() == Some(settings.device_id.as_str())
+            && self
+                .editor
+                .draft
+                .as_ref()
+                .is_some_and(|p| p.id == settings.profile_id)
+    }
     pub(super) fn microphone_restart_needed(&self) -> bool {
         self.voice_running()
-            && (self.voice_saved_while_live
-                || (!self.microphone_selection.is_empty()
-                    && self.microphone_selection != self.editor.snapshot.voice.input))
+            && (self.microphone_changes_pending()
+                || self
+                    .editor
+                    .selected_device
+                    .as_deref()
+                    .and_then(|device| self.microphone_input(device))
+                    .is_some_and(|input| input.name() != self.editor.snapshot.voice.input))
     }
     pub(super) fn microphone_input(&self, device_id: &str) -> Option<CaptureChoice> {
         if !self.microphone_selection.is_empty() {
             return Some(self.microphone_selection.clone().into());
+        }
+        if let Some((device, input)) = &self.microphone_retry_input
+            && device == device_id
+        {
+            return Some(input.clone());
         }
         let live = &self.editor.snapshot.voice.input;
         if self.voice_running() && !live.is_empty() {
@@ -54,27 +77,71 @@ impl App {
             );
             widgets::badge(ui, presentation::Support::Implemented);
         });
-        let guidance = if !self.voice_running() {
-            "Save your settings before starting microphone processing."
-        } else if self.editor.snapshot.voice.in_place {
-            "Microphone effects are active on your selected input."
+        let status = &self.editor.snapshot.voice;
+        let running = self.voice_running();
+        let guidance = if !running {
+            if config.bypass {
+                "Turn on Processing and save to use your microphone effects."
+            } else {
+                "Save your settings before starting microphone processing."
+            }
+        } else if status.in_place {
+            if status.effects_bypassed {
+                "Microphone effects are bypassed on your selected input."
+            } else if status.phase == "Waiting for audio" {
+                "Microphone effects are ready. Start recording with your usual microphone."
+            } else if status.phase == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN {
+                "Checking the microphone effects and recording connection."
+            } else {
+                "Microphone effects are active on your selected input."
+            }
         } else {
             "Select Logilux Microphone in your calling or recording app."
         };
         ui.label(RichText::new(guidance).color(MUTED));
+        if running && status.effects_bypassed && !status.in_place {
+            ui.label(RichText::new("Microphone effects are bypassed.").color(MUTED));
+        }
+        if running && status.started_without_direct_policy {
+            ui.label(
+                RichText::new(
+                    "Direct audio was unavailable at startup. After a new install, restart your audio session, then stop and start the microphone.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        }
         ui.add_space(10.);
         self.microphone_transport(ui, &device.id, profile_id, config, changed);
-        let help = if self
-            .editor
-            .snapshot
-            .voice
+        let status = &self.editor.snapshot.voice;
+        let (help, show_buffering) = if status
             .followed_profile
             .as_ref()
             .is_some_and(|profile| profile.id == profile_id)
         {
-            "Save to update the linked microphone processing. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
+            ("Save to update the linked microphone processing.", true)
+        } else if running
+            && status.settings.as_ref().is_some_and(|settings| {
+                settings.profile_id != profile_id || settings.device_id != device.id
+            })
+        {
+            (
+                "Save these settings to use them the next time you start processing with this profile and device.",
+                false,
+            )
         } else {
-            "Save, then restart the microphone to hear edited settings. Noise reduction, gate/compressor and limiting add up to 20 ms of delay."
+            (
+                "Save, then restart the microphone to hear edited settings.",
+                true,
+            )
+        };
+        let help = if show_buffering {
+            format!(
+                "{help} Signal cleanup adds up to {} ms at 48 kHz.",
+                BlueVoiceStream::MAX_LATENCY_MS
+            )
+        } else {
+            help.to_owned()
         };
         ui.label(RichText::new(help).small().color(MUTED));
         ui.add_space(12.);
@@ -242,39 +309,43 @@ impl App {
                     None if sources.is_empty() => "No microphone available",
                     None => "Choose a microphone input",
                 };
-                egui::ComboBox::from_id_salt("microphone_input")
-                    .width(208.)
-                    .selected_text(name)
-                    .show_ui(ui, |ui| {
-                        ui.set_max_width(320.);
-                        if ui
-                            .selectable_label(
-                                self.microphone_selection.is_empty(),
-                                "Automatic input",
-                            )
-                            .clicked()
-                        {
-                            self.microphone_selection.clear();
-                        }
-                        for source in &sources {
+                ui.add_enabled_ui(!self.mic_start_pending, |ui| {
+                    egui::ComboBox::from_id_salt("microphone_input")
+                        .width(208.)
+                        .selected_text(name)
+                        .show_ui(ui, |ui| {
+                            ui.set_max_width(320.);
                             if ui
                                 .selectable_label(
-                                    self.microphone_selection == source.name,
-                                    &source.description,
+                                    self.microphone_selection.is_empty(),
+                                    "Automatic input",
                                 )
                                 .clicked()
                             {
-                                self.microphone_selection = source.name.clone();
+                                self.microphone_selection.clear();
+                                self.microphone_retry_input = None;
                             }
-                        }
-                    });
+                            for source in &sources {
+                                if ui
+                                    .selectable_label(
+                                        self.microphone_selection == source.name,
+                                        &source.description,
+                                    )
+                                    .clicked()
+                                {
+                                    self.microphone_selection = source.name.clone();
+                                    self.microphone_retry_input = None;
+                                }
+                            }
+                        });
+                });
                 if running && !status.in_place {
                     widgets::meter(ui, status.peak);
                 }
-                let phase = if status.phase.is_empty() {
-                    "Stopped"
-                } else {
-                    &status.phase
+                let phase = match status.phase.as_str() {
+                    "" => "Stopped",
+                    "Processing" if status.effects_bypassed => "Bypassed",
+                    phase => phase,
                 };
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
                 let saved = self

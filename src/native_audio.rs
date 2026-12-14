@@ -7,6 +7,8 @@ mod effect_controls;
 mod ffi;
 #[path = "native_audio/graph.rs"]
 mod graph;
+#[path = "native_audio/graph_clock.rs"]
+mod graph_clock;
 #[path = "native_audio/stream.rs"]
 mod stream;
 #[path = "native_audio/timing.rs"]
@@ -32,6 +34,8 @@ struct Spec {
 struct CaptureSpec {
     target: logilux::capture::SourceTarget,
     name: String,
+    #[serde(default)]
+    preserve_channels: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,7 +50,7 @@ pub fn run() -> Result<()> {
     }
     let usage = || {
         Error::Protocol(
-            "Usage: logilux-audio playback|capture|source|{probe,set,start}-{eq,mic}|{start,status}-surround SPEC_JSON (internal helper)"
+            "Usage: logilux-audio playback|capture|source|{probe,set,start}-{eq,mic}|start-mic-handoff|verify-mic-detached|{start,status}-surround SPEC_JSON (internal helper)"
                 .into(),
         )
     };
@@ -62,6 +66,8 @@ pub fn run() -> Result<()> {
                 | "probe-mic"
                 | "set-mic"
                 | "start-mic"
+                | "start-mic-handoff"
+                | "verify-mic-detached"
                 | "start-surround"
                 | "status-surround"
         )
@@ -90,8 +96,14 @@ pub fn run() -> Result<()> {
     if args[0] == "set-mic" {
         return effect_controls::set_microphone(serde_json::from_str(&args[1])?);
     }
-    if args[0] == "start-mic" {
-        return effect_controls::start_microphone(serde_json::from_str(&args[1])?);
+    if matches!(args[0].as_str(), "start-mic" | "start-mic-handoff") {
+        return effect_controls::start_microphone(
+            serde_json::from_str(&args[1])?,
+            args[0] == "start-mic-handoff",
+        );
+    }
+    if args[0] == "verify-mic-detached" {
+        return effect_controls::verify_microphone_detached(serde_json::from_str(&args[1])?);
     }
     if args[0] == "start-surround" {
         return effect_controls::start_surround(serde_json::from_str(&args[1])?);
@@ -296,7 +308,7 @@ fn capture(spec: CaptureSpec) -> Result<()> {
         || !valid(&spec.target.node)
         || !valid(&spec.target.source)
         || spec.target.serial == 0
-        || spec.target.layout.is_surround()
+        || (spec.preserve_channels || spec.target.layout.is_surround())
             && (!spec.target.monitor
                 || !spec.target.node.starts_with("logilux_headphones_")
                 || spec.target.source != format!("{}.monitor", spec.target.node))
@@ -380,7 +392,11 @@ fn capture(spec: CaptureSpec) -> Result<()> {
                     CapturePlan::from_dump(&dump, &spec.target, &spec.name, std::process::id())
             {
                 native.create_links(current.port_pairs())?;
-                native.state_mut().capture_gate = Some(CaptureGate::new(current.clone()));
+                native.state_mut().capture_gate = Some(if spec.preserve_channels {
+                    CaptureGate::preserving_channels(current.clone())
+                } else {
+                    CaptureGate::new(current.clone())
+                });
                 plan = Some(current);
             }
         }

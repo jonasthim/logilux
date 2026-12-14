@@ -45,11 +45,14 @@ class Installer(unittest.TestCase):
         prefix, trace, env, result = self.exercise(0)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((prefix / 'bin/logilux-audio').read_text(), '#!/bin/sh\necho paired-helper\n')
+        metadata = prefix / 'share/metainfo/io.github.jonasthim.logilux.appdata.xml'
+        self.assertEqual(metadata.read_bytes(), (ROOT / 'packaging' / metadata.name).read_bytes())
         self.assertTrue(trace.exists(), 'ordinary installation never requested device setup')
         self.assertEqual(trace.read_text().splitlines(), ['device-access setup'])
         subprocess.run(['sh', str(ROOT / 'scripts/install-user.sh'), '--prefix', str(prefix), '--uninstall'], env=env, check=True, capture_output=True)
         self.assertFalse((prefix / 'bin/logilux').exists())
         self.assertFalse((prefix / 'bin/logilux-audio').exists())
+        self.assertFalse(metadata.exists())
         self.assertEqual(trace.read_text().splitlines(), ['device-access setup'])
     def test_cancelled_setup_is_reported_as_incomplete_but_app_remains_for_gui_retry(self):
         prefix, trace, env, result = self.exercise(1)

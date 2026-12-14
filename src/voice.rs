@@ -1,5 +1,8 @@
 //! Explicitly started, independent Rust microphone processing over PipeWire.
+#[doc(hidden)]
+pub mod direct_journal;
 mod in_place;
+pub(crate) use in_place::DirectCleanup;
 #[path = "voice/legacy.rs"]
 mod legacy;
 #[path = "voice/processing.rs"]
@@ -41,12 +44,47 @@ pub struct VoiceStatus {
     pub peak: f32,
     #[serde(default)]
     pub in_place: bool,
+    #[serde(default)]
+    pub effects_bypassed: bool,
+    #[serde(default)]
+    pub started_without_direct_policy: bool,
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followed_profile: Option<VoiceProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<VoiceSettingsStatus>,
 }
 
-pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VoiceSettingsStatus {
+    pub profile_id: uuid::Uuid,
+    pub device_id: String,
+    pub update_pending: bool,
+}
+
+impl VoiceStatus {
+    pub(crate) fn running(&self) -> bool {
+        matches!(
+            self.phase.as_str(),
+            "Processing" | "Waiting for audio" | MICROPHONE_ACTIVITY_UNKNOWN
+        )
+    }
+}
+
+pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 2");
+pub(crate) const MICROPHONE_ACTIVITY_UNKNOWN: &str = "Activity unknown";
+pub const MICROPHONE_ACTIVITY_QUERY: u8 = b'?';
+#[doc(hidden)]
+pub const MICROPHONE_VERIFY_QUERY: u8 = b'!';
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MicrophoneActivity {
+    Idle,
+    Processing,
+    GraphMissing,
+    TimedOut,
+}
+
 const VIRTUAL_INPUT_REQUIRED: &str =
     "This input uses the virtual microphone. Stop the current processor before switching inputs.";
 
@@ -76,16 +114,34 @@ impl SessionJob {
         config: &VoiceConfig,
         helper: &Path,
         verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+        pending_cleanup: &mut Vec<DirectCleanup>,
     ) -> Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(4);
         let (input, compatible) = input_for_service(source, deadline, verify)?;
-        if compatible
-            && let Some(job) = in_place::Job::try_start(helper, input.clone(), config, deadline)?
-        {
-            return Ok(Self(SessionRoute::InPlace(Box::new(job))));
+        let availability = if compatible {
+            in_place::availability(helper, &input, config, deadline, &AtomicBool::new(false))?
+        } else {
+            in_place::Availability::Unsupported
+        };
+        if availability == in_place::Availability::Ready {
+            return Ok(Self(SessionRoute::InPlace(Box::new(in_place::Job::start(
+                helper,
+                input,
+                config,
+                deadline,
+                pending_cleanup,
+                Some(state),
+            )?))));
         }
         Ok(Self(SessionRoute::Virtual(Box::new(
-            VoiceJob::start_resolved(state, input, config, helper, deadline)?,
+            VoiceJob::start_resolved(
+                state,
+                input,
+                config,
+                helper,
+                deadline,
+                availability == in_place::Availability::PolicyMissing,
+            )?,
         ))))
     }
 
@@ -105,6 +161,13 @@ impl SessionJob {
                 }
                 job.restart(input, config)
             }
+        }
+    }
+
+    pub(crate) fn baseline_config(&self) -> &VoiceConfig {
+        match &self.0 {
+            SessionRoute::Virtual(job) => &job.baseline_config,
+            SessionRoute::InPlace(job) => job.baseline_config(),
         }
     }
 
@@ -136,9 +199,9 @@ impl SessionJob {
         }
     }
 
-    pub(crate) fn stop(self) -> VoiceStatus {
+    pub(crate) fn stop(self) -> (VoiceStatus, Vec<DirectCleanup>) {
         match self.0 {
-            SessionRoute::Virtual(job) => job.stop(),
+            SessionRoute::Virtual(job) => (job.stop(), Vec::new()),
             SessionRoute::InPlace(job) => job.stop(),
         }
     }
@@ -343,10 +406,12 @@ fn input_for_service(
         verify(rows)?;
         at_voice_rate = rows.iter().any(|row| {
             row["name"] == source
-                && row["sample_specification"]
-                    .as_str()
-                    .and_then(|spec| spec.split_whitespace().last())
-                    == Some("48000Hz")
+                && matches!(
+                    row["sample_specification"]
+                        .as_str()
+                        .and_then(|spec| spec.split_whitespace().last()),
+                    Some("44100Hz" | "48000Hz")
+                )
         });
         Ok(())
     })?;
@@ -374,7 +439,7 @@ impl CaptureStream {
     fn from_command(command: Command, deadline: Instant) -> Result<Self> {
         Self::spawn(command, None, deadline, &AtomicBool::new(false))
     }
-    pub(crate) fn surround_monitor(
+    pub(crate) fn playback_monitor(
         input: &crate::capture::SourceTarget,
         helper: &Path,
         deadline: Instant,
@@ -383,12 +448,13 @@ impl CaptureStream {
         // A 2048-frame 7.1 period occupies 64 KiB. Use a socket pair for the
         // helper handoff so it can buffer an entire period on small-pipe hosts.
         let (reader, writer) = UnixStream::pair()?;
-        let name = format!("logilux_surround_{}", uuid::Uuid::new_v4().simple());
+        let name = format!("logilux_playback_monitor_{}", uuid::Uuid::new_v4().simple());
         let mut command = Command::new(helper);
         command
             .args([
                 "capture",
-                &serde_json::json!({"target":input,"name":name}).to_string(),
+                &serde_json::json!({"target":input,"name":name,"preserve_channels":true})
+                    .to_string(),
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::from(OwnedFd::from(writer)))
@@ -528,6 +594,7 @@ fn replace_capture(
         status.error = None;
         status.frames = 0;
         status.peak = 0.;
+        status.effects_bypassed = processor.effects_bypassed();
         status.followed_profile = None;
         previous
     });
@@ -614,7 +681,7 @@ impl VoiceJob {
     ) -> Result<Self> {
         let setup_end = Instant::now() + Duration::from_secs(4);
         let input = selected_input(source, setup_end, verify)?;
-        Self::start_resolved(state, input, config, helper, setup_end)
+        Self::start_resolved(state, input, config, helper, setup_end, false)
     }
 
     fn start_resolved(
@@ -623,6 +690,7 @@ impl VoiceJob {
         config: &VoiceConfig,
         helper: &Path,
         setup_end: Instant,
+        started_without_direct_policy: bool,
     ) -> Result<Self> {
         let processor = VoiceStream::new(config)?;
         let state = fs::canonicalize(state)?;
@@ -649,6 +717,8 @@ impl VoiceJob {
             phase: "Waiting for audio".into(),
             input: input.source,
             output,
+            effects_bypassed: processor.effects_bypassed(),
+            started_without_direct_policy,
             ..Default::default()
         }));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -762,7 +832,7 @@ impl VoiceJob {
 
     pub(crate) fn follow_profile(&mut self, desired: Option<FollowVoice>, now: Instant) {
         let status = self.status();
-        let needs_update = matches!(status.phase.as_str(), "Waiting for audio" | "Processing")
+        let needs_update = status.running()
             && status.followed_profile.as_ref() != desired.as_ref().map(|desired| &desired.profile);
         self.follow
             .reconcile(desired, now, needs_update, |desired| {

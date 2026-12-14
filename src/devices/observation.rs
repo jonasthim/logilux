@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Directory {
     path: PathBuf,
     dev: u64,
@@ -28,7 +28,7 @@ impl Directory {
         &self.path
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Hid {
     directory: Directory,
     usb: Option<Directory>,
@@ -106,6 +106,7 @@ impl Hid {
 pub struct Connections {
     hid: BTreeMap<PathBuf, (String, Hid)>,
     sound: BTreeMap<String, BTreeMap<u32, super::sound::Card>>,
+    video_usb: BTreeMap<String, (PathBuf, super::video::UsbInstance)>,
 }
 impl Connections {
     pub(crate) fn insert(&mut self, path: PathBuf, id: String, hid: Hid) {
@@ -117,6 +118,33 @@ impl Connections {
             .entry(id.into())
             .or_default()
             .insert(number, card);
+    }
+
+    pub(super) fn record_video_usb(&mut self, id: &str, usb: &Path) {
+        if let Ok(instance) = super::video::UsbInstance::read(usb) {
+            self.video_usb.insert(id.into(), (usb.into(), instance));
+        }
+    }
+
+    pub(crate) fn current_usb_path(&self, sysfs: &Path, device: &Device) -> Option<&Path> {
+        if let Some((path, instance)) = self.video_usb.get(&device.id) {
+            let identity = super::usb::UsbIdentity::read(path.clone())?;
+            if identity.path_id(sysfs) != device.id {
+                return None;
+            }
+            return (super::video::UsbInstance::read(path).ok().as_ref() == Some(instance))
+                .then_some(path.as_path());
+        }
+        if device.hid_path.is_some() {
+            return self.current_hid(sysfs, device)?.usb_path();
+        }
+        self.sound
+            .get(&device.id)?
+            .iter()
+            .find_map(|(&number, card)| {
+                (super::sound::Card::read(sysfs, number).as_ref() == Some(card))
+                    .then_some(card.usb_path())
+            })
     }
 
     pub(crate) fn owns_audio(

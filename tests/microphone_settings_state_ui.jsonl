@@ -1,0 +1,24 @@
+{"action":"profile_add","name":"Gaming voice"}
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"click_text","text":"Character"}
+{"action":"click_text","text":"Giant"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_text","contains":["Processing"]}
+{"action":"click_text","text":"Robot"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_text","contains":["restart to hear changes","Restart microphone"]}
+{"action":"click","x":619,"y":25}
+{"action":"click_text","text":"Gaming voice"}
+{"action":"assert_text","contains":["Gaming voice","Processing","next time you start processing"],"absent":["restart to hear changes","Restart microphone"]}
+{"action":"click_text","text":"Chipmunk"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_text","contains":["Gaming voice","Profile saved"],"absent":["restart to hear changes","Restart microphone"]}
+{"action":"capture","path":"other-profile-no-restart.png"}
+{"action":"click","x":619,"y":25}
+{"action":"click_text","text":"Desktop"}
+{"action":"assert_text","contains":["restart to hear changes","Restart microphone"]}
+{"action":"click_text","text":"Restart microphone"}
+{"action":"assert_text","contains":["Microphone restarted"],"absent":["restart to hear changes"]}
+{"action":"assert_ops","sequence":["SaveProfile","StartMicrophone","SaveProfile","SaveProfile","RestartMicrophone"],"counts":{"SaveProfile":3,"StartMicrophone":1,"RestartMicrophone":1,"StopMicrophone":0,"ApplyDevice":0}}
+{"action":"quit"}

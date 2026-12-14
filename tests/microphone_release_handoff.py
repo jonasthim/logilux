@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Verify a 0.35.0 to 0.36.0 microphone upgrade with a retained recorder."""
+
+import argparse
+import itertools
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import time
+
+from in_place_audio import capture_command, command, endpoints, node_record, running_client
+from microphone_leases import input_fixture, tone_amplitude, voice_config
+
+
+def wait_for(predicate, description):
+    deadline = time.monotonic() + 6
+    while True:
+        try:
+            if value := predicate():
+                return value
+        except StopIteration:
+            pass
+        assert time.monotonic() < deadline, description
+        time.sleep(0.025)
+
+
+def spectrum(recording, frequencies):
+    start = os.fstat(recording.fileno()).st_size
+    # Let queued samples from the previous state drain before measuring.
+    end = wait_for(
+        lambda: size if (size := os.fstat(recording.fileno()).st_size) >= start + 57600 else 0,
+        'The retained recorder stopped delivering PCM',
+    )
+    end -= end % 2
+    pcm = os.pread(recording.fileno(), 19200, end - 19200)
+    return {f'{hz:.2f}': round(tone_amplitude(pcm, hz), 2) for hz in frequencies}
+
+
+def verify(old, new):
+    runtime = Path(os.environ['PIPEWIRE_RUNTIME_DIR'])
+    assert runtime.parent.name.startswith('logilux-audio-qa-')
+    assert os.environ['LOGILUX_PRIVATE_AUDIO'] == os.environ['LOGILUX_PRIVATE_EQ_LEASES'] == '1'
+    state = runtime.parent / 'cross-version-state'
+    service = state / 'service.sock'
+    source = 'logilux_upgrade_source'
+    stream = 'logilux_upgrade_recording'
+    device = 'fixture-headset'
+    requests = itertools.count(1)
+
+    def cli(binary, *args, allowed=True):
+        call = subprocess.run([binary, *args, '--state-dir', str(state)], text=True,
+                              capture_output=True, timeout=15)
+        assert (call.returncode == 0) == allowed, (args, call.stderr)
+        return call.stdout if allowed else call.stderr
+
+    def request(version, op, data=None):
+        sequence = next(requests)
+        body = dict(request=dict(op=op), version=24, id=sequence, client_version=version)
+        if data is not None:
+            body['request']['data'] = data
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(8)
+            connection.connect(str(service))
+            connection.sendall(json.dumps(body).encode() + b'\n')
+            with connection.makefile('rb') as lines:
+                reply = json.loads(lines.readline())
+        assert reply['id'] == sequence and reply['service_version'] == version, reply
+        assert 'Ok' in reply['result'], reply
+        return reply['result']['Ok']['Snapshot']
+
+    def properties(name):
+        return node_record(name)['info']['props']
+
+    def default_names():
+        return [command('pactl', f'get-default-{kind}') for kind in ('sink', 'source')]
+
+    with input_fixture(runtime, source, 'aux0'):
+        original_endpoints = endpoints()
+        original_defaults = default_names()
+        source_serial = properties(source)['object.serial']
+        cli(old, 'profiles', 'create', 'Private microphone upgrade')
+        profile = json.loads(cli(old, 'profiles', 'list'))[0]
+        voice = voice_config(0.)
+        voice['character'] = 'robot'
+        profile['devices'][device] = dict(
+            dpi=[400, 800], active_dpi=0, report_rate=1000,
+            lighting=dict(effect='Off', color=[210, 246, 90], brightness=100, period_ms=3000),
+            headset=dict(sidetone=0, sleep_minutes=15, volume=70, microphone_gain=100, microphone_muted=False),
+            eq=[0] * 10, voice=voice,
+        )
+        profile = request('0.35.0', 'SaveProfile', dict(
+            profile=profile, expected_revision=profile['revision'],
+        ))['profiles'][0]
+        start = dict(source=source, profile_id=profile['id'], device_id=device)
+        recorder = [*capture_command(source), '--channel-map=aux0', f'--property=node.name={stream}']
+        try:
+            with tempfile.TemporaryFile(dir=runtime) as recording, running_client(recorder, stdout=recording):
+                stream_serial = wait_for(lambda: properties(stream)['object.serial'],
+                                         'Recorder did not connect')
+
+                def assert_route():
+                    assert properties(stream)['object.serial'] == stream_serial
+                    assert properties(source)['object.serial'] == source_serial
+                    assert endpoints() == original_endpoints
+                    assert default_names() == original_defaults
+
+                levels = {'dry_before': spectrum(recording, (375, 305, 445))}
+                assert levels['dry_before']['375.00'] > 3200, levels
+                first = request('0.35.0', 'StartMicrophone', start)['voice']
+                assert first['in_place'] and first['output'] == source, first
+                levels['old_robot'] = spectrum(recording, (375, 305, 445))
+                assert min(levels['old_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
+                assert_route()
+                first_inode = service.stat().st_ino
+                rejection = cli(new, 'profiles', 'list', allowed=False)
+                assert 'microphone' in rejection.lower() and service.stat().st_ino == first_inode, rejection
+                assert request('0.35.0', 'Snapshot')['voice']['phase'] == 'Processing'
+                levels['after_refusal'] = spectrum(recording, (375, 305, 445))
+                assert min(levels['after_refusal'][hz] for hz in ('305.00', '445.00')) > 600, levels
+                assert_route()
+
+                cli(new, 'stop')
+                wait_for(lambda: not service.exists(), 'Old service did not exit after explicit Stop')
+                levels['after_stop'] = spectrum(recording, (375, 305, 445))
+                assert levels['after_stop']['375.00'] > 3200, levels
+                assert max(levels['after_stop'][hz] for hz in ('305.00', '445.00')) < 100, levels
+                assert_route()
+                assert json.loads(cli(new, 'profiles', 'list')) == [profile]
+                assert service.stat().st_ino != first_inode
+                after = request('0.36.0', 'StartMicrophone', start)['voice']
+                assert after['in_place'] and after['output'] == source, after
+                wait_for(lambda: request('0.36.0', 'Snapshot')['voice']['phase'] == 'Processing',
+                         'New service did not detect the retained recording')
+                levels['new_robot'] = spectrum(recording, (375, 305, 445))
+                assert min(levels['new_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
+                assert_route()
+                request('0.36.0', 'StopMicrophone')
+                levels['dry_after'] = spectrum(recording, (375, 305, 445))
+                assert levels['dry_after']['375.00'] > 3200, levels
+                assert max(levels['dry_after'][hz] for hz in ('305.00', '445.00')) < 100, levels
+                assert_route()
+                print(json.dumps(dict(old='0.35.0', new='0.36.0', retained_recorder=stream_serial,
+                                      source=source_serial, defaults_unchanged=True, levels=levels)))
+        finally:
+            if service.exists():
+                cli(new, 'stop')
+                wait_for(lambda: not service.exists(), 'Private service did not exit')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('old', type=Path, help='Path to the extracted 0.35.0 executable')
+    parser.add_argument('new', type=Path, help='Path to the extracted 0.36.0 executable')
+    args = parser.parse_args()
+    verify(args.old.resolve(), args.new.resolve())

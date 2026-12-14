@@ -21,6 +21,7 @@ TARGETS = (
 )
 PLAYBACK_SINK = "logilux_dsp_test_sink"
 OTHER_SINK = "logilux_dsp_other_sink"
+OUTPUT_DISCONNECTED = "Selected PipeWire audio output disconnected"
 
 
 def command(*args):
@@ -161,22 +162,42 @@ def playback_lease(helper, sink, serial, graph_name, crash=False, disconnected=F
     return effect_lease(helper, "start-eq", spec, crash, disconnected)
 
 
+def read_lease_line(stream, deadline):
+    # Keep the next protocol byte in the pipe for the following read.
+    fd = stream.fileno()
+    line = bytearray()
+    while len(line) < 128:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            raise TimeoutError("WirePlumber effect lease did not acknowledge Start")
+        byte = os.read(fd, 1)
+        if not byte:
+            raise EOFError("WirePlumber effect lease closed before Start")
+        if byte == b"\n":
+            return line.decode("ascii")
+        line.extend(byte)
+    raise ValueError("WirePlumber effect lease sent an oversized Start reply")
+
+
 @contextmanager
 def effect_lease(helper, mode, spec, crash=False, disconnected=False):
     version = command(helper, "--version").split()[1]
     with subprocess.Popen([helper, mode, json.dumps(spec)],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True) as client:
+        started = False
         try:
-            ready, _, _ = select.select([client.stdout], [], [], 5)
-            assert ready, "WirePlumber effect lease did not acknowledge Start"
-            reply = client.stdout.readline().strip()
+            deadline = time.monotonic() + 5
+            reply = read_lease_line(client.stdout, deadline)
+            if spec.get("report_cookie"):
+                client.server_cookie = int(reply, 16)
+                reply = read_lease_line(client.stdout, deadline)
             if reply != f"READY {version} 1":
-                client.wait(timeout=2)
-                raise AssertionError(f"WirePlumber effect lease failed: {client.stderr.read()}")
+                raise AssertionError(f"Invalid WirePlumber Start reply: {reply!r}")
+            started = True
             yield client
         finally:
-            if crash and client.poll() is None:
+            if (crash or not started) and client.poll() is None:
                 client.kill()
             client.stdin.close()
             try:
@@ -200,12 +221,29 @@ def verify_replaced_sink(helper, graph_name):
                 ids.append(int(node_record(name)["info"]["props"]["object.serial"]))
                 if len(ids) == 2:
                     assert ids[0] != ids[1], ids
-                    native_gain(helper, name, ids[0], graph_name, 0.0, "sink disappeared")
+                    native_gain(helper, name, ids[0], graph_name, 0.0, OUTPUT_DISCONNECTED)
             finally:
                 command("pactl", "unload-module", module)
         return {"old_serial": ids[0], "replacement_serial": ids[1]}
     finally:
         assert name not in endpoints()["sinks"]
+
+
+def force_playback_clock(sink, rate):
+    command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(rate))
+    deadline = time.monotonic() + 6
+    while True:
+        output = command("pw-top", "-b", "-n", "2")
+        driver_rate = None
+        for line in output.splitlines():
+            fields = line.split()
+            if len(fields) < 9 or not fields[1].isdigit():
+                continue
+            if not any(marker in fields for marker in ("+", "=")):
+                driver_rate = fields[3]
+            if fields[0] == "R" and fields[-1] == sink and driver_rate == str(rate):
+                return
+        assert time.monotonic() < deadline, output
 
 
 def measure_policy(direction, target, source, policy_client, graph_name, eq_helper, eq_leases):
@@ -288,6 +326,24 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                     set_gain(6.0)
                     boosted = sample(recording, sample_window)
                     assert 0.90 < boosted / both_effects < 1.10, (source, both_effects, boosted)
+                    low_rate = {}
+                    if eq_leases:
+                        try:
+                            force_playback_clock(target, 32000)
+                            retained = sample(recording, sample_window)
+                            assert 0.90 < retained / boosted < 1.10, (retained, boosted)
+                            set_gain(0.0)
+                            low_flat = sample(recording, sample_window)
+                            assert 0.90 < low_flat / flat < 1.10, (low_flat, flat)
+                            set_gain(6.0)
+                            assert 0.90 < sample(recording, sample_window) / boosted < 1.10
+                            force_playback_clock(target, 48000)
+                            restored_rate = sample(recording, sample_window)
+                            assert 0.90 < restored_rate / boosted < 1.10, (restored_rate, boosted)
+                            low_rate = {"clock_switch_rms": retained, "clock_switch_flat_rms": low_flat,
+                                        "clock_return_rms": restored_rate}
+                        finally:
+                            command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
                     other_current = amplitude(f"{OTHER_SINK}.monitor")
                     assert other_baseline > 2000 and 0.90 < other_current / other_baseline < 1.10
                     assert node_id(OTHER_SINK) == other_device["id"]
@@ -295,7 +351,7 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                             "live_boosted_rms": boosted,
                             "other_device_baseline_rms": other_baseline,
                             "other_device_current_rms": other_current,
-                            "native_control_identity_checks": bool(eq_helper)}
+                            "native_control_identity_checks": bool(eq_helper), **low_rate}
             restored_other = sample(recording, sample_window)
             assert 0.90 < restored_other / other_effect < 1.10, (source, other_effect, restored_other)
             if playback and eq_leases:
@@ -396,7 +452,8 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
                 command("pactl", "unload-module", modules[0])
                 modules.pop(0)
                 assert lease.wait(timeout=4) == 1
-                assert "sink disappeared" in lease.stderr.read()
+                error = lease.stderr.read()
+                assert OUTPUT_DISCONNECTED in error, error
             report["lease_exited_on_sink_removal"] = True
         print(json.dumps(report), flush=True)
     finally:

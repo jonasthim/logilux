@@ -3,94 +3,15 @@
 //! Synthetic captures cover 48 kHz factory configurations and initial bypasses.
 //! Warm's logarithm boundary has a documented small numerical difference. This
 //! is not a vendor FFI, complete-chain equivalence or live-update implementation.
-use super::bluevoice::GatingCompressorSettings;
+use super::{
+    bluevoice::GatingCompressorSettings,
+    dynamics::{BLOCK, Level, Smooth, decibels, linear, peak},
+};
 use crate::error::{Error, Result};
 
-const BLOCK: usize = 32;
-const HISTORY: usize = 37;
 const SLOTS: usize = 4;
 const MAX_INPUT: f32 = 16.0; // Application bound, not a recovered vendor limit.
 
-fn coefficient(ms: f32) -> f32 {
-    if ms <= 0.0 {
-        return 1.0;
-    }
-    let exponent = -1.0_f32 / ((1500.0_f32 * ms) / 1000.0_f32);
-    1.0 - f64::from(exponent).exp() as f32
-}
-fn decibels(peak: f32) -> f32 {
-    // Round the logarithm before multiplying. The wider logarithm avoids the
-    // extra glibc-dependent differences found by the Ubuntu 22.04 comparison.
-    (f64::from(peak.max(f32::MIN_POSITIVE)).log10() as f32) * 20.0
-}
-fn linear(db: f32) -> f32 {
-    10.0_f64.powf(f64::from(db * 0.05_f32)) as f32
-}
-fn peak(samples: &[f32]) -> f32 {
-    samples.iter().copied().map(f32::abs).fold(0.0, f32::max)
-}
-struct Level {
-    peaks: [f32; HISTORY],
-    write: usize,
-    recent: usize,
-}
-impl Level {
-    fn new() -> Self {
-        Self {
-            peaks: [0.0; HISTORY],
-            write: 0,
-            recent: 0,
-        }
-    }
-    fn observe(&mut self, value: f32) -> f32 {
-        self.peaks[self.write] = value;
-        self.write = (self.write + 1) % HISTORY;
-        let maximum = self.peaks.iter().copied().fold(0.0_f32, f32::max);
-        // Keep physical ring order and separate float32 additions.
-        let total = self.peaks.iter().copied().fold(0.0_f32, |a, b| a + b);
-        let scaled = maximum * HISTORY as f32;
-        if scaled > total * 3.0 {
-            self.recent = 2;
-        } else if scaled > total * 2.75 {
-            self.recent = 4;
-        } else if scaled > total * 2.5 {
-            self.recent = 8;
-        }
-        if self.recent == 0 {
-            return maximum;
-        }
-        let count = self.recent.min(HISTORY);
-        let mut observed = 0.0_f32;
-        for age in 0..count {
-            observed = observed.max(self.peaks[(self.write + HISTORY - 1 - age) % HISTORY]);
-        }
-        self.recent = if count + 1 >= HISTORY { 0 } else { count + 1 };
-        observed
-    }
-}
-struct Smooth {
-    value: f32,
-    up: f32,
-    down: f32,
-}
-impl Smooth {
-    fn new(up_ms: f32, down_ms: f32) -> Self {
-        Self {
-            value: 1.0,
-            up: coefficient(up_ms),
-            down: coefficient(down_ms),
-        }
-    }
-    fn apply(&mut self, target: f32) -> f32 {
-        let k = if target > self.value {
-            self.up
-        } else {
-            self.down
-        };
-        self.value = (1.0 - k) * self.value + k * target;
-        self.value
-    }
-}
 struct Delay {
     ring: [[f32; BLOCK * 2]; SLOTS],
     slot: usize,
@@ -205,7 +126,7 @@ impl Compressor {
 /// Fixed 48 kHz mono/stereo core accepting complete interleaved 32-frame blocks.
 ///
 /// Detection observes the whole current block before producing delayed output.
-/// Use the mono stream adapter for arbitrary reads. Initial configuration is
+/// Use the stream adapter for arbitrary reads. Initial configuration is
 /// immutable; live parameter/bypass transitions are outside this API.
 pub struct NativeGatingCompressor {
     channels: usize,
@@ -270,43 +191,58 @@ impl NativeGatingCompressor {
     }
 }
 
-/// Mono arbitrary-read adapter adding 32 frames when either stage is enabled.
+/// Mono/stereo arbitrary-read adapter adding 32 frames when either stage is enabled.
 ///
 /// Total signal delay is 288 frames with both stages, 160 with one and zero
 /// with neither. A partial input block remains buffered; no tail is invented.
 pub struct NativeGatingCompressorStream {
     core: NativeGatingCompressor,
-    pending: [f32; BLOCK],
-    ready: [f32; BLOCK],
+    pending: [f32; BLOCK * 2],
+    ready: [f32; BLOCK * 2],
     phase: usize,
 }
 impl NativeGatingCompressorStream {
     pub fn new(rate: f32, settings: &GatingCompressorSettings) -> Result<Self> {
+        Self::for_channels(rate, 1, settings)
+    }
+
+    pub(super) fn for_channels(
+        rate: f32,
+        channels: usize,
+        settings: &GatingCompressorSettings,
+    ) -> Result<Self> {
         Ok(Self {
-            core: NativeGatingCompressor::new(rate, 1, settings)?,
-            pending: [0.0; BLOCK],
-            ready: [0.0; BLOCK],
+            core: NativeGatingCompressor::new(rate, channels, settings)?,
+            pending: [0.0; BLOCK * 2],
+            ready: [0.0; BLOCK * 2],
             phase: 0,
         })
     }
+
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
+        let channels = self.core.channels;
+        if !samples.len().is_multiple_of(channels) {
+            return Err(Error::Protocol("Incomplete microphone frame".into()));
+        }
         self.core.validate_samples(samples)?;
         if !self.core.enabled() {
             return Ok(());
         }
-        for sample in samples {
-            let input = *sample;
-            *sample = self.ready[self.phase];
-            self.pending[self.phase] = input;
-            self.phase += 1;
-            if self.phase == BLOCK {
-                self.core.process_block(&mut self.pending);
+        let block = BLOCK * channels;
+        for frame in samples.chunks_exact_mut(channels) {
+            let end = self.phase + channels;
+            self.pending[self.phase..end].copy_from_slice(frame);
+            frame.copy_from_slice(&self.ready[self.phase..end]);
+            self.phase = end;
+            if self.phase == block {
+                self.core.process_block(&mut self.pending[..block]);
                 self.ready = self.pending;
                 self.phase = 0;
             }
         }
         Ok(())
     }
+
     pub fn buffering_latency_frames(&self) -> usize {
         if self.core.enabled() { BLOCK } else { 0 }
     }

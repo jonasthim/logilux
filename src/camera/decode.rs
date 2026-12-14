@@ -34,6 +34,21 @@ pub struct VideoFormat {
     pub range: ColorRange,
 }
 
+// Recovery is limited to individual payloads. Format, resource and capture
+// invariants still report their original error to the caller.
+pub(crate) enum FrameDecodeError {
+    Damaged(Error),
+    Fatal(Error),
+}
+
+type DecodeResult<T> = std::result::Result<T, FrameDecodeError>;
+
+impl From<Error> for FrameDecodeError {
+    fn from(error: Error) -> Self {
+        Self::Fatal(error)
+    }
+}
+
 fn invalid(message: &str) -> Error {
     Error::Protocol(message.into())
 }
@@ -102,9 +117,11 @@ impl VideoFormat {
     }
 }
 
-fn yuyv(format: VideoFormat, input: &[u8]) -> Result<Vec<u8>> {
+fn yuyv(format: VideoFormat, input: &[u8]) -> DecodeResult<Vec<u8>> {
     if input.len() < format.required_bytes()? {
-        return Err(invalid("Camera frame has a truncated YUYV row"));
+        return Err(FrameDecodeError::Damaged(invalid(
+            "Camera frame has a truncated YUYV row",
+        )));
     }
     let mut rgb = buffer(pixels(format.width, format.height)? * 3)?;
     let (kr, kb) = match format.encoding {
@@ -188,8 +205,8 @@ fn complete_jpeg(input: &[u8]) -> Result<&[u8]> {
     }
 }
 
-fn mjpeg(format: VideoFormat, input: &[u8]) -> Result<Vec<u8>> {
-    let input = complete_jpeg(input)?;
+fn mjpeg(format: VideoFormat, input: &[u8]) -> DecodeResult<Vec<u8>> {
+    let input = complete_jpeg(input).map_err(FrameDecodeError::Damaged)?;
     jpeg::decode(format, input)
 }
 
@@ -233,17 +250,28 @@ pub fn decode(
     session_id: Uuid,
     sequence: u64,
 ) -> Result<RgbFrame> {
+    decode_frame(format, input, session_id, sequence).map_err(|error| match error {
+        FrameDecodeError::Damaged(error) | FrameDecodeError::Fatal(error) => error,
+    })
+}
+
+pub(crate) fn decode_frame(
+    format: VideoFormat,
+    input: &[u8],
+    session_id: Uuid,
+    sequence: u64,
+) -> DecodeResult<RgbFrame> {
     if session_id.is_nil() || sequence == 0 {
-        return Err(invalid("Camera frame identity is invalid"));
+        return Err(invalid("Camera frame identity is invalid").into());
     }
     format.validate()?;
     if input.is_empty() || input.len() > MAX_INPUT_BYTES {
-        return Err(invalid("Camera input frame exceeds preview limits"));
+        return Err(invalid("Camera input frame exceeds preview limits").into());
     }
     let rgb = match format.pixel_format {
         PixelFormat::Mjpeg => mjpeg(format, input)?,
         PixelFormat::Yuyv => yuyv(format, input)?,
     };
     let (width, height, rgb) = resize(rgb, format.width, format.height)?;
-    RgbFrame::new(session_id, sequence, width, height, rgb)
+    Ok(RgbFrame::new(session_id, sequence, width, height, rgb)?)
 }

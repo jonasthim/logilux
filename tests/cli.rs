@@ -10,6 +10,65 @@ impl Drop for Daemon {
     }
 }
 #[test]
+fn version_reports_the_executable_build_without_user_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_logilux"))
+        .arg("--version")
+        .env_remove("HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env("XDG_RUNTIME_DIR", directory.path())
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("logilux {}\n", logilux::protocol::BUILD_VERSION)
+    );
+    assert!(output.stderr.is_empty());
+    assert!(directory.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
+fn doctor_reports_an_absent_or_stale_service_as_stopped() {
+    use std::{
+        fs,
+        os::unix::{fs::PermissionsExt, net::UnixListener},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("absent");
+    let doctor = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(["doctor", "--state-dir"])
+            .arg(&state)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+
+    let report = doctor();
+    assert_eq!(report["service_socket_present"], false);
+    assert_eq!(report["service"]["status"], "stopped");
+    assert!(!state.exists());
+
+    fs::create_dir(&state).unwrap();
+    let socket = state.join("service.sock");
+    drop(UnixListener::bind(&socket).unwrap());
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let report = doctor();
+    assert_eq!(report["service_socket_present"], true);
+    assert_eq!(report["service"]["status"], "stopped");
+    assert!(socket.exists());
+    assert!(!state.join("profiles.db").exists());
+}
+
+#[test]
 fn camera_cli_rejects_an_unknown_id_and_extra_arguments_without_creating_state() {
     let t = tempfile::tempdir().unwrap();
     let state = t.path().join("absent");
@@ -33,6 +92,43 @@ fn camera_cli_rejects_an_unknown_id_and_extra_arguments_without_creating_state()
         assert!(result.stdout.is_empty());
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains(message), "{error}");
+        assert!(!state.exists());
+    }
+}
+
+#[test]
+fn pairing_cli_rejects_invalid_arguments_or_unknown_receivers_without_creating_state() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("absent");
+    let missing = "logilux-fixture-missing-receiver";
+    for (args, expected) in [
+        (
+            &["pairing-receiver", missing, "extra"][..],
+            "Usage: logilux pairing-receiver RECEIVER_ID",
+        ),
+        (
+            &["pairing-receiver", missing][..],
+            "Selected receiver is no longer connected",
+        ),
+        (
+            &["pairing-slot", missing, "256"][..],
+            "Usage: logilux pairing-slot RECEIVER_ID SLOT",
+        ),
+        (
+            &["pairing-slot", missing, "1"][..],
+            "Selected receiver is no longer connected",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(args)
+            .arg("--state-dir")
+            .arg(&state)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(expected), "{error}");
         assert!(!state.exists());
     }
 }

@@ -4,9 +4,10 @@ use crate::{
     error::{Error, Result},
     profile_device_settings,
     protocol::*,
-    store::Store,
+    store::{Store, StoredButtonDiversion},
 };
 use std::{
+    collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{BufReader, Write},
     os::{
@@ -20,9 +21,13 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     time::{Duration, Instant},
 };
+mod pairing;
+mod profile_buttons;
+mod profile_mappings;
 type MacroJob = (
     Arc<AtomicBool>,
     std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
@@ -35,6 +40,30 @@ struct VoiceBinding {
     device_id: String,
 }
 
+struct HeadsetBattery {
+    connection: crate::devices::HidConnection,
+    percent: u8,
+    charging: bool,
+}
+
+type FirmwareLookup = Result<(
+    crate::devices::Device,
+    crate::devices::Connections,
+    crate::devices::firmware::updates::UpdateCheck,
+)>;
+
+struct PendingFirmwareCheck {
+    reply: Option<(UnixStream, u64, u32)>,
+    result: mpsc::Receiver<FirmwareLookup>,
+    expires: Instant,
+}
+
+#[derive(PartialEq, Eq)]
+enum ProfileConnection {
+    Hid(crate::devices::HidConnection),
+    WheelRange([u64; 6]),
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -43,18 +72,26 @@ pub struct Service {
     application_focus: Option<application_focus::Monitor>,
     application_profiles: Vec<crate::model::Profile>,
     profile_devices: profile_device_settings::Controller,
-    profile_connections: std::collections::BTreeMap<String, Option<crate::devices::HidConnection>>,
-    headset_states: std::collections::BTreeMap<String, crate::devices::centurion::HeadsetState>,
+    profile_connections: BTreeMap<String, ProfileConnection>,
+    headset_batteries: BTreeMap<String, HeadsetBattery>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
+    firmware_check: Option<PendingFirmwareCheck>,
+    pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
+    button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
+    profile_buttons: profile_buttons::ProfileButtons,
+    profile_mappings: profile_mappings::ProfileMappings,
     macro_job: Option<MacroJob>,
     macro_id: Option<uuid::Uuid>,
     macro_status: Option<String>,
     macro_error: Option<String>,
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
     voice_job: Option<crate::voice::SessionJob>,
+    voice_cleanup: Vec<crate::voice::DirectCleanup>,
+    voice_recovery_unreadable: bool,
+    legacy_voice_cleanup_error: Option<String>,
     voice_binding: Option<VoiceBinding>,
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
@@ -170,6 +207,8 @@ impl Service {
             fs::remove_file(&socket)?;
         }
         let store = Store::open(&state.join("profiles.db"))?;
+        let mut profile_mappings = profile_mappings::ProfileMappings::default();
+        profile_mappings.load(store.mapping_journal()?);
         let cleanup_error = crate::voice::recover_orphans(state)
             .err()
             .map(|error| error.to_string());
@@ -180,11 +219,15 @@ impl Service {
         let listener = UnixListener::bind(&socket)?;
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
-        Ok(Self {
+        let previews = crate::camera::preview::PreviewSessions::new_with_sysfs(
+            camera_helper.as_ref(),
+            &sysfs,
+        )?;
+        let mut service = Self {
             listener,
             audio_helper: audio_helper.into(),
             sysfs,
-            previews: crate::camera::preview::PreviewSessions::new(camera_helper.as_ref())?,
+            previews,
             camera_inventory: Box::new(move || crate::devices::discover(&camera_sysfs)),
             camera_controls: crate::camera::control_helper::ControlHelpers::new(
                 camera_helper.as_ref(),
@@ -200,20 +243,34 @@ impl Service {
             profile_cameras: Default::default(),
             observe_native_cameras: true,
             profile_connections: Default::default(),
-            headset_states: std::collections::BTreeMap::new(),
+            headset_batteries: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
+            firmware_check: None,
+            pairing: Default::default(),
             assignment_observation: None,
+            button_macros: BTreeMap::new(),
+            profile_buttons: Default::default(),
+            profile_mappings,
             macro_job: None,
             macro_id: None,
             macro_status: None,
             macro_error: None,
             macro_output: Arc::new(Mutex::new(None)),
             voice_job: None,
+            voice_cleanup: Vec::new(),
+            voice_recovery_unreadable: false,
+            legacy_voice_cleanup_error: cleanup_error.clone(),
             voice_binding: None,
             voice_follow_notice: None,
             last_voice_status: crate::voice::VoiceStatus {
+                phase: if cleanup_error.is_some() {
+                    "Failed"
+                } else {
+                    "Stopped"
+                }
+                .into(),
                 error: cleanup_error,
                 ..Default::default()
             },
@@ -229,9 +286,15 @@ impl Service {
                 error: playback_cleanup_error,
                 ..Default::default()
             },
-        })
+        };
+        service.read_voice_recovery();
+        service.verify_voice_recovery();
+        Ok(service)
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
+        if let Err(error) = self.restore_button_diversions(|_| true) {
+            self.macro_error = Some(error.to_string());
+        }
         if let Err(error) = self.refresh_application_focus() {
             eprintln!("Application profiles: {error}");
         }
@@ -244,13 +307,17 @@ impl Service {
             let now = Instant::now();
             if now >= next_connection_scan {
                 next_connection_scan = now + Duration::from_secs(1);
-                self.refresh_profile_connections(now);
+                self.refresh_profile_connections();
             }
             if now >= next_profile_update {
                 next_profile_update = now + PROFILE_DEVICE_INTERVAL;
                 if let Err(error) = self.update_application_profiles(now) {
                     eprintln!("Application device settings: {error}");
                 }
+            }
+            self.poll_button_macro();
+            if let Err(error) = self.poll_firmware_check() {
+                eprintln!("Firmware check reply: {error}");
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
@@ -264,6 +331,8 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.firmware_check.take();
+        self.pairing.stop();
         self.restore_profile_cameras();
         self.restore_profile_devices();
         if let Some(monitor) = self.application_focus.take() {
@@ -271,6 +340,399 @@ impl Service {
         }
         Ok(())
     }
+    fn restore_button_diversions(
+        &self,
+        include: impl Fn(&crate::devices::assignment_controls::DiversionRecovery) -> bool,
+    ) -> Result<()> {
+        self.restore_button_diversions_until(Instant::now() + Duration::from_secs(5), include)
+    }
+
+    fn restore_button_diversions_until(
+        &self,
+        deadline: Instant,
+        include: impl Fn(&crate::devices::assignment_controls::DiversionRecovery) -> bool,
+    ) -> Result<()> {
+        let mut pending = self.store.button_diversions()?;
+        pending.retain(|stored| include(&stored.recovery));
+        let count = pending.len();
+        let mut failure = None;
+        for (index, stored) in pending.into_iter().enumerate() {
+            let now = Instant::now();
+            if now >= deadline {
+                failure.get_or_insert(Error::Timeout);
+                break;
+            }
+            // Share the remaining time so a busy interface leaves time for other buttons.
+            let remaining = u32::try_from(count - index).unwrap_or(u32::MAX);
+            let record_deadline = now + (deadline - now) / remaining;
+            if let Err(error) = self.restore_button_diversion(stored, record_deadline) {
+                failure.get_or_insert(error);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+
+    fn restore_button_diversion(
+        &self,
+        stored: StoredButtonDiversion,
+        deadline: Instant,
+    ) -> Result<()> {
+        let StoredButtonDiversion { key, recovery } = stored;
+        // A previous boot's inode values cannot establish connection ownership.
+        if recovery.boot_id == boot_id()? {
+            if !recovery.original_interface_present(&self.sysfs)? {
+                self.store.clear_button_diversion(&key)?;
+                return Err(Error::Unavailable(
+                    "The original button connection is gone. Check the button on the reconnected device before arming it again.".into(),
+                ));
+            }
+            let (_, connections) = crate::devices::discover_with_connections(&self.sysfs);
+            recovery.restore(&self.sysfs, &connections, deadline)?;
+        }
+        self.store.clear_button_diversion(&key)?;
+        Ok(())
+    }
+
+    fn arm_button_macro(
+        &mut self,
+        id: uuid::Uuid,
+        device_id: &str,
+        control_id: u16,
+        proof: Option<ButtonMacroProof>,
+    ) -> Result<()> {
+        self.guard_manual_button_mappings(device_id, [control_id])?;
+        self.reap_macro();
+        if !self.button_macros.is_empty() || self.macro_job.is_some() {
+            return Err(Error::Unavailable(
+                "Stop the current macro before arming another".into(),
+            ));
+        }
+        let definition = self.saved_macro(id)?;
+        if proof
+            .as_ref()
+            .is_some_and(|proof| proof.macro_revision != definition.revision)
+        {
+            return Err(crate::store::StoreError::Conflict.into());
+        }
+        Self::validate_playback_steps(&definition)?;
+        Self::require_macro_output()?;
+        let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
+        let device = self.device_registry.resolve(&physical, device_id)?;
+        let expected = proof
+            .map(|proof| {
+                self.assignment_observation
+                    .take()
+                    .ok_or_else(crate::devices::assignment_controls::stale_mapping)?
+                    .approved_reporting(&connections, &device, control_id, proof.observation)
+            })
+            .transpose()?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        self.restore_button_diversions_until(deadline, |record| {
+            record.target() == (device_id, control_id)
+        })?;
+        let mut reservation =
+            crate::devices::assignment_controls::TemporaryDiversion::prepare_until(
+                &self.sysfs,
+                &connections,
+                &device,
+                control_id,
+                deadline,
+            )?;
+        if expected
+            .as_ref()
+            .is_some_and(|report| !reservation.matches_reporting(report))
+        {
+            return Err(crate::devices::assignment_controls::stale_mapping());
+        }
+        let events = crate::button_macro::ButtonMacro::observer(
+            &self.sysfs,
+            &connections,
+            &device,
+            deadline,
+        )?;
+        self.activate_button(&connections, &mut reservation, id, deadline, false)?;
+        self.button_macros.insert(
+            device.id.clone(),
+            crate::button_macro::ButtonMacro::start(
+                events,
+                self.sysfs.clone(),
+                device,
+                connections,
+                [(control_id, definition)].into(),
+            ),
+        );
+        self.profile_buttons.set_manual(true);
+        self.macro_status = Some("Button macro armed".into());
+        self.macro_error = None;
+        Ok(())
+    }
+
+    fn activate_button(
+        &mut self,
+        connections: &crate::devices::Connections,
+        reservation: &mut crate::devices::assignment_controls::TemporaryDiversion,
+        id: uuid::Uuid,
+        deadline: Instant,
+        profile_owned: bool,
+    ) -> Result<()> {
+        let record = reservation.recovery(boot_id()?, id);
+        let mut recorded = None;
+        if let Err(error) =
+            reservation.activate_before_until(&self.sysfs, connections, deadline, || {
+                if profile_owned && !self.can_dispatch_button_press()? {
+                    return Err(Error::Unavailable(
+                        "The active button profile changed".into(),
+                    ));
+                }
+                recorded = Some(self.store.record_button_diversion(&record)?);
+                Ok(())
+            })
+        {
+            if let Some(key) = recorded {
+                let restored = if reservation.needs_restore() {
+                    self.restore_button_diversion(
+                        StoredButtonDiversion {
+                            key,
+                            recovery: record,
+                        },
+                        deadline,
+                    )
+                } else {
+                    self.store.clear_button_diversion(&key).map_err(Into::into)
+                };
+                if let Err(restore_error) = restored {
+                    self.macro_error = Some(restore_error.to_string());
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn require_pairing_slot_idle(&self, receiver: &str, slot: u8) -> Result<()> {
+        let prefix = format!("{receiver}:hidpp:{slot}:");
+        let matches_slot = |device: &str| device.starts_with(&prefix);
+        if self.button_macros.keys().any(|device| matches_slot(device)) {
+            return Err(Error::Unavailable(
+                "Stop the device’s button macro before removing its pairing".into(),
+            ));
+        }
+        if self
+            .store
+            .button_diversions()?
+            .iter()
+            .any(|stored| matches_slot(stored.recovery.target().0))
+        {
+            return Err(Error::Unavailable(
+                "Choose Restore button before removing this pairing".into(),
+            ));
+        }
+        if self.profile_mappings.has_pending_device(matches_slot) {
+            return Err(Error::Unavailable(
+                "Switch profiles or turn off automatic button mappings and let the device restore before removing its pairing".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn stop_button_macro(&mut self) -> Result<()> {
+        let playback = self.stop_macro();
+        if self.button_macros.is_empty() {
+            self.restore_button_diversions(|_| true)?;
+        } else {
+            self.stop_button_groups(|_| true)?;
+        }
+        playback
+    }
+
+    fn stop_button_groups(
+        &mut self,
+        matches: impl Fn(&crate::button_macro::ButtonMacro) -> bool,
+    ) -> Result<()> {
+        let groups: Vec<_> = self
+            .button_macros
+            .values()
+            .filter(|group| matches(group))
+            .map(|group| group.device.id.clone())
+            .collect();
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let profile_owned = !self.profile_buttons.is_manual();
+        for id in &groups {
+            self.button_macros[id].request_stop();
+        }
+        let mut retired = BTreeMap::new();
+        let mut failure = None;
+        for id in groups {
+            let group = self
+                .button_macros
+                .remove(&id)
+                .expect("selected group exists");
+            let playing = self
+                .macro_job
+                .as_ref()
+                .is_some_and(|(cancel, _)| group.playback_control(cancel).is_some());
+            if playing && let Err(error) = self.stop_macro() {
+                failure.get_or_insert(error);
+            }
+            retired.insert(id, group.bindings.keys().copied().collect::<Vec<_>>());
+            if let Err(error) = group.stop() {
+                failure.get_or_insert(error);
+            }
+        }
+        if self.button_macros.is_empty() {
+            self.profile_buttons.set_manual(false);
+        }
+        let restored = self.restore_button_diversions(|record| {
+            let (device_id, control) = record.target();
+            retired
+                .get(device_id)
+                .is_some_and(|controls| controls.contains(&control))
+        });
+        if profile_owned && restored.is_err() {
+            for (device_id, controls) in retired {
+                for control in controls {
+                    self.profile_buttons
+                        .retry_restore(device_id.clone(), control);
+                }
+            }
+        }
+        restored?;
+        failure.map_or(Ok(()), Err)
+    }
+
+    fn poll_button_macro(&mut self) {
+        if let Some(device_id) = self
+            .button_macros
+            .values()
+            .find(|group| group.is_finished())
+            .map(|group| group.device.id.clone())
+        {
+            if let Err(error) = self.stop_button_groups(|group| group.device.id == device_id) {
+                self.macro_error = Some(error.to_string());
+            }
+            self.macro_status = Some("Button macro stopped".into());
+            return;
+        }
+        let next = self.button_macros.values_mut().find_map(|group| {
+            match group.next_verified_press(&self.sysfs) {
+                Ok(Some(press)) => Some(Ok((group.device.id.clone(), press))),
+                Ok(None) => None,
+                Err(error) => Some(Err((group.device.id.clone(), error))),
+            }
+        });
+        if let Some(next) = next {
+            let (id, press) = match next {
+                Ok(ready) => ready,
+                Err((id, error)) => {
+                    let result = self.stop_button_groups(|group| group.device.id == id);
+                    self.macro_error = Some(result.err().unwrap_or(error).to_string());
+                    self.macro_status = Some("Button macro stopped".into());
+                    return;
+                }
+            };
+            match self.can_dispatch_button_press() {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    self.macro_error = Some(error.to_string());
+                    return;
+                }
+            }
+            let session = &self.button_macros[&id];
+            let definition = session.bindings[&press.control_id].clone();
+            let owns_playback = self.macro_job.as_ref().is_some_and(|(cancel, _)| {
+                session.playback_control(cancel) == Some(press.control_id)
+            });
+            self.reap_macro();
+            if self
+                .macro_job
+                .as_ref()
+                .is_some_and(|(previous, _)| previous.load(Ordering::Relaxed))
+            {
+                let _ = self.stop_macro();
+            }
+            if self.macro_job.is_some() {
+                if owns_playback && definition.mode == crate::model::RepeatMode::Toggle {
+                    let _ = self.stop_macro();
+                }
+            } else if let Some(session) = self.button_macros.get(&id) {
+                session.track(press.clone());
+                self.start_macro(definition, press.cancel);
+            }
+        }
+    }
+
+    fn saved_macro(&self, id: uuid::Uuid) -> Result<crate::model::MacroDefinition> {
+        self.store
+            .macros()?
+            .into_iter()
+            .find(|m| m.id == id)
+            .ok_or_else(|| crate::store::StoreError::NotFound.into())
+    }
+
+    fn validate_playback_steps(definition: &crate::model::MacroDefinition) -> Result<()> {
+        if !crate::macros::supports_linux_playback(definition) {
+            return Err(Error::Unavailable(
+                "Text playback needs a keyboard-layout adapter; key-code sequences are supported"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn require_macro_output() -> Result<()> {
+        OpenOptions::new()
+            .write(true)
+            .open("/dev/uinput")
+            .map_err(|error| Error::Unavailable(format!("Cannot open /dev/uinput: {error}")))?;
+        Ok(())
+    }
+
+    fn start_macro(&mut self, definition: crate::model::MacroDefinition, cancel: Arc<AtomicBool>) {
+        let id = definition.id;
+        let flag = cancel.clone();
+        let output = self.macro_output.clone();
+        let job = std::thread::spawn(move || {
+            // The worker owns the device while executing; errors/panics destroy it
+            // as a final release fallback. Only a successful cleanup returns it.
+            let existing = output
+                .lock()
+                .map_err(|_| Error::Protocol("Macro output lock failed".into()))?
+                .take();
+            let fresh = existing.is_none();
+            let mut sink = match existing {
+                Some(sink) => sink,
+                None => crate::input::LinuxInputSink::open(&(1..=767).collect::<Vec<_>>())?,
+            };
+            if fresh {
+                let ready = std::time::Instant::now() + Duration::from_secs(1);
+                while std::time::Instant::now() < ready && !flag.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            // A cancelled startup never makes an uninitialized handle reusable.
+            if fresh && flag.load(Ordering::Relaxed) {
+                return Ok(crate::macros::ExecutionReport {
+                    cancelled: true,
+                    ..Default::default()
+                });
+            }
+            let result = crate::macros::execute(&definition, &mut sink, &flag);
+            if result.is_ok() {
+                *output
+                    .lock()
+                    .map_err(|_| Error::Protocol("Macro output lock failed".into()))? = Some(sink);
+            }
+            result
+        });
+        self.macro_job = Some((cancel, job));
+        self.macro_id = Some(id);
+        self.macro_status = Some("Macro starting / running".into());
+        self.macro_error = None;
+    }
+
     fn finish_macro(
         &mut self,
         job: std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
@@ -319,25 +781,101 @@ impl Service {
             let _ = self.finish_macro(job);
         }
     }
-    fn stop_voice(&mut self) {
+    fn collect_voice_job(&mut self) {
         self.voice_binding = None;
         self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
-            self.last_voice_status = job.stop();
-        } else if self.last_voice_status.error.is_some() {
-            match crate::voice::recover_orphans(&self.state_dir) {
-                Ok(()) => {
-                    self.last_voice_status.error = None;
-                    self.last_voice_status.phase = "Stopped".into();
-                }
-                Err(error) => self.last_voice_status.error = Some(error.to_string()),
+            (self.last_voice_status, self.voice_cleanup) = job.stop();
+        }
+    }
+    fn voice_cleanup_pending(&self) -> bool {
+        self.direct_voice_cleanup_pending() || self.legacy_voice_cleanup_error.is_some()
+    }
+    fn direct_voice_cleanup_pending(&self) -> bool {
+        !self.voice_cleanup.is_empty() || self.voice_recovery_unreadable
+    }
+    fn read_voice_recovery(&mut self) {
+        let (records, errors) =
+            crate::voice::direct_journal::load(&self.state_dir, &self.audio_helper)
+                .unwrap_or_else(|error| (Vec::new(), vec![error.to_string()]));
+        let was_unreadable = self.voice_recovery_unreadable;
+        self.voice_recovery_unreadable = !errors.is_empty();
+        for record in records {
+            if !self
+                .voice_cleanup
+                .iter()
+                .any(|entry| entry.graph == record.graph)
+            {
+                self.voice_cleanup.push(record);
             }
+        }
+        if self.direct_voice_cleanup_pending() {
+            if self.voice_recovery_unreadable {
+                self.last_voice_status.error = Some(format!(
+                    "Could not read microphone cleanup records: {}",
+                    errors.join("; ")
+                ));
+            } else if was_unreadable
+                || self.last_voice_status.error.is_none()
+                || (!self.last_voice_status.in_place && self.legacy_voice_cleanup_error.is_some())
+            {
+                self.last_voice_status.error =
+                    Some("Microphone cleanup is still unverified.".into());
+            }
+            self.last_voice_status.in_place = true;
+            self.last_voice_status.phase = "Failed".into();
+        }
+    }
+    fn verify_voice_recovery(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        self.voice_cleanup.retain(|graph| {
+            let check = (Instant::now() + Duration::from_millis(900)).min(deadline);
+            graph.verify(check).is_err()
+        });
+        if !self.direct_voice_cleanup_pending() && self.last_voice_status.in_place {
+            self.update_legacy_voice_status();
+        }
+    }
+    fn update_legacy_voice_status(&mut self) {
+        self.last_voice_status
+            .error
+            .clone_from(&self.legacy_voice_cleanup_error);
+        self.last_voice_status.phase = if self.legacy_voice_cleanup_error.is_some() {
+            self.last_voice_status.in_place = false;
+            "Failed"
+        } else {
+            "Stopped"
+        }
+        .into();
+    }
+    fn stop_voice(&mut self) {
+        self.collect_voice_job();
+        let had_pending_cleanup = self.direct_voice_cleanup_pending();
+        self.read_voice_recovery();
+        if had_pending_cleanup || self.direct_voice_cleanup_pending() {
+            self.verify_voice_recovery();
+        }
+        let check_legacy_cleanup = self.legacy_voice_cleanup_error.is_some()
+            || (!self.last_voice_status.in_place && self.last_voice_status.error.is_some());
+        if check_legacy_cleanup {
+            self.legacy_voice_cleanup_error = crate::voice::recover_orphans(&self.state_dir)
+                .err()
+                .map(|error| error.to_string());
+        }
+        if !self.direct_voice_cleanup_pending()
+            && (check_legacy_cleanup || self.last_voice_status.in_place)
+        {
+            self.update_legacy_voice_status();
+        }
+    }
+    fn collect_finished_voice(&mut self) {
+        if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
+            self.collect_voice_job();
+            self.read_voice_recovery();
         }
     }
     fn voice_status(&mut self) -> crate::voice::VoiceStatus {
-        if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
-            self.stop_voice();
-        }
+        self.collect_finished_voice();
         self.voice_job
             .as_ref()
             .map(|job| job.status())
@@ -407,12 +945,16 @@ impl Service {
         let profiles = self.store.profiles()?;
         let cache_profiles = self.profile_devices.has_work()
             || self.profile_cameras.has_work()
+            || self.profile_buttons.has_work()
+            || self.profile_mappings.has_work()
             || profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
                     || profile.follow_microphone
                     || profile.follow_camera
                     || profile.follow_wheel_range
+                    || profile.follow_button_macros
+                    || profile.follow_button_mappings
             });
         let mut links = profiles
             .iter()
@@ -442,39 +984,56 @@ impl Service {
 
     fn update_application_profiles(&mut self, now: Instant) -> Result<()> {
         let profiles = &self.application_profiles;
-        if profiles.is_empty() && !self.profile_devices.has_work() {
+        if profiles.is_empty()
+            && !self.profile_devices.has_work()
+            && !self.profile_buttons.has_work()
+            && !self.profile_mappings.has_work()
+        {
             self.reconcile_profile_playback(None, now);
             self.reconcile_profile_microphone(None, now);
             self.reconcile_profile_cameras(None, now);
             return Ok(());
         }
-        let foreground = if self.store.persistent_profile()?.is_none() {
-            self.application_focus.as_ref().and_then(|monitor| {
-                let (detection, id) = monitor.resolve(profiles);
-                (detection == ApplicationDetection::Ready)
-                    .then_some(id)
-                    .flatten()
-            })
-        } else {
-            None
-        };
+        let persistent = self.store.persistent_profile()?;
+        let foreground = self.foreground_application(persistent);
         self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
         self.reconcile_profile_playback(foreground, now);
         self.reconcile_profile_microphone(foreground, now);
         self.reconcile_profile_cameras(foreground, now);
+        self.reconcile_profile_mappings(persistent, foreground, now)?;
+        if let Err(error) = self.reconcile_profile_buttons(persistent, foreground, now) {
+            self.macro_error = Some(error.to_string());
+        }
         if !self.profile_devices.has_work()
             && !self.profile_cameras.has_work()
+            && !self.profile_buttons.has_work()
+            && !self.profile_mappings.has_work()
             && !self.application_profiles.iter().any(|profile| {
                 profile.apply_on_activation
                     || profile.follow_playback_eq
                     || profile.follow_microphone
                     || profile.follow_camera
                     || profile.follow_wheel_range
+                    || profile.follow_button_macros
+                    || profile.follow_button_mappings
             })
         {
             self.application_profiles.clear();
         }
         Ok(())
+    }
+
+    fn foreground_application(&self, persistent: Option<uuid::Uuid>) -> Option<uuid::Uuid> {
+        if persistent.is_some() {
+            return None;
+        }
+        let (detection, id) = self
+            .application_focus
+            .as_ref()?
+            .resolve(&self.application_profiles);
+        (detection == ApplicationDetection::Ready)
+            .then_some(id)
+            .flatten()
     }
 
     fn reconcile_profile_cameras(&mut self, foreground: Option<uuid::Uuid>, now: Instant) {
@@ -511,7 +1070,9 @@ impl Service {
         };
         let status = job.status();
         let mut desired = None;
-        if status.phase == "Running"
+        // Reconcile desired profiles during recovery so obsolete queued updates
+        // are cancelled. The job submits new updates only while Running.
+        if matches!(status.phase.as_str(), "Running" | "Recovering")
             && let Some(base) = &status.owner
             && let Some(profile) = self.application_profiles.iter().find(|profile| {
                 Some(profile.id) == foreground
@@ -603,12 +1164,12 @@ impl Service {
         deadline: Instant,
     ) -> profile_device_settings::Outcome {
         use profile_device_settings::{Outcome, Value};
+        let id = &action.key.device_id;
         let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
         if let (Value::WheelRange(degrees), Value::WheelRange(fallback)) =
             (&action.value, &action.restore)
         {
             use crate::devices::wheel::{self, Adjustment};
-            let id = &action.key.device_id;
             if self.wheel_adjustment.active() {
                 return Outcome::Unavailable("Steering range: previous adjustment pending".into());
             }
@@ -623,14 +1184,19 @@ impl Service {
                 Ok(change) => change,
                 Err(error) => return Outcome::Unavailable(format!("Steering range: {error}")),
             };
-            let observed = devices
-                .iter()
-                .find(|device| &device.id == id)
-                .and_then(|device| connections.observed_hid(device))
-                .cloned();
-            self.profile_connections
-                .entry(id.clone())
-                .or_insert(observed);
+            if !self.track_profile_connection(id, ProfileConnection::WheelRange(change.connection))
+            {
+                return Outcome::ConnectionChanged;
+            }
+            let before = change.expected_degrees;
+            if action.releases_wheel_range() {
+                if before == change.degrees {
+                    return Outcome::Applied;
+                }
+                if !action.owns_live_wheel_range(before) {
+                    return Outcome::WheelRangeRelinquished;
+                }
+            }
             return match self.wheel_adjustment.request_until(
                 self.sysfs.clone(),
                 id.clone(),
@@ -638,47 +1204,61 @@ impl Service {
                 deadline,
             ) {
                 (Ok(_), _) => Outcome::Applied,
-                (Err(error), true) => Outcome::WriteFailed(format!("Steering range: {error}")),
+                (Err(error), true) => Outcome::WheelWriteUncertain {
+                    before,
+                    error: format!("Steering range: {error}"),
+                },
                 (Err(error), false) => Outcome::Unavailable(format!("Steering range: {error}")),
             };
         }
-        let client = self
-            .device_registry
-            .resolve_profile_endpoint(&devices, &action.key.device_id)
-            .and_then(|device| {
-                self.profile_connections
-                    .entry(action.key.device_id.clone())
-                    .or_insert_with(|| connections.observed_hid(&device).cloned());
-                if device.hidpp.is_none() || matches!(device.kind.as_str(), "CAMERA" | "HEADSET") {
-                    return Err(Error::Unavailable(
-                        "HID++ mouse or keyboard controls are unavailable".into(),
-                    ));
-                }
-                let mut client = crate::devices::registry::open_current_verified(
-                    &self.sysfs,
-                    &connections,
-                    &device,
-                    deadline,
-                )?;
-                let kind = client.device_kind()?.unwrap_or(device.kind);
-                if !matches!(kind.as_str(), "MOUSE" | "KEYBOARD")
-                    || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
-                {
-                    return Err(Error::Unavailable(
-                        "Control is unavailable for this HID++ device".into(),
-                    ));
-                }
-                if client.onboard_mode()? == Some(1) {
-                    return Err(Error::Unavailable("Device uses onboard mode".into()));
-                }
-                Ok(client)
-            });
+        let unavailable =
+            |error| Outcome::Unavailable(format!("{}: {error}", action.value.label()));
+        let device = match self.device_registry.resolve_profile_endpoint(&devices, id) {
+            Ok(device) => device,
+            Err(error) => return unavailable(error),
+        };
+        if device.hidpp.is_none()
+            || matches!(
+                device.kind.as_str(),
+                "CAMERA" | "HEADSET" | "STEERING_WHEEL"
+            )
+        {
+            return unavailable(Error::Unavailable(
+                "HID++ mouse or keyboard controls are unavailable".into(),
+            ));
+        }
+        let Some(connection) = connections.observed_hid(&device) else {
+            return unavailable(Error::Unavailable(
+                "Device connection could not be verified".into(),
+            ));
+        };
+        let client = (|| {
+            let mut client = crate::devices::registry::open_current_verified(
+                &self.sysfs,
+                &connections,
+                &device,
+                deadline,
+            )?;
+            let kind = client.device_kind()?.unwrap_or(device.kind);
+            if !matches!(kind.as_str(), "MOUSE" | "KEYBOARD")
+                || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
+            {
+                return Err(Error::Unavailable(
+                    "Control is unavailable for this HID++ device".into(),
+                ));
+            }
+            if client.onboard_mode()? == Some(1) {
+                return Err(Error::Unavailable("Device uses onboard mode".into()));
+            }
+            Ok(client)
+        })();
         let mut client = match client {
             Ok(client) => client,
-            Err(error) => {
-                return Outcome::Unavailable(format!("{}: {error}", action.value.label()));
-            }
+            Err(error) => return unavailable(error),
         };
+        if !self.track_profile_connection(id, ProfileConnection::Hid(connection.clone())) {
+            return Outcome::ConnectionChanged;
+        }
         let result = match &action.value {
             Value::Dpi(dpi) => client.set_dpi(*dpi).map(|_| ()),
             Value::ReportRate(rate) => client.set_report_rate(*rate).map(|_| ()),
@@ -691,7 +1271,22 @@ impl Service {
         }
     }
 
-    fn refresh_profile_connections(&mut self, now: Instant) {
+    fn track_profile_connection(&mut self, id: &str, observed: ProfileConnection) -> bool {
+        use std::collections::btree_map::Entry;
+        match self.profile_connections.entry(id.to_owned()) {
+            Entry::Vacant(entry) => {
+                entry.insert(observed);
+                true
+            }
+            Entry::Occupied(entry) if entry.get() != &observed => {
+                entry.remove();
+                false
+            }
+            Entry::Occupied(_) => true,
+        }
+    }
+
+    fn refresh_profile_connections(&mut self) {
         if self.observe_native_cameras
             && (self.profile_cameras.has_work()
                 || self
@@ -702,33 +1297,47 @@ impl Service {
             self.profile_cameras
                 .observe(crate::devices::video::instances(&self.sysfs));
         }
+        self.profile_mappings.observe(&self.sysfs);
         let tracked = self.profile_devices.tracked_devices();
-        if tracked.is_empty() {
-            self.profile_connections.clear();
+        self.profile_connections
+            .retain(|id, _| tracked.contains(id.as_str()));
+        if self.profile_connections.is_empty() {
             return;
         }
         let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
-        let observed: std::collections::BTreeMap<_, _> = tracked
-            .into_iter()
-            .map(|id| {
-                let connection = self
+        let wheel_settings = self
+            .profile_connections
+            .values()
+            .any(|connection| matches!(connection, ProfileConnection::WheelRange(_)))
+            .then(|| crate::devices::wheel::readbacks(&self.sysfs, &devices, &connections));
+        let mut replaced = Vec::new();
+        for (id, previous) in &self.profile_connections {
+            let observed = match previous {
+                ProfileConnection::Hid(_) => self
                     .device_registry
                     .resolve_profile_endpoint(&devices, id)
                     .ok()
-                    .and_then(|device| connections.observed_hid(&device).cloned());
-                (id.to_owned(), connection)
-            })
-            .collect();
-        for (id, observed) in &observed {
-            if self
-                .profile_connections
-                .get(id)
-                .is_some_and(|previous| previous != observed)
+                    .and_then(|device| connections.observed_hid(&device).cloned())
+                    .map(ProfileConnection::Hid),
+                ProfileConnection::WheelRange(_) => wheel_settings
+                    .as_ref()
+                    .and_then(|settings| settings.get(id))
+                    .and_then(|settings| settings.range_control)
+                    .map(|range| ProfileConnection::WheelRange(range.connection)),
+            };
+            // A missing reading is inconclusive. Keep the original identity
+            // so a later write still has to verify it or retire the override.
+            if observed
+                .as_ref()
+                .is_some_and(|observed| observed != previous)
             {
-                self.profile_devices.connection_changed(id, now);
+                replaced.push(id.clone());
             }
         }
-        self.profile_connections = observed;
+        for id in replaced {
+            self.profile_connections.remove(&id);
+            self.profile_devices.connection_changed(&id);
+        }
     }
 
     fn restore_profile_devices(&mut self) {
@@ -749,9 +1358,51 @@ impl Service {
         }
     }
 
+    fn remember_headset_battery(
+        &mut self,
+        connections: &crate::devices::Connections,
+        device: &crate::devices::Device,
+        state: &crate::devices::centurion::HeadsetState,
+    ) {
+        if let Some(connection) = connections.observed_hid(device) {
+            self.headset_batteries.insert(
+                device.id.clone(),
+                HeadsetBattery {
+                    connection: connection.clone(),
+                    percent: state.battery,
+                    charging: state.charging,
+                },
+            );
+        }
+    }
+
+    fn decorate_headset_batteries(
+        &mut self,
+        connections: &crate::devices::Connections,
+        devices: &mut [crate::devices::Device],
+    ) {
+        self.headset_batteries.retain(|id, battery| {
+            let Some(device) = devices.iter_mut().find(|device| &device.id == id) else {
+                return false;
+            };
+            if connections.observed_hid(device) != Some(&battery.connection)
+                || !connections.owns_hid(&self.sysfs, device)
+            {
+                return false;
+            }
+            device.battery = Some(battery.percent);
+            device.status = if battery.charging {
+                "Last reading: charging".into()
+            } else {
+                "Last battery reading".into()
+            };
+            true
+        });
+    }
+
     fn snapshot(&mut self) -> Result<Snapshot> {
         self.reap_macro();
-        let voice = self.voice_status();
+        let mut voice = self.voice_status();
         let playback = self.playback_status();
         let mut diagnostics = Vec::new();
         diagnostics.extend(
@@ -763,6 +1414,11 @@ impl Service {
             self.profile_cameras
                 .diagnostics()
                 .map(|message| format!("Profile camera settings: {message}")),
+        );
+        diagnostics.extend(
+            self.profile_mappings
+                .diagnostics()
+                .map(|message| format!("Profile button mappings: {message}")),
         );
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
@@ -806,17 +1462,30 @@ impl Service {
         {
             diagnostics.push(format!("Linked playback EQ: {error}"));
         }
-        for device in &mut devices {
-            if let Some(state) = self.headset_states.get(&device.id) {
-                device.battery = Some(state.battery);
-                device.status = if state.charging {
-                    "Last reading: charging".into()
-                } else {
-                    "Last battery reading".into()
-                };
-            }
-        }
+        self.decorate_headset_batteries(&connections, &mut devices);
         let profiles = self.store.profiles()?;
+        if voice.running()
+            && let (Some(job), Some(binding)) = (&self.voice_job, &self.voice_binding)
+        {
+            let update_pending = profiles
+                .iter()
+                .find(|p| p.id == binding.profile.id)
+                .is_some_and(|profile| {
+                    let already_following = voice.followed_profile.as_ref().is_some_and(|active| {
+                        active.id == profile.id && active.revision == profile.revision
+                    });
+                    !already_following
+                        && profile
+                            .devices
+                            .get(&binding.device_id)
+                            .is_some_and(|settings| &settings.voice != job.baseline_config())
+                });
+            voice.settings = Some(crate::voice::VoiceSettingsStatus {
+                profile_id: binding.profile.id,
+                device_id: binding.device_id.clone(),
+                update_pending,
+            });
+        }
         let persistent_profile = self.store.persistent_profile()?;
         let (application_detection, foreground_profile) =
             self.application_focus.as_ref().map_or_else(
@@ -856,9 +1525,31 @@ impl Service {
             playback,
             diagnostics,
             macro_status: self.macro_status.clone(),
+            button_macros: self
+                .button_macros
+                .values()
+                .flat_map(|session| {
+                    session
+                        .bindings
+                        .iter()
+                        .map(|(&control_id, definition)| ArmedButtonMacro {
+                            device_id: session.device.id.clone(),
+                            control_id,
+                            macro_id: definition.id,
+                        })
+                })
+                .collect(),
+            pairing: self.pairing.progress(),
+            button_restore_pending: self.store.button_diversions()?.iter().any(|stored| {
+                let (device_id, control_id) = stored.recovery.target();
+                self.button_macros
+                    .get(device_id)
+                    .is_none_or(|session| !session.bindings.contains_key(&control_id))
+            }),
         })
     }
-    fn info(&self) -> ServiceInfo {
+    fn info(&mut self) -> ServiceInfo {
+        self.collect_finished_voice();
         ServiceInfo {
             build_version: BUILD_VERSION.into(),
             protocol_version: VERSION,
@@ -866,21 +1557,40 @@ impl Service {
             camera_control_active: self.camera_controls.active_count() != 0,
             headset_mic_active: self.headset_mic.active(),
             wheel_range_active: self.wheel_adjustment.active(),
-            voice_active: self
-                .voice_job
-                .as_ref()
-                .is_some_and(|job| !job.is_finished()),
+            button_mapping_active: self.profile_mappings.has_recoveries(),
+            pairing_active: self.pairing.active(),
+            voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
             playback_active: self
                 .playback_job
                 .as_ref()
                 .is_some_and(|job| !job.is_finished()),
-            macro_active: self
-                .macro_job
-                .as_ref()
-                .is_some_and(|(_, job)| !job.is_finished()),
+            macro_active: !self.button_macros.is_empty()
+                || self
+                    .macro_job
+                    .as_ref()
+                    .is_some_and(|(_, job)| !job.is_finished()),
         }
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
+        let target = match &request {
+            Request::AutomaticReadDevice { device_id, .. }
+            | Request::ProbeDevice { device_id }
+            | Request::FirmwareVersions { device_id, .. }
+            | Request::PairingInventory { device_id, .. }
+            | Request::OnboardProfiles { device_id, .. }
+            | Request::AssignmentControls { device_id, .. }
+            | Request::AssignmentReporting { device_id, .. }
+            | Request::ApplyDevice { device_id, .. }
+            | Request::SetHostControl { device_id, .. }
+            | Request::ArmButtonMacro { device_id, .. }
+            | Request::ApplyButtonMappings { device_id, .. } => Some(device_id),
+            _ => None,
+        };
+        if target.is_some_and(|device_id| self.pairing.blocks(device_id)) {
+            return Err(Error::Unavailable(
+                "Finish pairing before using other controls on this receiver".into(),
+            ));
+        }
         match request {
             Request::CameraEditing { session, devices } => {
                 if session.is_nil()
@@ -911,12 +1621,19 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, camera work or a headset microphone adjustment reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, a profile button mapping, camera work a headset microphone adjustment or a receiver pairing reserved. Restart it explicitly to stop that work.".into()));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.stop_voice();
+                if self.voice_cleanup_pending() {
+                    return Err(Error::Unavailable(
+                        "Microphone cleanup is still unverified. Keep the service open and retry Stop microphone.".into(),
+                    ));
+                }
+                self.pairing.stop();
                 self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
                 self.previews.stop_all(Duration::from_secs(1))?;
@@ -1002,10 +1719,46 @@ impl Service {
                         .map_err(|e| Error::Protocol(e.to_string()))?,
                 ));
             }
-            Request::SaveMacro { definition } => self.store.save_macro(&definition)?,
+            Request::SaveMacro { definition } => {
+                self.store.save_macro(&definition)?;
+                if self
+                    .button_macros
+                    .values()
+                    .any(|group| group.contains_macro(definition.id))
+                {
+                    if let Err(error) =
+                        self.stop_button_groups(|group| group.contains_macro(definition.id))
+                    {
+                        self.macro_error = Some(error.to_string());
+                    }
+                    self.macro_status =
+                        Some("Saved macro changed. Arm it again to use the new revision.".into());
+                }
+            }
             Request::DeleteMacro { id } => {
-                if self.macro_id == Some(id) {
+                let armed = self
+                    .button_macros
+                    .values()
+                    .any(|group| group.contains_macro(id));
+                let restore_macro =
+                    |record: &crate::devices::assignment_controls::DiversionRecovery| {
+                        record.macro_id.is_none_or(|owner| owner == id)
+                    };
+                let awaiting_restore = self
+                    .store
+                    .button_diversions()?
+                    .iter()
+                    .any(|stored| restore_macro(&stored.recovery));
+                if armed || awaiting_restore || self.macro_id == Some(id) {
+                    self.store.require_unassigned_macro(id)?;
+                }
+                if armed {
+                    self.stop_button_groups(|group| group.contains_macro(id))?;
+                } else if self.macro_id == Some(id) {
                     self.stop_macro()?;
+                }
+                if awaiting_restore {
+                    self.restore_button_diversions(restore_macro)?;
                 }
                 self.store.delete_macro(id)?;
             }
@@ -1071,44 +1824,56 @@ impl Service {
                             .push("Save a steering range for this wheel first.".into());
                     }
                 } else if device.has_pro_x2_hid() {
-                    let mut headset = crate::devices::centurion::Centurion::open(
-                        device
-                            .hid_path
-                            .as_deref()
-                            .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?,
+                    let state = crate::devices::centurion::Centurion::with_current(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        Instant::now() + Duration::from_secs(6),
+                        |headset| {
+                            match headset.set_sidetone(settings.headset.sidetone) {
+                                Ok(()) => {
+                                    report.applied.push("Sidetone (readback verified)".into())
+                                }
+                                Err(e) => report.errors.push(format!("Sidetone: {e}")),
+                            }
+                            match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
+                                Ok(()) => report
+                                    .applied
+                                    .push("Sleep timer (readback verified)".into()),
+                                Err(e) => report.errors.push(format!("Sleep timer: {e}")),
+                            }
+                            if let Some(gains) = settings.onboard_eq {
+                                match headset.set_equalizer(gains) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Onboard EQ (parameter readback verified)".into()),
+                                    Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
+                                }
+                            }
+                            Ok(headset.state().ok())
+                        },
                     )?;
-                    match headset.set_sidetone(settings.headset.sidetone) {
-                        Ok(()) => report.applied.push("Sidetone (readback verified)".into()),
-                        Err(e) => report.errors.push(format!("Sidetone: {e}")),
-                    }
-                    match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
-                        Ok(()) => report
-                            .applied
-                            .push("Sleep timer (readback verified)".into()),
-                        Err(e) => report.errors.push(format!("Sleep timer: {e}")),
-                    }
-                    if let Some(gains) = settings.onboard_eq {
-                        match headset.set_equalizer(gains) {
-                            Ok(()) => report
-                                .applied
-                                .push("Onboard EQ (parameter readback verified)".into()),
-                            Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
-                        }
-                    }
-                    if let Ok(state) = headset.state() {
-                        self.headset_states.insert(device_id, state);
+                    if let Some(state) = state {
+                        self.remember_headset_battery(&connections, &device, &state);
                     }
                 } else if device.hidpp.is_some() {
                     // Leave room in the eight-second IPC window for request handling.
                     let deadline = Instant::now() + Duration::from_secs(6);
-                    let mut client = crate::devices::registry::open_current_verified(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                        deadline,
+                    let open = || {
+                        crate::devices::registry::open_current_verified(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                            deadline,
+                        )
+                    };
+                    let client = open()?;
+                    report = client.apply_settings(
+                        &device_id,
+                        settings,
+                        device.kind == "MOUSE",
+                        open,
                     )?;
-                    report = client.apply_settings(&device_id, settings, device.kind == "MOUSE")?;
-                    drop(client);
                     if connections.owns_hid(&self.sysfs, &device)
                         && let Ok(entries) =
                             crate::devices::registry::probe_until(&device, deadline)
@@ -1163,21 +1928,21 @@ impl Service {
                 ));
             }
             Request::ProbeDevice { device_id } => {
-                let devices = crate::devices::discover(&self.sysfs);
+                let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 if !device.has_pro_x2_hid() {
                     let entries = crate::devices::registry::probe(&device)?;
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
-                let mut headset = crate::devices::centurion::Centurion::open(
-                    device
-                        .hid_path
-                        .as_deref()
-                        .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?,
+                let state = crate::devices::centurion::Centurion::with_current(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    Instant::now() + Duration::from_secs(6),
+                    crate::devices::centurion::Centurion::state,
                 )?;
-                let state = headset.state()?;
-                self.headset_states.insert(device_id.clone(), state.clone());
+                self.remember_headset_battery(&connections, &device, &state);
                 return Ok(Response::HeadsetState { device_id, state });
             }
             Request::FirmwareVersions { device_id, .. } => {
@@ -1204,6 +1969,79 @@ impl Service {
                     versions,
                 });
             }
+            Request::FirmwareUpdates { .. } => {
+                unreachable!("firmware checks are deferred at the socket")
+            }
+            Request::PairingInventory { device_id, .. } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let (receiver, slots, targets) = self
+                    .device_registry
+                    .resolve(&physical, &device_id)
+                    .and_then(|device| {
+                        let receiver = crate::devices::pairing::ReceiverConnection::observe(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                        )?;
+                        let (slots, targets) = receiver.inspect_slots()?;
+                        Ok((receiver, slots, targets))
+                    })
+                    .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
+                let removable_slots = targets.iter().map(|target| target.slot).collect();
+                let scope = if slots.is_empty() {
+                    Some(pairing::ApprovalScope::Pair)
+                } else if targets.is_empty() {
+                    None
+                } else {
+                    Some(pairing::ApprovalScope::Remove(targets))
+                };
+                let approval = if let Some(scope) = scope {
+                    Some(self.pairing.approve(device_id.clone(), receiver, scope))
+                } else {
+                    self.pairing.invalidate_approval(&device_id);
+                    None
+                };
+                return Ok(Response::PairingInventory {
+                    device_id,
+                    slots,
+                    approval,
+                    removable_slots,
+                });
+            }
+            Request::PairingStart {
+                device_id,
+                approval,
+                ..
+            } => {
+                return Ok(Response::PairingProgress(
+                    self.pairing.start(device_id, approval)?,
+                ));
+            }
+            Request::PairingRemove {
+                device_id,
+                approval,
+                slot,
+                ..
+            } => {
+                self.require_pairing_slot_idle(&device_id, slot)?;
+                return Ok(Response::PairingProgress(
+                    self.pairing.remove(device_id, approval, slot)?,
+                ));
+            }
+            Request::PairingCancel { job_id } => {
+                return Ok(Response::PairingProgress(self.pairing.cancel(job_id)?));
+            }
+            Request::PairingStatus { job_id } => {
+                return self
+                    .pairing
+                    .progress()
+                    .filter(|progress| progress.job_id == job_id)
+                    .map(Response::PairingProgress)
+                    .ok_or_else(|| {
+                        Error::Unavailable("This pairing session is no longer current".into())
+                    });
+            }
             Request::OnboardProfiles { device_id, .. } => {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
@@ -1228,6 +2066,9 @@ impl Service {
                 change,
                 ..
             } => {
+                if change.is_some() {
+                    self.guard_manual_button_mappings(&device_id, [control_id])?;
+                }
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
@@ -1240,6 +2081,35 @@ impl Service {
                     &mut self.assignment_observation,
                 )?;
                 return Ok(Response::AssignmentReporting { device_id, mapping });
+            }
+            Request::ApplyButtonMappings {
+                device_id,
+                profile_id,
+                expected_revision,
+            } => {
+                let profile = self.store.profile(profile_id)?;
+                if profile.revision != expected_revision {
+                    return Err(crate::store::StoreError::Conflict.into());
+                }
+                let mappings = profile.button_mappings.get(&device_id).ok_or_else(|| {
+                    Error::Unavailable("This profile has no saved mappings for the device.".into())
+                })?;
+                self.guard_manual_button_mappings(&device_id, mappings.keys().copied())?;
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                self.assignment_observation = None;
+                let report = crate::devices::assignment_controls::apply_saved_mappings(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    mappings,
+                )?;
+                return Ok(Response::Applied(crate::protocol::AppliedDevice {
+                    profile_id,
+                    revision: profile.revision,
+                    report,
+                }));
             }
             Request::HeadsetMic {
                 device_id, change, ..
@@ -1266,15 +2136,50 @@ impl Service {
                 });
             }
             Request::SetHostControl { device_id, enabled } => {
-                let physical = crate::devices::discover(&self.sysfs);
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let mut client = crate::devices::registry::open_verified(&device)?;
-                client.set_host_mode(enabled)?;
-                let entries = crate::devices::registry::probe(&device)?;
+                let deadline = Instant::now() + Duration::from_secs(6);
+                {
+                    let mut client = crate::devices::registry::open_current_verified(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        deadline,
+                    )?;
+                    client.set_host_mode(enabled)?;
+                }
+                let check_connection = || {
+                    connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
+                    Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
+                )
+                };
+                check_connection()?;
+                let entries = crate::devices::registry::probe_until(&device, deadline)?;
+                check_connection()?;
                 self.device_registry.replace(&device, entries.clone());
                 return Ok(Response::HidppStates(entries));
             }
-            Request::RunMacro { id } => {
+            Request::ArmButtonMacro {
+                id,
+                device_id,
+                control_id,
+                proof,
+            } => {
+                self.arm_button_macro(id, &device_id, control_id, proof)?;
+                return Ok(Response::Message(
+                    "Button macro armed. Use Stop playback to restore the button.".into(),
+                ));
+            }
+            Request::RunMacro {
+                id,
+                expected_revision,
+            } => {
+                if !self.button_macros.is_empty() {
+                    return Err(Error::Unavailable(
+                        "Stop the armed button macro before running a macro manually".into(),
+                    ));
+                }
                 if self
                     .macro_job
                     .as_ref()
@@ -1285,65 +2190,16 @@ impl Service {
                     ));
                 }
                 self.reap_macro();
-                let definition = self
-                    .store
-                    .macros()?
-                    .into_iter()
-                    .find(|m| m.id == id)
-                    .ok_or(crate::store::StoreError::NotFound)?;
-                if matches!(definition.mode, crate::model::RepeatMode::WhileHeld) {
+                let definition = self.saved_macro(id)?;
+                if expected_revision.is_some_and(|revision| definition.revision != revision) {
                     return Err(Error::Unavailable(
-                        "While-held playback needs a physical assignment trigger".into(),
+                        "The saved macro changed before playback. Review it and try again.".into(),
                     ));
                 }
-                if definition
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, crate::model::MacroStep::Text(_)))
-                {
-                    return Err(Error::Unavailable("Text playback needs a keyboard-layout adapter; key-code sequences are supported".into()));
+                if let Some(reason) = crate::macros::manual_playback_limit(&definition) {
+                    return Err(Error::Unavailable(reason.into()));
                 }
-                let cancel = Arc::new(AtomicBool::new(false));
-                let flag = cancel.clone();
-                let output = self.macro_output.clone();
-                let job = std::thread::spawn(move || {
-                    // The worker owns the device while executing; errors/panics destroy it
-                    // as a final release fallback. Only a successful cleanup returns it.
-                    let existing = output
-                        .lock()
-                        .map_err(|_| Error::Protocol("Macro output lock failed".into()))?
-                        .take();
-                    let fresh = existing.is_none();
-                    let mut sink = match existing {
-                        Some(sink) => sink,
-                        None => crate::input::LinuxInputSink::open(&(1..=767).collect::<Vec<_>>())?,
-                    };
-                    if fresh {
-                        let ready = std::time::Instant::now() + Duration::from_secs(1);
-                        while std::time::Instant::now() < ready && !flag.load(Ordering::Relaxed) {
-                            std::thread::sleep(Duration::from_millis(5));
-                        }
-                    }
-                    // A cancelled startup never makes an uninitialized handle reusable.
-                    if fresh && flag.load(Ordering::Relaxed) {
-                        return Ok(crate::macros::ExecutionReport {
-                            cancelled: true,
-                            ..Default::default()
-                        });
-                    }
-                    let result = crate::macros::execute(&definition, &mut sink, &flag);
-                    if result.is_ok() {
-                        *output
-                            .lock()
-                            .map_err(|_| Error::Protocol("Macro output lock failed".into()))? =
-                            Some(sink);
-                    }
-                    result
-                });
-                self.macro_job = Some((cancel, job));
-                self.macro_id = Some(id);
-                self.macro_status = Some("Macro starting / running".into());
-                self.macro_error = None;
+                self.start_macro(definition, Arc::new(AtomicBool::new(false)));
                 return Ok(Response::Message(
                     "Macro queued; playback status appears in the macro editor".into(),
                 ));
@@ -1359,6 +2215,12 @@ impl Service {
                         "Stop the running microphone processor first".into(),
                     ));
                 }
+                self.read_voice_recovery();
+                if self.voice_cleanup_pending() {
+                    return Err(Error::Unavailable(
+                        "Choose Stop microphone to finish verifying the previous cleanup before starting again.".into(),
+                    ));
+                }
                 let profile = self.store.profile(profile_id)?;
                 let config = &profile
                     .devices
@@ -1367,13 +2229,32 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                let job = crate::voice::SessionJob::start_verified(
+                let job = match crate::voice::SessionJob::start_verified(
                     &self.state_dir,
                     source.name(),
                     config,
                     &self.audio_helper,
                     |rows| source.verify(&self.sysfs, &device_id, rows),
-                )?;
+                    &mut self.voice_cleanup,
+                ) {
+                    Ok(job) => job,
+                    Err(error) => {
+                        self.read_voice_recovery();
+                        if !self.voice_cleanup_pending() {
+                            return Err(error);
+                        }
+                        let message = format!("{error}. Microphone cleanup could not be verified.");
+                        self.last_voice_status = crate::voice::VoiceStatus {
+                            input: source.name().into(),
+                            output: source.name().into(),
+                            phase: "Failed".into(),
+                            in_place: true,
+                            error: Some(message.clone()),
+                            ..Default::default()
+                        };
+                        return Err(Error::Unavailable(message));
+                    }
+                };
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
                 self.voice_binding = Some(VoiceBinding {
@@ -1407,6 +2288,14 @@ impl Service {
                     source.verify(&self.sysfs, &device_id, rows)
                 })?;
                 self.last_voice_status = job.status();
+                let mut status = self.last_voice_status.clone();
+                if status.running() {
+                    status.settings = Some(crate::voice::VoiceSettingsStatus {
+                        profile_id,
+                        device_id: device_id.clone(),
+                        update_pending: false,
+                    });
+                }
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
@@ -1414,6 +2303,7 @@ impl Service {
                     },
                     device_id,
                 });
+                return Ok(Response::MicrophoneRestarted(status));
             }
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
@@ -1531,7 +2421,9 @@ impl Service {
             }
 
             Request::CancelMacro => {
-                self.stop_macro()?;
+                let paused = self.pause_profile_buttons();
+                self.stop_button_macro()?;
+                paused?;
                 return Ok(Response::Message(
                     "Macro stopped; key cleanup completed".into(),
                 ));
@@ -1539,7 +2431,82 @@ impl Service {
         }
         Ok(Response::Snapshot(Box::new(self.snapshot()?)))
     }
-    fn handle_connection(&mut self, mut stream: UnixStream) -> Result<()> {
+    fn start_firmware_check(
+        &mut self,
+        stream: UnixStream,
+        id: u64,
+        version: u32,
+        device_id: &str,
+    ) -> Result<()> {
+        let mut start = || {
+            if self.firmware_check.is_some() {
+                return Err(Error::Unavailable(
+                    "A firmware update check is already running.".into(),
+                ));
+            }
+            let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
+            let device = self.device_registry.resolve(&physical, device_id)?;
+            let sysfs = self.sysfs.clone();
+            let (send, receive) = mpsc::sync_channel(1);
+            std::thread::Builder::new()
+                .name("firmware-lookup".into())
+                .spawn(move || {
+                    let result =
+                        crate::devices::firmware::updates::check(&sysfs, &connections, &device);
+                    let _ = send.send(result.map(|updates| (device, connections, updates)));
+                })?;
+            Ok(receive)
+        };
+        match start() {
+            Ok(result) => {
+                self.firmware_check = Some(PendingFirmwareCheck {
+                    reply: Some((stream, id, version)),
+                    result,
+                    expires: Instant::now() + Duration::from_secs(7),
+                });
+                Ok(())
+            }
+            Err(error) => Self::write_reply(stream, id, version, Err(error)),
+        }
+    }
+
+    fn poll_firmware_check(&mut self) -> Result<()> {
+        let Some(pending) = &mut self.firmware_check else {
+            return Ok(());
+        };
+        // The bus may stall before method timeouts start. Release the caller
+        // within its deadline and retain one worker until it returns.
+        if Instant::now() >= pending.expires
+            && let Some((stream, id, version)) = pending.reply.take()
+        {
+            Self::write_reply(stream, id, version, Err(Error::Timeout))?;
+        }
+        let result = match pending.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
+                "The firmware update check ended early.".into(),
+            )),
+            Err(mpsc::TryRecvError::Empty) => return Ok(()),
+        };
+        if let Some((stream, id, version)) = self.firmware_check.take().unwrap().reply {
+            let outcome = result.and_then(|(device, connections, updates)| {
+                let updates = crate::devices::firmware::updates::verify_result(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    updates,
+                )?;
+                Ok(Response::FirmwareUpdates {
+                    device_id: device.id,
+                    updates,
+                })
+            });
+            Self::write_reply(stream, id, version, outcome)?;
+        }
+        Ok(())
+    }
+
+    fn handle_connection(&mut self, stream: UnixStream) -> Result<()> {
         stream.set_read_timeout(Some(Duration::from_millis(500)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
@@ -1562,7 +2529,7 @@ impl Service {
         }
         let mut id = 0;
         let mut response_version = VERSION;
-        let result = (|| {
+        let request = (|| {
             let bytes = read_message(BufReader::new(&stream))?;
             let wire: WireRequest = serde_json::from_slice(&bytes)?;
             id = wire.id;
@@ -1577,8 +2544,23 @@ impl Service {
                     build_version: Some(BUILD_VERSION.into()),
                 });
             }
-            self.dispatch(wire.request)
+            Ok(wire.request)
         })();
+        match request {
+            Ok(Request::FirmwareUpdates { device_id, .. }) => {
+                self.start_firmware_check(stream, id, response_version, &device_id)
+            }
+            Ok(request) => Self::write_reply(stream, id, response_version, self.dispatch(request)),
+            Err(error) => Self::write_reply(stream, id, response_version, Err(error)),
+        }
+    }
+
+    fn write_reply(
+        mut stream: UnixStream,
+        id: u64,
+        response_version: u32,
+        result: Result<Response>,
+    ) -> Result<()> {
         let mut response = WireResponse {
             service_version: Some(BUILD_VERSION.into()),
             version: response_version,
@@ -1606,17 +2588,23 @@ impl Service {
         Ok(())
     }
 }
+fn boot_id() -> Result<String> {
+    let value = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let id = uuid::Uuid::parse_str(value.trim())
+        .map_err(|_| Error::Protocol("Invalid Linux boot identity".into()))?;
+    Ok(id.to_string())
+}
+
 impl Drop for Service {
     fn drop(&mut self) {
+        self.pairing.stop();
+        let _ = self.stop_button_macro();
+        self.release_profile_mappings(Instant::now() + Duration::from_secs(2));
         let _ = self.camera_controls.shutdown();
         // Keep the service lock until every preview owner is actually reaped.
         self.previews.shutdown();
         self.stop_playback();
         self.stop_voice();
-        if let Some((cancel, job)) = self.macro_job.take() {
-            cancel.store(true, Ordering::Relaxed);
-            let _ = job.join();
-        }
         let _ = fs::remove_file(self.state_dir.join("service.sock"));
     }
 }
@@ -1624,7 +2612,400 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::{Child, Command, Stdio};
+    use std::{
+        io::BufRead,
+        process::{Child, Command, Stdio},
+    };
+
+    #[test]
+    fn expired_firmware_check_closes_its_reply_but_owns_the_slot_until_completion() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let error = |client, expected_id| {
+            let mut reader = BufReader::new(client);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let reply: WireResponse = serde_json::from_str(&line).unwrap();
+            assert_eq!((reply.id, reply.version), (expected_id, VERSION));
+            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+            reply.result.unwrap_err().message
+        };
+
+        for result_already_queued in [false, true] {
+            let (send, result) = mpsc::sync_channel(1);
+            let (client, stream) = UnixStream::pair().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            service.firmware_check = Some(PendingFirmwareCheck {
+                reply: Some((stream, 1, VERSION)),
+                result,
+                expires: Instant::now(),
+            });
+            let queue_result = || {
+                send.send(Err(Error::Unavailable("Late firmware reply".into())))
+                    .unwrap();
+            };
+            if result_already_queued {
+                queue_result();
+            }
+            service.poll_firmware_check().unwrap();
+            assert_eq!(error(client, 1), Error::Timeout.to_string());
+
+            if !result_already_queued {
+                let (client, stream) = UnixStream::pair().unwrap();
+                service
+                    .start_firmware_check(stream, 2, VERSION, "camera")
+                    .unwrap();
+                assert!(error(client, 2).contains("already running"));
+                queue_result();
+                service.poll_firmware_check().unwrap();
+            }
+            assert!(service.firmware_check.is_none());
+            let (client, stream) = UnixStream::pair().unwrap();
+            service
+                .start_firmware_check(stream, 3, VERSION, "camera")
+                .unwrap();
+            assert!(error(client, 3).contains("Device is disconnected"));
+        }
+    }
+
+    #[test]
+    fn stopping_again_verifies_each_unresolved_direct_microphone_graph() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let helper = fixture.path().join("helper");
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+[ "$1" = verify-mic-detached ] || exit 2
+case "$2" in
+  *first-input*) marker=first;;
+  *second-input*) marker=second;;
+  *) exit 2;;
+esac
+touch "${0%/*}/$marker-checked"
+if [ "$marker" = first ] && [ ! -e "${0%/*}/first" ]; then sleep 10; fi
+[ -e "${0%/*}/$marker" ] || exit 3
+printf 'Detached\n'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        for (index, input) in [(1, "first-input"), (2, "second-input")] {
+            service.voice_cleanup.push(crate::voice::DirectCleanup {
+                helper: helper.clone(),
+                source: crate::capture::SourceTarget {
+                    source: input.into(),
+                    node: input.into(),
+                    serial: index,
+                    monitor: false,
+                    layout: crate::capture::SourceLayout::Mono,
+                },
+                graph: uuid::Uuid::new_v4(),
+                server_cookie: Some(0xabc12345),
+                config: crate::dsp::VoiceConfig::default(),
+                journal: None,
+            });
+        }
+        service.last_voice_status.phase = "Failed".into();
+        let warning = "Direct microphone cleanup is still pending";
+        service.last_voice_status.error = Some(warning.into());
+        assert!(service.info().voice_active);
+        assert!(service.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(service.dispatch(Request::Shutdown).is_err());
+        assert!(!service.shutdown_requested);
+        assert!(fixture.path().join("second-checked").is_file());
+        assert!(
+            service
+                .dispatch(Request::StartMicrophone {
+                    source: "second-input".into(),
+                    device_id: "fixture".into(),
+                    profile_id: uuid::Uuid::nil(),
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("previous cleanup")
+        );
+
+        fs::write(fixture.path().join("first"), "").unwrap();
+        service.stop_voice();
+        assert_eq!(service.voice_cleanup.len(), 1);
+        assert_eq!(service.voice_cleanup[0].source.source, "second-input");
+        assert_eq!(service.voice_status().error.as_deref(), Some(warning));
+        fs::write(fixture.path().join("second"), "").unwrap();
+        service.stop_voice();
+        assert!(service.voice_cleanup.is_empty());
+        assert_eq!(service.voice_status().phase, "Stopped");
+        assert!(service.voice_status().error.is_none());
+        assert!(service.info().idle());
+    }
+
+    #[test]
+    fn direct_microphone_recovery_survives_replacing_the_service() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let state = fixture.path().join("state");
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let helper = fixture.path().join("helper");
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+[ "$1" = verify-mic-detached ] || exit 2
+printf '%s\n' "$2" > "${0%/*}/verified"
+[ -e "${0%/*}/allow-detach" ] || exit 3
+printf 'Detached\n'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        let first = Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        let graph = uuid::Uuid::new_v4();
+        crate::voice::direct_journal::Record {
+            source: crate::capture::SourceTarget {
+                source: "fixture-input".into(),
+                node: "fixture-input".into(),
+                serial: 42,
+                monitor: false,
+                layout: crate::capture::SourceLayout::Mono,
+            },
+            graph,
+            server_cookie: 0xabc12345,
+            socket: fixture.path().join("pipewire.sock"),
+            peer: None,
+            config: crate::dsp::VoiceConfig::default(),
+        }
+        .write(&state)
+        .unwrap();
+        drop(first);
+        let mut replacement =
+            Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        assert_eq!(replacement.last_voice_status.phase, "Failed");
+        assert!(replacement.info().voice_active);
+        assert!(replacement.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(
+            replacement
+                .dispatch(Request::StartMicrophone {
+                    source: "fixture-input".into(),
+                    device_id: "device".into(),
+                    profile_id: uuid::Uuid::nil(),
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("previous cleanup")
+        );
+        let verified: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture.path().join("verified")).unwrap()).unwrap();
+        assert_eq!(verified["graph"], graph.to_string());
+        assert_eq!(verified["server_cookie"], 0xabc12345u32);
+        let invalid = state.join("direct-mic-invalid.json");
+        fs::write(&invalid, "bad data").unwrap();
+        fs::write(fixture.path().join("allow-detach"), "").unwrap();
+        replacement.stop_voice();
+        assert!(replacement.voice_recovery_unreadable);
+        assert!(
+            replacement
+                .last_voice_status
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("direct-mic-invalid.json")
+        );
+        assert!(
+            replacement.voice_cleanup.is_empty(),
+            "the intact record should be verified"
+        );
+        fs::remove_file(invalid).unwrap();
+        replacement.legacy_voice_cleanup_error = Some("Legacy FIFO cleanup is pending".into());
+        replacement.read_voice_recovery();
+        replacement.verify_voice_recovery();
+        assert_eq!(
+            replacement.last_voice_status.error.as_deref(),
+            Some("Legacy FIFO cleanup is pending")
+        );
+        assert!(replacement.info().voice_active);
+        replacement.stop_voice();
+        assert!(!replacement.info().voice_active);
+        assert_eq!(replacement.last_voice_status.phase, "Stopped");
+        assert!(
+            crate::voice::direct_journal::load(&state, &helper)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn pending_button_restore_blocks_only_the_selected_receiver_slot() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let endpoint = sysfs.join("mock-hid");
+        fs::create_dir_all(&endpoint).unwrap();
+        fs::write(endpoint.join("uevent"), "HID_ID=0003:0000046D:0000C539\n").unwrap();
+        let connection = crate::devices::HidConnection::read(&sysfs, &endpoint).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut recovery_data = serde_json::json!({
+            "device": {
+                "id": "test-receiver:hidpp:2:unit",
+                "model_id": "test-mouse",
+                "name": "Fixture Mouse",
+                "kind": "MOUSE",
+                "usb_id": "046d:c539",
+                "hid_path": null,
+                "capabilities": [],
+                "status": "Fixture",
+                "battery": null
+            },
+            "connection": connection,
+            "baseline": {"control_id": 195, "flags": 0, "mapped_to": null},
+            "boot_id": "fixture",
+        });
+        let recovery = serde_json::from_value(recovery_data.clone()).unwrap();
+        let key = service.store.record_button_diversion(&recovery).unwrap();
+        let remove = |device_id: &str, slot| Request::PairingRemove {
+            device_id: device_id.into(),
+            slot,
+            approval: uuid::Uuid::nil(),
+            connection_epoch: 0,
+        };
+        assert!(
+            service
+                .dispatch(remove("test-receiver", 2))
+                .unwrap_err()
+                .to_string()
+                .contains("Restore button")
+        );
+        for request in [remove("test-receiver", 7), remove("other-receiver", 2)] {
+            assert!(
+                service
+                    .dispatch(request)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Refresh this receiver’s pairing inventory")
+            );
+        }
+        service.store.clear_button_diversion(&key).unwrap();
+        assert!(
+            service
+                .require_pairing_slot_idle("test-receiver", 2)
+                .is_ok()
+        );
+        recovery_data["applied"] =
+            serde_json::json!({"control_id": 195, "flags": 0, "mapped_to": 196});
+        let recovery = serde_json::from_value(recovery_data).unwrap();
+        service.store.record_mapping_recovery(&recovery).unwrap();
+        service
+            .profile_mappings
+            .load(service.store.mapping_journal().unwrap());
+        assert!(
+            service
+                .dispatch(remove("test-receiver", 2))
+                .unwrap_err()
+                .to_string()
+                .contains("turn off automatic button mappings")
+        );
+        assert!(
+            service
+                .require_pairing_slot_idle("test-receiver", 7)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn manual_button_writes_respect_profile_changes_before_the_next_tick() {
+        use crate::{devices::assignment_controls::Remap, model::Profile};
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let device_id = "test-mouse".to_owned();
+        let control_id = 0xc3;
+        let target_id = 0xc4;
+        let desktop = service
+            .store
+            .save_profile(&Profile::new("Desktop").unwrap(), 0)
+            .unwrap();
+        let mut game = Profile::new("Game").unwrap();
+        game.button_mappings
+            .entry(device_id.clone())
+            .or_default()
+            .insert(control_id, target_id);
+        let mut game = service.store.save_profile(&game, 0).unwrap();
+        let owns_button = |service: &mut Service, profile_id, revision| {
+            let requests = [
+                Request::AssignmentReporting {
+                    device_id: device_id.clone(),
+                    control_id,
+                    connection_epoch: 0,
+                    change: Some(Remap {
+                        observation: uuid::Uuid::nil(),
+                        target_id,
+                    }),
+                },
+                Request::ApplyButtonMappings {
+                    device_id: device_id.clone(),
+                    profile_id,
+                    expected_revision: revision,
+                },
+            ];
+            requests.map(|request| {
+                matches!(service.dispatch(request), Err(Error::Unavailable(message))
+                    if message.starts_with("An active profile owns this button mapping."))
+            })
+        };
+
+        service
+            .dispatch(Request::SelectProfile { id: game.id })
+            .unwrap();
+        assert_eq!(
+            owns_button(&mut service, game.id, game.revision),
+            [false; 2]
+        );
+        game.follow_button_mappings = true;
+        service
+            .dispatch(Request::SaveProfile {
+                profile: game.clone(),
+                expected_revision: game.revision,
+            })
+            .unwrap();
+        game = service.store.profile(game.id).unwrap();
+        assert_eq!(owns_button(&mut service, game.id, game.revision), [true; 2]);
+
+        service
+            .dispatch(Request::SelectProfile { id: desktop.id })
+            .unwrap();
+        assert_eq!(
+            owns_button(&mut service, game.id, game.revision),
+            [false; 2]
+        );
+        service
+            .dispatch(Request::SetPersistentProfile { id: Some(game.id) })
+            .unwrap();
+        assert_eq!(owns_button(&mut service, game.id, game.revision), [true; 2]);
+        assert!(!service.profile_mappings.has_recoveries());
+    }
 
     #[test]
     fn foreground_camera_restores_before_editing_and_guards_restoration() {
@@ -2050,8 +3431,59 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let linked = measure(Some(game.id), 0.08, capture_len());
         let restored = measure(None, 0.04, capture_len());
         assert!(restored > linked && linked > before);
+
+        let mut unrelated = baseline.clone();
+        let other_settings = &mut unrelated
+            .devices
+            .entry("another microphone".into())
+            .or_default()
+            .voice;
+        other_settings.bypass = false;
+        other_settings.eq[5] = 4.;
+        let unrelated = service
+            .store
+            .save_profile(&unrelated, baseline.revision)
+            .unwrap();
+        let observed = service.snapshot().unwrap().voice.settings.unwrap();
+        assert_eq!(observed.profile_id, baseline.id);
+        assert_eq!(observed.device_id, device);
+        assert!(!observed.update_pending);
+
+        let mut changed = unrelated.clone();
+        changed.devices.get_mut(device).unwrap().voice.eq[5] = 3.;
+        let changed = service
+            .store
+            .save_profile(&changed, unrelated.revision)
+            .unwrap();
+        for _ in 0..2 {
+            let Response::Snapshot(snapshot) = service.dispatch(Request::Snapshot).unwrap() else {
+                panic!("expected microphone snapshot");
+            };
+            let observed = snapshot.voice.settings.unwrap();
+            assert_eq!(observed.profile_id, changed.id);
+            assert_eq!(observed.device_id, device);
+            assert!(observed.update_pending);
+        }
+
+        let Response::MicrophoneRestarted(status) = service
+            .dispatch(Request::RestartMicrophone {
+                source: source.clone().into(),
+                profile_id: changed.id,
+                device_id: device.into(),
+            })
+            .unwrap()
+        else {
+            panic!("expected microphone restart status");
+        };
+        assert!(!status.settings.unwrap().update_pending);
+        assert_eq!(status.input, source);
+        assert_eq!(status.output, output);
+        assert_eq!(known_source(), exported);
+
         service.stop_voice();
-        assert_eq!(service.voice_status().phase, "Stopped");
+        let stopped = service.snapshot().unwrap().voice;
+        assert_eq!(stopped.phase, "Stopped");
+        assert!(stopped.settings.is_none());
         crate::audio::pactl(&["unload-module", module]).unwrap();
     }
 
@@ -2204,6 +3636,59 @@ print(json.dumps(dict(command=request, outcome=outcome)))
     }
 
     #[test]
+    fn cached_headset_battery_is_cleared_on_same_id_reconnection() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let class = sysfs.join("class/hidraw/hidraw9999");
+        let original = sysfs.join("devices/receiver-a");
+        let replacement = sysfs.join("devices/receiver-b");
+        fs::create_dir_all(&class).unwrap();
+        for path in [&original, &replacement] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(
+                path.join("uevent"),
+                "HID_ID=0003:0000046D:00000AF7\nHID_PHYS=usb-fixture/input0\n",
+            )
+            .unwrap();
+        }
+        let endpoint = class.join("device");
+        symlink(original, &endpoint).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let (mut devices, connections) = crate::devices::discover_with_connections(&sysfs);
+        assert_eq!(devices.len(), 1);
+        let id = devices[0].id.clone();
+        service.remember_headset_battery(
+            &connections,
+            &devices[0],
+            &crate::devices::centurion::HeadsetState {
+                battery: 62,
+                charging: true,
+                sidetone: None,
+                sleep_minutes: None,
+                diagnostics: Vec::new(),
+                onboard_eq: None,
+            },
+        );
+        service.decorate_headset_batteries(&connections, &mut devices);
+        assert_eq!(devices[0].battery, Some(62));
+        assert_eq!(devices[0].status, "Last reading: charging");
+
+        fs::remove_file(&endpoint).unwrap();
+        symlink(replacement, &endpoint).unwrap();
+        let (mut devices, connections) = crate::devices::discover_with_connections(&sysfs);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].id, id);
+        service.decorate_headset_batteries(&connections, &mut devices);
+        assert_eq!(devices[0].battery, None);
+        assert!(service.headset_batteries.is_empty());
+    }
+
+    #[test]
     fn saved_wheel_range_applies_manually_and_restores_the_fallback_after_focus_loss() {
         use crate::devices::wheel::{Adjustment, RangeChange, tests::interface};
         use crate::model::{DeviceSettings, Profile};
@@ -2307,8 +3792,16 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         update(&mut service, Some(game.id), now + settle * 4);
         update(&mut service, Some(game.id), now + settle * 5);
         assert_eq!(read(), "720\n");
+        let temporarily_missing = fixture.path().join("range-offline");
+        fs::rename(&range, &temporarily_missing).unwrap();
+        service.refresh_profile_connections();
         update(&mut service, None, now + settle * 6);
         update(&mut service, None, now + settle * 7);
+        assert!(service.profile_devices.owns_wheel_range(&id));
+        fs::rename(temporarily_missing, &range).unwrap();
+        service.refresh_profile_connections();
+        let retry = Instant::now() + Duration::from_secs(3);
+        update(&mut service, None, retry);
         assert_eq!(read(), "540\n");
         assert!(!service.profile_devices.owns_wheel_range(&id));
 
@@ -2323,9 +3816,141 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             .unwrap()
             .wheel_range = Some(540);
         fs::write(&range, "620\n").unwrap();
-        update(&mut service, Some(game.id), now + settle * 8);
-        update(&mut service, Some(game.id), now + settle * 9);
+        update(&mut service, Some(game.id), retry + settle);
+        update(&mut service, Some(game.id), retry + settle * 2);
         assert_eq!(read(), "540\n");
+    }
+
+    #[test]
+    fn foreground_range_retires_restoration_on_replacement_and_reapplies_to_the_new_connection() {
+        use crate::devices::wheel::tests::interface;
+        use crate::model::{DeviceSettings, Profile};
+
+        for (replace_usb, refresh, shutdown) in [
+            (true, true, false),
+            (true, false, false),
+            (true, false, true),
+            (false, true, false),
+            (false, false, false),
+        ] {
+            let fixture = tempfile::tempdir().unwrap();
+            let sysfs = fixture.path().join("sys");
+            let original = interface(
+                &sysfs,
+                "hidraw987654",
+                "3-1",
+                "C262",
+                "logitech-hidpp-device",
+            );
+            let range = original.join("range");
+            fs::write(&range, "620\n").unwrap();
+            let exe = std::env::current_exe().unwrap();
+            let mut service = Service::bind_with_platform(
+                &fixture.path().join("state"),
+                exe.clone(),
+                &exe,
+                &sysfs,
+            )
+            .unwrap();
+            let id = crate::devices::discover(&sysfs)[0].id.clone();
+            let mut desktop = Profile::new("Desktop").unwrap();
+            let mut game = Profile::new("Game").unwrap();
+            game.application = Some("steam:730".into());
+            game.follow_wheel_range = true;
+            game.apply_on_activation = true;
+            for (profile, degrees) in [(&mut desktop, 540), (&mut game, 720)] {
+                profile.devices.insert(
+                    id.clone(),
+                    DeviceSettings {
+                        active_dpi: if profile.apply_on_activation { 2 } else { 1 },
+                        wheel_range: Some(degrees),
+                        ..Default::default()
+                    },
+                );
+                *profile = service.store.save_profile(profile, 0).unwrap();
+            }
+            service.store.select_profile(desktop.id).unwrap();
+            service.application_profiles = vec![desktop, game.clone()];
+
+            let start = Instant::now();
+            let tick = |service: &mut Service, foreground, millis| {
+                service
+                    .reconcile_profile_devices(
+                        start + Duration::from_millis(millis),
+                        foreground,
+                        Service::apply_profile_control,
+                    )
+                    .unwrap();
+            };
+            tick(&mut service, Some(game.id), 0);
+            tick(&mut service, Some(game.id), 400);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "620\n");
+            tick(&mut service, Some(game.id), 450);
+            assert_eq!(
+                fs::read_to_string(&range).unwrap(),
+                "720\n",
+                "unsupported mouse settings must not block a wheel range"
+            );
+
+            let retired = if replace_usb {
+                let retired = fixture.path().join("retired-usb");
+                fs::rename(original.parent().unwrap(), &retired).unwrap();
+                fs::remove_file(sysfs.join("class/hidraw/hidraw987654/device")).unwrap();
+                interface(
+                    &sysfs,
+                    "hidraw987654",
+                    "3-1",
+                    "C262",
+                    "logitech-hidpp-device",
+                );
+                retired.join("hidraw987654/range")
+            } else {
+                let retired = fixture.path().join("retired-range");
+                fs::rename(&range, &retired).unwrap();
+                retired
+            };
+            fs::write(&range, "680\n").unwrap();
+            assert_eq!(crate::devices::discover(&sysfs)[0].id, id);
+            if refresh {
+                service.refresh_profile_connections();
+            }
+            if shutdown {
+                service.restore_profile_devices();
+            } else {
+                tick(&mut service, None, 500);
+                tick(&mut service, None, 900);
+            }
+            assert_eq!(
+                fs::read_to_string(&range).unwrap(),
+                "680\n",
+                "stale restoration wrote to the replacement (USB: {replace_usb}, scan: {refresh}, shutdown: {shutdown})"
+            );
+            assert_eq!(fs::read_to_string(&retired).unwrap(), "720\n");
+            assert!(!service.profile_devices.owns_wheel_range(&id));
+
+            tick(&mut service, Some(game.id), 1000);
+            tick(&mut service, Some(game.id), 1400);
+            tick(&mut service, Some(game.id), 1450);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "720\n");
+            tick(&mut service, None, 1500);
+            tick(&mut service, None, 1900);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "540\n");
+
+            // A different tool can change the range on the very same connection.
+            tick(&mut service, Some(game.id), 1950);
+            tick(&mut service, Some(game.id), 2350);
+            tick(&mut service, Some(game.id), 2400);
+            assert_eq!(fs::read_to_string(&range).unwrap(), "720\n");
+            fs::write(&range, "650\n").unwrap();
+            if shutdown {
+                service.restore_profile_devices();
+            } else {
+                tick(&mut service, None, 2450);
+                tick(&mut service, None, 2850);
+            }
+            assert_eq!(fs::read_to_string(&range).unwrap(), "650\n");
+            assert!(!service.profile_devices.owns_wheel_range(&id));
+        }
     }
 
     #[test]
@@ -2636,6 +4261,76 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(cancel.load(Ordering::Relaxed));
         assert!(service.macro_job.is_none());
     }
+    #[test]
+    fn stale_scheduled_macro_cannot_start_the_newer_revision() {
+        use crate::model::{MacroDefinition, MacroStep};
+
+        let t = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        let mut definition = MacroDefinition::new("Scheduled example");
+        definition.steps = vec![MacroStep::Delay(50)];
+        service.store.save_macro(&definition).unwrap();
+        definition.revision = 1;
+        definition.steps = vec![MacroStep::KeyDown(30), MacroStep::KeyUp(30)];
+        service.store.save_macro(&definition).unwrap();
+        let error = service
+            .dispatch(Request::RunMacro {
+                id: definition.id,
+                expected_revision: Some(1),
+            })
+            .unwrap_err();
+        assert!(error.to_string().contains("changed before playback"));
+        assert!(service.macro_job.is_none());
+        assert!(service.macro_output.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn refusing_deletion_of_assigned_macro_keeps_its_running_job() {
+        use crate::model::{Assignment, MacroDefinition, MacroStep, Profile};
+
+        let t = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut service = Service::bind(t.path()).unwrap();
+        let mut definition = MacroDefinition::new("Saved macro");
+        definition.steps = vec![MacroStep::Delay(25)];
+        service.store.save_macro(&definition).unwrap();
+        let mut profile = Profile::new("Desktop").unwrap();
+        profile
+            .bindings
+            .insert(30, Assignment::Macro(definition.id));
+        let mut saved = service.store.save_profile(&profile, 0).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let job = std::thread::spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(crate::macros::ExecutionReport::default())
+        });
+        service.macro_job = Some((cancel.clone(), job));
+        service.macro_id = Some(definition.id);
+        assert!(matches!(
+            service.dispatch(Request::DeleteMacro { id: definition.id }),
+            Err(Error::Store(crate::store::StoreError::MacroAssigned(name))) if name == "Desktop"
+        ));
+        assert!(!cancel.load(Ordering::Relaxed));
+        assert!(service.macro_job.is_some());
+
+        saved.bindings.clear();
+        service.store.save_profile(&saved, saved.revision).unwrap();
+        service
+            .dispatch(Request::DeleteMacro { id: definition.id })
+            .unwrap();
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(service.macro_job.is_none());
+        assert!(service.store.macros().unwrap().is_empty());
+    }
+
     #[test]
     fn finished_macro_failure_is_preserved_in_diagnostics() {
         let t = tempfile::Builder::new()

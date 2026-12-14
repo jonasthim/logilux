@@ -1,6 +1,7 @@
 //! Rust audio processing with captured component comparisons for high-pass, gating/compression and default limiting.
 pub mod bluevoice;
 pub mod character;
+mod dynamics;
 mod highpass;
 pub mod native_gating;
 pub mod native_limiter;
@@ -41,33 +42,55 @@ impl Default for VoiceConfig {
     }
 }
 pub struct VoiceStream {
-    character: character::CharacterProcessor,
+    characters: Vec<character::CharacterProcessor>,
     blue_voice: Option<bluevoice::BlueVoiceStream>,
     high_pass: HighPass,
     equalizer: Equalizer,
-    dynamics: VoiceProcessor,
+    dynamics: Vec<VoiceProcessor>,
     bypass: bool,
 }
 impl VoiceStream {
     pub fn new(config: &VoiceConfig) -> Result<Self> {
+        Self::for_channels(config, 1)
+    }
+
+    pub fn for_channels(config: &VoiceConfig, channels: usize) -> Result<Self> {
+        if !(1..=2).contains(&channels) {
+            return Err(Error::Protocol(
+                "Voice processing requires mono or stereo PCM".into(),
+            ));
+        }
         Ok(Self {
-            character: character::CharacterProcessor::new(config.character),
+            characters: (0..channels)
+                .map(|_| character::CharacterProcessor::new(config.character))
+                .collect(),
             blue_voice: config
                 .blue_voice
                 .as_ref()
-                .map(|settings| bluevoice::BlueVoiceStream::new(48000., settings))
+                .map(|settings| {
+                    bluevoice::BlueVoiceStream::for_channels(48000., channels, settings)
+                })
                 .transpose()?,
-            high_pass: HighPass::new(48000., 1, &config.high_pass)?,
-            equalizer: Equalizer::new(48000., 1, config.eq)?,
-            dynamics: VoiceProcessor::new(
-                48000.,
-                f64::from(config.gate_db),
-                f64::from(config.threshold_db),
-                f64::from(config.ratio),
-            )?,
+            high_pass: HighPass::new(48000., channels, &config.high_pass)?,
+            equalizer: Equalizer::new(48000., channels, config.eq)?,
+            dynamics: (0..channels)
+                .map(|_| {
+                    VoiceProcessor::new(
+                        48000.,
+                        f64::from(config.gate_db),
+                        f64::from(config.threshold_db),
+                        f64::from(config.ratio),
+                    )
+                })
+                .collect::<Result<_>>()?,
             bypass: config.bypass,
         })
     }
+
+    pub(crate) fn effects_bypassed(&self) -> bool {
+        self.bypass
+    }
+
     pub fn process_pcm(&mut self, data: &[u8]) -> Result<Vec<u8>> {
         if !data.len().is_multiple_of(4) {
             return Err(Error::Protocol("Float PCM frame is incomplete".into()));
@@ -82,23 +105,55 @@ impl VoiceStream {
         Ok(input.into_iter().flat_map(f32::to_le_bytes).collect())
     }
 
-    /// Process mono 48 kHz float samples in place, using the same DSP as the
-    /// byte-stream transport.
+    /// Process interleaved mono or stereo 48 kHz float PCM in place.
     pub fn process_samples(&mut self, samples: &mut [f32]) -> Result<()> {
+        let channels = self.characters.len();
+        if !samples.len().is_multiple_of(channels) {
+            return Err(Error::Protocol("Voice PCM frame is incomplete".into()));
+        }
         if samples.iter().any(|v| !v.is_finite()) {
             return Err(Error::Protocol("PCM contains non-finite samples".into()));
         }
         if self.bypass {
             return Ok(());
         }
+        let legacy = self.blue_voice.is_none();
         if let Some(processor) = &mut self.blue_voice {
             processor.process(samples)?;
-            return self.character.process(samples);
+        } else {
+            self.high_pass.process(samples)?;
+            self.equalizer.process_in_place(samples)?;
         }
-        self.high_pass.process(samples)?;
-        self.equalizer.process_in_place(samples)?;
-        self.dynamics.process(samples)?;
-        self.character.process(samples)
+        if channels == 1 {
+            if legacy {
+                self.dynamics[0].process(samples)?;
+            }
+            return self.characters[0].process(samples);
+        }
+        let mut planar = [0.0; 64];
+        for block in samples.chunks_mut(planar.len() * channels) {
+            for channel in 0..channels {
+                let plane = &mut planar[..block.len() / channels];
+                for (destination, &sample) in plane
+                    .iter_mut()
+                    .zip(block[channel..].iter().step_by(channels))
+                {
+                    *destination = sample;
+                }
+                if legacy {
+                    self.dynamics[channel].process(plane)?;
+                }
+                self.characters[channel].process(plane)?;
+                for (destination, &sample) in block[channel..]
+                    .iter_mut()
+                    .step_by(channels)
+                    .zip(plane.iter())
+                {
+                    *destination = sample;
+                }
+            }
+        }
+        Ok(())
     }
 }
 #[derive(Clone, Copy)]
@@ -135,11 +190,12 @@ pub struct Equalizer {
     bypass: bool,
 }
 impl Equalizer {
+    pub fn supports_rate(rate: f64) -> bool {
+        (8000.0..=192000.0).contains(&rate)
+    }
+
     pub fn new(rate: f64, channels: usize, gains: [f32; 10]) -> Result<Self> {
-        if !rate.is_finite()
-            || !(44100.0..=192000.0).contains(&rate)
-            || !(1..=8).contains(&channels)
-            || !Self::valid_gains(&gains)
+        if !Self::supports_rate(rate) || !(1..=8).contains(&channels) || !Self::valid_gains(&gains)
         {
             return Err(Error::Protocol(
                 "Invalid equalizer sample rate, channels or gains".into(),
@@ -158,7 +214,17 @@ impl Equalizer {
     }
 
     fn filters(rate: f64, gains: [f32; 10]) -> [Biquad; 10] {
-        std::array::from_fn(|i| Biquad::peaking(rate, FREQUENCIES[i], f64::from(gains[i])))
+        std::array::from_fn(|i| {
+            let frequency = FREQUENCIES[i];
+            if frequency >= rate / 2.0 {
+                // This band has no representable centre at the current rate.
+                return Biquad {
+                    b: [1., 0., 0.],
+                    a: [0.; 2],
+                };
+            }
+            Biquad::peaking(rate, frequency, f64::from(gains[i]))
+        })
     }
 
     fn prepare_curve(&mut self, rate: f64, gains: [f32; 10]) {

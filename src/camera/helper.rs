@@ -26,7 +26,7 @@ const STARTUP: Duration = Duration::from_secs(5);
 const LIVE_FRAME: Duration = Duration::from_secs(3);
 const WRITE: Duration = Duration::from_millis(200);
 
-pub fn run(device_id: &str, session: Uuid) -> Result<()> {
+pub fn run(device_id: &str, session: Uuid, connection: Option<&str>) -> Result<()> {
     let control = duplicate(0)?;
     let output = duplicate(1)?;
     run_with_factory(
@@ -37,7 +37,13 @@ pub fn run(device_id: &str, session: Uuid) -> Result<()> {
                 .ok_or_else(|| {
                     Error::Unavailable("Selected camera is no longer connected".into())
                 })?;
-            NativeStreamIo::open(&device)
+            let connection = connection.ok_or_else(|| {
+                Error::Unavailable(
+                    "Camera connection could not be verified. Refresh devices and retry preview."
+                        .into(),
+                )
+            })?;
+            NativeStreamIo::open(&device, connection)
         },
         session,
         control,

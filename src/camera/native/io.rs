@@ -41,8 +41,8 @@ pub struct NativeStreamIo {
     queued: bool,
 }
 impl NativeStreamIo {
-    pub fn open(device: &Device) -> Result<Self> {
-        let file = crate::camera::open_capture(device)?;
+    pub fn open(device: &Device, connection: &str) -> Result<Self> {
+        let file = crate::camera::open_capture(device, connection)?;
         // SAFETY: integer/byte-array ABI structure, queried on the pinned FD.
         let mut cap: crate::camera::Capability = unsafe { std::mem::zeroed() };
         crate::camera::ioctl(&file, crate::camera::QUERY_CAP, &mut cap)?;
@@ -294,9 +294,20 @@ impl NativeStreamIo {
             quantization: 0,
             transfer: 0,
         };
-        // An unsuccessful driver call can still have partially changed state.
+        if let Err(error) = self.call(S_FMT, &mut raw) {
+            if error.raw_os_error() == Some(libc::EBUSY) {
+                // A busy driver refused the change. Keep any restoration
+                // already owed by an earlier negotiation attempt.
+                if !self.restore_format {
+                    self.original = None;
+                }
+            } else {
+                // Other failures can leave the driver partially changed.
+                self.restore_format = true;
+            }
+            return Err(error.into());
+        }
         self.restore_format = true;
-        self.call(S_FMT, &mut raw)?;
         if raw.kind != 1 {
             return Err(unavailable("Camera changed capture buffer type"));
         }
@@ -352,6 +363,13 @@ impl StreamIo for NativeStreamIo {
                     if error.raw_os_error() == Some(libc::EINVAL) =>
                 {
                     last = error.into()
+                }
+                Err(crate::error::Error::Io(error))
+                    if error.raw_os_error() == Some(libc::EBUSY) =>
+                {
+                    return Err(unavailable(
+                        "Camera is busy. Close other apps using it and retry preview.",
+                    ));
                 }
                 Err(error) => return Err(error),
             }

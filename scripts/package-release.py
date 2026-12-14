@@ -14,6 +14,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 URL = 'https://github.com/jonasthim/logilux'
 DSP_MODULE = 'liblogilux_pipewire_dsp.so'
+APPSTREAM_ID = 'io.github.jonasthim.logilux'
+APPSTREAM_FILE = f'{APPSTREAM_ID}.appdata.xml'
 WIREPLUMBER_POLICY = (
     ('51-logilux-eq.conf', 'usr/share/wireplumber/wireplumber.conf.d'),
     ('eq-leases.lua', 'usr/share/wireplumber/scripts/logilux'),
@@ -76,6 +78,7 @@ def stage_native(root, binary, stage):
             if source.is_file():
                 copy(source, docs / folder / source.relative_to(runtime_sources))
     copy(root / 'packaging/logilux.desktop', stage / 'usr/share/applications/logilux.desktop')
+    copy(root / 'packaging' / APPSTREAM_FILE, stage / 'usr/share/metainfo' / APPSTREAM_FILE)
     copy(root / 'packaging/logilux.svg', stage / 'usr/share/icons/hicolor/scalable/apps/logilux.svg')
     unit = stage / 'usr/lib/systemd/user/logilux.service'
     unit.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +114,7 @@ def stage_appimage(root, native, appdir):
     copy(root / 'packaging/AppRun', appdir / 'AppRun', 0o755)
     copy(root / 'scripts/install-user-audio.sh',
          appdir / 'usr/libexec/logilux/install-user-audio.sh')
-    (appdir / 'logilux.desktop').symlink_to('usr/share/applications/logilux.desktop')
+    (appdir / f'{APPSTREAM_ID}.desktop').symlink_to('usr/share/applications/logilux.desktop')
     (appdir / 'logilux.svg').symlink_to('usr/share/icons/hicolor/scalable/apps/logilux.svg')
     (appdir / '.DirIcon').symlink_to('logilux.png')
 
@@ -155,6 +158,7 @@ package() {{
 {policy_install}    install -Dm644 packaging/60-logilux.rules "$pkgdir/usr/lib/udev/rules.d/60-logilux.rules"
     install -Dm644 packaging/logilux.conf "$pkgdir/usr/lib/modules-load.d/logilux.conf"
     install -Dm644 packaging/logilux.desktop "$pkgdir/usr/share/applications/logilux.desktop"
+    install -Dm644 packaging/{APPSTREAM_FILE} "$pkgdir/usr/share/metainfo/{APPSTREAM_FILE}"
     install -Dm644 packaging/logilux.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/logilux.svg"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/logilux-bin/LICENSE"
     install -Dm644 THIRD_PARTY_NOTICES.md "$pkgdir/usr/share/doc/logilux/THIRD_PARTY_NOTICES.md"
@@ -241,6 +245,7 @@ if command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || :;
 /usr/bin/logilux-audio
 /usr/lib64/ladspa/{DSP_MODULE}
 {policy_files}/usr/share/applications/logilux.desktop
+/usr/share/metainfo/{APPSTREAM_FILE}
 /usr/share/icons/hicolor/scalable/apps/logilux.svg
 %license /usr/share/doc/logilux/LICENSE
 %doc /usr/share/doc/logilux/THIRD_PARTY_NOTICES.md

@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 25;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +44,60 @@ pub struct Snapshot {
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub button_macros: Vec<ArmedButtonMacro>,
+    #[serde(default)]
+    pub button_restore_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing: Option<PairingProgress>,
 }
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairingPhase {
+    Preparing,
+    Open,
+    Cancelling,
+    Verifying,
+    Removing,
+    Removed {
+        slot: u8,
+        remaining: Vec<crate::devices::pairing::LegacyPairedSlot>,
+    },
+    Paired(crate::devices::pairing::LegacyPairedSlot),
+    Cancelled,
+    Failed(String),
+}
+
+impl PairingPhase {
+    pub fn active(&self) -> bool {
+        self.cancellable() || matches!(self, Self::Cancelling | Self::Verifying | Self::Removing)
+    }
+
+    pub fn cancellable(&self) -> bool {
+        matches!(self, Self::Preparing | Self::Open)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PairingProgress {
+    pub job_id: Uuid,
+    pub device_id: String,
+    pub phase: PairingPhase,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ArmedButtonMacro {
+    pub device_id: String,
+    pub control_id: u16,
+    pub macro_id: Uuid,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ButtonMacroProof {
+    pub observation: Uuid,
+    pub macro_revision: u64,
+}
+
 impl Snapshot {
     pub fn active_profile(&self) -> Option<Uuid> {
         self.persistent_profile
@@ -104,6 +157,31 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    FirmwareUpdates {
+        device_id: String,
+        connection_epoch: u64,
+    },
+    PairingInventory {
+        device_id: String,
+        connection_epoch: u64,
+    },
+    PairingStart {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+    },
+    PairingRemove {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+        slot: u8,
+    },
+    PairingCancel {
+        job_id: Uuid,
+    },
+    PairingStatus {
+        job_id: Uuid,
+    },
     OnboardProfiles {
         device_id: String,
         connection_epoch: u64,
@@ -117,6 +195,11 @@ pub enum Request {
         connection_epoch: u64,
         control_id: u16,
         change: Option<crate::devices::assignment_controls::Remap>,
+    },
+    ApplyButtonMappings {
+        device_id: String,
+        profile_id: Uuid,
+        expected_revision: u64,
     },
     HeadsetMic {
         device_id: String,
@@ -137,6 +220,15 @@ pub enum Request {
     },
     RunMacro {
         id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_revision: Option<u64>,
+    },
+    ArmButtonMacro {
+        id: Uuid,
+        device_id: String,
+        control_id: u16,
+        #[serde(default)]
+        proof: Option<ButtonMacroProof>,
     },
     CameraControls {
         device_id: String,
@@ -204,6 +296,10 @@ pub struct ServiceInfo {
     pub headset_mic_active: bool,
     #[serde(default)]
     pub wheel_range_active: bool,
+    #[serde(default)]
+    pub button_mapping_active: bool,
+    #[serde(default)]
+    pub pairing_active: bool,
 }
 impl ServiceInfo {
     pub fn idle(&self) -> bool {
@@ -214,6 +310,8 @@ impl ServiceInfo {
             && !self.camera_control_active
             && !self.headset_mic_active
             && !self.wheel_range_active
+            && !self.button_mapping_active
+            && !self.pairing_active
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -226,6 +324,7 @@ pub struct AppliedDevice {
 pub enum Response {
     ServiceInfo(ServiceInfo),
     Snapshot(Box<Snapshot>),
+    MicrophoneRestarted(crate::voice::VoiceStatus),
     Playback(crate::playback::PlaybackStatus),
     ProfileExport(String),
     ProfileCreated(Profile),
@@ -235,6 +334,19 @@ pub enum Response {
         device_id: String,
         versions: Vec<crate::devices::firmware::Versions>,
     },
+    FirmwareUpdates {
+        device_id: String,
+        updates: crate::devices::firmware::updates::UpdateCheck,
+    },
+    PairingInventory {
+        device_id: String,
+        slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        removable_slots: Vec<u8>,
+    },
+    PairingProgress(PairingProgress),
     OnboardProfiles {
         device_id: String,
         backup: crate::devices::onboard::Backup,

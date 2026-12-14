@@ -14,7 +14,9 @@ HID interface against the discovery observation.
 The PRO X 2 LIGHTSPEED uses Centurion Device Information 0x0100. Read the
 USB receiver directly and the headset through its bridge. Return any
 successful component with a separate issue for the other. The operation has
-a three-second deadline and stops on a duplicate Centurion entity.
+a three-second deadline. Feature versions below 6 get one unindexed
+firmware query. Newer versions get a bounded series of indexed queries
+that stops on a duplicate entity.
 
 On the connected PRO X 2 (USB 046d:0af7), the independent direct getter
 returned `01 02 00 02 00` for each queried receiver index. The app returned
@@ -39,3 +41,58 @@ References
 Private X11 and Weston Wayland fixtures each completed 12 commands. Both
 verified an automatic firmware read, a failed refresh, successful retry and
 zero settings writes. The desktop image uses fixture data.
+
+## Powered PRO X 2 and version-specific requests
+
+The pinned G HUB 2026.8.1032159 agent has SHA-256
+`fee879d9c091fd0d585e68dbb1b044ec9c35d3805b7e82978eda33cfa4bac9fc`.
+The firmware getter at image-relative address `0x1dd95c0` sends function
+1 with an empty payload for Device Information versions below 6 and
+adds the entity selector at version 6. The version comparison and payload
+construction appear at `0x1dd97c0` through `0x1dd9823`.
+
+The physical PRO X 2 receiver and powered headset both advertised version 5
+of Device Information. The scoped comparison received `01 02 00 02 00`
+from each with an empty payload or explicit entity zero. The revised Rust
+CLI reported a single Bootloader 0.02 entry for each component with no issues.
+Generated tests assert one unindexed request at version 5 and distinct
+indexed requests with duplicate detection at version 6. Application
+firmware version, update delivery and recovery remain open.
+
+## Linux update discovery
+
+**Device → Check for updates** and `logilux firmware-updates DEVICE_ID`
+query the system `org.freedesktop.fwupd` service. Logilux uses the USB
+connection observed through HID, Video4Linux or ALSA. It derives fwupd’s USB
+model GUID from the observed VID/PID and checks that one connected unit has
+those IDs and exactly one matching fwupd entry. Receiver children and
+Bluetooth devices are outside this lookup. The service rechecks the USB
+connection and uniqueness before returning. It reads firmware versions
+from fwupd’s current metadata without refreshing or installing anything.
+[fwupd D-Bus methods](https://github.com/fwupd/fwupd/blob/2.1.10/src/org.freedesktop.fwupd.xml) ·
+[USB instance IDs](https://github.com/fwupd/fwupd/blob/2.1.10/libfwupdplugin/fu-usb-device.c#L1225-L1248) ·
+[GUID generation](https://github.com/fwupd/fwupd/blob/2.1.10/libfwupd/fwupd-common.c#L421-L446).
+
+An isolated D-Bus peer presented a matching GUID and a different USB model.
+The CLI queried upgrades for the matched ID only. Repository regression tests
+exercise that exact D-Bus query, the empty-inventory and empty-upgrade
+`NothingToDo` responses, missing and ambiguous matches, and malformed IDs or
+versions. Missing or ambiguous matches send no upgrade request. The Device
+page uses the observed USB identity even if the device has no HID++ address.
+The actual host's fwupd 2.1.10 returned **not listed** for the connected
+PRO X 2. No hardware writes or metadata refreshes took place.
+[fwupd empty-inventory response](https://github.com/fwupd/fwupd/blob/0d723778367b71dae69c403fe9d361017a2eb54f/src/fu-engine.c#L5678-L5697).
+
+The BRIO `046d:086b` fixture had only a Video4Linux interface. It reached
+the update lookup for its exact model and discarded the result when USB
+enumeration replaced the camera on the same port. The audio fixture rejected
+a replacement ALSA card on the same observed USB port. A desktop regression
+also clears the result after a USB event when the inventory keeps the same
+device ID and skips the intermediate unplug snapshot. The X11 and Wayland
+fixtures passed the headset check, error and retry, ambiguous and empty
+results, and an explicit BRIO lookup with distinct versions. The CLI queried
+fwupd for the connected StreamCam using a separate Logilux state directory.
+fwupd returned `not_listed`. A physical BRIO lookup and installing or
+recovering firmware from Logilux remain open.
+[Synthetic headset lookup](../images/firmware-inventory/updates.png) ·
+[Synthetic BRIO lookup](../images/firmware-inventory/camera-updates.png).

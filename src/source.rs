@@ -81,7 +81,7 @@ pub struct SourceGate {
     tail: usize,
     queued: VecDeque<u8>,
     window_bytes: usize,
-    live_quantum: Option<usize>,
+    live: bool,
     primed: bool,
 }
 impl SourceGate {
@@ -94,7 +94,7 @@ impl SourceGate {
             tail: 0,
             queued: VecDeque::with_capacity(3840),
             window_bytes: 3840,
-            live_quantum: None,
+            live: false,
             primed: false,
         }
     }
@@ -127,8 +127,11 @@ impl SourceGate {
         self.queued
             .drain(..self.queued.len().saturating_sub(window));
         self.window_bytes = window;
-        if self.live_quantum != frames {
-            self.live_quantum = frames;
+        let live = frames.is_some();
+        // Changing demand within a live stream can still be served from the
+        // existing reserve. Render checks each request against queued PCM.
+        if self.live != live {
+            self.live = live;
             self.primed = false;
         }
         Ok(())
@@ -199,7 +202,7 @@ impl SourceGate {
         if self.ended && self.queued.is_empty() {
             return Ok(true);
         }
-        if self.live_quantum.is_some() && !self.ended && !output.is_empty() {
+        if self.live && !self.ended && !output.is_empty() {
             let demand = output.len();
             let needed = if self.primed {
                 demand
@@ -429,6 +432,27 @@ mod tests {
         gate.ingest(&mut &pcm[9216..]).unwrap();
         gate.render(&mut output).unwrap();
         assert_eq!(output, pcm[8192..12288]);
+    }
+
+    #[test]
+    fn live_quantum_variation_keeps_queued_audio_in_order() {
+        let mut gate = gate();
+        gate.recording_quantum(Some(256)).unwrap();
+        let pcm: Vec<_> = (1..=768).flat_map(|i| (i as f32).to_le_bytes()).collect();
+        gate.ingest(&mut pcm.as_slice()).unwrap();
+
+        let mut offset = 0;
+        for frames in [256, 257, 255] {
+            gate.recording_quantum(Some(frames)).unwrap();
+            let mut output = vec![0; frames * 4];
+            gate.render(&mut output).unwrap();
+            let end = offset + output.len();
+            assert!(
+                output == pcm[offset..end],
+                "lost PCM when demand became {frames} frames"
+            );
+            offset = end;
+        }
     }
 
     #[test]

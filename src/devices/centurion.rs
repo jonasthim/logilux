@@ -1,5 +1,6 @@
 //! Centurion framing reconstructed from public protocol references; see docs/research.
 use super::{
+    Connections, Device,
     firmware::{Component, Versions, parse_centurion},
     transport::{Hidraw, Transport},
 };
@@ -140,11 +141,11 @@ fn decode_bridge_reply(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Res
 }
 fn read_firmware(
     component: Component,
-    index: Result<u8>,
-    mut read: impl FnMut(u8, u8) -> Result<Vec<u8>>,
+    feature: Result<Feature>,
+    mut read: impl FnMut(u8, &[u8]) -> Result<Vec<u8>>,
 ) -> Versions {
-    let feature = match index {
-        Ok(index) => index,
+    let feature = match feature {
+        Ok(feature) => feature,
         Err(error) => {
             return Versions {
                 component,
@@ -153,9 +154,12 @@ fn read_firmware(
             };
         }
     };
+    // Older Device Information versions expose one unindexed firmware entity.
+    let indexed = feature.version >= 6;
     let mut seen = Vec::new();
-    Versions::read(component, 8, |index| {
-        let mut data = read(feature, index)?;
+    Versions::read(component, if indexed { 8 } else { 1 }, |index| {
+        let selector = indexed.then_some(index);
+        let mut data = read(feature.index, selector.as_slice())?;
         let entity = parse_centurion(&data)?;
         data.truncate(5 + usize::from(data[4]));
         if seen.contains(&data) {
@@ -171,6 +175,14 @@ pub struct Feature {
     pub index: u8,
     pub version: u8,
 }
+
+fn parse_feature(data: &[u8]) -> Result<Option<Feature>> {
+    let &[index, _, version, ..] = data else {
+        return Err(protocol("Incomplete feature discovery reply"));
+    };
+    Ok((index != 0).then_some(Feature { index, version }))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HeadsetState {
     pub battery: u8,
@@ -191,9 +203,53 @@ impl Centurion<Hidraw> {
         Self::connect(Hidraw::open(path)?)
     }
 
-    pub(super) fn open_until(path: &Path, deadline: Instant) -> Result<Self> {
-        Self::connect_until(Hidraw::open(path)?, Some(deadline))
+    pub(crate) fn with_current<T>(
+        sysfs: &Path,
+        connections: &Connections,
+        device: &Device,
+        deadline: Instant,
+        operation: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        with_receiver_connection(
+            sysfs,
+            connections,
+            device,
+            |path| Hidraw::open_command(path, deadline, true),
+            |mut transport| {
+                transport.discard_pending_reports(deadline)?;
+                let mut client = Self::connect_until(transport, Some(deadline))?;
+                operation(&mut client)
+            },
+        )
     }
+}
+
+fn with_receiver_connection<S, T>(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    open: impl FnOnce(&Path) -> Result<S>,
+    operation: impl FnOnce(S) -> Result<T>,
+) -> Result<T> {
+    let path = device
+        .hid_path
+        .as_deref()
+        .filter(|_| device.has_pro_x2_hid())
+        .ok_or_else(|| Error::Unavailable("No PRO X 2 HID interface was discovered".into()))?;
+    let check_connection = || {
+        connections.owns_hid(sysfs, device).then_some(()).ok_or_else(|| {
+            Error::Unavailable(
+                "PRO X 2 receiver connection changed. Refresh the headset to confirm its settings.".into(),
+            )
+        })
+    };
+    check_connection()?;
+    let session = open(path)?;
+    // The interface may have gone away while the previous command held the lock.
+    check_connection()?;
+    let result = operation(session)?;
+    check_connection()?;
+    Ok(result)
 }
 impl<T: Transport> Centurion<T> {
     pub fn connect(transport: T) -> Result<Self> {
@@ -259,32 +315,27 @@ impl<T: Transport> Centurion<T> {
         }
     }
     pub(super) fn receiver_versions(&mut self) -> Versions {
-        let index = Self::direct(&mut self.transport, 0, 0, &[1, 0], self.operation_deadline)
+        let feature = Self::direct(&mut self.transport, 0, 0, &[1, 0], self.operation_deadline)
             .and_then(|info| {
-                info.first()
-                    .copied()
-                    .filter(|index| *index != 0)
-                    .ok_or_else(|| {
-                        Error::Unavailable(
-                            "USB receiver firmware information is unavailable".into(),
-                        )
-                    })
+                parse_feature(&info)?.ok_or_else(|| {
+                    Error::Unavailable("USB receiver firmware information is unavailable".into())
+                })
             });
-        read_firmware(Component::Receiver, index, |feature, entity| {
+        read_firmware(Component::Receiver, feature, |feature, selector| {
             Self::direct(
                 &mut self.transport,
                 feature,
                 1,
-                &[entity],
+                selector,
                 self.operation_deadline,
             )
         })
     }
 
     pub(super) fn headset_versions(&mut self) -> Versions {
-        let index = self.feature(0x0100).map(|feature| feature.index);
-        read_firmware(Component::Headset, index, |feature, entity| {
-            self.request(feature, 1, &[entity])
+        let feature = self.feature(0x0100);
+        read_firmware(Component::Headset, feature, |feature, selector| {
+            self.request(feature, 1, selector)
         })
     }
 
@@ -342,18 +393,8 @@ impl<T: Transport> Centurion<T> {
     }
     pub fn feature(&mut self, id: u16) -> Result<Feature> {
         let data = self.request(0, 0, &id.to_be_bytes())?;
-        if data.len() < 3 {
-            return Err(protocol("Incomplete feature discovery reply"));
-        }
-        if data[0] == 0 {
-            return Err(Error::Unavailable(format!(
-                "Headset feature {id:04x} is not available"
-            )));
-        }
-        Ok(Feature {
-            index: data[0],
-            version: data[2],
-        })
+        parse_feature(&data)?
+            .ok_or_else(|| Error::Unavailable(format!("Headset feature {id:04x} is not available")))
     }
     fn sidetone_raw(&mut self) -> Result<(Feature, Vec<u8>, u16)> {
         let feature = self.feature(0x0604)?;
@@ -580,6 +621,206 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ReceiverFixture {
+        sysfs: tempfile::TempDir,
+        endpoint: std::path::PathBuf,
+        replacement: std::path::PathBuf,
+        device: Device,
+        connections: Connections,
+    }
+
+    impl ReceiverFixture {
+        fn new() -> Self {
+            use crate::devices::observation::Hid;
+            use std::{fs, os::unix::fs::symlink};
+
+            let sysfs = tempfile::tempdir().unwrap();
+            let root = sysfs.path();
+            let hidraw = root.join("hidraw42");
+            let interface = root.join("class/hidraw/hidraw42");
+            let original = root.join("devices/original");
+            let replacement = root.join("devices/replacement");
+            fs::write(&hidraw, b"untouched").unwrap();
+            fs::create_dir_all(&interface).unwrap();
+            for path in [&original, &replacement] {
+                fs::create_dir_all(path).unwrap();
+                fs::write(path.join("uevent"), "HID_ID=0003:0000046D:00000AF7\n").unwrap();
+            }
+            let endpoint = interface.join("device");
+            symlink(&original, &endpoint).unwrap();
+            let device = Device {
+                id: "test-receiver".into(),
+                model_id: String::new(),
+                name: "PRO X 2 LIGHTSPEED".into(),
+                kind: "HEADSET".into(),
+                usb_id: "046d:0af7".into(),
+                hid_path: Some(hidraw.clone()),
+                capabilities: Vec::new(),
+                status: String::new(),
+                battery: None,
+                hidpp: None,
+            };
+            let mut connections = Connections::default();
+            connections.insert(
+                hidraw,
+                device.id.clone(),
+                Hid::read(root, &endpoint).unwrap(),
+            );
+            assert!(connections.owns_hid(root, &device));
+            Self {
+                sysfs,
+                endpoint,
+                replacement,
+                device,
+                connections,
+            }
+        }
+
+        fn hidraw(&self) -> &Path {
+            self.device.hid_path.as_deref().unwrap()
+        }
+
+        fn replace(&self) {
+            std::fs::remove_file(&self.endpoint).unwrap();
+            std::os::unix::fs::symlink(&self.replacement, &self.endpoint).unwrap();
+        }
+
+        fn assert_unchanged(&self) {
+            assert_eq!(std::fs::read(self.hidraw()).unwrap(), b"untouched");
+        }
+    }
+
+    #[test]
+    fn current_receiver_commands_require_the_lock_and_the_observed_interface() {
+        let fixture = ReceiverFixture::new();
+        let held = Hidraw::open_command(
+            fixture.hidraw(),
+            Instant::now() + Duration::from_secs(1),
+            false,
+        )
+        .unwrap();
+        let operation =
+            |_: &mut Centurion<Hidraw>| -> Result<()> { panic!("unexpected receiver command") };
+        let operate = |deadline| {
+            Centurion::with_current(
+                fixture.sysfs.path(),
+                &fixture.connections,
+                &fixture.device,
+                deadline,
+                operation,
+            )
+        };
+        assert!(matches!(
+            operate(Instant::now() + Duration::from_millis(25)),
+            Err(Error::Timeout)
+        ));
+        drop(held);
+
+        fixture.replace();
+        assert!(
+            matches!(operate(Instant::now() + Duration::from_secs(1)), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+        );
+        fixture.assert_unchanged();
+    }
+
+    #[test]
+    fn replacement_while_waiting_for_the_lock_sends_no_command() {
+        let fixture = ReceiverFixture::new();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let held = Hidraw::open_command(fixture.hidraw(), deadline, false).unwrap();
+        let (blocked, reached_lock) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let operation = scope.spawn(|| {
+                with_receiver_connection(
+                    fixture.sysfs.path(),
+                    &fixture.connections,
+                    &fixture.device,
+                    |path| {
+                        assert!(matches!(
+                            Hidraw::open_command(path, deadline, false),
+                            Err(Error::HidBusy)
+                        ));
+                        blocked.send(()).unwrap();
+                        Hidraw::open_command(path, deadline, true)
+                    },
+                    |mut transport| transport.send(b"unexpected command"),
+                )
+            });
+            reached_lock.recv_timeout(Duration::from_secs(2)).unwrap();
+            fixture.replace();
+            drop(held);
+            let result = operation.join().unwrap();
+            assert!(
+                matches!(result, Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+            );
+        });
+        fixture.assert_unchanged();
+    }
+
+    #[test]
+    fn replacement_before_return_discards_the_successful_receiver_result() {
+        let fixture = ReceiverFixture::new();
+        let read = |replace_after_read| {
+            with_receiver_connection(
+                fixture.sysfs.path(),
+                &fixture.connections,
+                &fixture.device,
+                |_| {
+                    Ok(Receiver {
+                        requested_timeout: Duration::ZERO,
+                    })
+                },
+                |mut transport| {
+                    let reply = Centurion::direct(&mut transport, 1, 0, &[], None)?;
+                    if replace_after_read {
+                        fixture.replace();
+                    }
+                    Ok(reply)
+                },
+            )
+        };
+        assert_eq!(read(false).unwrap(), [2]);
+        assert!(
+            matches!(read(true), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+        );
+    }
+
+    #[test]
+    fn firmware_version_five_uses_one_request_without_an_entity_index() {
+        let feature = parse_feature(&[2, 0, 5]).unwrap().unwrap();
+        let mut requests = Vec::new();
+        let versions = read_firmware(Component::Receiver, Ok(feature), |index, params| {
+            requests.push((index, params.to_vec()));
+            Ok(vec![1, 2, 0, 2, 0])
+        });
+        assert_eq!(requests, [(2, vec![])]);
+        assert_eq!(versions.entities[0].version, "0.02");
+        assert_eq!(versions.entities[0].label(), "Bootloader");
+        assert!(versions.issue.is_none());
+    }
+
+    #[test]
+    fn firmware_version_six_keeps_indexed_reads_and_stops_at_a_repeat() {
+        let feature = parse_feature(&[3, 0, 6]).unwrap().unwrap();
+        let mut selectors = Vec::new();
+        let versions = read_firmware(Component::Headset, Ok(feature), |index, params| {
+            assert_eq!(index, 3);
+            let &[selector] = params else {
+                panic!("Firmware request needs one entity index");
+            };
+            selectors.push(selector);
+            if selector == 0 {
+                Ok(vec![1, 2, 0, 2, 0, 0])
+            } else {
+                Ok(vec![0, 0, 3, 32, 0, 0])
+            }
+        });
+        assert_eq!(selectors, [0, 1, 2]);
+        assert_eq!(versions.entities.len(), 2);
+        assert_eq!(versions.entities[1].version, "3.32");
+        assert!(versions.issue.is_none());
+    }
 
     struct Receiver {
         requested_timeout: Duration,

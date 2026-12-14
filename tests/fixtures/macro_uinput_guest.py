@@ -33,7 +33,7 @@ def until(check, description, timeout=4):
     raise AssertionError(f'Timed out waiting for {description}')
 
 
-def request(op, body=None):
+def request(op, body=None, *, timeout=4):
     bootstrap = op in ('ServiceInfo', 'Shutdown')
     version = 1 if bootstrap else PROTOCOL
     request_id = next(REQUEST_IDS)
@@ -42,7 +42,7 @@ def request(op, body=None):
         payload['data'] = body
     msg = dict(client_version=BUILD, version=version, id=request_id, request=payload)
     with socket.socket(socket.AF_UNIX) as stream:
-        stream.settimeout(4)
+        stream.settimeout(timeout)
         os.seteuid(USER)
         try:
             stream.connect(str(STATE/'service.sock'))
@@ -162,13 +162,19 @@ def verify_xorg(node_path, repeated, held):
 def prepare_user():
     UID_DIR.mkdir(parents=True, mode=0o700)
     STATE.mkdir(mode=0o700)
-    for path in [UID_DIR, STATE, Path('/dev/uinput')]:
+    for path in [UID_DIR, STATE]:
         os.chown(path, USER, USER)
-    Path('/dev/uinput').chmod(0o600)
+
+
+def prepare_uinput():
+    prepare_user()
+    uinput = Path('/dev/uinput')
+    os.chown(uinput, USER, USER)
+    uinput.chmod(0o600)
 
 
 def main():
-    prepare_user()
+    prepare_uinput()
     assert event_node() is None
     with subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER) as daemon:
         try:

@@ -10,6 +10,8 @@ impl App {
         let preferences = presentation::Preferences::load(&state).unwrap_or_default();
         let preview = camera_preview::State::new(&state);
         Self {
+            window_startup_pending: true,
+            x11_startup_map: None,
             editor: EditorState::default(),
             page: Page::Devices,
             tab: DeviceTab::Overview,
@@ -22,6 +24,7 @@ impl App {
             new_profile: "Desktop".into(),
             macro_draft: None,
             macro_recording: None,
+            scheduled_macro: None,
             macro_dirty: false,
             key_code: 57,
             assignment_draft: Default::default(),
@@ -44,14 +47,24 @@ impl App {
             camera_editing: Default::default(),
             headphone_mode: Default::default(),
             microphone_selection: String::new(),
+            microphone_retry_input: None,
             presets_voice: true,
             voice_panel: VoicePanel::Equalizer,
             voice_advanced: None,
             readings: Default::default(),
             firmware: Default::default(),
+            pairing_inventory: Default::default(),
+            pairing_read_visit: None,
+            firmware_updates: Default::default(),
+            firmware_check_pending: None,
+            pairing_confirmation: None,
+            pairing_poll_at: None,
+            pairing_cancel_pending: None,
             onboard: Default::default(),
+            onboard_shift_draft: None,
             assignment_inventory: Default::default(),
             assignment_reporting: Default::default(),
+            button_macro_picker: Default::default(),
             headset_mic: Default::default(),
             headset_mic_gain: None,
             wheel_range_draft: None,
@@ -64,7 +77,6 @@ impl App {
             last_device: None,
             pending_apply: Default::default(),
             last_apply: Default::default(),
-            voice_saved_while_live: false,
             mic_start_pending: false,
             notice_since: None,
             notice_key: None,
@@ -84,16 +96,20 @@ impl App {
         }
     }
     pub(super) fn voice_running(&self) -> bool {
-        matches!(
-            self.editor.snapshot.voice.phase.as_str(),
-            "Processing" | "Waiting for audio"
-        )
+        self.editor.snapshot.voice.running()
     }
     pub(super) fn stop_voice(&mut self) {
         self.send(Request::StopMicrophone);
     }
+    fn microphone_restart_blocked(&self) -> bool {
+        // Device polling is read-only. The worker runs a queued restart after
+        // the in-flight read without bypassing a user operation or a save.
+        self.editor.dirty
+            || self.mic_start_pending
+            || self.pending > usize::from(self.automatic.in_flight())
+    }
     pub(super) fn restart_voice(&mut self) {
-        if self.editor.dirty || self.pending > 0 {
+        if self.microphone_restart_blocked() {
             self.notice = Some((
                 "Save the profile and wait for pending changes before restarting.".into(),
                 true,
@@ -170,6 +186,7 @@ impl App {
         };
     }
     pub(super) fn navigate(&mut self, destination: Destination) {
+        self.pairing_confirmation = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {
@@ -327,8 +344,31 @@ impl App {
                         }
                     },
                 );
+                let button_macro = !self.editor.snapshot.button_macros.is_empty();
+                let button_restore = self.editor.snapshot.button_restore_pending;
+                let pairing = self
+                    .editor
+                    .snapshot
+                    .pairing
+                    .as_ref()
+                    .filter(|progress| {
+                        progress.phase.active()
+                            && !matches!(
+                                progress.phase,
+                                crate::protocol::PairingPhase::Removing
+                                    | crate::protocol::PairingPhase::Verifying
+                            )
+                    })
+                    .map(|progress| {
+                        (
+                            progress.job_id,
+                            progress.phase == crate::protocol::PairingPhase::Cancelling,
+                        )
+                    });
                 let region_width = if width >= 1100. {
                     390.
+                } else if button_macro || button_restore || pairing.is_some() {
+                    290.
                 } else if self.playback_stop_visible() {
                     260.
                 } else {
@@ -353,7 +393,11 @@ impl App {
                             self.palette_query.clear();
                             self.palette_index = 0;
                         }
-                        if width >= 1100. && !self.playback_stop_visible() {
+                        if width >= 1100.
+                            && !self.playback_stop_visible()
+                            && !button_macro
+                            && !button_restore
+                        {
                             ui.label(RichText::new("Service").small().color(MUTED));
                         }
                         let (dot, response) =
@@ -368,13 +412,37 @@ impl App {
                         } else {
                             "Service unavailable"
                         });
+                        if let Some((job_id, cancelling)) = pairing
+                            && ui
+                                .add_enabled(
+                                    self.connected
+                                        && self.pairing_cancel_pending != Some(job_id)
+                                        && !cancelling,
+                                    egui::Button::new(if cancelling {
+                                        "Closing pairing"
+                                    } else {
+                                        "Stop pairing"
+                                    }),
+                                )
+                                .clicked()
+                        {
+                            self.send(Request::PairingCancel { job_id });
+                        }
                         if (self.voice_running() || self.mic_start_pending)
                             && ui
                                 .button(
-                                    RichText::new(if self.voice_running() {
-                                        "● Mic live  Stop"
-                                    } else {
+                                    RichText::new(if !self.voice_running() {
                                         "Mic starting  Stop"
+                                    } else if self.editor.snapshot.voice.in_place
+                                        && self.editor.snapshot.voice.phase == "Waiting for audio"
+                                    {
+                                        "Mic ready  Stop"
+                                    } else if self.editor.snapshot.voice.phase
+                                        == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN
+                                    {
+                                        "Mic status unknown  Stop"
+                                    } else {
+                                        "● Mic live  Stop"
                                     })
                                     .color(ACCENT),
                                 )
@@ -396,6 +464,23 @@ impl App {
                                 .clicked()
                         {
                             self.stop_playback_eq();
+                        }
+                        if (button_macro || button_restore)
+                            && ui
+                                .add_enabled(
+                                    self.connected && self.pending == 0,
+                                    egui::Button::new(
+                                        RichText::new(if button_macro {
+                                            "Stop macro"
+                                        } else {
+                                            "Restore button"
+                                        })
+                                        .color(ACCENT),
+                                    ),
+                                )
+                                .clicked()
+                        {
+                            self.send(Request::CancelMacro);
                         }
                     },
                 );
@@ -747,7 +832,7 @@ impl App {
                                     )
                                 } else if playback {
                                     self.playback_summary()
-                                } else if microphone && self.voice_saved_while_live {
+                                } else if microphone && self.microphone_changes_pending() {
                                     "Saved · restart to hear changes".into()
                                 } else if microphone && self.microphone_restart_needed() {
                                     "Input changed · restart microphone".into()
@@ -778,7 +863,7 @@ impl App {
                                 {
                                     if widgets::action(
                                         ui,
-                                        self.pending == 0 && self.microphone_input_available(),
+                                        !self.microphone_restart_blocked() && self.microphone_input_available(),
                                         "Restart microphone",
                                     )
                                     .clicked()
@@ -805,12 +890,10 @@ impl App {
                                             .add_enabled(
                                                 intent.is_ok(),
                                                 widgets::primary(
-                                                    if self.editor.snapshot.playback.phase
-                                                        == "Running"
-                                                    {
-                                                        "Update EQ"
-                                                    } else {
-                                                        "Start EQ"
+                                                    match self.editor.snapshot.playback.phase.as_str() {
+                                                        "Running" => "Update EQ",
+                                                        "Recovering" => "Restoring EQ…",
+                                                        _ => "Start EQ",
                                                     },
                                                 ),
                                             )
@@ -819,11 +902,13 @@ impl App {
                                         {
                                             self.request_playback_eq();
                                         }
-                                        if pending && device.as_ref().is_some_and(|d| d.usb_id == "046d:0af7")
-                                            && ui.add_enabled(!self.editor.dirty && self.pending == 0, egui::Button::new("Apply hardware")).on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.").clicked()
-                                            && let Some(device) = &device
+                                        if pending
+                                            && let Some(device) = device.as_ref().filter(|d| d.has_pro_x2_hid())
+                                            && ui.add_enabled(self.hardware_apply_ready(&device.id), egui::Button::new("Apply hardware"))
+                                                .on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.")
+                                                .clicked()
                                         {
-                                            self.send(Request::ApplyDevice {device_id:device.id.clone(),profile_id:profile.id, expected_revision: profile.revision });
+                                            self.send(Request::ApplyDevice { device_id: device.id.clone(), profile_id: profile.id, expected_revision: profile.revision });
                                         }
                                     } else if self.page == Page::Profiles {
                                         if ui
@@ -846,24 +931,15 @@ impl App {
                                                     &self.editor.snapshot,
                                                 ) != Support::Recognised
                                             }) && !matches!(self.tab, DeviceTab::Assignments);
-                                        let allowed = device.as_ref().is_some_and(|d| {
-                                            self.editor
-                                                .snapshot
-                                                .devices
-                                                .iter()
-                                                .any(|connected| connected.id == d.id)
-                                        }) && adapter
-                                            && !self.editor.dirty
-                                            && self.pending == 0
-                                            && !self.camera_live.busy()
-                                            && device.as_ref().is_some_and(|d| {
-                                                profile.devices.get(&d.id).is_some_and(|settings| {
+                                        let allowed = adapter && device.as_ref().is_some_and(|d| {
+                                            self.hardware_apply_ready(&d.id)
+                                                && profile.devices.get(&d.id).is_some_and(|settings| {
                                                     !crate::devices::wheel::supported(d)
                                                         || settings.wheel_range.is_some()
                                                             && self.editor.snapshot.wheels.get(&d.id)
                                                                 .is_some_and(|live| live.range_control.is_some())
                                                 })
-                                            });
+                                        });
                                         if ui
                                             .add_enabled(
                                                 allowed,
@@ -1010,8 +1086,50 @@ mod tests {
             });
         app.microphone_selection = "synthetic".into();
         app.editor.snapshot.voice.phase = "Processing".into();
+        app.editor.snapshot.voice.input = "synthetic".into();
+        app.editor.snapshot.voice.settings = Some(crate::voice::VoiceSettingsStatus {
+            profile_id: app.editor.snapshot.selected.unwrap(),
+            device_id: "headset".into(),
+            update_pending: false,
+        });
         (app, requests, events, t)
     }
+
+    fn set_microphone_update_pending(voice: &mut crate::voice::VoiceStatus, value: bool) {
+        voice.settings.as_mut().unwrap().update_pending = value;
+    }
+    #[test]
+    fn hardware_apply_requires_a_current_device_and_a_clean_draft() {
+        let (mut app, _, _, _root) = app();
+        app.editor.snapshot.devices.push(crate::devices::Device {
+            id: "headset".into(),
+            model_id: String::new(),
+            name: "Fixture headset".into(),
+            kind: "HEADSET".into(),
+            usb_id: "046d:0af7".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        assert!(!app.hardware_apply_ready("headset"));
+        app.connected = true;
+        assert!(app.hardware_apply_ready("headset"));
+        app.topology_pending = true;
+        assert!(!app.hardware_apply_ready("headset"));
+        app.topology_pending = false;
+        app.pending = 1;
+        assert!(!app.hardware_apply_ready("headset"));
+        app.pending = 0;
+        app.editor.dirty = true;
+        assert!(!app.hardware_apply_ready("headset"));
+        app.editor.dirty = false;
+        assert!(app.hardware_apply_ready("headset"));
+        app.editor.snapshot.devices.clear();
+        assert!(!app.hardware_apply_ready("headset"));
+    }
+
     #[test]
     fn camera_footer_apply_text_stays_fixed_when_preview_pending_changes() {
         let (mut app, _, _, _root) = app();
@@ -1355,7 +1473,7 @@ mod tests {
         second.name = "second".into();
         a.editor.snapshot.audio_sources.push(second);
         a.microphone_selection = "second".into();
-        assert!(!a.editor.dirty && !a.voice_saved_while_live);
+        assert!(!a.editor.dirty && !a.microphone_changes_pending());
         assert!(a.device_dock_visible(), "input-only change hides Restart");
         a.restart_voice();
         assert!(
@@ -1412,13 +1530,12 @@ mod tests {
             for previous_error in [false, true] {
                 let (mut a, _requests, events, _t) = app();
                 a.notice = Some(("Microphone restarted".into(), previous_error));
+                set_microphone_update_pending(&mut a.editor.snapshot.voice, true);
                 let mut snapshot = a.editor.snapshot.clone();
-                snapshot.voice.phase = if cleanup_error.is_some() {
-                    "Failed"
-                } else {
-                    "Stopped"
+                if cleanup_error.is_none() {
+                    snapshot.voice.phase = "Stopped".into();
+                    snapshot.voice.settings = None;
                 }
-                .into();
                 snapshot.voice.error = cleanup_error.clone();
                 events
                     .send(worker::Event::Reply {
@@ -1429,6 +1546,7 @@ mod tests {
                 a.receive();
                 let expected = cleanup_error.as_deref().unwrap_or("Microphone stopped");
                 assert_eq!(a.notice, Some((expected.into(), cleanup_error.is_some())));
+                assert_eq!(a.microphone_changes_pending(), cleanup_error.is_some());
             }
         }
     }
@@ -1436,7 +1554,7 @@ mod tests {
     fn restart_uses_one_request_with_the_saved_profile() {
         let (mut a, requests, _events, _t) = app();
         let id = a.editor.draft.as_ref().unwrap().id;
-        a.voice_saved_while_live = true;
+        set_microphone_update_pending(&mut a.editor.snapshot.voice, true);
         a.restart_voice();
         assert!(
             matches!(requests.recv().unwrap(),Request::RestartMicrophone{
@@ -1444,7 +1562,7 @@ mod tests {
             if source.name()=="synthetic"&&profile_id==id&&device_id=="headset")
         );
         assert!(requests.try_recv().is_err());
-        assert!(a.mic_start_pending && a.voice_saved_while_live);
+        assert!(a.mic_start_pending && a.microphone_changes_pending());
     }
     #[test]
     fn dirty_or_missing_input_does_not_stop_a_running_microphone() {
@@ -1458,43 +1576,100 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
     #[test]
-    fn failed_or_wrong_restart_acknowledgement_keeps_live_state_and_allows_retry() {
-        for wrong_variant in [false, true] {
+    fn microphone_restart_requires_an_active_status_for_the_requested_input() {
+        for failure in [
+            "rejected",
+            "wrong reply",
+            "wrong source",
+            "worker failed",
+            "stopped",
+        ] {
             let (mut a, requests, events, _t) = app();
-            a.voice_saved_while_live = true;
+            set_microphone_update_pending(&mut a.editor.snapshot.voice, true);
             a.restart_voice();
             let request = requests.recv().unwrap();
             assert!(matches!(request, Request::RestartMicrophone { .. }));
+            let mut snapshot = a.editor.snapshot.clone();
+            snapshot.voice.input = "synthetic".into();
+            let result = match failure {
+                "rejected" => Err("replacement failed".into()),
+                "wrong reply" => Ok(Response::Message("unexpected reply".into())),
+                "wrong source" => {
+                    snapshot.voice.input = "another source".into();
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
+                }
+                "worker failed" => {
+                    snapshot.voice.phase = "Failed".into();
+                    snapshot.voice.error = Some("Capture ended".into());
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
+                }
+                "stopped" => {
+                    snapshot.voice.phase = "Stopped".into();
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
+                }
+                _ => unreachable!(),
+            };
             events
                 .send(worker::Event::Reply {
                     request: Some(request),
-                    result: if wrong_variant {
-                        Ok(Response::Message("not a restart acknowledgement".into()))
-                    } else {
-                        Err("replacement failed".into())
-                    },
+                    result,
                 })
                 .unwrap();
             a.receive();
-            assert!(a.voice_saved_while_live && !a.mic_start_pending);
+            assert_eq!(
+                a.microphone_changes_pending(),
+                a.voice_running(),
+                "{failure}"
+            );
+            assert!(!a.mic_start_pending, "{failure}");
             assert_eq!(a.pending, 0);
-            assert_eq!(a.editor.snapshot.voice.phase, "Processing");
-            assert!(a.notice.as_ref().unwrap().1);
+            assert!(a.notice.as_ref().unwrap().1, "{failure}");
             assert!(requests.try_recv().is_err());
+
+            if !a.voice_running() {
+                continue;
+            }
             a.restart_voice();
             let retry = requests.recv().unwrap();
             assert!(matches!(retry, Request::RestartMicrophone { .. }));
+            let mut ready = a.editor.snapshot.clone();
+            ready.voice.input = "synthetic".into();
+            ready.voice.phase = "Waiting for audio".into();
+            set_microphone_update_pending(&mut ready.voice, false);
             events
                 .send(worker::Event::Reply {
                     request: Some(retry),
-                    result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+                    result: Ok(Response::MicrophoneRestarted(ready.voice)),
                 })
                 .unwrap();
             a.receive();
-            assert!(!a.mic_start_pending && !a.voice_saved_while_live);
+            assert!(!a.mic_start_pending && !a.microphone_changes_pending());
             assert!(!a.notice.as_ref().unwrap().1);
         }
     }
+    #[test]
+    fn automatic_restart_retries_the_requested_input_after_a_mismatch() {
+        let (mut app, requests, events, _state) = app();
+        app.microphone_selection.clear();
+        set_microphone_update_pending(&mut app.editor.snapshot.voice, true);
+        app.restart_voice();
+        let restart = requests.recv().unwrap();
+        let mut status = app.editor.snapshot.voice.clone();
+        status.input = "other".into();
+        events
+            .send(worker::Event::Reply {
+                request: Some(restart),
+                result: Ok(Response::MicrophoneRestarted(status)),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.microphone_selection.is_empty());
+        assert_eq!(app.editor.snapshot.voice.input, "other");
+        app.restart_voice();
+        assert!(matches!(requests.recv().unwrap(),
+            Request::RestartMicrophone { source, .. } if source.name() == "synthetic"));
+    }
+
     #[test]
     fn global_stop_cancels_pending_restart() {
         let (mut a, requests, events, _t) = app();
@@ -1505,7 +1680,9 @@ mod tests {
         events
             .send(worker::Event::Reply {
                 request: Some(restart),
-                result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+                result: Ok(Response::MicrophoneRestarted(
+                    a.editor.snapshot.voice.clone(),
+                )),
             })
             .unwrap();
         let mut stopped = a.editor.snapshot.clone();
@@ -1521,6 +1698,68 @@ mod tests {
         assert_eq!(a.pending, 0);
         assert!(!a.mic_start_pending && !a.voice_running());
     }
+    #[test]
+    fn microphone_restart_queues_behind_a_background_device_read_once() {
+        let (mut app, requests, _, _state) = app();
+        let now = std::time::Instant::now();
+        app.automatic.reconcile(
+            &[automatic::ReadState {
+                id: "camera".into(),
+                epoch: 1,
+                stamp: None,
+            }],
+            now,
+        );
+        let camera_read = app.automatic.next(None, now).unwrap();
+        app.send(Request::AutomaticReadDevice {
+            device_id: camera_read.id,
+            connection_epoch: camera_read.epoch,
+        });
+
+        app.restart_voice();
+        app.restart_voice();
+
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(Request::AutomaticReadDevice { .. })
+        ));
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(Request::RestartMicrophone { source, .. }) if source.name() == "synthetic"
+        ));
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_fresh_snapshot_shows_pending_microphone_settings_only_for_the_running_profile_and_device()
+    {
+        let (mut app, requests, events, _state) = app();
+        app.page = Page::Device;
+        app.tab = DeviceTab::Microphone;
+
+        let mut snapshot = app.editor.snapshot.clone();
+        let other_profile = Profile::new("Other profile").unwrap();
+        snapshot.profiles.push(other_profile.clone());
+        set_microphone_update_pending(&mut snapshot.voice, true);
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.microphone_changes_pending());
+        assert!(app.device_dock_visible());
+
+        app.editor.select_profile(other_profile.id);
+        assert!(!app.microphone_restart_needed());
+        let running_profile = app.editor.snapshot.selected.unwrap();
+        app.editor.select_profile(running_profile);
+        app.editor.selected_device = Some("different device".into());
+        assert!(!app.microphone_restart_needed());
+        assert!(requests.try_recv().is_err());
+    }
+
     #[test]
     fn saving_voice_settings_never_queues_hardware_apply_or_automatic_capture() {
         let (mut app, requests, events, _state) = app();
@@ -1545,6 +1784,7 @@ mod tests {
         let mut saved = profile.clone();
         saved.revision += 1;
         snapshot.profiles = vec![saved];
+        set_microphone_update_pending(&mut snapshot.voice, true);
         events
             .send(worker::Event::Reply {
                 request: Some(request),
@@ -1558,7 +1798,7 @@ mod tests {
             "microphone edits are not hardware settings"
         );
         assert!(
-            app.voice_saved_while_live,
+            app.microphone_changes_pending(),
             "saved live edits require an explicit restart"
         );
     }
@@ -1851,6 +2091,39 @@ mod tests {
         ));
         assert!(a.mic_start_pending);
     }
+    #[test]
+    fn confirmed_start_clears_the_previous_start_error() {
+        let (mut app, requests, events, _state) = app();
+        app.editor.snapshot.voice = Default::default();
+        let start = Request::StartMicrophone {
+            source: "synthetic".into(),
+            profile_id: app.editor.draft.as_ref().unwrap().id,
+            device_id: "headset".into(),
+        };
+        for phase in ["Failed", "Waiting for audio"] {
+            app.send(start.clone());
+            assert!(matches!(
+                requests.recv().unwrap(),
+                Request::StartMicrophone { .. }
+            ));
+            let mut snapshot = app.editor.snapshot.clone();
+            snapshot.voice.phase = phase.into();
+            snapshot.voice.input = "synthetic".into();
+            events
+                .send(worker::Event::Reply {
+                    request: Some(start.clone()),
+                    result: Ok(Response::Snapshot(Box::new(snapshot))),
+                })
+                .unwrap();
+            app.receive();
+            assert!(!app.mic_start_pending);
+            assert_eq!(
+                app.notice.as_ref().is_some_and(|(_, error)| *error),
+                phase == "Failed"
+            );
+        }
+    }
+
     #[test]
     fn review_canonical_root_child_and_empty_scans_are_accepted() {
         use crate::devices::{

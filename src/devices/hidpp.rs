@@ -169,7 +169,7 @@ pub struct Hidpp<T: Transport> {
     pub(super) device: u8,
     pub(super) reports: ReportSupport,
     healthy: bool,
-    bluetooth: bool,
+    pub(super) bluetooth: bool,
     operation_deadline: Option<Instant>,
     pub protocol_version: (u8, u8),
 }

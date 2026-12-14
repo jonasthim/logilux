@@ -72,6 +72,8 @@ enum VoicePanel {
     Character,
 }
 struct App {
+    window_startup_pending: bool,
+    x11_startup_map: Option<window_chrome::X11StartupMap>,
     editor: EditorState,
     page: Page,
     tab: DeviceTab,
@@ -84,6 +86,7 @@ struct App {
     new_profile: String,
     macro_draft: Option<MacroDefinition>,
     macro_recording: Option<macro_recording::Recording>,
+    scheduled_macro: Option<macros::ScheduledMacro>,
     macro_dirty: bool,
     key_code: u16,
     assignment_draft: assignments::AssignmentDraft,
@@ -106,16 +109,27 @@ struct App {
     camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
     microphone_selection: String,
+    microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
     presets_voice: bool,
     voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
+    firmware_updates:
+        device_controls::ConnectionRead<crate::devices::firmware::updates::UpdateCheck>,
+    firmware_check_pending: Option<(String, u64)>,
+    pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
+    pairing_read_visit: Option<(String, u64)>,
+    pairing_confirmation: Option<device_controls::PairingConfirmation>,
+    pairing_poll_at: Option<std::time::Instant>,
+    pairing_cancel_pending: Option<uuid::Uuid>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
+    onboard_shift_draft: Option<device_controls::GShiftDraft>,
     assignment_inventory:
         device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
     assignment_reporting: assignments::ReportingRead,
+    button_macro_picker: assignments::ButtonMacroPicker,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
@@ -127,7 +141,6 @@ struct App {
     last_device: Option<crate::devices::Device>,
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
     last_apply: std::collections::BTreeMap<(uuid::Uuid, String), crate::devices::ApplyReport>,
-    voice_saved_while_live: bool,
     mic_start_pending: bool,
     notice_since: Option<std::time::Instant>,
     notice_key: Option<(String, bool)>,
@@ -150,10 +163,10 @@ pub fn run(state: PathBuf) -> Result<()> {
         clipboard_shortcuts: false,
         viewport: egui::ViewportBuilder::default()
             .with_title("Logilux")
-            .with_inner_size([1280., 800.])
+            .with_inner_size(window_chrome::START_SIZE)
             .with_decorations(false)
             .with_resizable(true)
-            .with_min_inner_size([940., 640.]),
+            .with_min_inner_size(window_chrome::MIN_SIZE),
         ..Default::default()
     };
     eframe::run_native(
@@ -163,13 +176,49 @@ pub fn run(state: PathBuf) -> Result<()> {
             configure(&cc.egui_ctx);
             window_chrome::initialize(&cc.egui_ctx);
             let (tx, rx) = worker::spawn(state.clone(), cc.egui_ctx.clone())?;
-            Ok(Box::new(App::new(state, tx, rx)))
+            let mut app = App::new(state, tx, rx);
+            app.x11_startup_map = window_chrome::x11_startup_map(cc);
+            Ok(Box::new(app))
         }),
     )
     .map_err(|e| Error::Unavailable(format!("Desktop window: {e}")))
 }
 impl App {
+    fn device_action_ready(&self, device_id: &str) -> bool {
+        self.connected
+            && !self.topology_pending
+            && self.pending == 0
+            && self
+                .editor
+                .snapshot
+                .devices
+                .iter()
+                .any(|device| device.id == device_id)
+    }
+
+    fn hardware_apply_ready(&self, device_id: &str) -> bool {
+        self.device_action_ready(device_id) && !self.editor.dirty && !self.camera_live.busy()
+    }
+
     fn send(&mut self, request: Request) {
+        let firmware_check = match &request {
+            Request::FirmwareUpdates {
+                device_id,
+                connection_epoch,
+            } => Some((device_id.clone(), *connection_epoch)),
+            _ => None,
+        };
+        if firmware_check.is_some() && self.firmware_check_pending.is_some() {
+            return;
+        }
+        let pairing_cancel = if let Request::PairingCancel { job_id } = &request {
+            if self.pairing_cancel_pending == Some(*job_id) {
+                return;
+            }
+            Some(*job_id)
+        } else {
+            None
+        };
         if let Request::DeleteProfile { id } = &request
             && self.camera_live.owns_profile(*id)
         {
@@ -212,7 +261,17 @@ impl App {
         } else {
             None
         };
+        let changes_button_reporting = matches!(&request, Request::ArmButtonMacro { .. })
+            || matches!(&request, Request::CancelMacro)
+                && (!self.editor.snapshot.button_macros.is_empty()
+                    || self.editor.snapshot.button_restore_pending);
         if self.tx.send(request).is_ok() {
+            if let Some(job_id) = pairing_cancel {
+                self.pairing_cancel_pending = Some(job_id);
+            }
+            if changes_button_reporting {
+                self.assignment_reporting = Default::default();
+            }
             if let Some((profile, device)) = camera_apply {
                 self.camera_live.apply_started(profile, &device);
             }
@@ -222,7 +281,11 @@ impl App {
             if starting {
                 self.mic_start_pending = true;
             }
-            self.pending += 1;
+            if firmware_check.is_some() {
+                self.firmware_check_pending = firmware_check;
+            } else {
+                self.pending += 1;
+            }
         } else {
             if let Some(command) = camera_command {
                 self.camera_live
@@ -234,6 +297,29 @@ impl App {
             ));
         }
     }
+
+    fn poll_pairing(&mut self, ctx: &egui::Context) {
+        let Some(job_id) = self
+            .editor
+            .snapshot
+            .pairing
+            .as_ref()
+            .filter(|progress| progress.phase.active())
+            .map(|progress| progress.job_id)
+        else {
+            self.pairing_poll_at = None;
+            return;
+        };
+        let interval = std::time::Duration::from_millis(450);
+        let now = std::time::Instant::now();
+        if self.connected && self.pending == 0 && self.pairing_poll_at.is_none_or(|due| now >= due)
+        {
+            self.pairing_poll_at = Some(now + interval);
+            self.send(Request::PairingStatus { job_id });
+        }
+        ctx.request_repaint_after(interval);
+    }
+
     fn modal_open(&self) -> bool {
         self.camera_live.restoring()
             || self.profile_switch.is_some()
@@ -303,6 +389,8 @@ impl App {
             }
             if matches!(request, Some(Request::CameraEditing { .. })) {
                 self.camera_editing.pending = false;
+            } else if matches!(request, Some(Request::FirmwareUpdates { .. })) {
+                self.firmware_check_pending = None;
             } else if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
             }
@@ -326,6 +414,78 @@ impl App {
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
                 }
+            }
+            if let Some(Request::FirmwareUpdates {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let updates = match &result {
+                        Ok(Response::FirmwareUpdates {
+                            device_id: returned,
+                            updates,
+                        }) if returned == device_id => Ok(updates.clone()),
+                        Ok(_) => {
+                            Err("The firmware update response did not match this device".into())
+                        }
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.firmware_updates
+                        .complete(device_id, *connection_epoch, updates);
+                }
+                continue;
+            }
+            if let Some(Request::PairingInventory {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let slots = match &result {
+                        Ok(Response::PairingInventory {
+                            device_id: returned,
+                            slots,
+                            approval,
+                            removable_slots,
+                        }) if returned == device_id => Ok(device_controls::PairingInventory {
+                            slots: slots.clone(),
+                            approval: *approval,
+                            removable_slots: removable_slots.clone(),
+                        }),
+                        Ok(_) => Err("The pairing response did not match this receiver".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.pairing_inventory
+                        .complete(device_id, *connection_epoch, slots);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
+            if let Some(Request::PairingCancel { job_id }) = &request
+                && self.pairing_cancel_pending == Some(*job_id)
+            {
+                self.pairing_cancel_pending = None;
+            }
+            if let Ok(Response::PairingProgress(progress)) = &result {
+                let requested = match &request {
+                    Some(
+                        Request::PairingStart { device_id, .. }
+                        | Request::PairingRemove { device_id, .. },
+                    ) => progress.device_id == *device_id,
+                    Some(Request::PairingCancel { job_id } | Request::PairingStatus { job_id }) => {
+                        progress.job_id == *job_id
+                    }
+                    _ => false,
+                };
+                if requested {
+                    self.editor.snapshot.pairing = Some(progress.clone());
+                } else {
+                    self.notice =
+                        Some(("The pairing reply did not match the request".into(), true));
+                }
+                continue;
             }
             if let Some(Request::OnboardProfiles {
                 device_id,
@@ -491,8 +651,20 @@ impl App {
                     }
                     if request.is_none() || !error.reachable {
                         self.connected = false;
+                        self.onboard_shift_draft = None;
                     }
                     self.upgrade = error.upgrade;
+                    if matches!(
+                        request,
+                        Some(
+                            Request::ArmButtonMacro { .. }
+                                | Request::CancelMacro
+                                | Request::DeleteMacro { .. }
+                        )
+                    ) && self.upgrade.is_none()
+                    {
+                        self.send(Request::Snapshot);
+                    }
                     // The upgrade screen already explains the old service and its work.
                     if self.upgrade.is_none() && (automatic.is_none() || !error.reachable) {
                         self.notice = Some((error.message, true));
@@ -504,10 +676,20 @@ impl App {
                         self.upgrade = None;
                         continue;
                     }
+                    let microphone_reply = match (&request, &response) {
+                        (Some(Request::StartMicrophone { .. }), Response::Snapshot(snapshot)) => {
+                            Some(&snapshot.voice)
+                        }
+                        (
+                            Some(Request::RestartMicrophone { .. }),
+                            Response::MicrophoneRestarted(status),
+                        ) => Some(status),
+                        _ => None,
+                    };
                     if matches!(
                         request,
                         Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
-                    ) && !matches!(response, Response::Snapshot(_))
+                    ) && microphone_reply.is_none()
                     {
                         self.mic_start_pending = false;
                         self.notice = Some(("The service returned an unexpected microphone response. Check its status and retry.".into(), true));
@@ -547,21 +729,38 @@ impl App {
                     }
                     self.connected = true;
                     self.upgrade = None;
-                    if matches!(request, Some(Request::RestartMicrophone { .. }))
-                        && let Response::Snapshot(snapshot) = &response
+                    if let Some(
+                        Request::StartMicrophone {
+                            source, device_id, ..
+                        }
+                        | Request::RestartMicrophone {
+                            source, device_id, ..
+                        },
+                    ) = &request
+                        && let Some(voice) = microphone_reply
                     {
-                        self.notice = Some(
-                            if snapshot.voice.error.is_none()
-                                && matches!(
-                                    snapshot.voice.phase.as_str(),
-                                    "Processing" | "Waiting for audio"
-                                )
-                            {
-                                ("Microphone restarted".into(), false)
+                        self.mic_start_pending = false;
+                        let wrong_input = voice.running() && voice.input != source.name();
+                        if wrong_input {
+                            self.microphone_retry_input = Some((device_id.clone(), source.clone()));
+                        }
+                        let error = voice.error.as_deref().or_else(|| {
+                            if !voice.running() {
+                                Some("Microphone processing did not stay active. Check its status.")
+                            } else if wrong_input {
+                                Some("The service reported a different microphone input. Try again or choose another input.")
                             } else {
-                                (snapshot.voice.error.clone().unwrap_or_else(|| "Microphone restart did not remain active. Check its status.".into()), true)
-                            },
-                        );
+                                None
+                            }
+                        });
+                        if let Some(error) = error {
+                            self.notice = Some((error.into(), true));
+                        } else {
+                            self.microphone_retry_input = None;
+                            self.notice =
+                                matches!(request, Some(Request::RestartMicrophone { .. }))
+                                    .then(|| ("Microphone restarted".into(), false));
+                        }
                     }
                     if matches!(request, Some(Request::StopMicrophone))
                         && let Response::Snapshot(snapshot) = &response
@@ -569,6 +768,7 @@ impl App {
                         self.notice = Some(if let Some(error) = &snapshot.voice.error {
                             (error.clone(), true)
                         } else if matches!(snapshot.voice.phase.as_str(), "" | "Stopped") {
+                            self.microphone_retry_input = None;
                             ("Microphone stopped".into(), false)
                         } else {
                             (
@@ -592,19 +792,12 @@ impl App {
                     if matches!(request, Some(Request::ImportProfile { .. })) {
                         self.json_open = false;
                     }
-                    if matches!(
-                        request,
-                        Some(Request::StartMicrophone { .. } | Request::RestartMicrophone { .. })
-                    ) {
-                        self.voice_saved_while_live = false;
-                        self.mic_start_pending = false;
-                    }
-                    if matches!(request, Some(Request::StopMicrophone)) {
-                        self.voice_saved_while_live = false;
-                    }
                     match response {
                         Response::ServiceInfo(_)
                         | Response::FirmwareVersions { .. }
+                        | Response::FirmwareUpdates { .. }
+                        | Response::PairingInventory { .. }
+                        | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
                         | Response::OnboardProfiles { .. }
@@ -617,9 +810,22 @@ impl App {
                                 true,
                             ));
                         }
+                        Response::MicrophoneRestarted(status) => {
+                            if matches!(request, Some(Request::RestartMicrophone { .. })) {
+                                self.editor.snapshot.voice = status;
+                            } else {
+                                self.notice = Some(("Unexpected microphone restart reply. Refresh the service status.".into(), true));
+                            }
+                        }
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;
+                            if self.editor.snapshot.button_macros != snapshot.button_macros
+                                || self.editor.snapshot.button_restore_pending
+                                    != snapshot.button_restore_pending
+                            {
+                                self.assignment_reporting = Default::default();
+                            }
                             if let Some(Request::SaveProfile { profile, .. }) = &request {
                                 let before = self
                                     .editor
@@ -670,9 +876,6 @@ impl App {
                                             self.pending_apply.insert((profile.id, id.clone()));
                                         } else if camera_current {
                                             self.pending_apply.remove(&(profile.id, id.clone()));
-                                        }
-                                        if self.voice_running() && old.voice != after.voice {
-                                            self.voice_saved_while_live = true;
                                         }
                                     }
                                 }
@@ -874,6 +1077,13 @@ impl App {
                 }
             }
         }
+        if self
+            .onboard_shift_draft
+            .as_ref()
+            .is_some_and(|draft| !draft.is_current(&self.readings))
+        {
+            self.onboard_shift_draft = None;
+        }
     }
     fn automatic_reads(&mut self, ctx: &egui::Context) {
         if !self.connected || self.topology_pending {
@@ -895,7 +1105,8 @@ impl App {
             })
             .collect();
         self.automatic.reconcile(&states, now);
-        if self.pending > 0 {
+        // Keep the worker free for the focus-sensitive start at the deadline.
+        if self.pending > 0 || self.scheduled_macro.is_some() {
             return;
         }
         if let Some(ticket) = self
@@ -931,12 +1142,25 @@ impl App {
 }
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(window) = window_chrome::map_delayed_x11_window(
+            ctx,
+            &mut self.x11_startup_map,
+            std::time::Instant::now(),
+        ) {
+            window_chrome::retry_x11_startup_map(window);
+        }
         let navigation = self.preview.client.navigation_guard();
         let _permission = navigation
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // eframe also runs logic while minimized/occluded, without a UI pass.
         self.receive();
+        self.poll_pairing(ctx);
+        let (focused, closing) =
+            ctx.input(|input| (input.viewport().focused, input.viewport().close_requested()));
+        if let Some(delay) = self.advance_macro_run(std::time::Instant::now(), focused, closing) {
+            ctx.request_repaint_after(delay);
+        }
         self.check_macro_recording(ctx);
         if (self.assignment_key_capture.is_some() || self.captured_assignment_key.is_some())
             && !ctx.input(macro_recording::window_captures_keys)
@@ -947,6 +1171,13 @@ impl eframe::App for App {
         self.drive_camera_live(ctx, std::time::Instant::now());
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if ui
+            .ctx()
+            .input(|input| input.viewport().visible() == Some(true))
+        {
+            self.x11_startup_map = None;
+        }
+        window_chrome::fit_startup_size(ui.ctx(), &mut self.window_startup_pending);
         // Keep subscription outside the entire route/snapshot mutation pass,
         // including its final reconciliation. The worker's Hello write is bounded.
         let navigation = self.preview.client.navigation_guard();
@@ -961,7 +1192,7 @@ impl eframe::App for App {
         }
         self.reconcile_camera_preview(ui.ctx());
         self.poll_device_access();
-        self.poll_portable_audio();
+        self.poll_portable_audio(ui.ctx());
         if let Some(d) = self
             .editor
             .snapshot
@@ -1018,6 +1249,9 @@ impl eframe::App for App {
         self.macro_footer(ui);
         self.home_footer(ui);
         self.device_footer(ui);
+        if self.page != Page::Device || self.tab != DeviceTab::Identity {
+            self.pairing_read_visit = None;
+        }
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()

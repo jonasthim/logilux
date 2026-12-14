@@ -1,4 +1,7 @@
-use crate::model::{MacroDefinition, PROFILE_SCHEMA, Profile};
+use crate::{
+    devices::assignment_controls::{DiversionRecovery, MappingRecovery},
+    model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
+};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -6,6 +9,10 @@ use uuid::Uuid;
 pub enum StoreError {
     #[error("Item was changed elsewhere; reload before saving")]
     Conflict,
+    #[error(
+        "This macro is assigned in profile {0:?}. Remove the assignment and save the profile before deleting the macro."
+    )]
+    MacroAssigned(String),
     #[error("Item not found")]
     NotFound,
     #[error("Invalid data: {0}")]
@@ -37,6 +44,22 @@ fn decode_profile(body: &str) -> Result<Profile> {
     profile.schema_version = PROFILE_SCHEMA;
     Ok(profile)
 }
+pub(crate) struct StoredButtonDiversion {
+    pub key: String,
+    pub recovery: DiversionRecovery,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub(crate) enum MappingJournal {
+    Suppressed { recovery: MappingRecovery },
+    Pending(MappingRecovery),
+}
+
+fn mapping_recovery_key(device: &str, control: u16) -> String {
+    format!("profile_button_mapping:{device}:{control:04x}")
+}
+
 pub struct Store {
     connection: rusqlite::Connection,
 }
@@ -61,17 +84,87 @@ impl Store {
         transaction.commit()?;
         Ok(Self { connection })
     }
-    pub fn profiles(&self) -> Result<Vec<Profile>> {
-        let mut query = self
-            .connection
-            .prepare("SELECT body FROM profiles ORDER BY name COLLATE NOCASE, id")?;
-        let bodies = query
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        bodies
-            .into_iter()
-            .map(|body| decode_profile(&body))
+    pub(crate) fn button_diversions(&self) -> Result<Vec<StoredButtonDiversion>> {
+        let mut query = self.connection.prepare(
+            "SELECT key,value FROM metadata
+             WHERE key='button_diversion' OR key GLOB 'button_diversion:*'
+             ORDER BY key",
+        )?;
+        query
+            .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+            .map(|row| {
+                let (key, body) = row?;
+                Ok(StoredButtonDiversion {
+                    key,
+                    recovery: serde_json::from_str(&body)?,
+                })
+            })
             .collect()
+    }
+
+    pub(crate) fn record_button_diversion(&self, recovery: &DiversionRecovery) -> Result<String> {
+        let (device_id, control_id) = recovery.target();
+        let key = format!("button_diversion:{device_id}:{control_id}");
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+            rusqlite::params![key, serde_json::to_string(recovery)?],
+        )?;
+        Ok(key)
+    }
+
+    pub(crate) fn clear_button_diversion(&self, key: &str) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM metadata WHERE key=?1", [key])?;
+        Ok(())
+    }
+
+    pub(crate) fn mapping_journal(&self) -> Result<Vec<MappingJournal>> {
+        let mut query = self.connection.prepare(
+            "SELECT value FROM metadata WHERE key GLOB 'profile_button_mapping:*' ORDER BY key",
+        )?;
+        query
+            .query_map([], |row| row.get::<_, String>(0))?
+            .map(|body| Ok(serde_json::from_str(&body?)?))
+            .collect()
+    }
+
+    pub(crate) fn record_mapping_recovery(&self, recovery: &MappingRecovery) -> Result<()> {
+        let (device, control) = recovery.control();
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+            rusqlite::params![
+                mapping_recovery_key(device, control),
+                serde_json::to_string(recovery)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn suppress_mapping_recovery(&self, recovery: &MappingRecovery) -> Result<()> {
+        let (device, control) = recovery.control();
+        let suppressed = MappingJournal::Suppressed {
+            recovery: recovery.clone(),
+        };
+        self.connection.execute(
+            "UPDATE metadata SET value=?2 WHERE key=?1",
+            rusqlite::params![
+                mapping_recovery_key(device, control),
+                serde_json::to_string(&suppressed)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_mapping_recovery(&self, device: &str, control: u16) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM metadata WHERE key=?1",
+            [mapping_recovery_key(device, control)],
+        )?;
+        Ok(())
+    }
+
+    pub fn profiles(&self) -> Result<Vec<Profile>> {
+        read_profiles(&self.connection)
     }
     pub fn profile(&self, id: Uuid) -> Result<Profile> {
         use rusqlite::OptionalExtension;
@@ -94,7 +187,7 @@ impl Store {
         saved.schema_version = PROFILE_SCHEMA;
         saved.revision = expected_revision + 1;
         let body = serde_json::to_string(&saved)?;
-        if body.len() > 1048576 {
+        if body.len() > MAX_PROFILE_JSON {
             return Err(StoreError::Invalid("Profile exceeds 1 MiB".into()));
         }
         let transaction = self
@@ -217,7 +310,7 @@ impl Store {
         Ok(serde_json::to_vec(&self.profile(id)?)?)
     }
     pub fn import_profile(&mut self, bytes: &[u8]) -> Result<Profile> {
-        if bytes.len() > 1048576 {
+        if bytes.len() > MAX_PROFILE_JSON {
             return Err(StoreError::Invalid("Import exceeds 1 MiB".into()));
         }
         let mut profile: Profile = serde_json::from_slice(bytes)?;
@@ -276,14 +369,39 @@ impl Store {
             })
             .collect()
     }
+    pub(crate) fn require_unassigned_macro(&self, id: Uuid) -> Result<()> {
+        require_unassigned_macro(&self.connection, id)
+    }
     pub fn delete_macro(&mut self, id: Uuid) -> Result<()> {
-        if self
+        let transaction = self
             .connection
-            .execute("DELETE FROM macros WHERE id=?1", [id.to_string()])?
-            != 1
-        {
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if transaction.execute("DELETE FROM macros WHERE id=?1", [id.to_string()])? != 1 {
             return Err(StoreError::NotFound);
         }
+        require_unassigned_macro(&transaction, id)?;
+        transaction.commit()?;
         Ok(())
     }
+}
+
+fn read_profiles(connection: &rusqlite::Connection) -> Result<Vec<Profile>> {
+    let mut query =
+        connection.prepare("SELECT body FROM profiles ORDER BY name COLLATE NOCASE, id")?;
+    let bodies = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    bodies
+        .into_iter()
+        .map(|body| decode_profile(&body))
+        .collect()
+}
+
+fn require_unassigned_macro(connection: &rusqlite::Connection, id: Uuid) -> Result<()> {
+    for profile in read_profiles(connection)? {
+        if profile.references_macro(id) {
+            return Err(StoreError::MacroAssigned(profile.name));
+        }
+    }
+    Ok(())
 }

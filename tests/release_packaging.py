@@ -2,6 +2,7 @@
 """Exercise packaging contracts without installing anything on the host."""
 import importlib.util
 import hashlib
+import io
 import json
 from pathlib import Path
 import tarfile
@@ -10,7 +11,11 @@ import subprocess
 import os
 import shutil
 import re
+import runpy
 import unittest
+from unittest.mock import patch
+from urllib.request import HTTPRedirectHandler
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r'^version = "([0-9.]+)"', (ROOT / 'Cargo.toml').read_text(), re.M)[1]
@@ -20,10 +25,50 @@ SPEC.loader.exec_module(release)
 
 
 class Packaging(unittest.TestCase):
+    def test_appimage_token_is_only_used_for_github_api_metadata(self):
+        asset_url = 'https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage'
+        tool = b'fixture AppImage tool'
+        metadata = {'target_commitish': 'fixture', 'assets': [{
+            'name': 'appimagetool-x86_64.AppImage',
+            'digest': f'sha256:{hashlib.sha256(tool).hexdigest()}',
+            'browser_download_url': asset_url,
+            'id': 42,
+            'updated_at': '2026-12-12T00:00:00Z',
+        }]}
+        for token in ('', 'fixture-token'):
+            with self.subTest(authenticated=bool(token)), tempfile.TemporaryDirectory() as work:
+                root = Path.cwd()
+                try:
+                    os.chdir(work)
+                    checked = RuntimeError('tool was verified before starting the runtime build')
+                    with patch.dict(os.environ, {'LOGILUX_APPIMAGE_GITHUB_TOKEN': token}), \
+                         patch('urllib.request.urlopen', side_effect=[
+                             io.BytesIO(json.dumps(metadata).encode()), io.BytesIO(tool),
+                         ]) as fetch, patch('subprocess.run', side_effect=checked):
+                        with self.assertRaisesRegex(RuntimeError, str(checked)):
+                            runpy.run_path(str(ROOT / 'scripts/fetch-appimage-tools.py'))
+                    api_request = fetch.call_args_list[0].args[0]
+                    self.assertEqual(api_request.host, 'api.github.com')
+                    self.assertEqual(api_request.get_header('Authorization'),
+                                     f'Bearer {token}' if token else None)
+                    redirected = HTTPRedirectHandler().redirect_request(
+                        api_request, None, 302, 'Found', {}, asset_url,
+                    )
+                    self.assertFalse(redirected.has_header('Authorization'))
+                    self.assertEqual(fetch.call_args_list[1].args[0], asset_url)
+                    self.assertEqual(Path('target/appimage-tools/appimagetool').read_bytes(), tool)
+                finally:
+                    os.chdir(root)
+
     def test_publisher_matches_live_tag_and_artifacts_to_tested_commit(self):
         source = 'a' * 40
         unrelated = 'b' * 40
         tag_ref = f'refs/tags/v{VERSION}'
+        draft_url = 'https://github.com/fixtures/logilux/releases/tag/untagged-fixture'
+        published_url = f'https://github.com/fixtures/logilux/releases/tag/v{VERSION}'
+        draft = f'123\ttrue\t{draft_url}\t{source}'
+        published = f'456\tfalse\t{published_url}\t{source}'
+        publish_reply = f'123\tfalse\tv{VERSION}\t{published_url}'
         current = f'{source}\t{tag_ref}\n'
         moved = f'{unrelated}\t{tag_ref}\n'
         annotated = f'{unrelated}\t{tag_ref}\n{source}\t{tag_ref}^{{}}\n'
@@ -50,17 +95,55 @@ if tool == 'git':
     if result is None:
         sys.exit(128)
     print(result, end='')
+elif arguments[:3] == ['api', '--paginate', 'repos/fixtures/logilux/releases/123/assets']:
+    result = json.loads(os.environ['PUBLISH_FIXTURE_ASSETS'])
+    if result is None:
+        sys.exit(1)
+    print(result)
+elif arguments[:3] == ['api', '--paginate', 'repos/fixtures/logilux/releases']:
+    index = sum(call[:4] == ['gh', 'api', '--paginate', 'repos/fixtures/logilux/releases'] for call in calls)
+    result = json.loads(os.environ['PUBLISH_FIXTURE_RELEASES'])[index]
+    if result is None:
+        sys.exit(1)
+    print(result)
+elif arguments[:2] == ['release', 'create']:
+    print(os.environ['PUBLISH_FIXTURE_DRAFT_URL'])
+elif arguments[:3] == ['api', '--method', 'PATCH']:
+    print(os.environ['PUBLISH_FIXTURE_PATCH_REPLY'])
+else:
+    sys.exit(2)
 """
-        for case, refs, manifest_ok, requested_commands, error in (
-            ('new tag', ['', '', current], True, ['create', 'edit'], ''),
-            ('existing annotated tag', [annotated] * 3, True, ['create', 'edit'], ''),
-            ('wrong tag', [moved], True, [], 'points to'),
-            ('tag moved before publishing', [current, moved], True, ['create'], 'points to'),
-            ('tag disappeared before publishing', [current, ''], True, ['create'], 'disappeared'),
-            ('lookup failed before publishing', [current, None], True, ['create'], 'Could not read'),
-            ('tag mismatch after publishing', ['', '', moved], True, ['create', 'edit'], 'could not be verified'),
-            ('checksum missing entry', [], False, [], 'do not match SHA256SUMS'),
-            ('wrong build receipt', [], True, [], 'built from a different source commit'),
+        lookup = ['lookup']
+        create = ['lookup', 'create', 'lookup']
+        assets = [*create, 'assets']
+        publish = [*assets, 'publish']
+        for case, refs, releases, skip_published, expected_gh, error in (
+            ('new tag', ['', '', current], ['', draft], False, publish, ''),
+            ('existing annotated tag', [annotated] * 3, ['', draft], False, publish, ''),
+            ('wrong tag', [moved], [], False, [], 'points to'),
+            ('tag moved before publishing', [current, moved], ['', draft], False, assets, 'points to'),
+            ('tag disappeared before publishing', [current, ''], ['', draft], False, assets, 'disappeared'),
+            ('lookup failed before publishing', [current, None], ['', draft], False, assets, 'Could not read'),
+            ('tag mismatch after publishing', ['', '', moved], ['', draft], False, publish, 'could not be verified'),
+            ('public release exists', [current], [published], False, lookup, 'already has a release'),
+            ('automatic run after stable publication', [current], [published], True, lookup, ''),
+            ('only a draft exists', [current], [draft], True, lookup, 'already has a release'),
+            ('release listing failed', [current], [None], False, lookup, 'Could not read the GitHub releases'),
+            ('public release appears during draft upload', [current], ['', f'{draft}\n{published}'],
+             False, create, 'Could not identify the unique draft'),
+            ('created draft points elsewhere', [current], ['', draft.replace(source, unrelated)],
+             False, create, 'Could not identify the unique draft'),
+            ('created draft URL differs', [current], ['', draft.replace(draft_url, draft_url + '-other')],
+             False, create, 'Could not identify the unique draft'),
+            ('uploaded asset digest differs', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('uploaded asset unexpectedly has no digest', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('unexpected extra asset', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('checksum manifest upload is missing', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('asset is pending upload', [current], ['', draft], False, assets, 'do not match the tested artifact'),
+            ('asset listing failed', [current], ['', draft], False, assets, 'Could not read the uploaded assets'),
+            ('published a different API release', ['', ''], ['', draft], False, publish, 'Could not verify'),
+            ('checksum missing entry', [], [], False, [], 'do not match SHA256SUMS'),
+            ('wrong build receipt', [], [], False, [], 'built from a different source commit'),
         ):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as name:
                 root = Path(name)
@@ -73,32 +156,64 @@ if tool == 'git':
                 for filename in payloads:
                     contents = f'Commit: {receipt_sha}\n' if filename == 'BUILD_INFO.txt' else filename
                     (artifact / filename).write_text(contents)
-                entries = payloads if manifest_ok else payloads[:-1]
+                entries = payloads[:-1] if case == 'checksum missing entry' else payloads
                 (artifact / 'SHA256SUMS').write_text(''.join(
                     f'{hashlib.sha256((artifact / filename).read_bytes()).hexdigest()}  {filename}\n'
                     for filename in entries
                 ))
+                uploaded = [
+                    f'sha256:{hashlib.sha256((artifact / filename).read_bytes()).hexdigest()}  uploaded  {filename}'
+                    for filename in [*payloads, 'SHA256SUMS']
+                ]
+                if case == 'uploaded asset digest differs':
+                    uploaded[0] = f'sha256:{"0" * 64}  uploaded  {payloads[0]}'
+                if case == 'uploaded asset unexpectedly has no digest':
+                    uploaded[0] = f'  uploaded  {payloads[0]}'
+                if case == 'unexpected extra asset':
+                    uploaded.append(f'sha256:{"0" * 64}  uploaded  extra.zip')
+                if case == 'checksum manifest upload is missing':
+                    uploaded.pop()
+                if case == 'asset is pending upload':
+                    uploaded[0] = uploaded[0].replace('uploaded', 'starter')
                 trace = root / 'trace.jsonl'
                 trace.touch()
                 env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", GH_REPO='fixtures/logilux',
                            VERSION=VERSION, SOURCE_SHA=source, PRERELEASE=str(bool(refs and refs[0] == annotated)).lower(),
-                           PUBLISH_FIXTURE_TRACE=str(trace), PUBLISH_FIXTURE_REFS=json.dumps(refs))
+                           SKIP_PUBLISHED=str(skip_published).lower(), PUBLISH_FIXTURE_TRACE=str(trace),
+                           PUBLISH_FIXTURE_REFS=json.dumps(refs), PUBLISH_FIXTURE_RELEASES=json.dumps(releases),
+                           PUBLISH_FIXTURE_DRAFT_URL=draft_url,
+                           PUBLISH_FIXTURE_ASSETS=json.dumps(
+                               None if case == 'asset listing failed' else '\n'.join(reversed(uploaded))
+                           ),
+                           PUBLISH_FIXTURE_PATCH_REPLY=(publish_reply.replace('123', '789', 1)
+                                                        if case == 'published a different API release' else publish_reply))
                 result = subprocess.run(['bash', ROOT / 'scripts/publish-release.sh', artifact],
                                         env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode == 0, not error, result.stderr)
                 self.assertIn(error, result.stderr)
                 calls = [json.loads(line) for line in trace.read_text().splitlines()]
-                gh = [line[2:] for line in calls if line[:2] == ['gh', 'release']]
-                self.assertEqual([line[0] for line in gh], requested_commands)
-                if requested_commands:
-                    create = gh[0]
-                    self.assertEqual(create[1:11], [f'v{VERSION}', *payloads, 'SHA256SUMS'])
-                    self.assertIn('--draft', create)
-                    self.assertEqual('--verify-tag' in create, bool(refs[0]))
-                    self.assertEqual('--prerelease' in create, case == 'existing annotated tag')
-                    self.assertEqual(create[create.index('--target') + 1], source)
-                if requested_commands == ['create', 'edit']:
-                    self.assertEqual(gh[1], ['edit', f'v{VERSION}', '--draft=false'])
+                gh_calls = [line[1:] for line in calls if line[0] == 'gh']
+                observed = [
+                    'assets' if call[:3] == ['api', '--paginate', 'repos/fixtures/logilux/releases/123/assets'] else
+                    'lookup' if call[:2] == ['api', '--paginate'] else
+                    'publish' if call[:3] == ['api', '--method', 'PATCH'] else
+                    call[1]
+                    for call in gh_calls
+                ]
+                self.assertEqual(observed, expected_gh)
+                if 'create' in expected_gh:
+                    create_args = gh_calls[observed.index('create')][2:]
+                    self.assertEqual(create_args[:10], [f'v{VERSION}', *payloads, 'SHA256SUMS'])
+                    self.assertIn('--draft', create_args)
+                    self.assertEqual('--verify-tag' in create_args, bool(refs[0]))
+                    self.assertEqual('--prerelease' in create_args, case == 'existing annotated tag')
+                    self.assertEqual(create_args[create_args.index('--target') + 1], source)
+                if 'publish' in expected_gh:
+                    self.assertEqual(gh_calls[-1][:6], [
+                        'api', '--method', 'PATCH', 'repos/fixtures/logilux/releases/123', '-F', 'draft=false',
+                    ])
+                if skip_published and not error:
+                    self.assertIn(f'Release v{VERSION} is already published', result.stdout)
 
     def test_ubuntu_apt_retries_acquisition_without_repeating_installation(self):
         with tempfile.TemporaryDirectory() as name:
@@ -284,6 +399,8 @@ else:
             self.assertEqual((aur_stage / 'usr/lib/udev/rules.d/60-logilux.rules').read_bytes(), policy.read_bytes())
             self.assertTrue((aur_stage / 'usr/lib/modules-load.d/logilux.conf').is_file())
             for packaged in [stage,aur_stage]:
+                self.assertEqual((packaged / "usr/share/metainfo" / release.APPSTREAM_FILE).read_bytes(),
+                                 (ROOT / "packaging" / release.APPSTREAM_FILE).read_bytes())
                 self.assertEqual((packaged / 'usr/lib/ladspa' / dsp.name).read_bytes(), dsp.read_bytes())
                 for name, directory in release.WIREPLUMBER_POLICY:
                     self.assertEqual((packaged / directory / name).read_bytes(),
@@ -327,6 +444,8 @@ else:
             subprocess.run(['dpkg-deb', '--extract', str(next(out.glob('*.deb'))), str(deb_root)], check=True)
             self.assertEqual((deb_root / 'usr/lib/ladspa' / release.DSP_MODULE).read_bytes(),
                              (tmp / release.DSP_MODULE).read_bytes())
+            self.assertEqual((deb_root / 'usr/share/metainfo' / release.APPSTREAM_FILE).read_bytes(),
+                             (ROOT / 'packaging' / release.APPSTREAM_FILE).read_bytes())
             for name, directory in release.WIREPLUMBER_POLICY:
                 self.assertEqual((deb_root / directory / name).read_bytes(),
                                  (ROOT / 'packaging/wireplumber' / name).read_bytes())
@@ -353,6 +472,14 @@ else:
             self.assertIn('ExecStart=/usr/bin/logilux daemon', unit)
             appdir = tmp / 'Logilux.AppDir'
             release.stage_appimage(ROOT, stage, appdir)
+            meta = appdir / 'usr/share/metainfo' / release.APPSTREAM_FILE
+            self.assertEqual(meta.read_bytes(), (ROOT / 'packaging' / meta.name).read_bytes())
+            component = ElementTree.parse(meta).getroot()
+            self.assertEqual(component.findtext('id'), release.APPSTREAM_ID)
+            launchable = component.findtext('launchable[@type="desktop-id"]')
+            self.assertEqual(launchable, 'logilux.desktop')
+            self.assertEqual((appdir / f'{release.APPSTREAM_ID}.desktop').resolve(),
+                             appdir / 'usr/share/applications' / launchable)
             audio_setup = 'usr/libexec/logilux/install-user-audio.sh'
             self.assertFalse((stage / audio_setup).exists())
             self.assertEqual((appdir / audio_setup).read_bytes(),
@@ -371,6 +498,8 @@ else:
                 self.assertIn(prefix + 'src/main.rs', names)
                 self.assertFalse(any('/.analysis/' in name for name in names))
                 self.assertIn(prefix + 'scripts/install-user.sh', names)
+                meta_source = prefix + 'packaging/' + release.APPSTREAM_FILE
+                self.assertEqual(tar.extractfile(meta_source).read(), meta.read_bytes())
             aur = release.aur_recipe(tmp, VERSION, archive)
             self.assertIn(release.sha256(archive), (aur / 'PKGBUILD').read_text())
             self.assertIn(release.sha256(archive), (aur / '.SRCINFO').read_text())

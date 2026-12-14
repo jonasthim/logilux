@@ -15,33 +15,51 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - **Gear → device → Assignments** automatically reads the buttons reported by a compatible HID++ mouse or keyboard. Expand **Reported physical controls**, then choose **Read current mapping**. If the device offers native targets for that button, select an action and choose **Apply button mapping**. Choose **Use default action** and apply to restore the factory mapping for that button. Native mappings are temporary device settings. The mapping is read-only while the button sends diverted movement or wheel reports to software. [Button mapping and current limits](docs/research/2026-12-11-assignment-controls.md)
+- To keep a native button mapping in a profile, choose an available action and select **Save mapping to draft**, then **Save profile**. The Profiles summary includes the mapping and its device. Choose **Apply saved button mappings** in the **Profile button mappings** card to send that saved revision to the connected device. Removing a stored mapping only edits the profile. To restore the device control, apply **Use default action**.
+- To switch native mappings automatically, open **Profiles**, turn on **Apply saved button mappings when active**, and save. Logilux restores the previous mapping when the profile releases that button on the same connection. It keeps changes made by another app. Automatic native mappings and automatic macros need separate buttons in the same profile.
+  Switch profiles or turn off automatic mappings before applying a manual change to the same button.
 - Under **Gear → device → Assignments**, use **Capture input**, **Capture output** or **Capture chord** to enter a supported physical key without looking up its Linux code. Press Escape to cancel. Choose **Save binding to draft**, then save the profile.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
-- PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open.
-- Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off.
-- Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
+- Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. Extended DPI reads include all verified range pages and a DPI change preserves the current lift-off distance. An unavailable saved stage stays in the profile and offers the closest supported replacement.
+- The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
+- PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
+- Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
+- On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
+- Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
+- In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. Writing G-SHIFT changes to the mouse remains open.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
 - PRO X 2 receiver microphone gain and capture mute from the Linux USB mixer, with explicit controls on the Microphone page.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
-- Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path.
+- Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. Stereo playback EQ keeps the bands the running sample rate can represent. Higher bands keep their saved values and take effect when the rate supports them.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
 - Record timed shortcuts in the Macro editor, edit their steps and play saved macros with cancellable Linux key-code playback. Audio output volume controls are also available.
 
-The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Other voice algorithms are original Rust implementations; matching preset values does **not** establish complete Blue VO!CE equivalence. Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
+Noise reduction shares its transform tables across microphone channels and
+sessions. The 48 kHz benchmark measured lower processing time with identical
+PCM output. [Processing measurements](docs/research/2026-12-13-noise-fft-performance.md).
+
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Complete Blue VO!CE equivalence remains open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
-Existing preset values, saved settings and explicit microphone restart controls
-are retained. Full-chain buffering with noise reduction, gate/compressor and
-limiting enabled is 20 ms, plus audio-server/device and character-voice latency.
+The built-in AM preset uses 270 ms of noise-reduction Release to match
+the measured factory response. Select AM again and save to use this setting
+in an existing profile. Release remains adjustable for custom settings.
+With noise reduction, gate/compressor, band cleanup and limiting enabled,
+Logilux adds about 34 ms of buffering, plus audio-server, device and
+character-voice latency. [Synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
+verify the combined stages on generated 48 kHz mono input.
 
-Since 0.11.0, hardware Apply is bound to the saved profile
-revision you selected. A conflicting save is rejected before device access;
-older completions preserve newer saved settings and unsaved edits as pending.
-Published 0.13.1 uses IPC13; the desktop and background service must come from
-the same build. Profile and database schemas are unchanged.
+Hardware Apply uses the saved profile revision you selected. The development
+build waits for a connected service and fresh inventory before enabling Apply.
+The service rejects a conflicting save before accessing the device. Older
+completions preserve newer saved settings and unsaved edits as pending.
+The desktop and background service use matching builds for profile writes.
+[Device refresh checks](docs/research/2026-12-13-device-action-hotplug.md).
+See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
+for the current protocol and saved-data versions.
 
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
 immediately. **Save profile** keeps previewed settings;
@@ -62,9 +80,12 @@ Physical StreamCam sessions on 0.23.0 verified that Stop and a preview client
 disconnect release the camera and restore its original video format at 30 fps.
 [StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
 
-Since 0.12.1, preview recovers bounded transient damaged/empty buffers instead
-of ending on the first such buffer; see
-[recovery evidence and limits](docs/research/2026-12-10-camera-frame-recovery-acceptance.md).
+Webcam preview skips short runs of damaged or empty buffers. The development
+build also recovers from truncated MJPEG and YUYV frames when a valid frame
+arrives within the same preview session and deadline. If the camera reconnects
+while preview is starting, refresh devices and choose **Retry preview** to open
+a new session on the current connection.
+[Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
@@ -101,9 +122,14 @@ GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
 glibc 2.35 or newer and desktop graphics libraries. The workflow ships the
 AUR recipe and requires registry credentials to upload the package to AUR.
+On Arch-based distributions, when the current build is only on GitHub,
+extract its `-aur.tar.gz` recipe and run `makepkg -si` in the extracted
+directory. The recipe downloads and verifies the matching binary archive.
 [Release automation](docs/releases/README.md).
 
-AppImage extract-and-run launches use independent private directories. The
+AppImage extract-and-run launches use independent private directories. If
+temporary storage runs out of space or hits a quota, the launcher reports
+the write error and removes its failed extraction. The
 download includes the pinned runtime source, patch, build recipe, dependency
 notices and complete libfuse source archive. The downloaded 0.14.0 AppImage
 passed ordinary FUSE launches on X11 and Wayland. The 0.13.1 camera footer fix and live-control
@@ -120,7 +146,10 @@ cargo build --release --locked --all-features
 ```
 
 The native egui window supports X11 and Wayland. Drag its edges or corners to
-resize it; the minimum is940×640. Maximize/restore uses the custom title bar.
+resize it. The minimum is 940×640 points. Maximize and Restore are in the
+title bar. On a fractionally scaled display, the startup window fits its
+logical area. Logilux retries once if its X11 window stays hidden at startup.
+[KWin and other resize checks](docs/research/2026-12-12-kwin-fractional-resize.md).
 Its private user-session service starts automatically. Audio inventory/volume uses `pactl`; live processing requires PipeWire and its PulseAudio compatibility server. Playback and microphone capture use the paired `logilux-audio` helper and system PipeWire client library, with WirePlumber providing port configuration. Headsets use hidraw and cameras use V4L2. Device permission failures appear in diagnostics.
 
 Distribution packages, including the AUR recipe, install an optional
@@ -140,7 +169,7 @@ sh scripts/install-user.sh
 ~/.local/bin/logilux
 ```
 
-The installer adds the binary, desktop entry, original icon, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
+The installer adds the binary, desktop entry, original icon, AppStream metadata, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
 
 The portable archive installer also registers the bundled audio component
 for your systemd user session. With compatible PipeWire and WirePlumber,
@@ -149,8 +178,13 @@ existing audio devices. Audio setup runs as your normal user. The
 installer keeps existing LADSPA search paths and gives a native
 Logilux package precedence. In the AppImage, open **Settings → Direct
 audio setup → Set up direct audio** to install the same component for
-your account. **Remove setup** removes those files. Sign out and back in
-after either action.
+your account. Settings identifies staged audio files that need an update
+to match this AppImage. **Update direct audio setup** replaces those files
+and **Remove setup** removes them. Sign out and back in to load the
+change. If Settings reports a different system-installed audio policy,
+install a native Logilux package that matches the AppImage before signing
+out. The native policy takes precedence in the standard setup, even after
+the AppImage audio files have been updated.
 
 ## Editing profiles
 
@@ -167,7 +201,9 @@ when the service is unavailable. It creates a fresh recovery-profile identity
 so Import can restore it beside the original. **Export saved** exports the
 stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
-normal validation and 1 MiB import limit.
+normal validation and the profile import limit of 1 MiB plus one byte for the two-digit schema version. Before deleting a macro, remove its
+assignments and save each profile that uses it. Logilux names a saved profile
+that still references the macro if deletion is blocked.
 
 Use **Save edited copy** to keep the current edits as a new “copy” profile while
 preserving the original saved profile. This is also a way to keep your work after
@@ -189,13 +225,20 @@ detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
-settings passed readback. To switch settings automatically on a supported HID++
+settings passed readback. If a hardware request times out, Logilux can try the
+remaining settings after rechecking the same connection. The timed-out setting
+requires a new Apply. To switch settings automatically on a supported HID++
 mouse or keyboard, save settings for that device in both profiles, set the
 fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
 on the linked profile and save. This applies differences in DPI, polling rate and
 lighting after focus settles, and restores the fallback values when leaving the
-linked app. Imported and duplicated profiles start with automatic application
-off. Enable **Use saved playback EQ when active** to switch a running EQ to
+linked app. Automatic HID++ controls and steering range restore only on the
+connection they changed. If that connection was replaced, an active linked
+profile can apply its saved values once the new connection is verified.
+If another tool changes the steering range during a linked session, Logilux
+keeps that range when the link releases it.
+Imported and duplicated profiles start with automatic application off.
+Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the
 same output device and playback format. Leaving the app restores the curve
 you last applied to the running route. Use **Start EQ** to open a route.
@@ -268,19 +311,66 @@ If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
 
-On the **Microphone** page, select a preset, adjust Equalizer or Signal
-cleanup, and save. Choose the input and press **Start microphone**. With the
-Logilux WirePlumber component loaded, compatible 48 kHz PipeWire inputs
-process audio on the microphone already selected in your apps. The
-Microphone page confirms when effects are active on that input. Older
-stacks and other inputs can use the virtual **Logilux Microphone** source.
-Select that source in your calling or recording app when Logilux creates it.
+On the **Microphone** page, turn on **Processing**, choose your effects, and
+save. Choose the input and press **Start microphone**. With the Logilux
+WirePlumber component loaded, compatible PipeWire inputs run EQ, signal cleanup
+and character voices on the microphone already selected in your apps.
+Logilux 0.38.0 supports 32, 44.1, 48, and 96 kHz graphs. Stereo cleanup
+links the gate, compressor and limiter across both channels. If the current audio session still has an older WirePlumber
+component, stereo effects use the virtual input until the session loads the
+updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
+**Waiting for audio** means the effects are ready. Start recording on your
+usual microphone. When the page says **Microphone effects are active on your
+selected input**, PipeWire has an active recording link and Logilux has
+verified the effects graph. **Activity unknown** appears while Logilux checks
+the running graph and recording connection. If PipeWire rebuilds the graph,
+Logilux tries to restore the applied effects on the same input, even while
+you are between calls or recordings. The development build retries during
+brief graph changes. Stop cancels recovery. If the graph remains unavailable,
+Logilux reports the error and offers Start again. After reconnecting a disconnected microphone, choose **Start
+microphone** to apply effects to the new connection. Use **System default**
+if your headset is already the default input. **Bypassed** means apps receive
+the dry signal. After picking a different character voice, use
+**Save profile**, then **Restart microphone**. The calling app’s output can
+stay on its existing playback device.
+For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
+when it captures the selected microphone. Direct ALSA hardware inputs bypass
+the PipeWire filters.
+[Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
+[Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
+
+After installing Logilux in an existing desktop session, sign out and back in
+to load the direct-audio component. If your audio session stays running
+after sign-out, close calls and recordings and run
+`systemctl --user restart wireplumber.service` to reload it. If Logilux was
+using its virtual route, choose **Stop microphone**, then **Start microphone**
+to check for direct audio again. Select your usual microphone in the calling
+or recording app. When direct audio is unavailable, select **Logilux
+Microphone** in that app to hear the processed signal. The fallback input has
+low automatic routing priority so an available regular microphone stays the
+default under ordinary WirePlumber settings.
 
 Save, then use **Restart microphone** to hear edited settings on the current
-route. **Stop microphone** removes the effects or virtual source and keeps
+route. Restart stays available if you reopen the app while the running profile
+and device have saved microphone changes. Saving another profile leaves the
+running session alone. A background device read queues the restart until that
+read finishes.
+If the service reports a different input, **Restart microphone** retries
+the originally requested input. You can also choose another input.
+**Stop microphone** removes the effects or virtual source and keeps
 your default input. Reopening the window uses the active input. To switch
-to another compatible microphone, select it and choose Restart. Stop first
-when moving from direct processing to an input that needs the virtual route.
+to another compatible microphone, select it and choose Restart. Logilux can
+finish switching direct inputs after it stops a helper that stalls while
+releasing the previous input. If Restart fails after releasing that input,
+the app reports the failure while the service finishes cleanup. If the warning
+persists, choose **Stop microphone** to verify cleanup before starting again.
+This also applies when startup times out and effects may still be attached.
+Pending cleanup survives a service restart. The service checks the original PipeWire socket.
+Stop first when moving from direct processing to an input that needs the
+virtual route.
+
+If the page says direct audio was unavailable at startup after a new install,
+reload the audio session, then stop and start the microphone to check again.
 
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
@@ -308,7 +398,11 @@ their device selection. The component loads when a new audio session starts,
 such as after signing out and back in. AppImage users can set up the component
 in **Settings**. When the Headphones
 page displays **Logilux Headphones**, select that output in the app you want
-to process.
+to process. If the page says the direct audio component is not loaded, sign
+out and back in after setup, then stop and start EQ to retry the regular output.
+If WirePlumber restarts during direct stereo playback, Logilux tries to
+restore the last applied curve on the same output. **Stop EQ** cancels the
+attempt. A disconnected output requires starting EQ on the new connection.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
@@ -317,8 +411,9 @@ stream already playing through the selected headset when you start EQ.
 On compatible PipeWire and WirePlumber, that stream keeps its current output.
 When the app or game needs to discover a multichannel device, start EQ before
 playing and select **Logilux Headphones**. Logilux sends the binaural mix to
-the headset's stereo output. If direct surround takes too long to start,
-Logilux can offer that output after confirming that the direct route closed.
+the headset's stereo output. Logilux waits for PipeWire to confirm direct surround on the selected
+output. If the check times out, Logilux can offer the virtual output after
+confirming that the direct route closed.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. While using the regular headset output for surround, keep
@@ -352,6 +447,12 @@ When a virtual route is active, select **Logilux Microphone** as an input or
 **Logilux Headphones** as an output in the receiving application. An app using a hardware-only ALSA device list may
 expose only a generic PulseAudio/PipeWire plugin; use its PulseAudio/PipeWire
 backend when available so it can enumerate server sources and sinks by name.
+The native virtual microphone keeps queued audio when PipeWire changes buffer
+sizes during a recording, as long as it has enough samples for the next request.
+The virtual headphone output has low automatic routing priority so an available
+regular output stays the default under ordinary WirePlumber settings, including
+on Ubuntu 22.04. Apps can still select **Logilux Headphones** for stereo, 5.1
+or 7.1 playback.
 
 On **Microphone → Character**, choose **Off**, **Giant**, **Chipmunk**, **Robot** or
 **Radio**. Character effects preserve your cleanup settings and use the same
@@ -360,11 +461,19 @@ characters. Giant/Chipmunk shift pitch down/up seven semitones and add about22 m
 of processing delay. Robot gives a metallic tone; Radio narrows and saturates the
 voice band. These original Logilux effects extend the existing Rust microphone processing.
 
-![Character voice presets](docs/images/v0.12.0/character-voices.png)
+![Character voice presets and microphone delay](docs/images/microphone-character-latency.png)
 
 Character controls shown with synthetic fixture data.
 
-Noise reduction, gate/compressor and limiting together add 20 ms of algorithmic/buffering delay, in addition to audio-server/device latency. With gating/compression disabled, noise reduction and limiting add 14 ms. The [preset notes](assets/bluevoice/README.md) describe the independent algorithms, measurement boundaries and finite-stream tail behavior.
+The development build uses the measured 32-band noise model at 48 kHz mono.
+Maximum attenuation caps the reduction. Logilux keeps the saved Release
+control for gain recovery and preserves the room estimate during digital mute.
+[Noise-band verification](https://github.com/jonasthim/logilux/pull/139).
+
+The development de-popper and de-esser use measured per-band detection and
+gain recovery. Enabling either control adds about 3.3 ms of buffering. Noise
+reduction with limiting adds about 25 ms. Audio-server and device delay are
+additional. See the [preset notes](assets/bluevoice/README.md).
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 
@@ -387,6 +496,11 @@ Supported BRIO webcams that report the expected Logitech extension show
 The setting follows the same live edit and Discard workflow as other camera
 controls. Physical verification of this control is pending.
 
+**Image → Image processing** shows wide dynamic range, image stabilization and
+sensor HDR modes when the camera exposes those controls through V4L2. Use the
+reported switches and menu options with the usual live edit, Save and Discard
+workflow. Availability depends on the camera and its Linux driver.
+
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
 of profiles and control reads, including when a camera returns no controls.
@@ -400,7 +514,8 @@ capture during a page change. Leaving Image,
 disconnecting the selected device, minimizing with the title-bar button or closing
 the window stops preview. A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
-**Retry preview**. HDR and stabilization remain unfinished. Automatic camera modes
+**Retry preview**. If the camera is busy, close the other app using it and
+retry. Automatic camera modes
 can make manual controls inactive. Turn the automatic mode off and its confirmed
 readback unlocks manual controls; Save/Apply is not needed for this preview.
 
@@ -425,6 +540,8 @@ protect the service from automatic idle replacement. Native desktop acceptance
 uses generated moving video, separate from physical camera/driver acceptance.
 See the [preview acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md)
 and [service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
+A physical StreamCam restored its 15 fps baseline after Stop or a client
+close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
 write. Discard waits while operations are pending, so it cannot restore an old
@@ -450,9 +567,66 @@ shortcut while the Logilux window has focus. Press **F11** or choose
 reaching the 60-second limit also discards it. Use **Save macro** to keep
 the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-recording.md)
 
-Macro playback requires access to `/dev/uinput`. Device-selected recording,
-hardware triggers, while-held playback and text/layout conversion remain open.
-Playback automation uses fake event sinks and physical acceptance remains open.
+Choose **Run saved macro** and switch to the target app during the
+three-second countdown. Choose **Cancel start** to cancel during the countdown.
+If Logilux still has keyboard focus when the countdown ends, the start cancels.
+**Stop playback** stays available during the countdown. It stops any running
+macro and clears the queued start. The `logilux macros run UUID` command starts
+playback immediately and is intended for use when the target has focus.
+
+To delete a macro that a saved profile references, remove its assignments and
+save the affected profiles first.
+
+For a macro that repeats while its trigger is held, choose **While held** in
+the macro editor and save it.
+
+Open **Assignments → Button macro** on a supported device. Select a button that supports temporary software reporting and a saved
+key-based macro. Choose
+**Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
+title bar or **Restore button** in Assignments to stop and restore it. If
+restoration fails, choose **Retry restore** after resolving the device issue.
+
+The same session can be started and stopped from the CLI.
+
+```sh
+logilux macros arm MACRO_UUID DEVICE_ID CONTROL_HEX
+logilux macros stop
+```
+
+Find the macro and device IDs with `logilux macros list` and `logilux devices`.
+Use the hexadecimal control ID shown in **Assignments**. While armed, that
+button runs the saved macro in its selected repeat mode. Stop restores the
+button. The service records the original settings before arming and attempts
+restoration when it restarts on the same connection. It checks the mapping
+before restoring. Changing or deleting the saved macro disarms it. If
+restoration needs a retry, choose **Retry restore**. A receiver must report
+the same paired unit before Logilux can restore its settings. While that
+restore is pending, you can arm an eligible button on another device.
+Stopping a macro restores its own button. A busy interface leaves time for
+other pending buttons during a retry. If deleting a macro requires a restore
+that still fails, its playback stops and the saved macro stays available.
+Arming starts a session
+without saving a binding to the profile.
+
+Macro playback requires access to `/dev/uinput`. Physical device acceptance,
+device-selected recording and text/layout
+conversion remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
+
+Under **Button macro**, choose a control and a saved macro
+and select **Add to profile draft**. Use **Save profile** to keep the change.
+Use **Remove button macro** to edit the draft or **Discard** to restore the
+saved values. In **Profiles**, enable **Arm saved button macros when active**
+and save again. The active profile can arm several buttons across compatible
+devices. A persistent profile takes priority over the foreground app's linked
+profile. The selected profile supplies the desktop fallback.
+
+Changing the active profile stops its button playback and restores the
+previous button settings. **Stop macro** restores the armed buttons and pauses
+the current saved revision until the active profile or revision changes or the
+service restarts. A temporarily busy device can finish restoring its button
+after another profile takes over.
+Imported and duplicated profiles keep their saved button choices with
+automatic arming off. [Profile button macro verification](docs/research/2026-12-12-profile-button-macros.md).
 
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
@@ -486,18 +660,31 @@ the installed app keeps that ownership and its enabled state during upgrade.
 Open the installed build for this handoff; a different AppImage or source build
 cannot take over another installation's unit.
 
+Run `logilux --version` to check the executable you launched.
+For an AppImage, pass `--version` to that file. For builds through 0.36.0, use
+`logilux doctor` to check the executable version. The report also shows the
+running service's build, protocol, compatibility, and reserved work.
+The command uses the read-only service inspection path and keeps the current
+session running.
 
-State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. Limits are 1 MiB per object and 8 MiB aggregate; rejected saves preserve previous data.
 
-Logilux 0.25.0 uses database and profile schema 8 and IPC 21. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. Current builds read and import profile schemas 1–7. Schema 8 protects saved wheel ranges and automatic range activation from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
+
+Logilux 0.41.0 uses database and profile schema 11 and IPC 25. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
+logilux --version
 logilux devices
 logilux doctor
 logilux probe
 logilux firmware DEVICE_ID
+logilux firmware-updates DEVICE_ID
 logilux onboard-profiles DEVICE_ID > onboard-backup.json
+logilux pairing-receiver RECEIVER_ID
+logilux pairing-slot RECEIVER_ID SLOT
+logilux pairing-slots RECEIVER_ID
+logilux pairing-start RECEIVER_ID --confirm
 logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
@@ -515,9 +702,45 @@ logilux stop
 For a device connected through a receiver, run `logilux probe RECEIVER_ID`
 and use the paired device's returned ID for `logilux onboard-profiles`.
 
+For a USB receiver that advertises LIGHTSPEED pairing (HID++ `0x1894`), use its
+ID from `logilux devices`. Run `logilux pairing-receiver RECEIVER_ID` for JSON
+containing the feature version, capability byte and receiver information bytes.
+Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
+name and information for one paired slot. Both commands work without the
+background service. For a supported register-based LIGHTSPEED receiver,
+`logilux pairing-slots RECEIVER_ID` lists the reported slots with their wireless
+product IDs, device types and available names. Use the same `logilux devices`
+lookup for its ID.
+
+For an empty replacement receiver on that list, Logilux 0.33.0
+supports `logilux pairing-start RECEIVER_ID --confirm`. Wait for the prompt,
+then put the intended device in LIGHTSPEED pairing mode. The receiver opens
+a 15-second window. Press **Ctrl+C** to cancel. Success returns the new slot
+as JSON after the receiver closes the window and confirms the stored pairing.
+Read the inventory again if the receiver could not confirm the result.
+The same flow is available under **Device → Pair a device** after the slots
+have loaded.
+Choose **Start pairing**, wait for the open-window message, then put the device
+in pairing mode. Use **Cancel pairing** on the Device page or **Stop pairing**
+in the title bar. To remove a pairing, select **Unpair**
+beside the intended slot and choose **Confirm unpair**. The device disconnects.
+Logilux shows the remaining slots after it verifies the result. Slots without a
+usable device identity are read-only. Adding a device to an occupied receiver
+and testing both changes on physical receivers remain open.
+[LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
+
 Use the camera ID from `logilux devices` to read that camera's controls.
 You can omit the ID when a single camera is detected. The camera command
 opens the selected device read-only and runs without the background service.
+
+For a direct Logitech USB device, **Device → Check for updates** shows the
+versions offered by the system’s `fwupd` service. The development build also
+checks cameras and audio devices discovered without HID. The button shows
+**Checking…** while fwupd responds. The rest of the app stays available,
+including Stop for running macros. The CLI equivalent is
+`logilux firmware-updates DEVICE_ID`. Firmware installation from Logilux
+remains open.
+[Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 

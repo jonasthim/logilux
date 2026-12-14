@@ -88,6 +88,211 @@ fn macro_survives_reopen_and_invalid_replacement_does_not() {
     assert!(s.macros().unwrap().is_empty());
 }
 #[test]
+fn assigned_macro_and_profile_survive_a_refused_deletion() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut definition = MacroDefinition::new("Jump");
+    definition.steps = vec![MacroStep::Delay(25)];
+    store.save_macro(&definition).unwrap();
+    let mut profile = Profile::new("Game").unwrap();
+    profile.schema_version = PROFILE_SCHEMA - 1;
+    profile
+        .bindings
+        .insert(30, Assignment::Macro(definition.id));
+    let profile = store
+        .import_profile(&serde_json::to_vec(&profile).unwrap())
+        .unwrap();
+    let macro_before = store.macros().unwrap();
+    assert!(matches!(
+        store.delete_macro(definition.id),
+        Err(StoreError::MacroAssigned(name)) if name == "Game"
+    ));
+    assert_eq!(store.macros().unwrap(), macro_before);
+    assert_eq!(store.profile(profile.id).unwrap(), profile);
+
+    let mut updated = profile;
+    updated.bindings.remove(&30);
+    let revision = updated.revision;
+    let saved = store.save_profile(&updated, revision).unwrap();
+    store.delete_macro(definition.id).unwrap();
+    assert!(store.macros().unwrap().is_empty());
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+}
+
+#[test]
+fn button_macros_keep_separate_devices_and_protect_saved_definitions() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("profiles.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut first = MacroDefinition::new("First trigger");
+    first.steps = vec![MacroStep::Delay(25)];
+    let mut second = MacroDefinition::new("Second trigger");
+    second.steps = first.steps.clone();
+    store.save_macro(&first).unwrap();
+    store.save_macro(&second).unwrap();
+    let mut profile = Profile::new("Desktop").unwrap();
+    profile.bindings.insert(30, Assignment::Key(31));
+    profile
+        .button_macros
+        .insert("mouse-one".into(), [(0x56, first.id)].into());
+    profile
+        .button_macros
+        .insert("mouse-two".into(), [(0x56, second.id)].into());
+    let saved = store.save_profile(&profile, 0).unwrap();
+    drop(store);
+
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+    let exported = store.export_profile(saved.id).unwrap();
+    let mut destination = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let imported = destination.import_profile(&exported).unwrap();
+    let copy = destination.duplicate_profile(imported.id, "Copy").unwrap();
+    assert_eq!(copy.bindings, profile.bindings);
+    assert_eq!(copy.button_macros, profile.button_macros);
+    assert_ne!(copy.id, imported.id);
+
+    assert!(matches!(
+        store.delete_macro(first.id),
+        Err(StoreError::MacroAssigned(name)) if name == "Desktop"
+    ));
+    let mut updated = saved;
+    updated.button_macros.remove("mouse-one");
+    let saved = store.save_profile(&updated, updated.revision).unwrap();
+    store.delete_macro(first.id).unwrap();
+    assert!(matches!(
+        store.delete_macro(second.id),
+        Err(StoreError::MacroAssigned(_))
+    ));
+    assert_eq!(
+        store.profile(saved.id).unwrap().button_macros,
+        saved.button_macros
+    );
+    assert_eq!(store.macros().unwrap()[0].id, second.id);
+}
+
+#[test]
+fn native_button_mappings_survive_reopen_export_and_import() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("profiles.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut profile = Profile::new("Game").unwrap();
+    profile
+        .button_mappings
+        .insert("mouse-one".into(), [(0xC3, 0x50)].into());
+    profile
+        .button_mappings
+        .insert("mouse-two".into(), [(0xC3, 0xC3)].into());
+    let saved = store.save_profile(&profile, 0).unwrap();
+    drop(store);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+    let mut destination = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let exported = store.export_profile(saved.id).unwrap();
+    assert_eq!(destination.import_profile(&exported).unwrap(), saved);
+
+    let mut older = Profile::new("Before native mappings").unwrap();
+    older.schema_version = PROFILE_SCHEMA - 1;
+    let older = serde_json::to_value(older).unwrap();
+    assert!(older.get("button_mappings").is_none());
+    let older = destination
+        .import_profile(&serde_json::to_vec(&older).unwrap())
+        .unwrap();
+    assert!(older.button_mappings.is_empty());
+}
+
+#[test]
+fn automatic_native_mapping_is_opt_in_and_cannot_share_a_macro_control() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Game").unwrap();
+    profile
+        .button_mappings
+        .insert("mouse".into(), [(0xC3, 0x50)].into());
+    profile.follow_button_mappings = true;
+    let saved = store.save_profile(&profile, 0).unwrap();
+    let copy = store.duplicate_profile(saved.id, "Copy").unwrap();
+    assert_eq!(copy.button_mappings, profile.button_mappings);
+    assert!(!copy.follow_button_mappings);
+    let mut destination = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let imported = destination
+        .import_profile(&store.export_profile(saved.id).unwrap())
+        .unwrap();
+    assert!(!imported.follow_button_mappings);
+    assert_eq!(imported.button_mappings, saved.button_mappings);
+
+    let mut edit = saved.clone();
+    edit.follow_button_macros = true;
+    edit.button_macros
+        .insert("mouse".into(), [(0xC3, uuid::Uuid::new_v4())].into());
+    assert!(matches!(
+        store.save_profile(&edit, edit.revision),
+        Err(StoreError::Model(_))
+    ));
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+}
+
+#[test]
+fn invalid_native_button_mappings_preserve_the_saved_revision() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let saved = store
+        .save_profile(&Profile::new("Game").unwrap(), 0)
+        .unwrap();
+    for (device_id, source, target) in [
+        ("", 0xC3, 0x50),
+        ("mouse", 0, 0x50),
+        ("mouse", 0xC3, 0),
+        ("mouse", 0x50, 0xC3),
+        ("mouse", 0x51, 0xC3),
+    ] {
+        let mut edited = saved.clone();
+        edited
+            .button_mappings
+            .insert(device_id.into(), [(source, target)].into());
+        assert!(store.save_profile(&edited, edited.revision).is_err());
+        assert_eq!(store.profile(saved.id).unwrap(), saved);
+    }
+}
+
+#[test]
+fn invalid_button_macro_identity_does_not_replace_a_saved_profile() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let profile = Profile::new("Desktop").unwrap();
+    let saved = store.save_profile(&profile, 0).unwrap();
+    let macro_id = uuid::Uuid::new_v4();
+    for (device_id, control, owner) in [
+        ("", 0x56, macro_id),
+        ("mouse", 0x00, macro_id),
+        ("mouse", 0x50, macro_id),
+        ("mouse", 0x51, macro_id),
+        ("mouse", 0x56, uuid::Uuid::nil()),
+    ] {
+        let mut edited = saved.clone();
+        edited
+            .button_macros
+            .insert(device_id.into(), [(control, owner)].into());
+        assert!(store.save_profile(&edited, edited.revision).is_err());
+        assert_eq!(store.profile(saved.id).unwrap(), saved);
+    }
+}
+
+#[test]
+fn missing_imported_macro_reference_does_not_change_not_found() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Portable").unwrap();
+    let missing_macro = uuid::Uuid::new_v4();
+    profile
+        .bindings
+        .insert(30, Assignment::Macro(missing_macro));
+    let imported = store
+        .import_profile(&serde_json::to_vec(&profile).unwrap())
+        .unwrap();
+    assert!(matches!(
+        store.delete_macro(missing_macro),
+        Err(StoreError::NotFound)
+    ));
+    assert_eq!(store.profile(imported.id).unwrap(), imported);
+}
+
+#[test]
 fn rejects_future_database_without_downgrade() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("profiles.db");
@@ -254,6 +459,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     profile.follow_microphone = true;
     profile.follow_camera = true;
     profile.follow_wheel_range = true;
+    profile.follow_button_macros = true;
     profile.devices.insert(
         "headset".into(),
         DeviceSettings {
@@ -272,14 +478,15 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     let exported: serde_json::Value =
         serde_json::from_slice(&store.export_profile(saved.id).unwrap()).unwrap();
     assert_eq!(
-        exported["schema_version"], 8,
-        "existing releases accept up to schema 7"
+        exported["schema_version"], PROFILE_SCHEMA,
+        "exports use the current schema"
     );
     assert_eq!(exported["apply_on_activation"], true);
     assert_eq!(exported["follow_playback_eq"], true);
     assert_eq!(exported["follow_microphone"], true);
     assert_eq!(exported["follow_camera"], true);
     assert_eq!(exported["follow_wheel_range"], true);
+    assert_eq!(exported["follow_button_macros"], true);
     assert_eq!(exported["devices"]["wheel"]["wheel_range"], 540);
     assert_eq!(
         exported["devices"]["headset"]["playback_layout"],
@@ -289,10 +496,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     let version: u32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(
-        version, 8,
-        "existing releases open up to a schema 7 database"
-    );
+    assert_eq!(version, PROFILE_SCHEMA);
     assert!(store.profile(saved.id).unwrap().apply_on_activation);
     let copy = store.duplicate_profile(saved.id, "Copy").unwrap();
     assert!(
@@ -301,6 +505,7 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
             && !copy.follow_microphone
             && !copy.follow_camera
             && !copy.follow_wheel_range
+            && !copy.follow_button_macros
     );
     assert_eq!(copy.devices["wheel"].wheel_range, Some(540));
     let mut import = Store::open(std::path::Path::new(":memory:")).unwrap();
@@ -312,11 +517,12 @@ fn activation_opt_in_and_device_settings_use_a_schema_older_writers_refuse() {
     assert!(!imported.follow_microphone);
     assert!(!imported.follow_camera);
     assert!(!imported.follow_wheel_range);
+    assert!(!imported.follow_button_macros);
     assert_eq!(imported.devices, saved.devices);
 }
 
 #[test]
-fn near_limit_legacy_profile_migrates_without_growth_and_its_backup_restores() {
+fn near_limit_legacy_profile_normalizes_within_the_limit_and_its_backup_restores() {
     use logilux::model::{Assignment, DeviceSettings};
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("legacy.db");
@@ -332,7 +538,7 @@ fn near_limit_legacy_profile_migrates_without_growth_and_its_backup_restores() {
     for device in json["devices"].as_object_mut().unwrap().values_mut() {
         device["voice"].as_object_mut().unwrap().remove("high_pass");
     }
-    let target_size = 1_048_548;
+    let target_size = 1_048_576;
     let mut key = 1u16;
     while serde_json::to_vec(&json).unwrap().len() + 8300 < target_size {
         json["bindings"][key.to_string()] =
@@ -369,11 +575,13 @@ fn near_limit_legacy_profile_migrates_without_growth_and_its_backup_restores() {
     assert_eq!(migrated.revision, 7);
     assert_eq!(store.selected_profile().unwrap(), Some(profile.id));
     let exported = store.export_profile(profile.id).unwrap();
-    assert!(
-        exported.len() <= target_size,
-        "legacy export grew to {} bytes",
-        exported.len()
+    // Schema 10 adds one digit to the version field. A profile at the old
+    // limit still round-trips with the same settings.
+    assert_eq!(
+        exported.len(),
+        target_size + PROFILE_SCHEMA.to_string().len() - 1
     );
+    assert_eq!(exported.len(), MAX_PROFILE_JSON);
     assert_eq!(migrated.schema_version, PROFILE_SCHEMA);
     let duplicate = store.duplicate_profile(profile.id, "Copy").unwrap();
     assert_eq!(duplicate.devices, migrated.devices);

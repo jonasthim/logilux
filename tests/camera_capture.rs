@@ -28,32 +28,52 @@ struct State {
     cancel_on_queue: Option<Arc<AtomicBool>>,
 }
 #[derive(Clone)]
-struct Script(Arc<Mutex<State>>);
+struct Script(Arc<Mutex<State>>, Arc<[u8]>);
 impl Script {
     fn new() -> Self {
-        Self(Arc::new(Mutex::new(State {
-            events: vec![],
-            fail: None,
-            format: VideoFormat {
-                width: 2,
-                height: 1,
-                stride: 4,
-                pixel_format: PixelFormat::Yuyv,
-                encoding: ColorEncoding::Bt601,
-                range: ColorRange::Limited,
-            },
-            count: 2,
-            length: 4,
-            cancel_on_read: None,
-            cancel_on_queue: None,
-            frames: VecDeque::new(),
-            deadlines: vec![],
-            dequeued: Some(Dequeued {
-                index: 0,
-                bytes_used: 4,
-                error: false,
-            }),
-        })))
+        Self(
+            Arc::new(Mutex::new(State {
+                events: vec![],
+                fail: None,
+                format: VideoFormat {
+                    width: 2,
+                    height: 1,
+                    stride: 4,
+                    pixel_format: PixelFormat::Yuyv,
+                    encoding: ColorEncoding::Bt601,
+                    range: ColorRange::Limited,
+                },
+                count: 2,
+                length: 4,
+                cancel_on_read: None,
+                cancel_on_queue: None,
+                frames: VecDeque::new(),
+                deadlines: vec![],
+                dequeued: Some(Dequeued {
+                    index: 0,
+                    bytes_used: 4,
+                    error: false,
+                }),
+            })),
+            Arc::from([16, 128, 235, 128]),
+        )
+    }
+    fn with_mjpeg(mut self) -> Self {
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+            .encode(&[128; 8 * 8 * 3], 8, 8, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        {
+            let mut state = self.0.lock().unwrap();
+            state.format.width = 8;
+            state.format.height = 8;
+            state.format.stride = 0;
+            state.format.pixel_format = PixelFormat::Mjpeg;
+            state.length = bytes.len();
+            state.dequeued.as_mut().unwrap().bytes_used = bytes.len();
+        }
+        self.1 = bytes.into();
+        self
     }
     fn event(&self, event: String) -> Result<()> {
         let mut s = self.0.lock().unwrap();
@@ -101,7 +121,7 @@ impl StreamIo for Script {
         if let Some(flag) = &self.0.lock().unwrap().cancel_on_read {
             flag.store(true, Ordering::Release);
         }
-        Ok(&[16, 128, 235, 128])
+        Ok(&self.1)
     }
     fn stream_off(&mut self) -> Result<()> {
         self.event("off".into())
@@ -155,6 +175,75 @@ fn transient_flagged_and_empty_frames_requeue_until_a_valid_frame() {
     assert_eq!(io.0.lock().unwrap().deadlines, [original_deadline; 3]);
     assert_eq!(engine.next_frame(deadline()).unwrap().unwrap().sequence, 2);
 }
+#[test]
+fn unflagged_truncated_payloads_keep_the_same_session_and_sequence() {
+    for io in [Script::new(), Script::new().with_mjpeg()] {
+        let mut engine = start(io.clone()).unwrap();
+        let mut state = io.0.lock().unwrap();
+        let good = state.dequeued.unwrap();
+        let short = Dequeued {
+            bytes_used: good.bytes_used - 1,
+            ..good
+        };
+        state.frames = VecDeque::from([good, short, good]);
+        drop(state);
+
+        let first = engine.next_frame(deadline()).unwrap().unwrap();
+        let original_deadline = deadline();
+        let second = engine.next_frame(original_deadline).unwrap().unwrap();
+        assert_eq!(first.rgb, second.rgb);
+        assert_eq!(first.session_id, second.session_id);
+        assert_eq!((first.sequence, second.sequence), (1, 2));
+        assert!(io.events().ends_with(
+            &["next", "read:0", "queue:0", "next", "read:0", "queue:0"].map(str::to_owned)
+        ));
+        assert_eq!(io.0.lock().unwrap().deadlines[1..], [original_deadline; 2]);
+    }
+}
+
+#[test]
+fn flagged_frames_and_invalid_payloads_share_the_discard_limit() {
+    let io = Script::new().with_mjpeg();
+    let mut engine = start(io.clone()).unwrap();
+    let mut state = io.0.lock().unwrap();
+    let good = state.dequeued.unwrap();
+    state.frames = VecDeque::from(vec![
+        Dequeued {
+            error: true,
+            ..good
+        };
+        31
+    ]);
+    state.frames.push_back(Dequeued {
+        bytes_used: good.bytes_used - 1,
+        ..good
+    });
+    drop(state);
+
+    let error = engine.next_frame(deadline()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("too many damaged or empty frames"),
+        "{error}"
+    );
+    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 32);
+    assert_eq!(io.events().iter().filter(|e| *e == "read:0").count(), 1);
+    assert_eq!(io.events().last().unwrap(), "queue:0");
+    assert_eq!(engine.next_frame(deadline()).unwrap().unwrap().sequence, 1);
+}
+
+#[test]
+fn jpeg_dimensions_must_match_the_negotiated_layout() {
+    let io = Script::new().with_mjpeg();
+    io.0.lock().unwrap().format.width = 10;
+    let mut engine = start(io.clone()).unwrap();
+    let error = engine.next_frame(deadline()).unwrap_err();
+    assert!(error.to_string().contains("dimensions do not match"));
+    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 1);
+    assert_eq!(io.events().last().unwrap(), "queue:0");
+}
+
 #[test]
 fn consecutive_bad_frames_are_bounded_without_reading_payloads() {
     let io = Script::new();

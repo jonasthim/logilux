@@ -14,8 +14,7 @@ use crate::{
     voice::CaptureStream,
 };
 use std::{
-    fs::File,
-    path::{Path, PathBuf},
+    path::Path,
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -26,14 +25,10 @@ struct ExportIdentity {
     index: u32,
     serial: u64,
 }
-enum RouteInput {
-    Pipe(File),
-    Monitor(CaptureStream),
-}
 pub(super) struct OwnedRoute {
     directory: RouteDirectory,
     export: ExportRecord,
-    input: Option<RouteInput>,
+    input: Option<CaptureStream>,
     child: Option<AudioHelper>,
     transfer: PlaybackTransfer,
     pub(super) target: OutputTarget,
@@ -87,17 +82,12 @@ impl OwnedRoute {
             }
             None => OutputTarget::from_pactl(&inventory, selected)?,
         };
-        let (export, input) = if config.layout == InputLayout::Stereo {
-            let (export, input) = directory.create(config.layout)?;
-            (export, Some(RouteInput::Pipe(input)))
-        } else {
-            (directory.create_monitor(config.layout)?, None)
-        };
+        let export = directory.create_monitor(config.layout)?;
         let node_name = format!("{}_playback", export.plan.sink);
         let mut route = Self {
             directory,
             export,
-            input,
+            input: None,
             child: None,
             transfer,
             target,
@@ -131,32 +121,28 @@ impl OwnedRoute {
             "playback",
             &serde_json::json!({"target":self.target,"name":self.node_name}).to_string(),
         ]);
-        self.child = Some(if self.export.plan.monitor {
-            // A stereo period can exceed an anonymous pipe's capacity as well.
-            AudioHelper::spawn_with_pcm_socket(command, deadline, cancel)?
-        } else {
-            AudioHelper::spawn(command, deadline, cancel)?
-        });
+        // A single audio period can exceed the capacity of an anonymous pipe.
+        self.child = Some(AudioHelper::spawn_with_pcm_socket(
+            command, deadline, cancel,
+        )?);
         loop {
             budget(deadline, cancel)?;
             if self.check(deadline, cancel)? {
-                if self.export.plan.monitor {
-                    let node = self.export.plan.sink.clone();
-                    let target = SourceTarget {
-                        source: format!("{node}.monitor"),
-                        node,
-                        serial: identity.serial,
-                        monitor: true,
-                        layout: match self.export.plan.layout {
-                            InputLayout::Surround51 => SourceLayout::Surround51,
-                            InputLayout::Surround71 => SourceLayout::Surround71,
-                            InputLayout::Stereo => unreachable!("surround monitor layout"),
-                        },
-                    };
-                    self.input = Some(RouteInput::Monitor(CaptureStream::surround_monitor(
-                        &target, helper, deadline, cancel,
-                    )?));
-                }
+                let node = self.export.plan.sink.clone();
+                let target = SourceTarget {
+                    source: format!("{node}.monitor"),
+                    node,
+                    serial: identity.serial,
+                    monitor: true,
+                    layout: match self.export.plan.layout {
+                        InputLayout::Stereo => SourceLayout::Stereo,
+                        InputLayout::Surround51 => SourceLayout::Surround51,
+                        InputLayout::Surround71 => SourceLayout::Surround71,
+                    },
+                };
+                self.input = Some(CaptureStream::playback_monitor(
+                    &target, helper, deadline, cancel,
+                )?);
                 return Ok(());
             }
             std::thread::sleep(
@@ -170,7 +156,6 @@ impl OwnedRoute {
             &self.export.plan.sink,
             self.module
                 .ok_or_else(|| Error::Unavailable("Playback module is absent".into()))?,
-            (!self.export.plan.monitor).then_some(self.export.plan.fifo.as_path()),
             self.export.plan.layout,
         )
     }
@@ -178,7 +163,6 @@ impl OwnedRoute {
         Ok(RouteObserver {
             target: self.target.clone(),
             sink: self.export.plan.sink.clone(),
-            fifo: (!self.export.plan.monitor).then(|| self.export.plan.fifo.clone()),
             layout: self.export.plan.layout,
             module: self
                 .module
@@ -216,22 +200,20 @@ impl OwnedRoute {
             .as_mut()
             .ok_or_else(|| Error::Unavailable("Playback child is absent".into()))?;
         child.ensure_live()?;
-        let reader = match self.input.as_mut() {
-            Some(RouteInput::Pipe(reader)) => reader,
-            Some(RouteInput::Monitor(capture)) => {
-                if let Err(error) = capture.ensure_live() {
-                    let details = capture.finish();
-                    return Err(if details.is_empty() {
-                        error
-                    } else {
-                        Error::Unavailable(format!("{error}: {details}"))
-                    });
-                }
-                &mut capture.reader
-            }
-            None => return Err(Error::Unavailable("Playback input is absent".into())),
-        };
-        self.transfer.tick(reader, child.writer()?, cancel)
+        let capture = self
+            .input
+            .as_mut()
+            .ok_or_else(|| Error::Unavailable("Playback input is absent".into()))?;
+        if let Err(error) = capture.ensure_live() {
+            let details = capture.finish();
+            return Err(if details.is_empty() {
+                error
+            } else {
+                Error::Unavailable(format!("{error}: {details}"))
+            });
+        }
+        self.transfer
+            .tick(&mut capture.reader, child.writer()?, cancel)
     }
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
         if self.closed {
@@ -241,9 +223,7 @@ impl OwnedRoute {
             };
         }
         self.closed = true;
-        if matches!(self.input, Some(RouteInput::Monitor(_))) {
-            drop(self.input.take());
-        }
+        drop(self.input.take());
         let stopped = self.child.as_mut().map(AudioHelper::stop).unwrap_or(Ok(()));
         let unloaded = server::cleanup(&self.directory, &self.export, &mut Pactl, deadline);
         let result = stopped.and(unloaded);
@@ -257,7 +237,6 @@ fn read_export(
     bytes: &[u8],
     sink: &str,
     module: u32,
-    fifo: Option<&Path>,
     layout: InputLayout,
 ) -> Result<ExportIdentity> {
     // target.require_current has already bounded and validated the complete
@@ -270,18 +249,8 @@ fn read_export(
     let properties = &row["properties"];
     let expected_module = module.to_string();
     let module_link = properties.get("pulse.module.id");
-    let linked = module_link.is_some_and(|value| value.as_str() == Some(expected_module.as_str()));
-    // Older PipeWire exports omit device.string. The exact module arguments
-    // (including the private FIFO) were verified by server::load; its explicit
-    // owner link remains required here and index/serial stay pinned afterwards.
-    let path_matches = fifo.is_none_or(|path| match properties.get("device.string") {
-        Some(value) => value.as_str() == path.to_str(),
-        None => linked,
-    });
-    if row["owner_module"].as_u64() != Some(u64::from(module))
-        || module_link.is_some() && !linked
-        || !path_matches
-    {
+    let linked = module_link.is_none_or(|value| value.as_str() == Some(expected_module.as_str()));
+    if row["owner_module"].as_u64() != Some(u64::from(module)) || !linked {
         return Err(Error::Unavailable(
             "Playback export ownership changed".into(),
         ));
@@ -302,7 +271,6 @@ fn read_export(
 pub(super) struct RouteObserver {
     target: OutputTarget,
     sink: String,
-    fifo: Option<PathBuf>,
     layout: InputLayout,
     module: u32,
     identity: ExportIdentity,
@@ -315,14 +283,7 @@ impl RouteObserver {
         let mut server = Pactl;
         let sinks = server.call(&["--format=json", "list", "sinks"], deadline, cancel)?;
         self.target.require_current(&sinks)?;
-        if read_export(
-            &sinks,
-            &self.sink,
-            self.module,
-            self.fifo.as_deref(),
-            self.layout,
-        )? != self.identity
-        {
+        if read_export(&sinks, &self.sink, self.module, self.layout)? != self.identity {
             return Err(Error::Unavailable("Playback export was replaced".into()));
         }
         let streams = server.call(&["--format=json", "list", "sink-inputs"], deadline, cancel)?;
@@ -375,15 +336,12 @@ mod tests {
         )
     }
     #[test]
-    fn legacy_export_metadata_retains_ownership_without_optional_device_string() {
-        // Observed PW0.3.48/pactl15.99 export: module arguments retain the FIFO,
-        // while sink metadata has owner_module + pulse.module.id but no device.string.
+    fn monitor_export_metadata_reports_module_and_serial() {
         let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"channel_map":"front-left,front-right","sample_specification":"float32le 2ch 48000Hz","properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
         let identity = read_export(
             &serde_json::to_vec(&row).unwrap(),
             "logilux_headphones_fixture",
             536870914,
-            Some(Path::new("/tmp/owned/playback-fixture.fifo")),
             InputLayout::Stereo,
         )
         .unwrap();
@@ -396,36 +354,19 @@ mod tests {
         );
     }
     #[test]
-    fn legacy_export_still_rejects_wrong_module_missing_link_and_conflicting_fifo() {
-        for properties in [
-            serde_json::json!({"object.serial":"54"}),
-            serde_json::json!({"pulse.module.id":"536870915","object.serial":"54"}),
-            serde_json::json!({"pulse.module.id":"536870914","object.serial":"54","device.string":"/tmp/foreign.fifo"}),
-            serde_json::json!({"pulse.module.id":"536870915","object.serial":"54","device.string":"/tmp/owned/playback-fixture.fifo"}),
-        ] {
-            let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870914,"channel_map":"front-left,front-right","sample_specification":"float32le 2ch 48000Hz","properties":properties}]);
+    fn monitor_export_rejects_a_conflicting_module_identity() {
+        for (owner, link) in [(536870914, "536870915"), (536870915, "536870914")] {
+            let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":owner,"channel_map":"front-left,front-right","sample_specification":"float32le 2ch 48000Hz","properties":{"pulse.module.id":link,"object.serial":"54"}}]);
             assert!(
                 read_export(
                     &serde_json::to_vec(&row).unwrap(),
                     "logilux_headphones_fixture",
                     536870914,
-                    Some(Path::new("/tmp/owned/playback-fixture.fifo")),
                     InputLayout::Stereo,
                 )
                 .is_err()
             );
         }
-        let row = serde_json::json!([{"index":54,"name":"logilux_headphones_fixture","owner_module":536870915,"channel_map":"front-left,front-right","sample_specification":"float32le 2ch 48000Hz","properties":{"pulse.module.id":"536870914","object.serial":"54"}}]);
-        assert!(
-            read_export(
-                &serde_json::to_vec(&row).unwrap(),
-                "logilux_headphones_fixture",
-                536870914,
-                Some(Path::new("/tmp/owned/playback-fixture.fifo")),
-                InputLayout::Stereo,
-            )
-            .is_err()
-        );
     }
     #[test]
     fn refuses_renegotiated_playback_input_without_an_identity_change() {
@@ -442,7 +383,6 @@ mod tests {
                 &serde_json::to_vec(inventory).unwrap(),
                 "logilux_headphones_fixture",
                 536870914,
-                Some(Path::new("/tmp/owned/playback-fixture.fifo")),
                 InputLayout::Stereo,
             )
         };

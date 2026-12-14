@@ -8,7 +8,7 @@ import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,cs
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
 from native_text import find_text, find_sparse_text
-from native_session import NativeSession
+from native_session import NativeSession, managed_x11_window
 from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
 assert "eng" in subprocess.check_output(["tesseract","--list-langs"],text=True).splitlines(),"Install tesseract English data or set TESSDATA_PREFIX"
@@ -32,10 +32,25 @@ def device(usb,kind,name):
  m=next((m for m in models if usb in m['usb_ids']),None)
  return {'id':'qa-'+kind.lower(),'model_id':m['model_id'] if m else 'fixture','name':name,'kind':kind,'usb_id':usb,'hid_path':'/dev/fixture-only','capabilities':m['capabilities'] if m else [],'status':'Receiver detected' if kind=='HEADSET' else 'Detected','battery':None}
 headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
+if os.environ.get('QA_MODE')=='firmware_updates':
+ headset.update(id='046d:0af7:usb-path::devices/fixture',name='Fixture USB Headset')
+ camera=device('046d:086b','CAMERA','Fixture BRIO 4K Stream')
+ camera.update(id='046d:086b:usb-path::devices/fixture-camera',hid_path=None)
 mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
+firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
 receiver_mic={'connection':[7,42,29710],'raw_gain':74,'gain':100,'muted':False}
 controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
+if os.environ.get('QA_CAMERA_PROCESSING')=='1':
+ camera['name']='Camera fixture'
+ brightness=next(c for c in controls if c['id']==9963776)
+ controls=[
+  brightness,
+  dict(id=0x009a0915,name='Wide dynamic range',kind=2,minimum=0,maximum=1,step=1,default=0,current=0,flags=0,menu={}),
+  dict(id=0x009a0916,name='Image stabilization',kind=2,minimum=0,maximum=1,step=1,default=0,current=0,flags=0,menu={}),
+  dict(id=0x009a0924,name='HDR sensor mode',kind=3,minimum=0,maximum=3,step=1,default=0,current=0,flags=0,
+       menu={0:'Sensor default',3:'Multi-exposure'}),
+ ]
 if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
  exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
@@ -44,6 +59,31 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
+receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
+pairing_session=os.environ.get('QA_MODE')=='pairing_session'
+unpair_session=os.environ.get('QA_MODE')=='unpair_session'
+pairing_approval=None
+paired_fixture_mouse={'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}
+paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fixture Keyboard'}
+pairing_slots=[paired_fixture_mouse,paired_fixture_other] if unpair_session else []
+if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_session:
+ snapshot.update(devices=[headset,receiver])
+if os.environ.get('QA_MODE')=='dpi_steps':
+ mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
+ dpi_state={'dpi':{'current':400,'default':400,'values':[400,750,1200,3000],'sensor_count':1,'extended':False,'y_values':[]}}
+ if os.environ.get('QA_DPI_DUAL_AXIS')=='1':
+  dpi_state['dpi'].update(current=750,values=[400,750,1200,3000,4200],extended=True,y_current=400,y_values=[400,1200,4200])
+ snapshot.update(devices=[mouse])
+if os.environ.get('QA_MODE')=='lighting_effects':
+ mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ profile['devices'][mouse['id']]=copy.deepcopy(settings)
+ wave_available=os.environ.get('QA_LIGHTING_WAVE')=='1'
+ profile['devices'][mouse['id']]['lighting'].update(effect='Static' if wave_available else 'Wave',brightness=50,period_ms=20000)
+ lighting_state={'lighting':{'feature_id':0x8070,'readable':True,'zones':[
+  {'index':index,'location':index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
+  for index,effects in enumerate([[0,1,3,0x16],[0,1,10,0x16 if wave_available else 0x04]])]}}
+ snapshot.update(devices=[mouse])
 if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
@@ -94,6 +134,8 @@ if os.environ.get('QA_MODE')=='application_focus':
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
 listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
+restart_reply_input=None
+voice_baseline=None
 preview=PreviewFixture(stop,errors)
 camera_live_mode="normal";camera_generation=1;camera_writes=0;camera_editing=[]
 def camera_connection():return f'fixture-connection-{camera_generation}'
@@ -106,21 +148,39 @@ if os.environ.get('QA_MODE')=='automatic':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[headset,camera,mouse,wheel]
 assignment_mapping={'observation':None,'target':None,'writes':[],'flags':0}
-if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','assignment_capture'):
+if os.environ.get('QA_MODE')=='saved_button_mappings':
+ assignment_mapping['target']=0xc5
+ profile['devices'].clear()
+if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assignment_remap','saved_button_mappings','assignment_capture','button_macro'):
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices']=[mouse,camera] if os.environ.get('QA_MODE')=='assignment_capture' else [mouse]
  onboard_backup={
   'schema_version':1,'model_id':mouse['model_id'],'usb_id':mouse['usb_id'],
-  'memory_model':1,'profile_format':7,'macro_format':1,'sector_size':255,
+  'memory_model':1,'profile_format':7,'macro_format':1,'sector_size':255,'selected_slot':1,
   'directory_hex':'000400ff00010100ffff0000'+'ff'*241+'3668',
   'profiles':[
    {'slot':1,'address':4,'flag':0,'data_hex':bytes(range(253)).hex()+'1d69'},
    {'slot':2,'address':1,'flag':1,'data_hex':bytes(reversed(range(253))).hex()+'91c1'},
   ],
  }
+ if os.environ.get('QA_SHIFT_LAYOUT')=='1':
+  from binascii import crc_hqx
+  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (5,7)
+  onboard_backup['profile_format']=profile_format
+  normal,alternate=(0x20,0x60) if profile_format==5 else (0x30,0x70)
+  for profile in onboard_backup['profiles']:
+   data=bytearray.fromhex(profile['data_hex'])
+   triggers=[2] if profile['slot']==1 else []
+   actions=[[0x80,2,1,4],[0x80,3,0,0xcd],[0x92,0xee,0xaa,0xbb]] if triggers else [[0x80,1,0,1],[0x80,0,0xff,0xff],[0x91,7,0xff,0]]
+   data[normal:normal+12]=bytes([0xff]*12)
+   if triggers:data[normal:normal+12]=bytes([0x80,1,0,8,0x90,0x0b,0,0,0x80,1,0,4])
+   data[alternate:alternate+12]=bytes(byte for action in actions for byte in action)
+   data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
+   profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
 def serve():
- global service_build,camera_writes,camera_editing
+ global pairing_approval
+ global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -131,7 +191,12 @@ def serve():
     req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
     if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
-     message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
+     if op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
+      snapshot['button_macros']=[]
+      snapshot['button_restore_pending']=True
+      message='The device did not confirm the reporting change. Read it again before restoring.'
+     else:
+      message='Fixture: playback operation failed' if op in ('StartPlaybackEq','UpdatePlaybackEq','StopPlaybackEq') else 'Fixture: permission denied reading this device'
      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':message}}}).encode()+b'\n');continue
     if op=='ExportProfile':result={'ProfileExport':json.dumps(next(p for p in snapshot['profiles'] if p['id']==req['request']['data']['id']))}
     elif op=='ServiceInfo':
@@ -150,7 +215,9 @@ def serve():
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':camera_connection(),'controls':controls}}
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
-      state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else {}
+      state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
+       lighting_state if os.environ.get('QA_MODE')=='lighting_effects' else {})
+      if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
@@ -164,6 +231,46 @@ def serve():
       result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
        {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None},
        {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
+    elif op=='PairingInventory':
+     target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
+     if unpair_session:
+      removable=[2] if paired_fixture_mouse in pairing_slots else []
+      pairing_approval=str(uuid.uuid4()) if removable else None
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
+     elif pairing_session:
+      pairing_approval=str(uuid.uuid4()) if not pairing_slots else None
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval}}
+     else:
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':[
+       {'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'},
+       {'slot':7,'wireless_pid':'4028','device_type':1,'name':None}]}}
+    elif op=='PairingStart':
+     target=req['request']['data']
+     assert pairing_session and target['device_id']==receiver['id'] and target['connection_epoch']>0
+     assert pairing_approval and target['approval']==pairing_approval
+     assert not pairing_slots
+     pairing_approval=None
+     snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'preparing'}
+     result={'PairingProgress':snapshot['pairing']}
+    elif op=='PairingRemove':
+     target=req['request']['data']
+     assert unpair_session and target['device_id']==receiver['id'] and target['connection_epoch']>0
+     assert pairing_approval and target['approval']==pairing_approval and target['slot']==2
+     pairing_approval=None
+     snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'removing'}
+     result={'PairingProgress':snapshot['pairing']}
+    elif op=='PairingCancel':
+     target=req['request']['data']
+     assert pairing_session and target['job_id']==snapshot['pairing']['job_id']
+     snapshot['pairing']['phase']='cancelling'
+     result={'PairingProgress':snapshot['pairing']}
+    elif op=='PairingStatus':
+     target=req['request']['data']
+     assert (pairing_session or unpair_session) and target['job_id']==snapshot['pairing']['job_id']
+     result={'PairingProgress':snapshot['pairing']}
+    elif op=='FirmwareUpdates':
+     target=req['request']['data'];assert target['device_id'] in (headset['id'],camera['id']) and target['connection_epoch']>0
+     result={'FirmwareUpdates':{'device_id':target['device_id'],'updates':firmware_update_state}}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
@@ -177,15 +284,33 @@ def serve():
     elif op=='AssignmentReporting':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0 and target['control_id']==0xc3
      change=target.get('change')
-     remap=os.environ.get('QA_MODE')=='assignment_remap'
+     remap=os.environ.get('QA_MODE') in ('assignment_remap','saved_button_mappings')
+     trigger=os.environ.get('QA_MODE')=='button_macro'
      if change:
       assert remap and not assignment_mapping['flags'] and change['observation']==assignment_mapping['observation']
       assert change['target_id'] in (0x50,0xc3)
       assignment_mapping['target']=None if change['target_id']==0xc3 else change['target_id']
       assignment_mapping['writes'].append(change['target_id'])
      assignment_mapping['observation']=str(uuid.uuid4())
-     state={'control_id':0xc3,'flags':assignment_mapping['flags'] if remap else 1,'mapped_to':assignment_mapping['target'] if remap else 0x50}
+     state={'control_id':0xc3,'flags':assignment_mapping['flags'] if remap or trigger else 1,'mapped_to':assignment_mapping['target'] if remap or trigger else 0x50}
      result={'AssignmentReporting':{'device_id':mouse['id'],'mapping':{'observation':assignment_mapping['observation'],'reporting':state}}}
+    elif op=='ArmButtonMacro' and os.environ.get('QA_MODE')=='button_macro':
+     target=req['request']['data']
+     saved=next(m for m in snapshot['macros'] if m['id']==demo_macro['id'])
+     assert saved['mode']=='WhileHeld'
+     assert target=={'id':saved['id'],'device_id':mouse['id'],'control_id':0xc3,
+                     'proof':{'observation':assignment_mapping['observation'],'macro_revision':saved['revision']}}
+     assert not snapshot.get('button_macros') and not snapshot.get('button_restore_pending')
+     assignment_mapping['observation']=None
+     assignment_mapping['flags']=1
+     snapshot['button_macros']=[{'device_id':mouse['id'],'macro_id':demo_macro['id'],'control_id':0xc3}]
+     result={'Message':'Fixture button macro armed'}
+    elif op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
+     assert snapshot.get('button_macros') or snapshot.get('button_restore_pending')
+     snapshot['button_macros']=[]
+     snapshot['button_restore_pending']=False
+     assignment_mapping['flags']=0
+     result={'Message':'Fixture button restored'}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
@@ -239,7 +364,24 @@ def serve():
       c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Conflict','message':'Fixture: macro revision conflict'}}}).encode()+b'\n');continue
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
-     profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1;exists=any(p['id']==profile['id'] for p in snapshot['profiles']);snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile]);result={'Snapshot':snapshot}
+     profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
+     exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
+     snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
+     voice_settings=snapshot['voice'].get('settings')
+     if voice_settings is not None and voice_settings['profile_id']==profile['id']:
+      saved_voice=profile['devices'].get(voice_settings['device_id'],{}).get('voice')
+      voice_settings['update_pending']=saved_voice is not None and saved_voice!=voice_baseline
+     result={'Snapshot':snapshot}
+    elif op=='ApplyButtonMappings':
+     assert os.environ.get('QA_MODE')=='saved_button_mappings'
+     data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     assert data['device_id']==mouse['id'] and data['expected_revision']==saved['revision']
+     assert saved['button_mappings'][mouse['id']]=={'195':80}
+     assert not assignment_mapping['flags']
+     assignment_mapping['observation']=None
+     assignment_mapping['target']=0x50
+     assignment_mapping['writes'].append(0x50)
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':mouse['id'],'applied':['Button 0x00C3 mapped to 0x0050 (readback verified)'],'unavailable':[],'errors':[]}}}
     elif op=='ApplyDevice':
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
@@ -257,17 +399,39 @@ def serve():
      assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)
      assert imported['id'] not in [p['id'] for p in snapshot['profiles']]
      expected_imports.pop(0);snapshot['profiles'].append(imported);result={'Snapshot':snapshot}
-    elif op=='StopMicrophone':snapshot['voice']['phase']='';result={'Snapshot':snapshot}
+    elif op=='RunMacro' and os.environ.get('QA_MODE')=='macro_playback':
+     assert req['request']['data']=={'id':demo_macro['id'],'expected_revision':demo_macro['revision']}
+     snapshot['macro_status']='Macro running';result={'Snapshot':snapshot}
+    elif op=='StopMicrophone':
+     snapshot['voice'].update(phase='',settings=None)
+     voice_baseline=None
+     result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
      data=req['request']['data'];source=data['source']
      if isinstance(source,dict):
       matches=[row for row in snapshot['audio_sources'] if row.get('association',{}).get('device_id')==data['device_id'] and not row['monitor'] and not row['processed']]
       assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
       source=source['device_source']
-     in_place=os.environ.get('QA_MODE')=='in_place_microphone'
-     snapshot['voice'].update(phase='Processing',input=source,output=source if in_place else 'Logilux Microphone',
-                              frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place)
-     result={'Snapshot':snapshot}
+     mode=os.environ.get('QA_MODE')
+     in_place=mode=='in_place_microphone'
+     saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     if op=='RestartMicrophone' and restart_reply_input is not None:
+      snapshot['voice']['input']=restart_reply_input
+      restart_reply_input=None
+     else:
+      voice_baseline=copy.deepcopy(saved['devices'][data['device_id']]['voice'])
+      phase='Processing'
+      if in_place:
+       if op=='RestartMicrophone' and snapshot['voice']['input']==source:
+        phase=snapshot['voice']['phase']
+       else:
+        phase='Waiting for audio'
+      snapshot['voice'].update(phase=phase,input=source,output=source if in_place else 'Logilux Microphone',
+                               effects_bypassed=voice_baseline['bypass'],
+                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
+                               started_without_direct_policy=mode=='missing_microphone_policy',
+                               settings=dict(profile_id=saved['id'],device_id=data['device_id'],update_pending=False))
+     result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' and protocol_version>=25 else {'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale playback revision',data,saved['revision'])
@@ -280,7 +444,8 @@ def serve():
       assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
       mode=os.environ.get('QA_MODE')
       in_place=(mode=='in_place_playback' and layout=='Stereo') or (mode=='in_place_surround' and layout!='Stereo')
-      snapshot['playback'].update(in_place=in_place,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'})
+      snapshot['playback'].update(in_place=in_place,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'},
+                                  started_without_direct_policy=mode=='missing_playback_policy' and layout=='Stereo')
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
       assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'
@@ -316,6 +481,10 @@ try:
  if os.environ.get('QA_MODE')=='appimage_audio':
   fixture_home=state/'audio-fixture-home';fixture_home.mkdir(mode=0o700)
   env['HOME']=str(fixture_home)
+  binary=os.environ['LOGILUX_UI_BINARY']
+  subprocess.run([binary,'audio-setup','install'],env=env,check=True,capture_output=True,timeout=12)
+  staged=fixture_home/'.local/share/logilux/audio/current/share/wireplumber/scripts/logilux/eq-leases.lua'
+  staged.write_text('-- Older portable policy fixture\n')
  if os.environ.get('QA_MODE')=='steam_library':
   fixture_home=state/'steam-fixture-home';fixture_home.mkdir()
   env.update(HOME=str(fixture_home),SNAP_USER_DATA=str(fixture_home/'snap'))
@@ -404,21 +573,26 @@ try:
    except Exception:continue
   return None
  session.wait_client(app,qa/'ui-fixture.log')
- deadline=time.monotonic()+15;w=None
+ deadline=time.monotonic()+15;w=None;observed={}
  while time.monotonic()<deadline:
   assert app.poll() is None,('Application exited',app.returncode,(qa/'ui-fixture.log').read_text()[-4000:])
-  visible=[window for window in xc.screen().root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
-  if backend=='wayland':w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
-  else:w=find_app_window(xc.screen().root)
+  session.ensure_alive(app)
+  screen_root=xc.screen().root
+  if backend=='wayland':
+   visible=[window for window in screen_root.query_tree().children if window.get_attributes().map_state==X.IsViewable]
+   w=max(visible,key=lambda window:window.get_geometry().width*window.get_geometry().height,default=None)
+  else:
+   if session.desktop:w,observed=managed_x11_window(xc,screen_root,app.pid,'Logilux')
+   if w is None:w=find_app_window(screen_root)
   if w is not None and w.get_attributes().map_state==X.IsViewable:break
   w=None;time.sleep(.1)
- assert w is not None,('Window did not appear within 15 seconds',(qa/'ui-fixture.log').read_text()[-4000:])
+ assert w is not None,('Window did not appear within 15 seconds',observed,(qa/'ui-fixture.log').read_text()[-4000:])
  # In desktop Wayland mode this X window is the compositor, not the client.
  # Keep its 1600x1000 output so a normally positioned 1280x800 app fits inside it.
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected','lighting_effects':'1 devices detected','dpi_steps':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  for line in sys.stdin:
@@ -438,7 +612,7 @@ try:
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
   if action=='preview_fixture':
-   assert command['mode'] in ('normal','error','delay','stall');preview.mode=command['mode'];continue
+   assert command['mode'] in ('normal','error','busy','replaced','delay','stall');preview.mode=command['mode'];continue
   if action=='assert_preview':
    until=time.monotonic()+command.get('timeout',5)
    while True:
@@ -446,6 +620,19 @@ try:
     valid=all(stats[k]==v for k,v in command.get('counts',{}).items()) and all(stats[k]>=v for k,v in command.get('minimum',{}).items())
     if valid:break
     assert time.monotonic()<until,(command,stats);time.sleep(.02)
+   continue
+  if action=='focus_other':
+   assert os.environ.get('QA_MODE')=='macro_playback'
+   screen=xc.screen()
+   other=screen.root.create_window(0,0,120,80,0,screen.root_depth,X.InputOutput,X.CopyFromParent)
+   other.set_wm_name('Logilux playback focus target')
+   other.map();xc.sync()
+   deadline=time.monotonic()+1
+   while other.get_attributes().map_state!=X.IsViewable:
+    assert time.monotonic()<deadline,'Focus target did not map'
+    time.sleep(.025)
+   other.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync()
+   assert xc.get_input_focus().focus.id==other.id
    continue
   if action=='wait':time.sleep(command['seconds']);continue
   if action=='chrome':
@@ -539,6 +726,16 @@ try:
   if action=='assert_profile_bindings':
    assert snapshot['profiles'][0]['bindings']==command['value'],snapshot['profiles'][0]['bindings']
    continue
+  if action=='assert_profile_button_mappings':
+   actual=snapshot['profiles'][0].get('button_mappings',{}).get(mouse['id'],{})
+   assert actual==command['value'],(actual,command['value'])
+   continue
+  if action=='assert_profile_button_macros':
+   macros={macro['name']:macro['id'] for macro in snapshot['macros']}
+   expected={control:macros[name] for control,name in command['value'].items()}
+   actual=snapshot['profiles'][0].get('button_macros',{}).get(mouse['id'],{})
+   assert actual==expected,(actual,expected)
+   continue
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
    assert actual==command['value'],actual
@@ -549,6 +746,19 @@ try:
    if 'playback' in command:assert profile.get('follow_playback_eq',False)==command['playback'],profile
    if 'microphone' in command:assert profile.get('follow_microphone',False)==command['microphone'],profile
    if 'camera' in command:assert profile.get('follow_camera',False)==command['camera'],profile
+   if 'button_macros' in command:assert profile.get('follow_button_macros',False)==command['button_macros'],profile
+   if 'button_mappings' in command:assert profile.get('follow_button_mappings',False)==command['button_mappings'],profile
+   continue
+  if action=='microphone_activity':
+   assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio','Activity unknown')
+   snapshot['voice']['phase']={True:'Processing',False:'Waiting for audio',None:'Activity unknown'}[command['active']]
+   continue
+  if action=='assert_voice_preset':
+   presets=json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text())
+   expected=next(p['settings'] for p in presets if p['name']==command['name'])
+   expected['noise_reduction']['release']=command['noise_release']
+   actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']['blue_voice']
+   assert actual==expected,actual
    continue
   if action=='assert_character':
    actual=snapshot['profiles'][0]['devices']['qa-headset']['voice']
@@ -556,6 +766,14 @@ try:
    assert actual['blue_voice']==settings['voice']['blue_voice'],actual
    assert actual['bypass'] is False and actual['eq']==[0.]*10
    assert actual['gate_db']==-48. and actual['threshold_db']==-18. and actual['ratio']==3.
+   continue
+  if action=='assert_dpi_stages':
+   actual=snapshot['profiles'][0]['devices'][mouse['id']]
+   assert actual['dpi']==command['values'] and actual['active_dpi']==command['active'],actual
+   continue
+  if action=='assert_lighting_effect':
+   lighting=snapshot['profiles'][0]['devices'][mouse['id']]['lighting']
+   assert lighting==dict(settings['lighting'],effect=command['value'],brightness=50,period_ms=20000),lighting
    continue
   if action=='assert_playback_eq':
    actual=snapshot['profiles'][0]['devices']['qa-headset']
@@ -566,6 +784,11 @@ try:
    expected['eq']=command['gains']
    if 'layout' in command:expected['playback_layout']=command['layout']
    assert actual==expected,actual
+   continue
+  if action=='playback_recovery':
+   active=snapshot['playback']
+   assert active['in_place'] and active['phase'] in ('Running','Recovering'),active
+   active['phase']='Recovering' if command['active'] else 'Running'
    continue
   if action=='assert_playback':
    active=snapshot['playback'];assert active['phase']==command['phase'],active
@@ -587,6 +810,23 @@ try:
    continue
   if action=='assert_clipboard_onboard':
    assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
+   continue
+  if action=='assert_clipboard_shift_draft':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   normal,alternate=(0x20,0x60) if expected['profile_format']==5 else (0x30,0x70)
+   sector=bytearray.fromhex(profile['data_hex']);shift=profile['g_shift']
+   for edit in command['edits']:
+    index=edit['button']-1;record=bytes.fromhex(edit['record'])
+    start={'normal':normal,'alternate':alternate}[edit['layer']]
+    offset=start+4*index;sector[offset:offset+4]=record
+    if edit['layer']=='alternate':shift['alternate_actions'][index]=list(record)
+   shift['trigger_slots']=[i+1 for i in range(len(shift['alternate_actions']))
+                            if sector[normal+4*i]>>4==9 and sector[normal+4*i+1]==0x0b]
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big')
+   profile['data_hex']=sector.hex()
+   assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected actions and checksum'
    continue
   if action=='assert_headset_microphone':
    assert all(receiver_mic[key]==value for key,value in command.get('values',{}).items()),receiver_mic
@@ -699,6 +939,12 @@ try:
    xc.sync()
   elif action=='route':
    key(['Control_L','k']);time.sleep(.25);type_text(command['query']);time.sleep(.25);key(['Return'])
+  elif action=='external_remove_audio_setup':
+   assert os.environ.get('QA_MODE')=='appimage_audio'
+   subprocess.run([binary,'audio-setup','remove'],env=env,check=True,capture_output=True,timeout=12)
+  elif action=='restart_reply_input':restart_reply_input=command['input']
+  elif action=='firmware_update_state':
+   firmware_update_state=command['value']
   elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
   elif action=='hold':held_ops.clear();held_ops.update(command['ops']);release_reply.clear()
   elif action=='release':held_ops.clear();release_reply.set()
@@ -713,8 +959,19 @@ try:
    assert keys==command['keys'],(keys,command['keys'])
    assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
+  elif action=='pairing_phase':
+   assert (pairing_session or unpair_session) and snapshot.get('pairing')
+   phase=command['phase']
+   if phase=='paired':
+    pairing_slots[:]=[paired_fixture_mouse]
+    snapshot['pairing']['phase']={'paired':pairing_slots[0]}
+   elif phase=='removed':
+    pairing_slots.remove(paired_fixture_mouse)
+    snapshot['pairing']['phase']={'removed':{'slot':2,'remaining':pairing_slots}}
+   else:
+    snapshot['pairing']['phase']=phase
   elif action=='devices':
-   snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel] if d['id'] in command['ids']];time.sleep(2.5)
+   snapshot['devices']=[d for d in [headset,camera,mouse,keyboard,wheel,receiver] if d['id'] in command['ids']];time.sleep(2.5)
   elif action=='profile_add':
    added=copy.deepcopy(snapshot['profiles'][0]);added['id']=str(uuid.uuid4());added['name']=command['name'];snapshot['profiles'].append(added);time.sleep(2.5)
   elif action=='assert_camera_value':

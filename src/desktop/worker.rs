@@ -15,7 +15,7 @@ use std::{
     },
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     time::{Duration, Instant},
@@ -173,6 +173,11 @@ pub(super) fn spawn(
     let (tx, rx, wake) = request_channel()?;
     let (out, events) = mpsc::channel();
     let restart = tx.restart.clone();
+    let firmware_client = Client::new(&state);
+    let background = BackgroundFirmware {
+        read: Arc::new(move |request| firmware_client.request(request).map_err(Failure::from)),
+        wake: Arc::downgrade(tx.wake.as_ref().expect("worker wake socket")),
+    };
     std::thread::Builder::new()
         .name("logilux-service".into())
         .spawn(move || {
@@ -191,7 +196,7 @@ pub(super) fn spawn(
                 wake,
                 monitor,
                 out,
-                Duration::from_secs(3),
+                (Duration::from_secs(3), Some(background)),
                 |operation| {
                     let forced = restart.lock().ok().and_then(|mut slot| slot.take());
                     let result = if let Some(peer) = forced {
@@ -232,11 +237,13 @@ struct HotplugState<M> {
     pending: hotplug::Debounce,
     topology: TopologyChanges,
     failed: bool,
+    generation: u64,
 }
 impl<M: DeviceMonitor> HotplugState<M> {
     fn consume(&mut self, changed: io::Result<Vec<DeviceChange>>) -> bool {
         match changed {
             Ok(changes) if !changes.is_empty() => {
+                self.generation = self.generation.wrapping_add(1);
                 for change in changes {
                     self.topology.add(change);
                 }
@@ -245,6 +252,7 @@ impl<M: DeviceMonitor> HotplugState<M> {
             }
             Ok(_) => false,
             Err(error) => {
+                self.generation = self.generation.wrapping_add(1);
                 eprintln!("Device events stopped; using periodic discovery: {error}");
                 self.monitor = None;
                 self.failed = true;
@@ -270,12 +278,42 @@ impl<M: DeviceMonitor> HotplugState<M> {
                 .is_ok()
     }
 }
+
+type FirmwareRead = dyn Fn(Request) -> Result<Response, Failure> + Send + Sync;
+
+struct BackgroundFirmware {
+    read: Arc<FirmwareRead>,
+    wake: Weak<UnixStream>,
+}
+
+impl BackgroundFirmware {
+    fn start(&self, request: Request) -> io::Result<Receiver<Result<Response, Failure>>> {
+        let (send, receive) = mpsc::channel();
+        let (read, wake) = (self.read.clone(), self.wake.clone());
+        std::thread::Builder::new()
+            .name("logilux-firmware-check".into())
+            .spawn(move || {
+                let _ = send.send(read(request));
+                if let Some(wake) = wake.upgrade() {
+                    let _ = (&*wake).write(&[1]);
+                }
+            })?;
+        Ok(receive)
+    }
+}
+
+struct PendingFirmware {
+    request: Request,
+    generation: u64,
+    result: Receiver<Result<Response, Failure>>,
+}
+
 fn run_worker<M: DeviceMonitor>(
     rx: Receiver<Request>,
     mut wake: UnixStream,
     monitor: Option<M>,
     out: Sender<Event>,
-    interval: Duration,
+    (interval, background): (Duration, Option<BackgroundFirmware>),
     mut request: impl FnMut(Request) -> Result<Response, Failure>,
     repaint: impl Fn(),
 ) {
@@ -284,42 +322,58 @@ fn run_worker<M: DeviceMonitor>(
         pending: Default::default(),
         topology: Default::default(),
         failed: false,
+        generation: 0,
+    };
+    let publish = |pending, result| {
+        let alive = out
+            .send(Event::Reply {
+                request: pending,
+                result,
+            })
+            .is_ok();
+        repaint();
+        alive
     };
     let send = |pending: Option<Request>,
                 request: &mut dyn FnMut(Request) -> Result<Response, Failure>,
                 hotplug: &mut HotplugState<M>| {
-        let device_bound = matches!(
-            &pending,
-            Some(
-                Request::ProbeDevice { .. }
-                    | Request::FirmwareVersions { .. }
-                    | Request::OnboardProfiles { .. }
-                    | Request::AssignmentControls { .. }
-                    | Request::AssignmentReporting { .. }
-                    | Request::HeadsetMic { .. }
-                    | Request::CameraControls { .. }
-                    | Request::AutomaticReadDevice { .. }
-                    | Request::SetCameraControl(_)
-                    | Request::AdjustWheel { .. }
-                    | Request::ApplyDevice { .. }
-            )
-        );
         let mutation = matches!(
             &pending,
             Some(
                 Request::SetCameraControl(_)
+                    | Request::PairingStart { .. }
+                    | Request::PairingRemove { .. }
                     | Request::AdjustWheel { .. }
                     | Request::ApplyDevice { .. }
+                    | Request::SetHostControl { .. }
+                    | Request::ArmButtonMacro { .. }
                     | Request::AssignmentReporting {
                         change: Some(_),
                         ..
                     }
+                    | Request::ApplyButtonMappings { .. }
                     | Request::HeadsetMic {
                         change: Some(_),
                         ..
                     }
             )
         );
+        let device_bound = mutation
+            || matches!(
+                &pending,
+                Some(
+                    Request::ProbeDevice { .. }
+                        | Request::FirmwareVersions { .. }
+                        | Request::FirmwareUpdates { .. }
+                        | Request::PairingInventory { .. }
+                        | Request::OnboardProfiles { .. }
+                        | Request::AssignmentControls { .. }
+                        | Request::AssignmentReporting { .. }
+                        | Request::HeadsetMic { .. }
+                        | Request::CameraControls { .. }
+                        | Request::AutomaticReadDevice { .. }
+                )
+            );
         let queued_change = mutation && {
             let drained = hotplug.drain();
             drained || !hotplug.topology.empty()
@@ -345,27 +399,75 @@ fn run_worker<M: DeviceMonitor>(
                 "Device topology changed during this read; refreshing inventory before retry."
             }.into());
         }
-        let alive = out
-            .send(Event::Reply {
-                request: pending,
-                result,
-            })
-            .is_ok();
-        repaint();
-        alive
+        publish(pending, result)
     };
     if !send(None, &mut request, &mut hotplug) {
         return;
     }
     let mut next_status = Instant::now() + interval;
+    let mut firmware: Option<PendingFirmware> = None;
 
     loop {
         if std::mem::take(&mut hotplug.failed) {
             next_status = Instant::now();
         }
-        // User commands take priority; there is never a separate event thread
-        // racing the UI worker's request ordering.
+        if let Some(check) = &firmware {
+            let result = match check.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(TryRecvError::Disconnected) => Some(Err("Firmware check ended early".into())),
+                Err(TryRecvError::Empty) => None,
+            };
+            if let Some(mut result) = result {
+                let check = firmware.take().expect("finished firmware check");
+                hotplug.drain();
+                if check.generation != hotplug.generation || !hotplug.topology.empty() {
+                    if !hotplug.publish(&out) {
+                        return;
+                    }
+                    result = Err("Device topology changed during this read; refreshing inventory before retry.".into());
+                }
+                if !publish(Some(check.request), result) {
+                    return;
+                }
+            }
+        }
+        // All device observations still pass through this worker's topology fence.
+        // Only the read-only firmware socket waits outside the command queue.
         match rx.try_recv() {
+            Ok(command @ Request::FirmwareUpdates { .. }) if background.is_some() => {
+                let result = if firmware.is_some() {
+                    Err("A firmware update check is already running.".into())
+                } else {
+                    hotplug.drain();
+                    if !hotplug.topology.empty() {
+                        if !hotplug.publish(&out) {
+                            return;
+                        }
+                        Err("Device topology changed before this read; refreshing inventory before retry.".into())
+                    } else {
+                        background
+                            .as_ref()
+                            .expect("firmware reader")
+                            .start(command.clone())
+                            .map_err(|error| error.to_string().into())
+                    }
+                };
+                match result {
+                    Ok(result) => {
+                        firmware = Some(PendingFirmware {
+                            request: command,
+                            generation: hotplug.generation,
+                            result,
+                        });
+                    }
+                    Err(error) => {
+                        if !publish(Some(command), Err(error)) {
+                            return;
+                        }
+                    }
+                }
+                continue;
+            }
             Ok(command) => {
                 if !send(Some(command), &mut request, &mut hotplug) {
                     return;
@@ -500,7 +602,7 @@ mod tests {
                 wake,
                 Some(FakeMonitor(monitor)),
                 out,
-                interval,
+                (interval, None),
                 move |request| {
                     seen.lock().unwrap().push(request);
                     Ok(Response::Snapshot(Box::default()))
@@ -511,6 +613,92 @@ mod tests {
         events.recv_timeout(Duration::from_secs(1)).unwrap(); // Initial snapshot.
         (tx, events, trigger, worker, calls)
     }
+    #[test]
+    fn pending_firmware_keeps_commands_responsive_and_rejects_replaced_devices() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let resume = Mutex::new(resume);
+        let background = BackgroundFirmware {
+            wake: Arc::downgrade(tx.wake.as_ref().unwrap()),
+            read: Arc::new(move |request| {
+                let Request::FirmwareUpdates { device_id, .. } = request else {
+                    panic!("expected a firmware lookup");
+                };
+                entered_tx.send(()).unwrap();
+                resume
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap();
+                Ok(Response::FirmwareUpdates {
+                    device_id,
+                    updates: crate::devices::firmware::updates::UpdateCheck::NotListed,
+                })
+            }),
+        };
+        let worker = std::thread::spawn(move || {
+            run_worker(
+                rx,
+                wake,
+                Some(FakeMonitor(monitor)),
+                out,
+                (Duration::from_secs(60), Some(background)),
+                |request| match request {
+                    Request::Snapshot => Ok(Response::Snapshot(Box::default())),
+                    Request::CancelMacro => Ok(Response::Message("Macro stopped".into())),
+                    _ => panic!("firmware lookup blocked the command queue"),
+                },
+                || {},
+            );
+        });
+        let reply = || events.recv_timeout(Duration::from_secs(1)).unwrap();
+        let check = || Request::FirmwareUpdates {
+            device_id: "camera".into(),
+            connection_epoch: 1,
+        };
+        assert!(matches!(reply(), Event::Reply { request: None, .. }));
+        for disconnect in [true, false] {
+            tx.send(check()).unwrap();
+            entered.recv_timeout(Duration::from_secs(1)).unwrap();
+            tx.send(Request::CancelMacro).unwrap();
+            assert!(matches!(
+                reply(),
+                Event::Reply {
+                    request: Some(Request::CancelMacro),
+                    result: Ok(Response::Message(_)),
+                }
+            ));
+            tx.send(check()).unwrap();
+            assert!(matches!(reply(), Event::Reply {
+                request: Some(Request::FirmwareUpdates { .. }), result: Err(error),
+            } if error.message.contains("already running")));
+            if disconnect {
+                trigger.send(&[1]).unwrap();
+                assert!(matches!(reply(), Event::DevicesChanged(_)));
+                assert!(matches!(reply(), Event::Reply { request: None, .. }));
+            }
+            release.send(()).unwrap();
+            let Event::Reply {
+                request: Some(Request::FirmwareUpdates { .. }),
+                result,
+            } = reply()
+            else {
+                panic!("expected firmware result");
+            };
+            if disconnect {
+                assert!(result.unwrap_err().message.contains("topology changed"));
+            } else {
+                assert!(matches!(result, Ok(Response::FirmwareUpdates { .. })));
+            }
+        }
+        drop(tx);
+        worker.join().unwrap();
+    }
+
     #[test]
     fn hotplug_wakes_idle_worker_and_coalesces_events_before_three_second_poll() {
         let (tx, events, trigger, join, calls) = fixture(Duration::from_secs(3));
@@ -562,6 +750,35 @@ mod tests {
         }
     }
 
+    fn receiver_and_lighting_mutations() -> [Request; 2] {
+        [
+            Request::SetHostControl {
+                device_id: "fixture".into(),
+                enabled: true,
+            },
+            Request::ArmButtonMacro {
+                id: uuid::Uuid::from_u128(42),
+                device_id: "fixture".into(),
+                control_id: 0xc3,
+                proof: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn queued_hotplug_prevents_lighting_takeover_and_macro_arming() {
+        for operation in receiver_and_lighting_mutations() {
+            queued_device_mutation_is_fenced(operation);
+        }
+    }
+
+    #[test]
+    fn hotplug_during_lighting_takeover_or_macro_arming_invalidates_the_reply() {
+        for operation in receiver_and_lighting_mutations() {
+            blocked_device_operation_is_fenced(operation);
+        }
+    }
+
     fn headset_mic_request(change: Option<crate::headset_mic::Change>) -> Request {
         Request::HeadsetMic {
             device_id: "fixture".into(),
@@ -591,7 +808,7 @@ mod tests {
                 wake,
                 Some(FakeMonitor(monitor)),
                 out,
-                Duration::from_secs(60),
+                (Duration::from_secs(60), None),
                 move |request| {
                     if !matches!(request, Request::Snapshot) {
                         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -621,6 +838,14 @@ mod tests {
                 device_id: "fixture".into(),
             },
             Request::FirmwareVersions {
+                device_id: "fixture".into(),
+                connection_epoch: 1,
+            },
+            Request::FirmwareUpdates {
+                device_id: "fixture".into(),
+                connection_epoch: 1,
+            },
+            Request::PairingInventory {
                 device_id: "fixture".into(),
                 connection_epoch: 1,
             },
@@ -691,19 +916,9 @@ mod tests {
                 wake,
                 Some(FakeMonitor(monitor)),
                 out,
-                Duration::from_secs(60),
+                (Duration::from_secs(60), None),
                 move |request| {
-                    if matches!(
-                        request,
-                        Request::ProbeDevice { .. }
-                            | Request::FirmwareVersions { .. }
-                            | Request::OnboardProfiles { .. }
-                            | Request::AssignmentControls { .. }
-                            | Request::AssignmentReporting { .. }
-                            | Request::HeadsetMic { .. }
-                            | Request::SetCameraControl(_)
-                            | Request::AdjustWheel { .. }
-                    ) {
+                    if !matches!(request, Request::Snapshot) {
                         entered_tx.send(()).unwrap();
                         resume.recv().unwrap();
                         Ok(Response::Message("obsolete unit reading".into()))

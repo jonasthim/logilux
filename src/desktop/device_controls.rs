@@ -1,7 +1,140 @@
 use super::*;
-use presentation::{Feature, Support};
+use crate::devices::onboard::{
+    ButtonLayer, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits, is_g_shift_trigger,
+};
+use presentation::Feature;
 
 type ReadResult<T> = std::result::Result<T, String>;
+
+pub(super) struct PairingInventory {
+    pub slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
+    pub approval: Option<uuid::Uuid>,
+    pub removable_slots: Vec<u8>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct PairingConfirmation {
+    device_id: String,
+    epoch: u64,
+    approval: uuid::Uuid,
+    slot: Option<u8>,
+}
+
+pub(super) struct GShiftDraft {
+    device_id: String,
+    epoch: u64,
+    slot: u8,
+    layer: ButtonLayer,
+    normal_actions: Vec<[u8; 4]>,
+    edits: GShiftEdits,
+}
+
+impl GShiftDraft {
+    pub(super) fn is_current(&self, readings: &readings::Readings) -> bool {
+        readings.connection_epoch(&self.device_id) == Some(self.epoch)
+    }
+
+    fn trigger_slots(&self) -> Vec<u8> {
+        self.normal_actions
+            .iter()
+            .zip(1..)
+            .filter_map(|(&action, slot)| {
+                let trigger = self.edits.get(&(ButtonLayer::Normal, slot)).map_or_else(
+                    || is_g_shift_trigger(action),
+                    |&action| action == G_SHIFT_TRIGGER,
+                );
+                trigger.then_some(slot)
+            })
+            .collect()
+    }
+
+    fn edit_row(&mut self, ui: &mut egui::Ui, button: u8, current: [u8; 4]) {
+        let key = (self.layer, button);
+        let mut selected = self.edits.get(&key).copied();
+        let choices = if self.layer == ButtonLayer::Normal && !is_g_shift_trigger(current) {
+            &[("Use as G-SHIFT trigger", G_SHIFT_TRIGGER)][..]
+        } else {
+            G_SHIFT_ACTIONS
+        };
+        let label = choices
+            .iter()
+            .find_map(|&(label, action)| (Some(action) == selected).then_some(label))
+            .unwrap_or("Keep stored action");
+        egui::ComboBox::from_id_salt((self.layer as u8, button))
+            .width(150.)
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut selected, None, "Keep stored action");
+                for &(label, action) in choices {
+                    if !action.matches_record(current) {
+                        ui.selectable_value(&mut selected, Some(action), label);
+                    }
+                }
+            });
+        match selected {
+            Some(action) => self.edits.insert(key, action),
+            None => self.edits.remove(&key),
+        };
+    }
+}
+
+fn onboard_action_label([behavior, kind, high, low]: [u8; 4]) -> Option<String> {
+    let value = u16::from_be_bytes([high, low]);
+    let label = match (behavior >> 4, kind) {
+        (0x8 | 0x9, 0x00) => "No action",
+        (0x8, 0x01) => match value {
+            0x0001 => "Left click",
+            0x0002 => "Right click",
+            0x0004 => "Middle click",
+            0x0008 => "Back",
+            0x0010 => "Forward",
+            _ => return None,
+        },
+        (0x8, 0x02) => return onboard_key_label(high, low),
+        (0x8, 0x03) => match value {
+            0x00b5 => "Next track",
+            0x00b6 => "Previous track",
+            0x00cd => "Play/Pause",
+            0x00e2 => "Mute",
+            0x00e9 => "Volume up",
+            0x00ea => "Volume down",
+            _ => return None,
+        },
+        (0x9, 0x03) => "Next DPI stage",
+        (0x9, 0x04) => "Previous DPI stage",
+        (0x9, 0x05) => "Cycle DPI stages",
+        (0x9, 0x06) => "Default DPI stage",
+        (0x9, 0x07) => "DPI Shift",
+        (0x9, 0x0b) => "G-SHIFT",
+        _ => return None,
+    };
+    Some(label.into())
+}
+
+fn onboard_key_label(modifiers: u8, key: u8) -> Option<String> {
+    if modifiers & 0xf0 != 0 {
+        return None;
+    }
+    let key = match key {
+        0x04..=0x1d => char::from(b'A' + key - 0x04).to_string(),
+        0x1e..=0x26 => char::from(b'1' + key - 0x1e).to_string(),
+        0x27 => "0".into(),
+        0x28 => "Enter".into(),
+        0x29 => "Esc".into(),
+        0x2a => "Backspace".into(),
+        0x2b => "Tab".into(),
+        0x2c => "Space".into(),
+        0x3a..=0x45 => format!("F{}", key - 0x39),
+        _ => return None,
+    };
+    let mut keys = ["Ctrl", "Shift", "Alt", "Super"]
+        .into_iter()
+        .enumerate()
+        .filter_map(|(bit, name)| (modifiers & (1 << bit) != 0).then_some(name))
+        .collect::<Vec<_>>();
+    keys.push(&key);
+    Some(keys.join(" + "))
+}
 
 pub(super) struct ConnectionRead<T>(Option<ConnectionResult<T>>);
 
@@ -32,6 +165,28 @@ impl<T> ConnectionRead<T> {
             .filter(|read| read.device_id == device_id && read.epoch == epoch)
             .map(|read| &read.result)
     }
+}
+
+fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
+    slot.name.as_deref().unwrap_or(match slot.device_type {
+        1 => "Keyboard",
+        2 => "Mouse",
+        3 => "Numpad",
+        4 => "Presenter",
+        8 => "Trackball",
+        9 => "Touchpad",
+        _ => "Unnamed device",
+    })
+}
+
+fn pairing_slot_labels(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+    ui.label(format!("Slot {}", slot.slot));
+    ui.label(pairing_name(slot));
+    ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
+}
+
+fn pairing_slot(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+    ui.horizontal_wrapped(|ui| pairing_slot_labels(ui, slot));
 }
 
 impl App {
@@ -91,6 +246,272 @@ impl App {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
             });
+        }
+    }
+
+    fn firmware_updates(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::devices::firmware::updates::{self, UpdateCheck};
+
+        if !updates::supported(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.connected
+            && !self.topology_pending
+            && self.pending == 0
+            && self.firmware_check_pending.is_none();
+        let checking = self
+            .firmware_check_pending
+            .as_ref()
+            .is_some_and(|(id, started_epoch)| id == &device.id && *started_epoch == epoch);
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Firmware updates");
+            refresh = ui
+                .add_enabled(
+                    ready,
+                    egui::Button::new(if checking {
+                        "Checking…"
+                    } else {
+                        "Check for updates"
+                    }),
+                )
+                .clicked();
+        });
+        match self.firmware_updates.result(&device.id, epoch) {
+            Some(Ok(UpdateCheck::NotListed)) => {
+                ui.label("fwupd does not list this USB model");
+            }
+            Some(Ok(UpdateCheck::Ambiguous)) => {
+                ui.colored_label(
+                    CAUTION,
+                    "More than one USB device or firmware entry matches this model",
+                );
+            }
+            Some(Ok(UpdateCheck::NoUpgrades { installed })) => {
+                if let Some(version) = installed {
+                    ui.label(format!("Installed {version}"));
+                }
+                ui.label("No upgrades reported by fwupd");
+            }
+            Some(Ok(UpdateCheck::Available {
+                installed,
+                versions,
+            })) => {
+                if let Some(version) = installed {
+                    ui.label(format!("Installed {version}"));
+                }
+                for version in versions {
+                    ui.label(format!("Available {version}"));
+                }
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            None => {}
+        }
+        ui.separator();
+        if refresh {
+            self.send(Request::FirmwareUpdates {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
+    }
+
+    fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::protocol::PairingPhase;
+
+        if !crate::devices::pairing::legacy_supported(device) {
+            return;
+        }
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let progress = self.editor.snapshot.pairing.as_ref();
+        let active = progress.is_some_and(|job| job.phase.active());
+        let ready = self.connected && !self.topology_pending && self.pending == 0 && !active;
+        let needs_initial_read = self
+            .pairing_read_visit
+            .as_ref()
+            .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
+        let result = if needs_initial_read {
+            None
+        } else {
+            self.pairing_inventory.result(&device.id, epoch)
+        };
+        let matching_job = progress.filter(|job| job.device_id == device.id);
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Paired devices");
+            refresh = ui
+                .add_enabled(ready, egui::Button::new("Refresh pairings"))
+                .clicked();
+        });
+        if let Some(job) = matching_job.filter(|job| job.phase.active() || result.is_none()) {
+            match &job.phase {
+                PairingPhase::Preparing => {
+                    ui.label("Checking that the receiver is empty…");
+                }
+                PairingPhase::Open => {
+                    ui.label(
+                        "Pairing window open. Put the device into LIGHTSPEED pairing mode now.",
+                    );
+                }
+                PairingPhase::Cancelling => {
+                    ui.label("Closing the pairing window…");
+                }
+                PairingPhase::Verifying => {
+                    ui.label("Verifying stored pairings…");
+                }
+                PairingPhase::Removing => {
+                    ui.label("Removing pairing…");
+                }
+                PairingPhase::Removed { slot, remaining } => {
+                    ui.colored_label(OK, format!("Pairing removed from slot {slot}"));
+                    for entry in remaining {
+                        pairing_slot(ui, entry);
+                    }
+                }
+                PairingPhase::Paired(slot) => {
+                    ui.colored_label(OK, "Pairing verified");
+                    pairing_slot(ui, slot);
+                }
+                PairingPhase::Cancelled => {
+                    ui.label("Pairing cancelled. Refresh pairings to try again.");
+                }
+                PairingPhase::Failed(message) => {
+                    ui.colored_label(CAUTION, message);
+                }
+            }
+            if job.phase.active() {
+                let job_id = job.job_id;
+                if !matches!(job.phase, PairingPhase::Removing | PairingPhase::Verifying)
+                    && ui
+                        .add_enabled(
+                            self.connected
+                                && self.pairing_cancel_pending != Some(job_id)
+                                && job.phase != PairingPhase::Cancelling,
+                            egui::Button::new("Cancel pairing"),
+                        )
+                        .clicked()
+                {
+                    self.send(Request::PairingCancel { job_id });
+                }
+                ui.separator();
+                return;
+            }
+        }
+        let mut action = None;
+        match result {
+            Some(Ok(inventory)) if inventory.slots.is_empty() => {
+                ui.label("No paired devices reported");
+                if let Some(approval) = inventory.approval {
+                    let confirmation = PairingConfirmation {
+                        device_id: device.id.clone(),
+                        epoch,
+                        approval,
+                        slot: None,
+                    };
+                    if self.pairing_confirmation.as_ref() == Some(&confirmation) {
+                        ui.label("Open a 15-second pairing window on this receiver.");
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(ready, widgets::primary("Start pairing"))
+                                .clicked()
+                            {
+                                action = Some(Request::PairingStart {
+                                    device_id: device.id.clone(),
+                                    connection_epoch: epoch,
+                                    approval,
+                                });
+                            }
+                            if ui.button("Back").clicked() {
+                                self.pairing_confirmation = None;
+                            }
+                        });
+                    } else if ui
+                        .add_enabled(ready, egui::Button::new("Pair a device…"))
+                        .clicked()
+                    {
+                        self.pairing_confirmation = Some(confirmation);
+                    }
+                }
+            }
+            Some(Ok(inventory)) => {
+                for slot in &inventory.slots {
+                    let confirmation = inventory
+                        .approval
+                        .filter(|_| inventory.removable_slots.contains(&slot.slot))
+                        .map(|approval| PairingConfirmation {
+                            device_id: device.id.clone(),
+                            epoch,
+                            approval,
+                            slot: Some(slot.slot),
+                        });
+                    let confirming =
+                        confirmation.is_some() && self.pairing_confirmation == confirmation;
+                    ui.horizontal_wrapped(|ui| {
+                        pairing_slot_labels(ui, slot);
+                        if !confirming
+                            && let Some(confirmation) = confirmation
+                            && ui
+                                .add_enabled(ready, egui::Button::new("Unpair…"))
+                                .clicked()
+                        {
+                            self.pairing_confirmation = Some(confirmation);
+                        }
+                    });
+                    if confirming && let Some(approval) = inventory.approval {
+                        ui.label(format!(
+                            "{} will disconnect from this receiver.",
+                            pairing_name(slot)
+                        ));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(ready, egui::Button::new("Confirm unpair"))
+                                .clicked()
+                            {
+                                action = Some(Request::PairingRemove {
+                                    device_id: device.id.clone(),
+                                    connection_epoch: epoch,
+                                    approval,
+                                    slot: slot.slot,
+                                });
+                            }
+                            if ui.button("Back").clicked() {
+                                self.pairing_confirmation = None;
+                            }
+                        });
+                    }
+                }
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            None => {
+                if self.connected && !active && matching_job.is_none() {
+                    ui.label("Reading pairings…");
+                }
+            }
+        }
+        ui.separator();
+        if refresh || (ready && needs_initial_read) {
+            self.pairing_read_visit = Some((device.id.clone(), epoch));
+            self.pairing_inventory = Default::default();
+            self.pairing_confirmation = None;
+            self.send(Request::PairingInventory {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
+        if let Some(action) = action {
+            self.pairing_confirmation = None;
+            self.pairing_inventory = Default::default();
+            self.editor.snapshot.pairing = None;
+            self.send(action);
         }
     }
 
@@ -329,6 +750,14 @@ impl App {
                 .add_enabled(ready, egui::Button::new("Read onboard profiles"))
                 .clicked();
         });
+        if read
+            || self
+                .onboard_shift_draft
+                .as_ref()
+                .is_some_and(|draft| draft.device_id != device.id)
+        {
+            self.onboard_shift_draft = None;
+        }
         match self
             .onboard
             .result(&device.id, epoch)
@@ -353,7 +782,157 @@ impl App {
                             Err(error) => self.notice = Some((error.to_string(), true)),
                         }
                     }
+                    if let Some(slot) = backup.selected_slot {
+                        ui.label(format!("Selected onboard profile at read: {slot}"));
+                    }
                 });
+                if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
+                    ui.collapsing("G-SHIFT bindings", |ui| {
+                        for profile in &backup.profiles {
+                            let Some(layer) = &profile.g_shift else {
+                                continue;
+                            };
+                            let mut opened_draft = false;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
+                                if self.onboard_shift_draft.is_none()
+                                    && ui
+                                        .add_enabled(
+                                            ready && !read,
+                                            egui::Button::new("Edit G-SHIFT"),
+                                        )
+                                        .clicked()
+                                {
+                                    match backup.g_shift_normal_actions(profile.slot) {
+                                        Ok(normal_actions) => {
+                                            opened_draft = true;
+                                            self.onboard_shift_draft = Some(GShiftDraft {
+                                                device_id: device.id.clone(),
+                                                epoch,
+                                                slot: profile.slot,
+                                                layer: ButtonLayer::Alternate,
+                                                normal_actions,
+                                                edits: GShiftEdits::new(),
+                                            });
+                                        }
+                                        Err(error) => self.notice = Some((error.to_string(), true)),
+                                    }
+                                }
+                            });
+                            let mut draft = self
+                                .onboard_shift_draft
+                                .as_mut()
+                                .filter(|draft| draft.slot == profile.slot);
+                            let trigger_slots = draft.as_ref().map_or_else(
+                                || layer.trigger_slots.clone(),
+                                |draft| draft.trigger_slots(),
+                            );
+                            if trigger_slots.is_empty() {
+                                ui.label(if draft.is_some() {
+                                    "No G-SHIFT trigger in draft"
+                                } else {
+                                    "No G-SHIFT button assigned"
+                                });
+                            } else {
+                                let triggers = trigger_slots
+                                    .iter()
+                                    .map(u8::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                let label = if draft.is_some() {
+                                    "Draft G-SHIFT trigger slots"
+                                } else {
+                                    "G-SHIFT trigger slots"
+                                };
+                                ui.label(format!("{label}: {triggers}"));
+                            }
+                            let mut discard = false;
+                            if let Some(draft) = draft.as_deref_mut() {
+                                ui.horizontal_wrapped(|ui| {
+                                    let alternate = ui.selectable_value(
+                                        &mut draft.layer,
+                                        ButtonLayer::Alternate,
+                                        "Alternate actions",
+                                    );
+                                    if opened_draft || alternate.clicked() {
+                                        alternate.request_focus();
+                                    }
+                                    let triggers = ui.selectable_value(
+                                        &mut draft.layer,
+                                        ButtonLayer::Normal,
+                                        "Trigger buttons",
+                                    );
+                                    if triggers.clicked() {
+                                        triggers.request_focus();
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            ready && !draft.edits.is_empty(),
+                                            egui::Button::new("Copy edited backup"),
+                                        )
+                                        .clicked()
+                                    {
+                                        match backup
+                                            .edit_g_shift(draft.slot, &draft.edits)
+                                            .and_then(|updated| {
+                                                serde_json::to_string_pretty(&updated)
+                                                    .map_err(Into::into)
+                                            }) {
+                                            Ok(json) => {
+                                                ui.ctx().copy_text(json);
+                                                self.notice = Some((
+                                                    "Edited onboard backup copied".into(),
+                                                    false,
+                                                ));
+                                            }
+                                            Err(error) => {
+                                                self.notice = Some((error.to_string(), true))
+                                            }
+                                        }
+                                    }
+                                    discard = ui.button("Discard G-SHIFT draft").clicked();
+                                });
+                            }
+                            egui::Grid::new(("onboard_shift_actions", profile.slot))
+                                .min_col_width(0.)
+                                .min_row_height(0.)
+                                .spacing([12., 6.])
+                                .show(ui, |ui| {
+                                    if draft.is_some() {
+                                        for header in ["Button", "Stored action", "Draft action"] {
+                                            ui.label(RichText::new(header).small().color(MUTED));
+                                        }
+                                        ui.end_row();
+                                    }
+                                    for (index, alternate) in
+                                        layer.alternate_actions.iter().enumerate()
+                                    {
+                                        let action = draft
+                                            .as_ref()
+                                            .filter(|draft| draft.layer == ButtonLayer::Normal)
+                                            .map_or(*alternate, |draft| {
+                                                draft.normal_actions[index]
+                                            });
+                                        let [a, b, c, d] = action;
+                                        let raw = format!("{a:02X} {b:02X} {c:02X} {d:02X}");
+                                        ui.label(format!("Button slot {}", index + 1));
+                                        if let Some(label) = onboard_action_label(action) {
+                                            ui.label(label).on_hover_text(&raw);
+                                        } else {
+                                            ui.monospace(&raw);
+                                        }
+                                        if let Some(draft) = draft.as_deref_mut() {
+                                            draft.edit_row(ui, index as u8 + 1, action);
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                            if discard {
+                                self.onboard_shift_draft = None;
+                            }
+                        }
+                    });
+                }
             }
             Some(Err(issue)) => {
                 ui.colored_label(CAUTION, issue);
@@ -425,7 +1004,13 @@ impl App {
                     })
                 })
                 .map(|p| (p.id, p.revision));
-            if ui.add_enabled(!self.editor.dirty&&self.pending==0&&saved.is_some(),egui::Button::new("Apply saved settings")).on_hover_text("Writes the supported saved hardware settings for this device. Physical write verification may still be pending.").clicked()&&let Some((profile_id,expected_revision))=saved{self.send(Request::ApplyDevice{device_id:d.id.clone(),profile_id,expected_revision});}
+            if ui.add_enabled(self.hardware_apply_ready(&d.id) && saved.is_some(), egui::Button::new("Apply saved settings"))
+                .on_hover_text("Writes the supported saved hardware settings for this device. Physical write verification may still be pending.")
+                .clicked()
+                && let Some((profile_id, expected_revision)) = saved
+            {
+                self.send(Request::ApplyDevice { device_id: d.id.clone(), profile_id, expected_revision });
+            }
         }
         ui.add_space(18.);
         card().show(ui, |ui| {
@@ -433,11 +1018,18 @@ impl App {
             self.wheel_readback(ui, d);
             self.onboard_profiles(ui, d);
             self.firmware_versions(ui, d);
+            self.firmware_updates(ui, d);
+            self.pairing_inventory(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),
-                ("Device pairing", Feature::Pairing),
+                ("Pairing changes", Feature::Pairing),
             ] {
+                if (f == Feature::Pairing && crate::devices::pairing::legacy_supported(d))
+                    || (f == Feature::Firmware && crate::devices::firmware::updates::supported(d))
+                {
+                    continue;
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.label(name);
                     self.feature_badge(ui, d, f);
@@ -483,20 +1075,32 @@ impl App {
         ui.add_space(12.);
         let live = self.readings.hidpp.get(&d.id);
         if mouse {
+            let dpi_reading = live.and_then(|state| state.dpi.as_ref());
+            let dpi_values = dpi_reading.map(|dpi| {
+                let first = dpi.values.partition_point(|value| *value < 50);
+                let end = dpi.values.partition_point(|value| *value <= 44000);
+                dpi.values[first..end]
+                    .iter()
+                    .copied()
+                    .filter(|value| dpi.supports_y_value(*value))
+                    .collect::<Vec<_>>()
+            });
+            let dpi_values = dpi_values.as_deref();
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     ui.label(title("DPI stages", 14.));
-                    ui.label(
-                        RichText::new("Up to five · 50 to 44,000")
-                            .small()
-                            .color(MUTED),
-                    );
+                    ui.label(RichText::new("Up to five").small().color(MUTED));
                     if ui
-                        .add_enabled(s.dpi.len() < 5, egui::Button::new("+ Add stage"))
+                        .add_enabled(
+                            s.dpi.len() < 5 && dpi_values.is_none_or(|values| !values.is_empty()),
+                            egui::Button::new("+ Add stage"),
+                        )
                         .clicked()
                     {
-                        s.dpi.push(3200);
+                        s.dpi.push(
+                            dpi_values.map_or(3200, |values| widgets::nearest_dpi(values, 3200)),
+                        );
                         *changed = true;
                     }
                     if ui
@@ -508,7 +1112,7 @@ impl App {
                         *changed = true;
                     }
                 });
-                if let Some(dpi) = live.and_then(|l| l.dpi.as_ref()) {
+                if let Some(dpi) = dpi_reading {
                     ui.label(mono(
                         format!(
                             "LAST READ · {} DPI · {}",
@@ -517,15 +1121,16 @@ impl App {
                         ),
                         11.5,
                     ));
-                    if ui.button("Use current DPI").clicked() {
+                    if ui
+                        .add_enabled(
+                            dpi_values
+                                .is_some_and(|values| values.binary_search(&dpi.current).is_ok()),
+                            egui::Button::new("Use current DPI"),
+                        )
+                        .clicked()
+                    {
                         s.dpi[s.active_dpi] = dpi.current;
                         *changed = true;
-                    }
-                    if !dpi.values.contains(&s.dpi[s.active_dpi]) {
-                        ui.colored_label(
-                            CAUTION,
-                            "Selected DPI is outside this device’s advertised values.",
-                        );
                     }
                 } else {
                     ui.label(
@@ -548,7 +1153,16 @@ impl App {
                             }
                             ui.spacing_mut().slider_width =
                                 (ui.available_width() - 100.).clamp(120., 360.);
-                            *changed |= widgets::value_slider(ui, dpi, 50..=44000, " DPI", true);
+                            match dpi_values {
+                                Some([]) => {
+                                    ui.label(format!("{dpi} DPI unavailable"));
+                                }
+                                Some(values) => *changed |= widgets::dpi_slider(ui, dpi, values),
+                                None => {
+                                    *changed |=
+                                        widgets::value_slider(ui, dpi, 50..=44000, " DPI", true)
+                                }
+                            }
                             if s.active_dpi == i {
                                 ui.colored_label(ACCENT, "Active");
                             }
@@ -594,22 +1208,61 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         s: &mut DeviceSettings,
         changed: &mut bool,
     ) {
-        ui.heading("Lighting");
-        self.feature_badge(ui, d, Feature::Lighting);
-        ui.label(RichText::new("Preview the saved effect and colour.").color(MUTED));
+        let reading = self.readings.hidpp.get(&d.id);
+        let zones = reading.and_then(|state| state.lighting.as_ref());
+        let supported = |effect: LightingEffect| {
+            effect.hidpp_id().is_some()
+                && (reading.is_none() || zones.is_some_and(|zones| zones.supports_effect(effect)))
+        };
+        let options: Vec<_> = [
+            LightingEffect::Off,
+            LightingEffect::Static,
+            LightingEffect::Breathing,
+            LightingEffect::Cycle,
+            LightingEffect::Wave,
+        ]
+        .into_iter()
+        .filter(|&effect| supported(effect))
+        .collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Lighting");
+            self.feature_badge(ui, d, Feature::Lighting);
+            if let Some(lighting) = zones {
+                ui.label(mono(
+                    format!(
+                        "{} zones read · {}",
+                        lighting.zones.len(),
+                        self.readings.time_label(&d.id)
+                    ),
+                    11.5,
+                ));
+            }
+        });
+        if reading.is_none() {
+            ui.label("Read live settings to discover zone lighting support.");
+        } else if zones.is_none() {
+            ui.label("The device returned no lighting zones.");
+        } else if options.is_empty() {
+            ui.label("No supported effects are shared by all zones.");
+        }
         ui.add_space(16.);
         let width = ui.available_width();
+        let preview_height = if width < 720. { 250. } else { 320. };
         ui.horizontal_top(|ui| {
-            let color = egui::Color32::from_rgb(
-                s.lighting.color[0],
-                s.lighting.color[1],
-                s.lighting.color[2],
-            );
+            let tint = if matches!(
+                s.lighting.effect,
+                LightingEffect::Static | LightingEffect::Breathing
+            ) {
+                let [r, g, b] = s.lighting.dimmed_color();
+                egui::Color32::from_rgb(r, g, b)
+            } else {
+                CHROME
+            };
             artwork::draw_tinted(
                 ui,
                 &d.kind,
-                egui::vec2((width - 264.).max(230.), 320.),
-                Some(color),
+                egui::vec2((width - 264.).max(230.), preview_height),
+                Some(tint),
             );
             card().show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -617,61 +1270,210 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     ui.spacing_mut().slider_width = 120.;
                     ui.label(label("EFFECT"));
                     let before = s.lighting.effect;
-                    egui::ComboBox::from_id_salt("lighting_effect")
-                        .selected_text(format!("{:?}", s.lighting.effect))
-                        .show_ui(ui, |ui| {
-                            for effect in [
-                                LightingEffect::Off,
-                                LightingEffect::Static,
-                                LightingEffect::Breathing,
-                                LightingEffect::Cycle,
-                                LightingEffect::Wave,
-                                LightingEffect::Reactive,
-                                LightingEffect::Audio,
-                                LightingEffect::Screen,
-                            ] {
-                                ui.selectable_value(
-                                    &mut s.lighting.effect,
-                                    effect,
-                                    format!("{effect:?}"),
-                                );
-                            }
-                        });
+                    ui.add_enabled_ui(!options.is_empty(), |ui| {
+                        egui::ComboBox::from_id_salt("lighting_effect")
+                            .selected_text(format!("{:?}", s.lighting.effect))
+                            .show_ui(ui, |ui| {
+                                for &effect in &options {
+                                    ui.selectable_value(
+                                        &mut s.lighting.effect,
+                                        effect,
+                                        format!("{effect:?}"),
+                                    );
+                                }
+                            });
+                    });
                     *changed |= before != s.lighting.effect;
-                    ui.label(label("COLOUR"));
-                    *changed |= ui.color_edit_button_srgb(&mut s.lighting.color).changed();
-                    ui.label(label("BRIGHTNESS"));
-                    *changed |=
-                        widgets::value_slider(ui, &mut s.lighting.brightness, 0..=100, " %", false);
-                    ui.label(label("PERIOD"));
-                    *changed |= widgets::value_slider(
-                        ui,
-                        &mut s.lighting.period_ms,
-                        100..=10000,
-                        " ms",
-                        false,
-                    );
+                    let effect = s.lighting.effect;
+                    if !supported(effect) {
+                        ui.colored_label(CAUTION, "Saved effect unavailable on this device");
+                    } else if effect != LightingEffect::Off {
+                        if matches!(effect, LightingEffect::Static | LightingEffect::Breathing) {
+                            ui.label(label("COLOUR"));
+                            *changed |= ui.color_edit_button_srgb(&mut s.lighting.color).changed();
+                        }
+                        ui.label(label("BRIGHTNESS"));
+                        *changed |= widgets::value_slider(
+                            ui,
+                            &mut s.lighting.brightness,
+                            0..=100,
+                            " %",
+                            false,
+                        );
+                        if s.lighting.brightness == 0 && !supported(LightingEffect::Off) {
+                            ui.colored_label(
+                                CAUTION,
+                                "Zero brightness requires Off support in every zone",
+                            );
+                        }
+                        if matches!(
+                            effect,
+                            LightingEffect::Breathing
+                                | LightingEffect::Cycle
+                                | LightingEffect::Wave
+                        ) {
+                            ui.label(label("PERIOD"));
+                            *changed |= widgets::value_slider(
+                                ui,
+                                &mut s.lighting.period_ms,
+                                100..=60000,
+                                " ms",
+                                false,
+                            );
+                        }
+                    }
                 });
             });
         });
-        if let Some(l) = self
-            .readings
-            .hidpp
-            .get(&d.id)
-            .and_then(|h| h.lighting.as_ref())
-        {
-            ui.label(mono(
-                format!(
-                    "{} zones read · {}",
-                    l.zones.len(),
-                    self.readings.time_label(&d.id)
-                ),
-                11.5,
-            ));
-            ui.label(RichText::new("Enable software control above. Off, Static, Breathing and Cycle can be applied when every zone advertises the effect. Apply writes active RAM only.").small().color(MUTED));
-        } else {
-            widgets::badge(ui, Support::SavedOnly);
-            ui.label("Read live settings to discover zone lighting support.");
-        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alsa_firmware_result_is_retired_on_same_id_reconnect() {
+        use crate::devices::firmware::updates::UpdateCheck;
+
+        let speaker = crate::devices::Device {
+            id: "046d:0a78:usb-path:abcd:devices/pci/usb1/1-2".into(),
+            model_id: "g560".into(),
+            name: "Fixture speakers".into(),
+            kind: "SPEAKER".into(),
+            usb_id: "046d:0a78".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let snapshot = Response::Snapshot(Box::new(crate::protocol::Snapshot {
+            devices: vec![speaker.clone()],
+            ..Default::default()
+        }));
+        let mut readings = readings::Readings::default();
+        let mut firmware = ConnectionRead::default();
+        let at = std::time::SystemTime::UNIX_EPOCH;
+        readings.observe(&snapshot, at);
+        let original = readings.connection_epoch(&speaker.id).unwrap();
+        firmware.complete(
+            &speaker.id,
+            original,
+            Ok(UpdateCheck::Available {
+                installed: Some("1.0".into()),
+                versions: vec!["2.0".into()],
+            }),
+        );
+
+        assert!(!readings.topology_changed(&["/sys/devices/pci/usb1/1-20".into()], &[], false));
+        assert_eq!(readings.connection_epoch(&speaker.id), Some(original));
+        assert!(firmware.result(&speaker.id, original).is_some());
+
+        assert!(readings.topology_changed(
+            &["/sys/devices/pci/usb1/1-2/1-2:1.0".into()],
+            &[],
+            false
+        ));
+        // The intermediate unplug snapshot can be coalesced with the reconnect.
+        readings.observe(&snapshot, at);
+        let replacement = readings.connection_epoch(&speaker.id).unwrap();
+        assert_ne!(replacement, original);
+        assert!(firmware.result(&speaker.id, replacement).is_none());
+    }
+
+    #[test]
+    fn g_shift_draft_is_retained_only_for_the_same_device_connection() {
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let mouse = crate::devices::Device {
+            id: "mouse".into(),
+            model_id: "g502x".into(),
+            name: "G502 X".into(),
+            kind: "MOUSE".into(),
+            usb_id: "046d:c09d".into(),
+            hid_path: Some("/dev/hidraw7".into()),
+            capabilities: vec![],
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let camera_path = "/sys/devices/pci/usb1/1-2";
+        let camera = crate::devices::Device {
+            id: "046d:086b:usb-path:abcd:devices/pci/usb1/1-2".into(),
+            model_id: "4kpro".into(),
+            name: "BRIO".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:086b".into(),
+            hid_path: None,
+            ..mouse.clone()
+        };
+        let snapshot = Response::Snapshot(Box::new(crate::protocol::Snapshot {
+            devices: vec![mouse.clone(), camera],
+            ..Default::default()
+        }));
+        let send_snapshot = || {
+            events
+                .send(worker::Event::Reply {
+                    request: None,
+                    result: Ok(snapshot.clone()),
+                })
+                .unwrap();
+        };
+        send_snapshot();
+        app.receive();
+        let epoch = app.readings.connection_epoch(&mouse.id).unwrap();
+        let edits = GShiftEdits::from([
+            ((ButtonLayer::Alternate, 1), G_SHIFT_ACTIONS[0].1),
+            ((ButtonLayer::Normal, 1), G_SHIFT_TRIGGER),
+        ]);
+        app.onboard_shift_draft = Some(GShiftDraft {
+            device_id: mouse.id.clone(),
+            epoch,
+            slot: 1,
+            layer: ButtonLayer::Normal,
+            normal_actions: vec![[0x80, 1, 0, 8]],
+            edits: edits.clone(),
+        });
+        events
+            .send(worker::Event::DevicesChanged(worker::TopologyChanges {
+                paths: vec![camera_path.into()],
+                ..Default::default()
+            }))
+            .unwrap();
+        app.receive();
+        assert!(app.topology_pending);
+        assert_eq!(app.onboard_shift_draft.as_ref().unwrap().edits, edits);
+
+        send_snapshot();
+        app.receive();
+        assert!(!app.topology_pending);
+        assert_eq!(app.onboard_shift_draft.as_ref().unwrap().edits, edits);
+
+        events
+            .send(worker::Event::DevicesChanged(worker::TopologyChanges {
+                nodes: vec![mouse.hid_path.unwrap()],
+                ..Default::default()
+            }))
+            .unwrap();
+        send_snapshot();
+        app.receive();
+        assert_ne!(app.readings.connection_epoch(&mouse.id).unwrap(), epoch);
+        assert!(app.onboard_shift_draft.is_none());
+    }
+
+    #[test]
+    fn onboard_shortcut_label_preserves_modifiers_and_hid_key() {
+        assert_eq!(
+            onboard_action_label([0x80, 2, 1, 4]).as_deref(),
+            Some("Ctrl + A")
+        );
+        assert_eq!(
+            onboard_action_label([0x81, 2, 6, 0x45]).as_deref(),
+            Some("Shift + Alt + F12")
+        );
+        assert_eq!(onboard_action_label([0x80, 2, 0x10, 4]), None);
     }
 }

@@ -11,6 +11,7 @@ struct Kernel {
     optional_error: Option<i32>,
     optional_request: Option<libc::c_ulong>,
     reject_preferred: Option<i32>,
+    busy_fallback: bool,
     invalid_preferred: bool,
     fail_buffers: bool,
     fail_restore: bool,
@@ -119,6 +120,9 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
                     p.field = 2;
                 }
             }
+            if !restoring && p.pixel_format == YUYV && k.busy_fallback {
+                return error(libc::EBUSY);
+            }
             // S_FMT is permitted to change the frame interval.
             k.interval = (1, 15);
             p.stride = if p.pixel_format == YUYV {
@@ -166,6 +170,7 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
         optional_error: None,
         optional_request: None,
         reject_preferred: None,
+        busy_fallback: false,
         invalid_preferred: false,
         fail_buffers: false,
         fail_restore: false,
@@ -214,6 +219,40 @@ fn original_format_and_interval_are_restored_after_releasing_owned_buffers() {
     io.restore().unwrap();
     assert_eq!(k.borrow().events, events, "restoration must be idempotent");
 }
+#[test]
+fn busy_camera_start_skips_unowned_restoration_and_can_retry() {
+    let (mut io, k) = fixture();
+    k.borrow_mut().reject_preferred = Some(libc::EBUSY);
+    let error = io.negotiate().unwrap_err();
+    io.restore_configuration().unwrap();
+    assert_original(&k.borrow());
+    assert_eq!(
+        k.borrow().events,
+        ["get-format", "get-interval", "set-format"],
+        "a denied format change must not send restoration writes"
+    );
+    assert!(
+        error.to_string().contains("Camera is busy"),
+        "missing actionable preview error: {error}"
+    );
+    k.borrow_mut().reject_preferred = None;
+    io.negotiate().unwrap();
+    io.restore_configuration().unwrap();
+    assert_original(&k.borrow());
+}
+
+#[test]
+fn busy_fallback_preserves_restoration_owed_by_an_earlier_format_change() {
+    let (mut io, k) = fixture();
+    k.borrow_mut().invalid_preferred = true;
+    k.borrow_mut().busy_fallback = true;
+    let error = io.negotiate().unwrap_err();
+    assert_ne!(k.borrow().pixels.width, original().width);
+    io.restore_configuration().unwrap();
+    assert_original(&k.borrow());
+    assert!(error.to_string().contains("Camera is busy"), "{error}");
+}
+
 #[test]
 fn failed_start_and_drop_restore_the_original_configuration() {
     for bad_format in [false, true] {
@@ -409,7 +448,7 @@ fn unusable_preferred_modes_fall_back_to_a_supported_negotiated_mode() {
 
 #[test]
 fn fatal_driver_errors_are_preserved_without_format_fallback() {
-    for errno in [libc::EBUSY, libc::ENODEV, libc::EACCES, libc::EIO] {
+    for errno in [libc::ENODEV, libc::EACCES, libc::EIO] {
         let (mut io, k) = fixture();
         k.borrow_mut().reject_preferred = Some(errno);
         let error = io.negotiate().unwrap_err();

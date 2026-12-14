@@ -158,9 +158,52 @@ struct Daemon {
 #[test]
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
+    for channels in [1, 2] {
+        verify_microphone_service_route(true, 48000, channels);
+    }
+    // Use a private server clock so the 44.1 kHz DSP is actually instantiated.
+    let _clock = PrivateGraphRate::set(44100);
+    for channels in [1, 2] {
+        verify_microphone_service_route(true, 44100, channels);
+    }
+}
+
+struct PrivateGraphRate;
+
+impl PrivateGraphRate {
+    fn set(rate: u32) -> Self {
+        private_audio();
+        assert!(Self::write(rate));
+        Self
+    }
+
+    fn write(rate: u32) -> bool {
+        Command::new("pw-metadata")
+            .args(["-n", "settings", "0", "clock.force-rate", &rate.to_string()])
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+}
+
+impl Drop for PrivateGraphRate {
+    fn drop(&mut self) {
+        let reset = Self::write(0);
+        if !std::thread::panicking() {
+            assert!(reset, "private clock could not be restored");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires tests/private_audio.py without the direct audio component"]
+fn service_explains_virtual_microphone_when_direct_policy_is_missing() {
+    verify_microphone_service_route(false, 48000, 1);
+}
+
+fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
     assert_eq!(
-        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
-        Ok("1")
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1"),
+        direct
     );
     private_audio();
     use logilux::{
@@ -178,9 +221,13 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
         "module-pipe-source",
         &format!("source_name={source}"),
         &format!("file={fifo}"),
-        "rate=48000",
-        "channels=1",
-        "channel_map=mono",
+        &format!("rate={rate}"),
+        &format!("channels={channels}"),
+        if channels == 1 {
+            "channel_map=mono"
+        } else {
+            "channel_map=front-left,front-right"
+        },
         "source_properties=priority.session=-200 media.class=Audio/Source",
     ]);
     let _audio = Resources {
@@ -207,6 +254,15 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
     };
     let before = source_names();
     assert!(before.iter().any(|name| name == source));
+    let sources: Vec<serde_json::Value> =
+        serde_json::from_str(&pactl(&["--format=json", "list", "sources"])).unwrap();
+    let selected = sources.iter().find(|row| row["name"] == source).unwrap();
+    assert!(
+        selected["sample_specification"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!(" {rate}Hz"))
+    );
 
     let state = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -230,9 +286,9 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
     }
     let device_id = "synthetic";
     let mut original = Profile::new("Original microphone").unwrap();
-    original
-        .devices
-        .insert(device_id.into(), DeviceSettings::default());
+    let mut bypassed = DeviceSettings::default();
+    bypassed.voice.bypass = true;
+    original.devices.insert(device_id.into(), bypassed);
     let mut edited = Profile::new("Edited microphone").unwrap();
     let mut settings = DeviceSettings::default();
     settings.voice.character = logilux::dsp::character::CharacterVoice::Robot;
@@ -245,12 +301,13 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
             })
             .unwrap();
     }
-    let status = |response| {
-        let Response::Snapshot(snapshot) = response else {
-            panic!("expected service snapshot")
-        };
-        snapshot.voice
+    let status = |response| match response {
+        Response::Snapshot(snapshot) => snapshot.voice,
+        Response::MicrophoneRestarted(status) => status,
+        _ => panic!("expected microphone status"),
     };
+    // WirePlumber 0.4 can prefer the monitor over the low-priority source.
+    let default_before = (!direct).then(|| pactl(&["get-default-source"]));
     let active = status(
         client
             .request(Request::StartMicrophone {
@@ -260,8 +317,59 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
             })
             .unwrap(),
     );
-    assert_eq!(active.phase, "Processing");
-    assert!(active.in_place);
+    assert_eq!(active.in_place, direct);
+    assert!(active.effects_bypassed);
+    assert_eq!(active.started_without_direct_policy, !direct);
+    let active_settings = active.settings.as_ref().unwrap();
+    assert_eq!(active_settings.profile_id, original.id);
+    assert_eq!(active_settings.device_id, device_id);
+    assert!(!active_settings.update_pending);
+
+    let mut pending_profile = original.clone();
+    pending_profile.revision = 1;
+    pending_profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .bypass = false;
+    let pending = status(
+        client
+            .request(Request::SaveProfile {
+                profile: pending_profile,
+                expected_revision: 1,
+            })
+            .unwrap(),
+    );
+    assert!(pending.effects_bypassed);
+    assert!(pending.settings.unwrap().update_pending);
+    let reopened = status(
+        Client::new(state.path())
+            .request(Request::Snapshot)
+            .unwrap(),
+    );
+    assert!(reopened.settings.unwrap().update_pending);
+    if let Some(default_before) = default_before {
+        assert!(active.output.starts_with("logilux_microphone_"));
+        assert!(source_names().contains(&active.output));
+        let policy_update = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < policy_update {
+            assert_eq!(
+                pactl(&["get-default-source"]),
+                default_before,
+                "the optional Logilux input must not win automatic default selection"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let stopped = status(client.request(Request::StopMicrophone).unwrap());
+        assert_eq!(stopped.phase, "Stopped");
+        assert!(stopped.error.is_none());
+        assert!(stopped.settings.is_none());
+        assert_eq!(source_names(), before);
+        assert_eq!(pactl(&["get-default-source"]), default_before);
+        return;
+    }
+    assert_eq!(active.phase, "Waiting for audio");
     assert_eq!(active.output, source);
     assert_eq!(source_names(), before);
     let lease = native_child(daemon.child.id(), "start-mic");
@@ -274,24 +382,59 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
             })
             .unwrap(),
     );
-    assert_eq!(updated.phase, "Processing");
+    assert_eq!(updated.phase, "Waiting for audio");
     assert!(updated.in_place);
+    assert!(!updated.effects_bypassed);
+    let active_settings = updated.settings.as_ref().unwrap();
+    assert_eq!(active_settings.profile_id, edited.id);
+    assert!(!active_settings.update_pending);
     assert_eq!(updated.output, source);
     assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
     assert_eq!(source_names(), before);
+
+    let wait_for_phase = |expected| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let current = status(client.request(Request::Snapshot).unwrap());
+            if current.phase == expected {
+                assert_eq!(current.output, source);
+                assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
+                return;
+            }
+            assert!(
+                current.error.is_none() && Instant::now() < deadline,
+                "{current:?}"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+    {
+        let _recorder = Resources {
+            module: None,
+            children: vec![
+                Command::new("parec")
+                    .args(["--raw", "--device", source])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            ],
+        };
+        wait_for_phase("Processing");
+    }
+    wait_for_phase("Waiting for audio");
     assert!(
         client
             .request(Request::RestartMicrophone {
                 source: "missing-microphone".into(),
-                profile_id: edited.id,
+                profile_id: original.id,
                 device_id: device_id.into(),
             })
             .is_err()
     );
-    assert_eq!(
-        status(client.request(Request::Snapshot).unwrap()).output,
-        source
-    );
+    let current = status(client.request(Request::Snapshot).unwrap());
+    assert_eq!(current.output, source);
+    assert!(!current.effects_bypassed);
     let stopped = status(
         client
             .request(Request::DeleteProfile { id: edited.id })
@@ -329,7 +472,7 @@ fn daemon_crash_kills_capture_and_restart_cleans_owned_export() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -443,7 +586,7 @@ fn deleting_the_processing_profile_stops_capture_even_when_another_is_active() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -531,7 +674,7 @@ fn synthetic_pcm_reaches_processed_microphone_and_stop_removes_it() {
             "rate=48000",
             "channels=1",
             "channel_map=mono",
-            "sink_properties=priority.session=0",
+            "sink_properties=priority.session=-300",
         ]);
         let mut resources = Resources {
             module: Some(module),
@@ -707,7 +850,7 @@ fn restart_keeps_one_consumer_and_rejects_bad_replacements() {
             "rate=48000",
             "channels=1",
             "channel_map=mono",
-            "sink_properties=priority.session=0",
+            "sink_properties=priority.session=-300",
         ]);
         let mut play = raw_player(&name).spawn().unwrap();
         let mut writer = play.stdin.take().unwrap();
@@ -863,7 +1006,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         "rate=48000",
         "channels=1",
         "channel_map=mono",
-        "sink_properties=priority.session=0",
+        "sink_properties=priority.session=-300",
     ]);
     let _null = Resources {
         module: Some(module),
@@ -938,7 +1081,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     };
     let output = started.voice.output;
     let old_capture = capture_child(daemon.child.id());
-    let Response::Snapshot(restarted) = client
+    let Response::MicrophoneRestarted(restarted) = client
         .request(Request::RestartMicrophone {
             source: source.clone().into(),
             profile_id: b.id,
@@ -948,9 +1091,9 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     else {
         panic!("restart")
     };
-    assert_eq!(restarted.voice.output, output);
-    assert_eq!(restarted.voice.input, source);
-    assert!(restarted.voice.error.is_none());
+    assert_eq!(restarted.output, output);
+    assert_eq!(restarted.input, source);
+    assert!(restarted.error.is_none());
     let deadline = Instant::now() + Duration::from_secs(2);
     while std::path::Path::new(&format!("/proc/{old_capture}")).exists() {
         assert!(Instant::now() < deadline, "old capture not reaped");
@@ -973,7 +1116,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     };
     assert_eq!(kept_live.voice.output, output);
     assert!(kept_live.voice.error.is_none());
-    assert!(kept_live.voice.frames > restarted.voice.frames);
+    assert!(kept_live.voice.frames > restarted.frames);
     std::fs::remove_file(&fault).unwrap();
     for (input, profile_id, device_id) in [
         ("missing-logilux-test-input".into(), b.id, "synthetic"),
@@ -1216,11 +1359,14 @@ fn legacy_export_recovery_does_not_depend_on_optional_source_properties() {
         logilux::voice::recover_orphans(other.path()).unwrap();
         assert!(!inactive.exists());
         let state = root.keep();
+        // The release runs this case in a separate owned session on 1.6.2.
+        // Keep its incumbent source selected while the real old export lives.
+        let default = pactl(&["get-default-source"]);
+        pactl(&["set-default-source", &default]);
         let (source, fifo, mut guard) = create(&state, "logilux_microphone_", "Logilux Microphone");
         // The entire runtime belongs to the outer private session. Leave the
         // live export and its FIFO together until that session shuts down.
         let module = guard.module.take().unwrap();
-        let default = pactl(&["get-default-source"]);
         let error = logilux::voice::recover_orphans(&state).unwrap_err();
         assert!(error.to_string().contains("sign out"), "{error}");
         assert!(fifo.exists());

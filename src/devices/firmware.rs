@@ -1,4 +1,5 @@
 //! Firmware versions reported by the selected live device.
+pub mod updates;
 use super::{
     Connections, Device, centurion::Centurion, hidpp::Hidpp, registry, transport::Transport,
 };
@@ -92,21 +93,18 @@ pub(crate) fn read(
 ) -> Result<Vec<Versions>> {
     let deadline = Instant::now() + Duration::from_secs(3);
     if device.usb_id == "046d:0af7" {
-        let mut client = Centurion::open_until(
-            device
-                .hid_path
-                .as_deref()
-                .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?,
-            deadline,
-        )?;
-        Ok(vec![client.receiver_versions(), client.headset_versions()])
+        Centurion::with_current(sysfs, connections, device, deadline, |client| {
+            Ok(vec![client.receiver_versions(), client.headset_versions()])
+        })
     } else {
         let address = device
             .hidpp
             .as_ref()
             .ok_or_else(|| Error::Unavailable("HID++ endpoint is missing".into()))?;
-        let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
-        let versions = hidpp_versions(&mut client)?;
+        let versions = {
+            let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
+            hidpp_versions(&mut client)?
+        };
         if address.parent_id.is_some() {
             registry::open_current_verified(sysfs, connections, device, deadline)?;
         }

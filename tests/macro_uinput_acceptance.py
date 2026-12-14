@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot a RAM-only Linux guest to exercise Logilux against a real uinput kernel."""
+"""Exercise Logilux input against a real kernel in a RAM-only Linux guest."""
 
 import argparse
 import gzip
@@ -33,17 +33,38 @@ def stage_libraries(root, binaries, *, package_root=Path('/'), env=None):
         shutil.copy2(source, destination)
 
 
-def stage_module(root, kernel_release, name):
-    module = subprocess.check_output(['modinfo', '-k', kernel_release, '-n', name], text=True).strip()
-    if module == '(builtin)':
-        return
-    with (root / f'{name}.ko').open('wb') as destination:
-        if module.endswith('.zst'):
-            subprocess.run(['zstd', '-dc', module], stdout=destination, check=True)
-        else:
-            read = {'.xz': lzma.open, '.gz': gzip.open}.get(Path(module).suffix, open)
-            with read(module, 'rb') as source:
-                shutil.copyfileobj(source, destination)
+def stage_modules(directory, root, kernel_root, kernel_release, names):
+    modules = {}
+    for name in names:
+        plan = subprocess.check_output(
+            ['modprobe', '--config', '/dev/null', '--ignore-install',
+             '--dirname', kernel_root, '--set-version', kernel_release, '--show-depends', name],
+            text=True,
+        )
+        for line in plan.splitlines():
+            action, _, target = line.partition(' ')
+            if action == 'builtin':
+                continue
+            if action != 'insmod' or not target.strip():
+                raise RuntimeError(f'Unexpected module dependency output for {name}: {line}')
+            source = Path(target.strip())
+            if source not in modules:
+                filename = f'{len(modules)}-{source.name.split(".ko", 1)[0]}.ko'
+                modules[source] = filename
+
+    for source, filename in modules.items():
+        with (root / filename).open('wb') as destination:
+            if source.suffix == '.zst':
+                subprocess.run(['zstd', '-dc', source], stdout=destination, check=True)
+            else:
+                read = {'.xz': lzma.open, '.gz': gzip.open}.get(source.suffix, open)
+                with read(source, 'rb') as binary:
+                    shutil.copyfileobj(binary, destination)
+
+    entries = ''.join(f'    {json.dumps("/" + filename)},\n' for filename in modules.values())
+    (directory / 'guest_modules.h').write_text(
+        f'static const char *const guest_modules[] = {{\n{entries}    NULL,\n}};\n'
+    )
 
 
 def stage_xorg(root, module_dir):
@@ -74,7 +95,7 @@ def stage_xorg(root, module_dir):
     return [*programs, client]
 
 
-def stage_weston(root, runtime, shell_protocol, kernel_release):
+def stage_weston(root, runtime, shell_protocol):
     runtime = runtime.resolve(strict=True)
     candidates = [runtime / 'usr/lib/weston/kiosk-shell.so',
                   *sorted(runtime.glob('usr/lib/*/weston/kiosk-shell.so'))]
@@ -116,7 +137,6 @@ def stage_weston(root, runtime, shell_protocol, kernel_release):
     if data.is_dir():
         shutil.copytree(data, root / 'usr/share/weston')
     shutil.copy2(FIXTURES / 'macro_uinput_wayland.py', root / 'macro_uinput_wayland.py')
-    stage_module(root, kernel_release, 'vkms')
 
     with tempfile.TemporaryDirectory(prefix='xdg-shell-') as name:
         generated = Path(name)
@@ -129,8 +149,72 @@ def stage_weston(root, runtime, shell_protocol, kernel_release):
     return [*programs, client]
 
 
-def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_modules,
-                    weston_runtime, shell_protocol):
+def stage_hidpp_focus_desktop(root):
+    xvfb = shutil.which('Xvfb')
+    xkbcomp = shutil.which('xkbcomp')
+    fonts = next((path for path in map(Path, ('/usr/share/fonts/misc', '/usr/share/fonts/X11/misc'))
+                  if path.is_dir()), None)
+    if not xvfb or not xkbcomp or fonts is None:
+        raise RuntimeError('Install Xvfb, xkbcomp and the X11 misc fonts for HID++ focus acceptance')
+    programs = {Path(xvfb): 'usr/bin/Xvfb', Path(xkbcomp): 'usr/bin/xkbcomp', Path('/bin/sh'): 'bin/sh'}
+    for source, target in programs.items():
+        (root / target).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, root / target)
+    for directory in ('run', 'var/lib/xkb'):
+        (root / directory).mkdir(parents=True)
+    shutil.copytree('/usr/share/X11/xkb', root / 'usr/share/X11/xkb')
+    shutil.copytree(fonts, root / 'usr/share/fonts/misc')
+    client = root / 'usr/bin/hidpp-focus-game'
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2',
+                    FIXTURES / 'hidpp_focus_window.c', '-o', client, '-lX11'], check=True)
+    shutil.copy2(client, root / 'usr/bin/hidpp-focus-other')
+    return [*programs, client]
+
+
+def stage_hidpp_kwin(root, shell_protocol):
+    programs = [Path(p) for p in (
+        '/usr/bin/kwin_wayland', '/usr/bin/dbus-daemon', '/usr/bin/qdbus6',
+        '/usr/lib/libEGL_mesa.so.0', '/usr/lib/dri/swrast_dri.so',
+        '/usr/lib/qt6/plugins/platforms/libqoffscreen.so',
+        '/usr/lib/qt6/plugins/platforms/libqminimal.so',
+        '/usr/lib/qt6/plugins/platforms/libqwayland.so',
+        '/usr/lib/qt6/plugins/kf6/kwindowsystem/KF6WindowSystemKWaylandPlugin.so',
+        '/usr/lib/qt6/plugins/kf6/packagestructure/kwin_scripts.so',
+    )]
+    for path in programs:
+        target = root / path.relative_to('/')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    for name in ('/usr/share/dbus-1/session.conf', '/usr/share/glvnd/egl_vendor.d/50_mesa.json'):
+        path = Path(name)
+        target = root / path.relative_to('/')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    for name in ('/etc/fonts', '/usr/share/fontconfig', '/usr/share/fonts/liberation', '/usr/share/X11/xkb', '/usr/share/kwin'):
+        path = Path(name)
+        if path.is_dir():
+            shutil.copytree(path, root / path.relative_to('/'))
+    xkb_default = Path('/usr/share/xkeyboard-config-2')
+    if xkb_default.is_dir():
+        (root / xkb_default.relative_to('/')).symlink_to('/usr/share/X11/xkb')
+    (root / 'run').mkdir(exist_ok=True)
+    (root / 'dev/shm').mkdir()
+    with tempfile.TemporaryDirectory(prefix='hidpp-kwin-') as name:
+        generated = Path(name)
+        for kind, filename in (('client-header', 'xdg-shell.h'), ('private-code', 'xdg-shell.c')):
+            subprocess.run(['wayland-scanner', kind, shell_protocol, generated / filename], check=True)
+        client = root / 'usr/bin/hidpp-focus-game'
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-I', generated,
+                        FIXTURES / 'macro_uinput_wayland_client.c', generated / 'xdg-shell.c',
+                        '-o', client, '-lwayland-client'], check=True)
+    shutil.copy2(client, root / 'usr/bin/hidpp-focus-other')
+    return [*programs, client]
+
+
+def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
+                    weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary,
+                    hidpp_macro_service, hidpp_profile_x11, hidpp_profile_kwin,
+                    onboard_shift_write_binary):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -161,11 +245,44 @@ def build_initramfs(directory, binary, kernel_release, build, protocol, xorg_mod
             extensions.append(extension)
     desktop = stage_xorg(root, xorg_modules) if xorg_modules else []
     if weston_runtime:
-        desktop = stage_weston(root, weston_runtime, shell_protocol, kernel_release)
+        desktop = stage_weston(root, weston_runtime, shell_protocol)
+    if hidpp_profile_x11:
+        desktop = stage_hidpp_focus_desktop(root)
+    if hidpp_profile_kwin:
+        desktop = stage_hidpp_kwin(root, shell_protocol)
+        (root / 'hidpp-kwin-profile').touch()
+    if onboard_shift_write_binary:
+        modules = ['hid_generic', 'uhid']
+        guest = 'onboard_shift_write_guest.py'
+        shutil.copy2(FIXTURES / guest, root / guest)
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+                        FIXTURES / 'onboard_shift_write_fixture.c',
+                        '-o', root / 'usr/bin/onboard-shift-write-fixture'], check=True)
+        probe = root / 'usr/bin/onboard-shift-write-test'
+        shutil.copy2(onboard_shift_write_binary, probe)
+        probe.chmod(0o755)
+        desktop.append(onboard_shift_write_binary)
+    elif hidpp_assignment_read:
+        modules = ['hid_generic', 'uhid']
+        if hidpp_macro_service:
+            modules.extend(('evdev', 'uinput'))
+            (root / 'hidpp-macro-service').touch()
+        shutil.copy2(FIXTURES / 'hidpp_assignment_guest.py', root / 'hidpp_assignment_guest.py')
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+                        FIXTURES / 'hidpp_assignment_fixture.c',
+                        '-o', root / 'usr/bin/hidpp-assignment-fixture'], check=True)
+    else:
+        modules = ['evdev', 'uinput']
+        if weston_runtime:
+            modules.append('vkms')
+    if hidpp_events_binary:
+        observer = root / 'usr/bin/hidpp-assignment-events'
+        shutil.copy2(hidpp_events_binary, observer)
+        observer.chmod(0o755)
+        desktop.append(hidpp_events_binary)
     stage_libraries(root, [binary, helper, python, *extensions, *desktop])
-    for name in ('evdev', 'uinput'):
-        stage_module(root, kernel_release, name)
-    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+    stage_modules(directory, root, kernel_root, kernel_release, modules)
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static', '-I', directory,
                     FIXTURES / 'macro_uinput_init.c', '-o', root / 'init'], check=True)
 
     names = b'.\0' + b''.join(os.fsencode(str(path.relative_to(root))) + b'\0'
@@ -185,17 +302,45 @@ def main():
     parser.add_argument('--version', required=True, help='Expected Logilux package version')
     parser.add_argument('--ipc', required=True, type=int, help='Expected Logilux IPC version')
     parser.add_argument('--kernel-release', default=os.uname().release, help='Installed Linux kernel release')
-    desktop = parser.add_mutually_exclusive_group()
-    desktop.add_argument('--xorg-module-dir', type=Path,
+    parser.add_argument('--kernel-root', type=Path, default=Path('/'),
+                        help='Root of an extracted kernel package with its module dependency index')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--xorg-module-dir', type=Path,
                          help='Also test a focused Xorg client using the dummy and evdev drivers in this directory')
-    desktop.add_argument('--weston-runtime', type=Path,
+    mode.add_argument('--weston-runtime', type=Path,
                          help='Verify Wayland discovery and delivery using Weston installed under this directory')
+    mode.add_argument('--hidpp-assignment-read', action='store_true',
+                      help='Verify assignment reads and an independent event reader through guest hidraw')
+    mode.add_argument('--onboard-shift-write-binary', type=Path,
+                      help='Run the format-7 G-SHIFT edit and restore through guest hidraw')
+    parser.add_argument('--hidpp-macro-service', action='store_true',
+                        help='Also verify button-triggered macros through the candidate daemon and uinput')
+    foreground = parser.add_mutually_exclusive_group()
+    foreground.add_argument('--hidpp-profile-x11', action='store_true',
+                            help='Also test HID++ profiles with private X11 windows')
+    foreground.add_argument('--hidpp-profile-kwin', action='store_true',
+                            help='Also test HID++ profiles in a private KWin Wayland session')
+    parser.add_argument('--hidpp-events-binary', type=Path,
+                        help='Also verify the Rust observer using the hidpp_assignment_events example')
     parser.add_argument('--xdg-shell-protocol', type=Path,
                         default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
-                        help='xdg-shell XML used with --weston-runtime')
+                        help='xdg-shell XML for the Weston or KWin guest')
     args = parser.parse_args()
-    kernels = (Path('/usr/lib/modules') / args.kernel_release / 'vmlinuz',
-               Path('/boot') / f'vmlinuz-{args.kernel_release}')
+    if args.hidpp_macro_service and not args.hidpp_assignment_read:
+        parser.error('--hidpp-macro-service requires --hidpp-assignment-read')
+    if (args.hidpp_profile_x11 or args.hidpp_profile_kwin) and not args.hidpp_macro_service:
+        parser.error('--hidpp-profile-x11 and --hidpp-profile-kwin require --hidpp-macro-service')
+    if (args.weston_runtime or args.hidpp_profile_kwin) and not args.xdg_shell_protocol.is_file():
+        parser.error('Install wayland-protocols or pass the xdg-shell.xml path with --xdg-shell-protocol')
+    if args.hidpp_events_binary and not args.hidpp_assignment_read:
+        parser.error('--hidpp-events-binary requires --hidpp-assignment-read')
+    if args.hidpp_events_binary:
+        args.hidpp_events_binary = args.hidpp_events_binary.resolve(strict=True)
+    if args.onboard_shift_write_binary:
+        args.onboard_shift_write_binary = args.onboard_shift_write_binary.resolve(strict=True)
+    kernel_root = args.kernel_root.resolve(strict=True)
+    kernels = (kernel_root / 'usr/lib/modules' / args.kernel_release / 'vmlinuz',
+               kernel_root / 'boot' / f'vmlinuz-{args.kernel_release}')
     kernel = next((kernel for kernel in kernels if os.access(kernel, os.R_OK)), None)
     if kernel is None:
         parser.error(f'No readable kernel image for {args.kernel_release}')
@@ -208,16 +353,22 @@ def main():
         # still be readable to its unprivileged daemon under a strict host umask.
         host_umask = os.umask(0o022)
         try:
-            initramfs = build_initramfs(Path(name), binary, args.kernel_release, args.version, args.ipc,
-                                         args.xorg_module_dir, args.weston_runtime, args.xdg_shell_protocol)
+            initramfs = build_initramfs(Path(name), binary, kernel_root, args.kernel_release,
+                                         args.version, args.ipc, args.xorg_module_dir, args.weston_runtime,
+                                         args.xdg_shell_protocol, args.hidpp_assignment_read,
+                                         args.hidpp_events_binary, args.hidpp_macro_service,
+                                         args.hidpp_profile_x11, args.hidpp_profile_kwin,
+                                         args.onboard_shift_write_binary)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'
         if args.weston_runtime:
             kernel_args += ' i8042.nokbd i8042.noaux'
+        # The KWin and Mesa libraries make a larger initramfs than the X11 suite.
+        memory = '2048' if args.hidpp_profile_kwin else '768'
         result = subprocess.run(
             ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2',
-             '-m', '768', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
+             '-m', memory, '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
              '-nic', 'none', '-no-reboot', '-kernel', kernel, '-initrd', initramfs,
              '-append', kernel_args],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

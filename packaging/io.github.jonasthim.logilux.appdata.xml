@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jonasthim.logilux</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Logilux</name>
+  <summary>Configure Logitech peripherals on Linux</summary>
+  <description>
+    <p>Manage supported Logitech mice, keyboards, headsets and cameras. Save device settings in profiles, adjust available controls, and preview supported webcams.</p>
+    <p>Logilux provides Linux microphone processing, character voices and playback equalization on supported audio routes. Available controls depend on the connected device.</p>
+  </description>
+  <launchable type="desktop-id">logilux.desktop</launchable>
+  <developer id="io.github.jonasthim.logilux">
+    <name>Logilux contributors</name>
+  </developer>
+  <url type="homepage">https://github.com/jonasthim/logilux</url>
+  <url type="bugtracker">https://github.com/jonasthim/logilux/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

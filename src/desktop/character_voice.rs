@@ -95,6 +95,7 @@ mod tests {
         a.editor.snapshot.profiles = vec![profile.clone()];
         a.editor.snapshot.voice.phase = "Processing".into();
         a.editor.draft = Some(profile.clone());
+        a.editor.selected_device = Some("headset".into());
         a.editor
             .draft
             .as_mut()
@@ -121,6 +122,11 @@ mod tests {
         saved.revision = 2;
         let mut snapshot = a.editor.snapshot.clone();
         snapshot.profiles = vec![saved];
+        snapshot.voice.settings = Some(crate::voice::VoiceSettingsStatus {
+            profile_id: submitted.id,
+            device_id: "headset".into(),
+            update_pending: true,
+        });
         events
             .send(worker::Event::Reply {
                 request: Some(request),
@@ -128,7 +134,7 @@ mod tests {
             })
             .unwrap();
         a.receive();
-        assert!(a.voice_saved_while_live);
+        assert!(a.microphone_changes_pending());
         assert!(a.pending_apply.is_empty());
         assert!(!a.editor.dirty);
         assert!(requests.try_recv().is_err());

@@ -8,9 +8,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(any(feature = "desktop", test))]
+mod editing;
+#[cfg(test)]
+mod write_probe;
+#[cfg(feature = "desktop")]
+pub(crate) use editing::{ButtonLayer, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
+
 const READ_SIZE: usize = 16;
 const DIRECTORY: u16 = 0;
+const GET_CURRENT_PROFILE: u8 = 4;
 const READ_MEMORY: u8 = 5;
+const BUTTON_RECORD_SIZE: usize = 4;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Backup {
@@ -21,6 +30,8 @@ pub struct Backup {
     pub profile_format: u8,
     pub macro_format: u8,
     pub sector_size: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_slot: Option<u8>,
     pub directory_hex: String,
     pub profiles: Vec<ProfileSector>,
 }
@@ -31,6 +42,68 @@ pub struct ProfileSector {
     pub address: u16,
     pub flag: u8,
     pub data_hex: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub g_shift: Option<ShiftedButtons>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ShiftedButtons {
+    /// One-based onboard button slots whose normal action activates G-SHIFT.
+    pub trigger_slots: Vec<u8>,
+    /// Four-byte firmware records in onboard button order.
+    pub alternate_actions: Vec<[u8; 4]>,
+}
+
+pub(crate) fn is_g_shift_trigger(action: [u8; BUTTON_RECORD_SIZE]) -> bool {
+    action[0] >> 4 == 0x09 && action[1] == 0x0b
+}
+
+struct ButtonTables {
+    normal: usize,
+    alternate: usize,
+    capacity: usize,
+}
+
+impl ButtonTables {
+    fn for_profile_format(profile_format: u8) -> Option<Self> {
+        match profile_format {
+            1..=5 => Some(Self {
+                normal: 0x20,
+                alternate: 0x60,
+                capacity: 16,
+            }),
+            6..=8 => Some(Self {
+                normal: 0x30,
+                alternate: 0x70,
+                capacity: 12,
+            }),
+            _ => None,
+        }
+    }
+
+    fn shifted_buttons(&self, raw: &[u8], count: usize) -> Option<ShiftedButtons> {
+        if !(1..=self.capacity).contains(&count) {
+            return None;
+        }
+        let (payload, _) = raw.split_last_chunk::<2>()?;
+        let table_size = count * BUTTON_RECORD_SIZE;
+        let (normal, _) = payload
+            .get(self.normal..self.normal + table_size)?
+            .as_chunks::<BUTTON_RECORD_SIZE>();
+        let (alternate, _) = payload
+            .get(self.alternate..self.alternate + table_size)?
+            .as_chunks::<BUTTON_RECORD_SIZE>();
+        let trigger_slots = normal
+            .iter()
+            .zip(1..)
+            .filter(|(action, _)| is_g_shift_trigger(**action))
+            .map(|(_, slot)| slot)
+            .collect();
+        Some(ShiftedButtons {
+            trigger_slots,
+            alternate_actions: alternate.to_vec(),
+        })
+    }
 }
 
 struct Geometry {
@@ -40,6 +113,7 @@ struct Geometry {
     slots: u8,
     sectors: u8,
     size: u16,
+    shifted_button_count: Option<u8>,
 }
 
 impl Geometry {
@@ -54,6 +128,10 @@ impl Geometry {
             slots: header[3],
             sectors: header[6],
             size: u16::from_be_bytes([header[7], header[8]]),
+            shifted_button_count: reply
+                .get(9)
+                .is_some_and(|flags| flags & 0x03 == 0x02)
+                .then_some(header[5]),
         };
         // These bounds limit the explicit service operation; profile payloads
         // stay opaque so their internal formats do not affect sector reads.
@@ -69,6 +147,11 @@ impl Geometry {
             ));
         }
         Ok(geometry)
+    }
+
+    fn shifted_buttons(&self, raw: &[u8]) -> Option<ShiftedButtons> {
+        ButtonTables::for_profile_format(self.profile_format)?
+            .shifted_buttons(raw, usize::from(self.shifted_button_count?))
     }
 
     fn entries(&self, raw: &[u8]) -> Result<Vec<(u16, u8)>> {
@@ -118,8 +201,9 @@ pub(crate) fn read(sysfs: &Path, connections: &Connections, device: &Device) -> 
         })?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
-    let backup = read_hidpp(&mut client, &device.model_id, &device.usb_id)?;
-    registry::verify_identity(&mut client, address)?;
+    let backup = read_verified(&mut client, &device.model_id, &device.usb_id, |client| {
+        registry::verify_identity(client, address)
+    })?;
     if !connections.owns_hid(sysfs, device) {
         return Err(Error::Unavailable(
             "Device connection changed during the onboard profile read".into(),
@@ -128,14 +212,52 @@ pub(crate) fn read(sysfs: &Path, connections: &Connections, device: &Device) -> 
     Ok(backup)
 }
 
-fn read_hidpp<T: Transport>(client: &mut Hidpp<T>, model_id: &str, usb_id: &str) -> Result<Backup> {
+fn read_verified<T: Transport>(
+    client: &mut Hidpp<T>,
+    model_id: &str,
+    usb_id: &str,
+    mut verify_identity: impl FnMut(&mut Hidpp<T>) -> Result<()>,
+) -> Result<Backup> {
+    let (mut backup, feature) = read_hidpp(client, model_id, usb_id)?;
+    verify_identity(client)?;
+    // Keep the verified backup if the optional selection read is unavailable.
+    if let Ok(selected) = current_profile(client, feature) {
+        verify_identity(client)?;
+        backup.selected_slot = backup.slot_at_address(selected);
+    }
+    Ok(backup)
+}
+
+fn read_hidpp<T: Transport>(
+    client: &mut Hidpp<T>,
+    model_id: &str,
+    usb_id: &str,
+) -> Result<(Backup, u8)> {
     let feature = client.feature(0x8100)?.ok_or_else(|| {
         Error::Unavailable("The device did not advertise onboard profiles".into())
     })?;
     let geometry = Geometry::parse(&client.request(feature.index, 0, &[])?)?;
-    read_profiles(&geometry, model_id, usb_id, |params| {
+    let backup = read_profiles(&geometry, model_id, usb_id, |params| {
         client.request(feature.index, READ_MEMORY, &params)
-    })
+    })?;
+    Ok((backup, feature.index))
+}
+
+fn current_profile<T: Transport>(client: &mut Hidpp<T>, feature: u8) -> Result<u16> {
+    let reply = client.request(feature, GET_CURRENT_PROFILE, &[])?;
+    let address = reply
+        .first_chunk::<2>()
+        .ok_or_else(|| Error::Protocol("Incomplete current onboard profile address".into()))?;
+    Ok(u16::from_be_bytes(*address))
+}
+
+impl Backup {
+    fn slot_at_address(&self, address: u16) -> Option<u8> {
+        self.profiles
+            .iter()
+            .find(|profile| profile.address == address)
+            .map(|profile| profile.slot)
+    }
 }
 
 fn read_profiles(
@@ -156,6 +278,7 @@ fn read_profiles(
             address,
             flag,
             data_hex: encode_hex(&bytes),
+            g_shift: geometry.shifted_buttons(&bytes),
         });
     }
     if read(DIRECTORY)? != directory {
@@ -171,6 +294,7 @@ fn read_profiles(
         profile_format: geometry.profile_format,
         macro_format: geometry.macro_format,
         sector_size: geometry.size,
+        selected_slot: None,
         directory_hex: encode_hex(&directory),
         profiles,
     })
@@ -238,6 +362,11 @@ fn encode_hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::devices::hidpp::ReportSupport;
+    use editing::{
+        ButtonLayer::{Alternate, Normal},
+        G_SHIFT_TRIGGER,
+    };
+    use std::collections::BTreeMap;
 
     const GEOMETRY: [u8; 9] = [1, 7, 1, 5, 1, 8, 16, 0, 255];
     const DIRECTORY_HEAD: [u8; 12] = [0, 4, 0, 255, 0, 1, 1, 0, 255, 255, 0, 0];
@@ -259,10 +388,143 @@ mod tests {
         }
     }
 
+    fn shifting_backup(format: u8) -> (Backup, Vec<u8>) {
+        let geometry = Geometry::parse(&[1, format, 1, 5, 1, 3, 16, 0, 255, 2]).unwrap();
+        let (normal, alternate) = if format <= 5 {
+            (0x20, 0x60)
+        } else {
+            (0x30, 0x70)
+        };
+        let mut original = sector(4);
+        original[normal + 4..normal + 8].copy_from_slice(&[0x91, 0x0b, 0xff, 0]);
+        original[alternate..alternate + 4].copy_from_slice(&[0x80, 2, 1, 4]);
+        original[alternate + 4..alternate + 8].copy_from_slice(&[0x92, 0xee, 0xaa, 0xbb]);
+        let (payload, checksum) = original.split_last_chunk_mut::<2>().unwrap();
+        *checksum = crc(payload).to_be_bytes();
+        let backup = read_profiles(&geometry, "mouse", "046d:c094", |[a, b, hi, lo]| {
+            let address = u16::from_be_bytes([a, b]);
+            let offset = usize::from(u16::from_be_bytes([hi, lo]));
+            let contents = if address == 4 {
+                original.clone()
+            } else {
+                sector(address)
+            };
+            Ok(contents[offset..offset + READ_SIZE].to_vec())
+        })
+        .unwrap();
+        (backup, original)
+    }
+
+    #[test]
+    fn g_shift_draft_preserves_the_original_profile_and_opaque_bytes() {
+        for (format, alternate) in [(4, 0x60), (6, 0x70), (7, 0x70), (8, 0x70)] {
+            let (backup, mut expected) = shifting_backup(format);
+            let original = backup.clone();
+            let no_action = editing::G_SHIFT_ACTIONS[0].1;
+            let edited = backup
+                .edit_g_shift(1, &BTreeMap::from([((Alternate, 1), no_action)]))
+                .unwrap();
+            assert_eq!(backup, original);
+            assert_eq!(edited.directory_hex, backup.directory_hex);
+            assert_eq!(edited.profiles[1], backup.profiles[1]);
+            let profile = &edited.profiles[0];
+            assert_eq!((profile.address, profile.flag), (4, 0));
+            let layer = profile.g_shift.as_ref().unwrap();
+            assert_eq!(layer.trigger_slots, [2]);
+            assert_eq!(layer.alternate_actions[1], [0x92, 0xee, 0xaa, 0xbb]);
+            expected[alternate..alternate + 4].copy_from_slice(&[0x80, 0, 0xff, 0xff]);
+            let (payload, checksum) = expected.split_last_chunk_mut::<2>().unwrap();
+            *checksum = crc(payload).to_be_bytes();
+            assert_eq!(profile.data_hex, encode_hex(&expected));
+            assert!(check_crc(profile.address, &expected).is_ok());
+        }
+    }
+
+    #[test]
+    fn g_shift_draft_moves_a_trigger_and_edits_an_alternate_in_the_same_sector() {
+        for (format, normal, alternate) in [(4, 0x20, 0x60), (7, 0x30, 0x70)] {
+            let (backup, mut expected) = shifting_backup(format);
+            let no_action = editing::G_SHIFT_ACTIONS[0].1;
+            let edits = BTreeMap::from([
+                ((Normal, 1), G_SHIFT_TRIGGER),
+                ((Normal, 2), no_action),
+                ((Alternate, 1), no_action),
+            ]);
+            let edited = backup.edit_g_shift(1, &edits).unwrap();
+            assert_eq!(
+                backup.profiles[0].g_shift.as_ref().unwrap().trigger_slots,
+                [2]
+            );
+            assert_eq!(
+                edited.profiles[0].g_shift.as_ref().unwrap().trigger_slots,
+                [1]
+            );
+            assert_eq!(edited.profiles[1], backup.profiles[1]);
+            assert_eq!(edited.directory_hex, backup.directory_hex);
+            expected[normal..normal + 4].copy_from_slice(&[0x90, 0x0b, 0xff, 0x00]);
+            expected[normal + 4..normal + 8].copy_from_slice(&[0x80, 0x00, 0xff, 0xff]);
+            expected[alternate..alternate + 4].copy_from_slice(&[0x80, 0x00, 0xff, 0xff]);
+            let (payload, checksum) = expected.split_last_chunk_mut::<2>().unwrap();
+            *checksum = crc(payload).to_be_bytes();
+            assert_eq!(edited.profiles[0].data_hex, encode_hex(&expected));
+            assert!(check_crc(4, &expected).is_ok());
+
+            let same = backup
+                .edit_g_shift(1, &BTreeMap::from([((Normal, 2), G_SHIFT_TRIGGER)]))
+                .unwrap();
+            assert_eq!(same, backup);
+            assert!(
+                backup
+                    .edit_g_shift(1, &BTreeMap::from([((Alternate, 1), G_SHIFT_TRIGGER)]))
+                    .is_err()
+            );
+            assert!(
+                backup
+                    .edit_g_shift(1, &BTreeMap::from([((Normal, 1), no_action)]))
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn g_shift_draft_rejects_an_invalid_slot_or_inconsistent_baseline() {
+        let (backup, _) = shifting_backup(4);
+        let action = editing::G_SHIFT_ACTIONS[1].1;
+        assert!(action.matches_record([0x80, 0x01, 0x00, 0x01]));
+        for invalid_button in [0, 4] {
+            assert!(
+                backup
+                    .edit_g_shift(1, &BTreeMap::from([((Alternate, invalid_button), action)]))
+                    .is_err()
+            );
+        }
+        let edit = BTreeMap::from([((Alternate, 1), action)]);
+        assert!(backup.edit_g_shift(3, &edit).is_err());
+        let mut unsupported = backup.clone();
+        unsupported.profile_format = 9;
+        assert!(unsupported.edit_g_shift(1, &edit).is_err());
+        let mut invalid_checksum = backup.clone();
+        invalid_checksum.profiles[0]
+            .data_hex
+            .replace_range(0..2, "fe");
+        assert!(invalid_checksum.edit_g_shift(1, &edit).is_err());
+        let mut mismatched_entry = backup.clone();
+        mismatched_entry.profiles[0].flag ^= 1;
+        assert!(mismatched_entry.edit_g_shift(1, &edit).is_err());
+        let mut inconsistent = backup;
+        inconsistent.profiles[0]
+            .g_shift
+            .as_mut()
+            .unwrap()
+            .alternate_actions[0] = [0; 4];
+        assert!(inconsistent.edit_g_shift(1, &edit).is_err());
+    }
+
     #[derive(Default)]
     struct Wire {
         reads: Vec<(u16, u16)>,
         reply: Option<Vec<u8>>,
+        selected: Option<u16>,
     }
 
     impl Transport for Wire {
@@ -277,6 +539,14 @@ mod tests {
                     vec![0x1e, 0, 0]
                 }
                 [0x1e, 0x0c] => GEOMETRY.to_vec(),
+                [0x1e, 0x4c] => {
+                    assert!(data[4..].iter().all(|&byte| byte == 0));
+                    let Some(address) = self.selected else {
+                        self.reply = None;
+                        return Ok(());
+                    };
+                    address.to_be_bytes().to_vec()
+                }
                 [0x1e, 0x5c] => {
                     assert_eq!(data.len(), 20);
                     let address = u16::from_be_bytes([data[4], data[5]]);
@@ -299,6 +569,76 @@ mod tests {
     }
 
     #[test]
+    fn reads_only_advertised_g_shift_layouts_and_preserves_alternate_records() {
+        let mut header = [1, 5, 1, 5, 1, 3, 16, 0, 255, 2];
+        let mut sector = [0xff; 255];
+        let alternate = [[0x80, 2, 1, 4], [0xff; 4], [0x92, 0xaa, 0xbb, 0xcc]];
+        sector[32..36].copy_from_slice(&[0x80, 0x0b, 0xff, 0]);
+        sector[36..40].copy_from_slice(&[0x90, 0x0b, 0xff, 0]);
+        sector[40..44].copy_from_slice(&[0x91, 0x0b, 0xff, 0]);
+        for (index, action) in alternate.iter().enumerate() {
+            sector[96 + 4 * index..100 + 4 * index].copy_from_slice(action);
+        }
+        let geometry = Geometry::parse(&header).unwrap();
+        assert_eq!(
+            geometry.shifted_buttons(&sector),
+            Some(ShiftedButtons {
+                trigger_slots: vec![2, 3],
+                alternate_actions: alternate.to_vec()
+            })
+        );
+        assert!(geometry.shifted_buttons(&sector[..109]).is_none());
+        for (index, value) in [(1, 9), (5, 17), (9, 0)] {
+            let previous = std::mem::replace(&mut header[index], value);
+            assert!(
+                Geometry::parse(&header)
+                    .unwrap()
+                    .shifted_buttons(&sector)
+                    .is_none()
+            );
+            header[index] = previous;
+        }
+    }
+
+    #[test]
+    fn newer_profile_formats_use_the_advertised_modern_button_table() {
+        // Header fields from the published PRO X Superlight 2 format-7 read.
+        let mut header = [1, 7, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
+        let mut sector = [0xff; 255];
+        sector[0x20..0x24].copy_from_slice(&[0x90, 0x0b, 0, 0]);
+        sector[0x34..0x38].copy_from_slice(&[0x90, 0x0b, 0, 0]);
+        sector[0x80..0x84].copy_from_slice(&[0x80, 1, 0, 0x10]);
+        let shifted = Geometry::parse(&header)
+            .unwrap()
+            .shifted_buttons(&sector)
+            .unwrap();
+        assert_eq!(shifted.trigger_slots, [2]);
+        assert_eq!(shifted.alternate_actions.len(), 5);
+        assert_eq!(shifted.alternate_actions[4], [0x80, 1, 0, 0x10]);
+
+        for format in 6..=8 {
+            header[1] = format;
+            header[5] = 12;
+            assert_eq!(
+                Geometry::parse(&header)
+                    .unwrap()
+                    .shifted_buttons(&sector)
+                    .unwrap()
+                    .alternate_actions
+                    .len(),
+                12
+            );
+            header[5] = 13;
+            assert!(
+                Geometry::parse(&header)
+                    .unwrap()
+                    .shifted_buttons(&sector)
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
     fn backup_uses_only_read_commands_and_keeps_unaligned_sector_bytes() {
         let mut client = Hidpp::connect(
             Wire::default(),
@@ -310,7 +650,7 @@ mod tests {
             },
         )
         .unwrap();
-        let backup = read_hidpp(&mut client, "fixture", "046d:1234").unwrap();
+        let (backup, _) = read_hidpp(&mut client, "fixture", "046d:1234").unwrap();
         assert_eq!(
             client.transport.reads,
             [0, 4, 1, 0]
@@ -329,15 +669,60 @@ mod tests {
                     address: 4,
                     flag: 0,
                     data_hex: encode_hex(&sector(4)),
+                    g_shift: None,
                 },
                 ProfileSector {
                     slot: 2,
                     address: 1,
                     flag: 1,
                     data_hex: encode_hex(&sector(1)),
+                    g_shift: None,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn verified_backup_records_matching_selection_and_keeps_sectors_without_one() {
+        for (selected, expected_slot) in [
+            (Some(4), Some(1)),
+            (Some(1), Some(2)),
+            (Some(0x0101), None),
+            (Some(0), None),
+            (None, None),
+        ] {
+            let mut client = Hidpp::connect(
+                Wire {
+                    selected,
+                    ..Wire::default()
+                },
+                255,
+                ReportSupport {
+                    short: true,
+                    long: true,
+                    very_long: false,
+                },
+            )
+            .unwrap();
+            let mut checks = 0;
+            let backup = read_verified(&mut client, "fixture", "046d:1234", |_| {
+                checks += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(checks, if selected.is_some() { 2 } else { 1 });
+            assert_eq!(backup.selected_slot, expected_slot);
+            assert_eq!(backup.directory_hex, encode_hex(&directory()));
+            assert_eq!(backup.profiles.len(), 2);
+            for profile in &backup.profiles {
+                assert_eq!(profile.data_hex, encode_hex(&sector(profile.address)));
+            }
+            let json = serde_json::to_value(&backup).unwrap();
+            assert_eq!(
+                json.get("selected_slot"),
+                expected_slot.map(serde_json::Value::from).as_ref()
+            );
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def enable_eq_policy(config, data, installed):
+def enable_eq_policy(config, data, installed, packaged=None):
     """Install the additional component in the private session's search paths."""
     source = ROOT / 'packaging/wireplumber'
     script = data / 'wireplumber/scripts/logilux/eq-leases.lua'
@@ -25,6 +25,9 @@ def enable_eq_policy(config, data, installed):
         # WIREPLUMBER_CONFIG_DIR points at an isolated configuration. Leave
         # the Lua script in the package's ordinary WirePlumber data directory.
         files = [(Path('/usr/share/wireplumber/wireplumber.conf.d') / fragment.name, fragment)]
+    elif packaged is not None:
+        files = [(packaged / 'wireplumber.conf.d' / fragment.name, fragment),
+                 (packaged / 'scripts/logilux' / script.name, script)]
     for origin, destination in files:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(origin, destination)
@@ -110,6 +113,7 @@ def tool_version(tool, env):
 
 
 def session_outcome(call, before, servers):
+    after = None
     unchanged = None
     error = None
     try:
@@ -117,7 +121,8 @@ def session_outcome(call, before, servers):
         unchanged = before == after
     except (OSError, subprocess.SubprocessError) as exc:
         error = str(exc)
-    return dict(defaults_unchanged=unchanged, defaults_error=error,
+    return dict(defaults_before=before, defaults_after=after,
+                defaults_unchanged=unchanged, defaults_error=error,
                 server_exit_codes={name: process.poll() for name, process in servers.items()})
 
 
@@ -129,6 +134,8 @@ def main():
     eq_policy = parser.add_mutually_exclusive_group()
     eq_policy.add_argument("--wireplumber-eq-leases", action="store_true")
     eq_policy.add_argument("--installed-wireplumber-eq-leases", action="store_true")
+    eq_policy.add_argument("--packaged-wireplumber-eq-leases", type=Path, metavar="SHARE_DIR",
+                           help="Use the WirePlumber component from an extracted package")
     parser.add_argument("--expect-wireplumber-restart", action="store_true")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -147,11 +154,13 @@ def main():
         mounted_hardware = any(any(Path('/dev').glob(pattern)) for pattern in ('snd', 'video*', 'media*', 'v4l-subdev*'))
         allow_legacy = os.environ.get('LOGILUX_QA_ISOLATED_CONTAINER') == '1' and container and not mounted_hardware
         config_mode, config_proofs = wireplumber_configuration(root / 'wp', allow_legacy=allow_legacy)
-        use_eq_policy = args.wireplumber_eq_leases or args.installed_wireplumber_eq_leases
+        use_eq_policy = (args.wireplumber_eq_leases or args.installed_wireplumber_eq_leases
+                         or args.packaged_wireplumber_eq_leases is not None)
         if use_eq_policy:
             if config_mode != 'profiles':
                 parser.error("EQ lease tests require a WirePlumber 0.5 layout")
-            enable_eq_policy(root / "wp", root / "data", args.installed_wireplumber_eq_leases)
+            enable_eq_policy(root / "wp", root / "data", args.installed_wireplumber_eq_leases,
+                             args.packaged_wireplumber_eq_leases)
         if args.wireplumber_filter_rules is not None:
             if config_mode != 'profiles':
                 parser.error("--wireplumber-filter-rules requires a WirePlumber 0.5 layout")
@@ -218,9 +227,12 @@ def main():
             pulse = spawn(["pipewire-pulse"])
             env["LOGILUX_PRIVATE_PULSE_PID"] = str(pulse.pid)
             wait_socket(root / "runtime/pulse/native")
+            # Only fallback tests need a weak automatic output. Direct-policy
+            # fixtures also use this sink as an explicit stream-move target.
+            baseline_priority = 0 if use_eq_policy else -200
             call("pactl", "load-module", "module-null-sink", "sink_name=logilux_qa_baseline",
                  "rate=48000", "channels=2", "channel_map=front-left,front-right",
-                 "sink_properties=priority.session=0")
+                 f"sink_properties=priority.session={baseline_priority}")
             end = time.monotonic() + 5
             while True:
                 nodes = json.loads(call("pw-dump"))

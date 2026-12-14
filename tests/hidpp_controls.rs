@@ -12,6 +12,7 @@ use std::{collections::VecDeque, time::Duration};
 struct Wire {
     steps: VecDeque<(u8, u8, Vec<u8>, Vec<u8>)>,
     reply: Option<Vec<u8>>,
+    timeout_at: Option<(u8, u8)>,
 }
 impl Transport for Wire {
     fn send(&mut self, data: &[u8]) -> Result<()> {
@@ -24,6 +25,10 @@ impl Transport for Wire {
         assert_eq!(&data[1..4], &[255, feature, (function << 4) | 12]);
         assert_eq!(&data[4..4 + args.len()], args);
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
+        if self.timeout_at == Some((feature, function)) {
+            self.timeout_at = None;
+            return Ok(());
+        }
         let mut reply = vec![0; 20];
         reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | 12]);
         reply[4..4 + response.len()].copy_from_slice(&response);
@@ -36,10 +41,14 @@ impl Transport for Wire {
 }
 type Step = (u8, u8, Vec<u8>, Vec<u8>);
 fn device(steps: Vec<Step>) -> Hidpp<Wire> {
+    device_with_timeout(steps, None)
+}
+fn device_with_timeout(steps: Vec<Step>, timeout_at: Option<(u8, u8)>) -> Hidpp<Wire> {
     Hidpp::connect(
         Wire {
             steps: steps.into(),
             reply: None,
+            timeout_at,
         },
         255,
         ReportSupport {
@@ -285,6 +294,93 @@ fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
     );
 }
 #[test]
+fn wave_uses_the_advertised_rgb_slot_and_keeps_destination_in_ram() {
+    let mut device = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (6, 0, vec![255, 255, 0], vec![255, 255, 2, 0, 0, 0, 0]),
+        (6, 0, vec![0, 255, 0], vec![0, 255, 0, 2, 2, 0]),
+        (6, 0, vec![0, 0, 0], vec![0, 0, 0, 0, 0, 0, 0, 0]),
+        (6, 0, vec![0, 1, 0], vec![0, 1, 0, 0x16, 0, 0, 0, 0]),
+        (6, 0, vec![1, 255, 0], vec![1, 255, 0, 4, 1, 0]),
+        (6, 0, vec![1, 0, 0], vec![1, 0, 0, 0x16, 0, 0, 0, 0]),
+        (
+            6,
+            1,
+            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x13, 0x88, 42, 0, 1],
+            vec![],
+        ),
+        (
+            6,
+            1,
+            vec![1, 0, 0, 255, 0, 0, 0, 0, 0x13, 0x88, 42, 0, 1],
+            vec![],
+        ),
+    ]);
+    assert!(
+        !device
+            .set_lighting(&Lighting {
+                effect: LightingEffect::Wave,
+                color: [15, 30, 45],
+                brightness: 42,
+                period_ms: 5000,
+            })
+            .unwrap()
+    );
+}
+
+#[test]
+fn wave_on_readable_color_leds_checks_the_exact_readback() {
+    let mut steps = lighting_steps();
+    steps[5].3[3] = 0x16;
+    steps.extend([
+        (
+            6,
+            3,
+            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x01, 0xf4, 80, 0, 0],
+            vec![],
+        ),
+        (
+            6,
+            14,
+            vec![0],
+            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x01, 0xf4, 80, 0],
+        ),
+    ]);
+    assert!(
+        device(steps)
+            .set_lighting(&Lighting {
+                effect: LightingEffect::Wave,
+                brightness: 80,
+                period_ms: 500,
+                ..Lighting::default()
+            })
+            .unwrap()
+    );
+}
+
+#[test]
+fn wave_checks_each_zone_before_writing_and_does_not_use_base_wave() {
+    let mut steps = lighting_steps();
+    steps[2].3[0] = 2;
+    steps[5].3[3] = 0x16;
+    steps.extend([
+        (6, 1, vec![1], vec![1, 0, 4, 1, 0]),
+        (6, 2, vec![1, 0], vec![1, 0, 0, 4, 0, 0, 0, 0]),
+    ]);
+    let error = device(steps)
+        .set_lighting(&Lighting {
+            effect: LightingEffect::Wave,
+            ..Lighting::default()
+        })
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("not available on every lighting zone")
+    );
+}
+
+#[test]
 fn unavailable_lighting_effect_does_not_send_any_setter() {
     let mut d = device(lighting_steps());
     assert!(
@@ -328,6 +424,95 @@ fn extended_dpi_preserves_lift_off_distance_and_validates_both_axes() {
         (8, 5, vec![0], vec![0, 6, 64, 3, 32, 6, 64, 3, 132, 2]),
     ]);
     assert_eq!(d.set_dpi(1600).unwrap(), 1600);
+}
+
+#[test]
+fn extended_dpi_reads_a_split_range_and_keeps_high_lift_off_distance() {
+    let mut d = device(vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 3]),
+        (
+            8,
+            2,
+            vec![0, 0, 0],
+            vec![0, 0, 0, 1, 144, 3, 32, 3, 132, 3, 232, 4, 176, 0xe1, 144, 7],
+        ),
+        (8, 2, vec![0, 0, 1], vec![0, 0, 1, 208, 0, 0]),
+        (
+            8,
+            2,
+            vec![0, 1, 0],
+            vec![0, 1, 0, 1, 144, 3, 32, 0xe1, 144, 7, 208, 0, 0],
+        ),
+        (8, 5, vec![0], vec![0, 3, 32, 3, 32, 3, 32, 3, 32, 3]),
+        (8, 6, vec![0, 6, 64, 6, 64, 3], vec![]),
+        (8, 5, vec![0], vec![0, 6, 64, 3, 32, 6, 64, 3, 32, 3]),
+    ]);
+    assert_eq!(d.set_dpi(1600).unwrap(), 1600);
+}
+
+#[test]
+fn extended_dpi_rejects_the_wrong_page_before_any_write() {
+    let mut first_page = vec![0, 0, 0];
+    first_page.extend([1; 13]);
+    let mut d = device(vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 0]),
+        (8, 2, vec![0, 0, 0], first_page),
+        (8, 2, vec![0, 0, 1], vec![0, 1, 1, 1, 0, 0]),
+    ]);
+    assert!(
+        d.set_dpi(257)
+            .unwrap_err()
+            .to_string()
+            .contains("identity mismatch")
+    );
+}
+
+#[test]
+fn extended_dpi_keeps_reading_discrete_values_beyond_sixteen_pages() {
+    let mut steps = vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 0]),
+    ];
+    let expected: Vec<u16> = (400..=504).collect();
+    let values: Vec<_> = expected
+        .iter()
+        .copied()
+        .chain([0])
+        .flat_map(u16::to_be_bytes)
+        .collect();
+    for (page, values) in (0u8..).zip(values.chunks(13)) {
+        let prefix = vec![0, 0, page];
+        let mut reply = prefix.clone();
+        reply.extend_from_slice(values);
+        steps.push((8, 2, prefix, reply));
+    }
+    steps.push((8, 5, vec![0], vec![0, 1, 144, 1, 144, 0, 0, 0, 0, 0]));
+    let state = device(steps).dpi().unwrap().unwrap();
+    assert_eq!(state.current, 400);
+    assert_eq!(state.values, expected);
+}
+
+#[test]
+fn extended_dpi_rejects_an_unterminated_stream_without_a_write() {
+    let mut steps = vec![
+        (0, 0, vec![0x22, 2], vec![8, 0, 0]),
+        (8, 1, vec![0], vec![0, 0, 0]),
+    ];
+    for page in 0..=u8::MAX {
+        let prefix = vec![0, 0, page];
+        let mut reply = prefix.clone();
+        reply.extend([1; 13]);
+        steps.push((8, 2, prefix, reply));
+    }
+    let mut d = device(steps);
+    assert!(
+        d.set_dpi(257)
+            .unwrap_err()
+            .to_string()
+            .contains("page limit")
+    );
 }
 
 #[test]
@@ -382,7 +567,7 @@ fn version_zero_led_control_is_rejected_before_any_mode_setter() {
 }
 #[test]
 fn keyboard_report_rate_can_be_applied_without_a_mouse_dpi_write() {
-    let mut d = device(vec![
+    let d = device(vec![
         (0, 0, vec![0x81, 0], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
@@ -394,10 +579,105 @@ fn keyboard_report_rate_can_be_applied_without_a_mouse_dpi_write() {
         (0, 0, vec![0x80, 0x70], vec![0, 0, 0]),
     ]);
     let report = d
-        .apply_settings("keyboard", &Default::default(), false)
+        .apply_settings("keyboard", &Default::default(), false, || {
+            panic!("a healthy session can apply every supported setting")
+        })
         .unwrap();
     assert!(report.applied.iter().any(|a| a.contains("1000 Hz")));
 }
+fn mouse_with_timed_out_dpi() -> Hidpp<Wire> {
+    let mut steps = vec![(0, 0, vec![0x81, 0], vec![0, 0, 0])];
+    let mut dpi = dpi_steps(1600);
+    dpi.pop(); // The setter receives no reply and this session cannot read back.
+    steps.extend(dpi);
+    device_with_timeout(steps, Some((9, 3)))
+}
+
+#[test]
+fn apply_reconnects_without_repeating_a_timed_out_dpi_write() {
+    let settings = logilux::model::DeviceSettings {
+        dpi: vec![1600],
+        active_dpi: 0,
+        ..Default::default()
+    };
+    let mut reopened = false;
+    let report = mouse_with_timed_out_dpi()
+        .apply_settings("mouse", &settings, true, || {
+            assert!(!reopened, "expected one new connection");
+            reopened = true;
+            Ok(device(vec![
+                (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+                (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
+                (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
+                (5, 0, vec![], vec![0x8b]),
+                (5, 1, vec![], vec![1]),
+                (5, 2, vec![1], vec![]),
+                (5, 1, vec![], vec![1]),
+                (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+                (0, 0, vec![0x80, 0x70], vec![0, 0, 0]),
+            ]))
+        })
+        .unwrap();
+    assert!(reopened);
+    assert_eq!(report.applied, ["Report rate 1000 Hz (readback verified)"]);
+    assert_eq!(report.errors.len(), 2);
+    assert!(report.errors[0].starts_with("DPI:"));
+    assert!(report.errors[0].contains("timed out"));
+    assert!(report.errors[1].starts_with("Lighting:"));
+}
+
+#[test]
+fn apply_stops_if_the_reconnected_device_switched_to_onboard_mode() {
+    let settings = logilux::model::DeviceSettings {
+        dpi: vec![1600],
+        active_dpi: 0,
+        ..Default::default()
+    };
+    let report = mouse_with_timed_out_dpi()
+        .apply_settings("mouse", &settings, true, || {
+            Ok(device(vec![
+                (0, 0, vec![0x81, 0], vec![7, 0, 0]),
+                (7, 2, vec![], vec![1]),
+            ]))
+        })
+        .unwrap();
+    assert!(report.applied.is_empty());
+    assert_eq!(report.errors.len(), 1);
+    assert!(
+        report
+            .unavailable
+            .iter()
+            .any(|message| message.contains("onboard mode"))
+    );
+}
+
+#[test]
+fn apply_preserves_verified_changes_when_the_connection_changed() {
+    let settings = logilux::model::DeviceSettings {
+        dpi: vec![1600],
+        active_dpi: 0,
+        ..Default::default()
+    };
+    let mut steps = vec![(0, 0, vec![0x81, 0], vec![0, 0, 0])];
+    steps.extend(dpi_steps(1600));
+    steps.extend([
+        (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
+        (5, 0, vec![], vec![0x8b]),
+        (5, 1, vec![], vec![1]),
+        (5, 2, vec![1], vec![]),
+    ]);
+    let report = device_with_timeout(steps, Some((5, 2)))
+        .apply_settings("mouse", &settings, true, || {
+            Err(Error::Unavailable("HID interface changed".into()))
+        })
+        .unwrap();
+    assert_eq!(report.applied, ["Active DPI 1600 (readback verified)"]);
+    assert_eq!(report.errors.len(), 2);
+    assert!(report.errors[0].starts_with("Report rate:"));
+    assert!(report.errors[1].contains("HID interface changed"));
+}
+
 #[test]
 fn battery_unknown_and_complete_states_are_not_fabricated() {
     for (feature, level, status, percent, charging) in [

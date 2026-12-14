@@ -1,10 +1,718 @@
-## Verify the published 0.25.0 packages
+## Published 0.22.0 and 0.25.0 package records
 
-GitHub Actions built the 0.25.0 packages and the maintainer published the
-verified files. All nine public downloads matched the staged release. The
-packaged app passed 192 desktop fixture commands across X11 and Weston
-Wayland, plus kernel-level macro playback on two CachyOS kernels.
-[Release verification](research/2026-12-12-0.25.0-release-acceptance.md).
+The archived releases each still serve all nine named files. A fresh download
+matched all nine published digests and all eight entries in each release's
+checksum manifest. The notes preserve the desktop and kernel tests run at
+publication. [0.22.0 public downloads](research/2026-12-11-0.22.0-release-acceptance.md) · [0.25.0 public downloads](research/2026-12-12-0.25.0-release-acceptance.md).
+
+## Verify the published 0.40.0 packages and Dilla microphone
+
+All nine public downloads matched the release digests. The AppImage
+recognized an older staged policy, updated the three audio files and then
+removed the portable setup in a private home. The published build switched
+among the character voices and Off in Dilla at 48 and 96 kHz on the regular
+audio input and output.
+[Release verification](research/2026-12-13-0.40.0-release-acceptance.md).
+
+## Verify cleanup when direct microphone startup fails
+
+A direct microphone helper can attach effects before sending readiness.
+Start and automatic recovery now verify an unfinished graph has detached.
+The service keeps unresolved cleanup available under Stop microphone.
+The service verifies a retained graph on its original PipeWire socket after
+restarting, including when PipeWire reaches it through an ordered list of
+sockets. When the original PipeWire daemon has exited, the recorded process
+identity can confirm retirement. WirePlumber cancels pending attachment before
+it acknowledges retirement. Legacy export recovery tracks its own cleanup
+failures independently of microphone processing errors.
+[Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
+
+## Keep a ready direct microphone during input handoff
+
+Restart timed out after starting the new input when the previous helper
+stalled while closing. The worker now keeps the verified new input after it
+reaps the old helper and checks that the replacement is still live. A private
+PipeWire session confirmed Robot moved to the new input while both recording
+clients and the default audio routes stayed in place.
+Development IPC 25 returns the verified microphone status before the next
+audio inventory refresh. The service upgrade check catches a client or
+daemon using the earlier reply format.
+[Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
+
+## Calibrate the AM factory preset
+
+The native AM capture was identical with Release at 130 and 270 ms. The
+factory preset now loads 270 ms in Logilux to use the measured recovery.
+The generated full-chain RMS error fell from 0.004089 to 0.0000523.
+A three-window regression covers the normal microphone pipeline with
+small reads. The other factory outputs matched the earlier measurements.
+[AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
+
+## Keep the AppImage audio warning after updating the files
+
+On a host with Logilux 0.27.0 installed, the 0.41.0 AppImage reported a
+mismatched native WirePlumber policy. Settings now tells users to match the
+native package to the AppImage before signing out. After the staged files
+match, the update notification still reports native policy precedence.
+Isolated X11 and Wayland flows verified the warning with a synthetic older
+policy. The ordinary update and removal flow passed with a matching policy.
+[Settings screenshot](images/appimage-audio-setup/settings-direct-audio.png).
+
+## Detect stale AppImage audio setup
+
+The 0.38.0 AppImage reported audio setup as installed after the staged
+module and policy were replaced with the older native files in an isolated
+home. Settings now identifies missing or different staged payloads and
+offers an update. It also identifies a different native policy in standard
+system locations. [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
+
+## Allow time for the direct surround receipt
+
+The helper can acknowledge its lease while a separate PipeWire connection
+still reports an inactive receipt. The service now waits within the same
+attachment deadline. Direct surround starts after attachment is confirmed.
+If the receipt stays inactive, the helper must release its lease before the
+virtual output starts. Synthetic helper tests exercise both results.
+[Surround startup checks](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
+## Restore direct stereo EQ after WirePlumber restarts
+
+A private service session reproduced direct stereo EQ failing after an
+isolated WirePlumber restart. Logilux now reacquires the graph on the
+original output and verifies the last applied curve. A newer saved curve
+still requires Update EQ. Stop cancels recovery. The private service
+fixture and desktop flow exercise the retained output and settings.
+[Stereo EQ recovery](research/2026-12-11-in-place-audio-processor.md#recover-after-a-wireplumber-restart).
+
+## Verify the public 0.39.0 AppImage audio routes
+
+The published AppImage reacquired direct stereo EQ after the isolated
+WirePlumber restart. It kept the original output and restored the applied
+6 dB curve while the saved 9 dB edit remained pending. Dilla kept its
+original input and output while measuring each character voice and Off.
+All nine public downloads matched the published digests.
+[Release verification](research/2026-12-13-0.39.0-release-acceptance.md).
+
+## Keep the service responsive during firmware lookup
+
+The firmware lookup now runs on a separate worker. A private service
+test held fwupd's inventory response and confirmed that macro cancellation
+still completed. A generated USB replacement invalidated the pending check.
+The desktop command queue stays available too. X11 and Wayland verified the
+pending label and results. The connected StreamCam and PRO X 2 returned the
+same fwupd result in 0.40.0 and in the candidate.
+[Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
+
+## Report the executable build during upgrades
+
+`logilux --version` reports the executable's package version before state
+initialization. A CLI test passed with HOME and XDG_STATE_HOME unset and
+confirmed the private runtime directory was left empty. All seven CLI tests
+passed. The package checks exercise the flag and compare the AppImage output
+with the intended release version.
+
+## Report direct microphone activity on the selected input
+
+A background-running PipeWire source can have no recorder. The direct audio
+helper now checks for an outgoing capture link on the selected source. The
+microphone page and title bar distinguish waiting from processing. Private
+PulseAudio, ALSA and Dilla mic tests verify the transitions without changing
+endpoints. X11 and Wayland both verified the updated controls.
+Only active recording links count as live. The status becomes unknown if an
+activity query expires, while saved updates and Stop remain available.
+A direct input disconnect reports which endpoint was lost. A synthetic
+replacement with the same name keeps its dry signal until explicit Start.
+[Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
+
+## Recover from a brief microphone graph interruption
+
+A brief incompatible rate used to stop the microphone worker even if the
+normal graph returned. The worker now retries within its existing recovery
+window on the original input and replaces an unresponsive effects helper.
+Stop cancels recovery. A private
+retained-recording check switches through an unsupported rate, restores the
+Robot effect automatically, then verifies that Stop cancels recovery. The
+clock reader skips profiler samples from unrelated drivers. ALSA duplex and
+Dilla loopback checks confirmed recovery with both streams still connected.
+[Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md#transient-clock-recovery).
+
+## Keep direct microphone effects on a 32 kHz graph
+
+The direct effects processor now converts 32 kHz graphs to its 48 kHz
+clock and back. Logilux can reopen the same microphone's effects during a
+recording or between recordings when PipeWire selects 32 kHz. A 24 kHz graph
+still reports that effects could not be restored. The tests cover the
+retained recorder, automatic rate selection, and ALSA capture on the regular
+input. [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md#32-khz-graphs).
+
+## Recover direct microphone processing after graph changes
+
+The 0.37.0 build added 96 kHz PipeWire graphs through the 48 kHz
+microphone processor. It checks the graph before reporting live processing
+and restores the last applied settings on the same input if the graph is lost.
+Private service and ALSA checks verified processed PCM, capture continuity,
+a reported failure at 32 kHz during and between recordings, and recovery at
+a supported rate. The audio helper matches each control reply to its request
+so a delayed reply cannot affect the next graph check. The running source
+clock is checked independently of the configured default. An unforced
+48→96 kHz switch replaced the effects lease, and 32 kHz reported a failure.
+Dilla's private loopback passed all four voices and Off at 96 kHz through
+the original input and playback output.
+[Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
+
+## Read receiver pairings when the Device page opens
+
+The Device page reads stored pairings on supported legacy LIGHTSPEED
+receivers on entry and after a reconnect. Read failure clears the rows
+and leaves **Refresh pairings** available. Pairing and removal still require
+confirmation. Refreshing another receiver preserves a current approval for
+the first one. [Receiver inventory checks](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
+
+## Keep automatic hardware restoration on its original connection
+
+A simulated wheel replacement kept the same saved device ID but received the
+old profile's fallback range. The service now retires that restore and checks
+the original HID++ connection or wheel driver attribute again before writing.
+The tests cover periodic discovery, immediate focus loss, shutdown, and retry
+after a temporary read failure on the same connection.
+[Connection verification](research/2026-12-13-profile-restore-connection.md).
+
+## Preserve outside wheel range changes
+
+Leaving a linked game or stopping the service preserves a steering range
+changed by another tool. The restoration checks both the connection and the
+range the profile could have written before applying the fallback.
+[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+
+## Keep independent HID++ settings available after a timeout
+
+Manual Apply keeps the outcome of each setting and can continue after a
+transport error on the verified original device. It checks onboard mode
+again and never repeats the uncertain command. Wire fixtures verify partial
+success and refusal when the connection or control mode changes.
+[Apply verification](research/device-families.md#user-flow).
+
+## Wait for current devices before hardware actions
+
+Apply and lighting mode controls wait for current inventory. The worker
+rejects stale queued lighting changes and button-macro arming requests, and
+retires their replies when a connection changes mid-operation. The lighting
+service rechecks the selected HID++ connection before publishing readback.
+[Device refresh checks](research/2026-12-13-device-action-hotplug.md).
+## Bind PRO X 2 commands and battery readings to the observed receiver
+
+Battery, firmware and saved headset settings use the same command lock and
+connection checks. A reused hidraw path cannot carry a previous observation
+or battery value. Synthetic tests cover lock timeout, replacement before and after a receiver
+command, and stale battery on same-ID reconnect.
+Read-only checks on the connected receiver and headset verify normal access.
+[Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
+
+## Report a busy webcam without restoring an untouched format
+
+A second preview opener could report pending cleanup after the driver had
+already refused the initial format change. The helper now reports the busy
+camera and skips restoration on that path. If an earlier negotiation
+changed the format, the helper still restores it. Kernel-boundary fixtures
+exercise both cases and retry.
+[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+
+## Keep webcam preview running through a truncated payload
+
+An unflagged truncated MJPEG image or YUYV row now consumes the same discard
+budget as driver-flagged and empty buffers. The preview keeps the current
+frame, requeues the buffer and waits within the original deadline. The
+private camera helper fixture checks damaged JPEGs at startup, during live
+capture and through exhaustion and cleanup.
+[Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
+## Use the measured de-popper and de-esser in microphone processing
+
+The shared 4:1 multiband stage uses narrower detection filters, wider gain
+filters and linked attack and release smoothers. The microphone adapter
+adds one 32-frame block to the native 128-frame delay. All buffered cleanup
+stages together add 34 ms. Mixed synthetic 48 kHz mono captures check both
+bands and two timing changes. All 919 workspace tests passed. Private
+PulseAudio and ALSA PipeWire PCM clients verified both bands on the same
+synthetic microphone stream while preserving the other tone and audio
+defaults. The Character page reported the new delay in both desktop
+fixtures. Across 2,880 guarded native calls, the two full preset captures
+matched the Rust chain at 0.000102 and 0.000088 RMS error after aligning the
+extra 352 application frames. Physical speech and wider preset coverage remain
+open. [Captured mixed transients](../tests/fixtures/native-cleanup-bands/README.md)
+· [Full preset captures](../tests/fixtures/native-cleanup-presets/README.md).
+
+## Share gate, compressor and limiter gain across stereo microphone channels
+
+Guarded Windows captures localized shared stereo dynamics to the gate and
+compressor and the limiter. The direct Rust stream now links those stages
+while keeping separate audio on both channels. Private recording tests verified
+shared limiter gain, channel separation and Stop on the same input at 44.1
+and 48 kHz. A full-preset synthetic comparison shows lower stereo waveform
+error. The existing mono reference fixtures pass. Distinct test tones check
+for channel mixing, and the complete stereo voice chain matches the gate
+and compressor block processor across irregular reads. The Arch package
+check exercises all four voices and Off over the original ALSA PipeWire
+input at both graph rates. A stale WirePlumber component no longer reports
+that linked stereo is available. The mono route can still use that component.
+[Stereo measurement and routing checks](research/2026-12-13-linked-stereo-microphone.md).
+
+## Keep direct microphone effects on 44.1 kHz inputs
+
+The direct PipeWire filter accepts 44.1 and 48 kHz. A 44.1 kHz graph converts
+between its existing rate and the 48 kHz Rust voice stages without creating
+another input. Unit tests verify stable pitch and gain, alias rejection and
+sample order across different callback sizes. Private service and stereo
+recording checks verify that the regular source stays selected. The native
+reference also processed 44.1 kHz and showed linked stereo dynamics.
+[Capture format and reference verification](research/2026-12-13-microphone-capture-formats.md).
+
+## Wire the recovered noise bands into microphone processing
+
+The development microphone path now uses the 32-band model. Falling-noise
+and zero-attenuation captures pass through the normal stream, and native
+tone and harmonic onsets match at their measured windows. The profile's
+Release value adjusts gain recovery. Digital mute preserves calibration,
+verified against the same amount of uninterrupted background noise with and
+without high-pass filtering. Noise reduction adds 1,024 samples of buffering. The desktop reports about 31 ms
+with gate/compression and limiting also enabled.
+The full workspace passed 917 tests. Isolated PulseAudio and ALSA PipeWire
+clients verified the routed signal without changing the device list or defaults.
+[Native model research](https://github.com/jonasthim/logilux/pull/139).
+
+## Reuse the microphone noise transform tables
+
+Optimized builds processed the same generated 48 kHz input with
+bit-identical mono and stereo output. The isolated noise stage took about
+29% less time in mono and 30% less in stereo on the test host. The full
+chain took about 13% less in mono and 19% less in stereo.
+[Processing measurements](research/2026-12-13-noise-fft-performance.md).
+
+## Recover the first X11 window when its map request is missed
+
+A private X11 window manager ignores the initial map request for Logilux.
+The previous build stayed hidden. The recovery checks actual X11 map and
+minimize state, confirms the window belongs to Logilux and retries once.
+The fixture also holds an iconic window unmapped through the recovery deadline.
+The intermittent
+Openbox startup in the hosted desktop check has no confirmed cause.
+
+## Keep pending microphone changes with the running session
+
+The service compares the microphone settings saved for the running profile
+and device with the session’s settings. A new desktop window receives the
+same pending status. An unrelated profile or device edit leaves the current
+session alone. Restart clears the pending status when the service reports
+that the session uses the saved settings.
+
+Private PipeWire checks passed with the virtual microphone and with direct
+AUX0 processing. The direct check used a new client and kept the same input
+and device list. X11 and Weston Wayland fixtures passed for profile
+switching, character presets, input selection and restart recovery.
+[Microphone while editing another profile](images/microphone-restart/other-profile-no-restart.png)
+
+The hosted 0.32.0 AppImage preview passed the four character voices and Off
+in Dilla’s private mic test. A read-only check on the connected PRO X 2
+confirmed that both its original input and output support direct processing.
+[Direct audio retry](research/2026-12-13-0.32.0-candidate-acceptance.md#direct-audio-and-dilla-retry).
+
+## Publish and verify Logilux 0.38.0
+
+GitHub Actions published 0.38.0 after the clean distro checks. All nine
+public downloads matched the release-page digests. The AppImage version
+and runtime provenance passed, and the native packages, portable archive
+and AppImage contain matching audio components. The release includes the
+AUR recipe.
+[Release verification](research/2026-12-13-0.38.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Publish and verify Logilux 0.37.0
+
+The public release workflow passed clean-install checks on four Linux
+distributions. Nine public downloads matched their digests and checksums.
+The AppImage reported the expected version and carried matching audio
+components across formats. The hosted preview preserved a private 0.27.0
+profile and persistent selection through automatic service replacement.
+[Release verification](research/2026-12-13-0.37.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Publish and verify Logilux 0.36.0
+
+All nine downloads matched the stable release's asset digests and the
+packaging checks passed on four clean distributions. The public AppImage
+retained an active recorder through the 0.35.0 service handoff. It also
+processed the character voices on the original stereo input at 44.1 kHz.
+Physical speech and live calls remain open.
+[Release verification](research/2026-12-13-0.36.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Publish and verify Logilux 0.35.0
+
+The stable workflow passed its audio and clean-distribution tests.
+All nine public downloads matched their digests, and the AppImage's binaries
+matched those tested in Dilla 0.2.0-alpha.36. Two isolated Dilla mic tests
+verified all four character voices and Off through the regular input and
+output. The service saved each profile revision and restarted effects while
+Dilla kept both running streams. Separate tests with the downloaded AppImage
+verified the direct microphone route through PulseAudio and ALSA PipeWire PCM.
+[Release and audio verification](research/2026-12-13-0.35.0-release-acceptance.md).
+The synthetic camera reconnect check waits for the next desktop status and
+readback before checking that the draft survived.
+
+## Publish and verify Logilux 0.34.0
+
+All nine release assets matched their public digests and the tagged source.
+The AppImage matched the Dilla preview and repeated all four effects and Off
+on the synthetic input with PulseAudio and ALSA. The extracted preview
+replaced the old service when idle. During live audio it preserved the old
+route until explicit Stop, then opened the new service with both profiles.
+[Release verification](research/2026-12-13-0.34.0-release-acceptance.md).
+
+## Publish and verify Logilux 0.33.0
+
+The stable workflow published nine verified assets, including Debian, RPM,
+AppImage, portable and AUR recipe downloads. The published AppImage’s audio
+helper and DSP matched the preview used in Dilla’s private mic test. The
+public files passed all four character voices and Off on the original input
+with PulseAudio and ALSA PipeWire PCM recorders.
+[Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Read the full range on extended DPI mice
+
+Logilux now reads the complete advertised range stream for each supported
+axis. A generated wire test covers a range word split between replies and a
+DPI change that retains the High lift-off distance. The setter is withheld
+when a reply identifies another axis or page, or the stream has no terminator.
+[Verification and device reference](research/2026-12-13-extended-dpi-pages.md).
+
+## Edit DPI using the mouse’s advertised steps
+
+Sensitivity now uses the same discrete values for the slider and number field
+after a hardware read. A saved stage outside those values stays visible until
+the user accepts a replacement. On extended HID++ mice, stage values must
+be valid on both axes. X11 and Wayland fixtures passed with uneven steps,
+different per-axis lists, a normal profile save and no hardware commands
+from editing.
+[DPI verification](research/device-families.md#advertised-dpi-steps)
+
+## Confirm microphone Start and Restart on the requested input
+
+The desktop now checks the reported input and active state before clearing
+saved microphone changes. A different input gives an explicit error and
+keeps Restart available. A failed or stopped worker cannot confirm a restart.
+A Rust regression reproduced the previous confirmation with a different
+input. The expanded 31-command fixture passed on X11 and Weston Wayland,
+including a rejected restart, wrong-input reply, successful retry and Stop
+while a restart was pending. The retry reaches the original source with
+Automatic input selected, and a successful Start clears an earlier Start
+error. The fixture used no physical microphone.
+[Restart screenshot](images/microphone-restart/restart-input-mismatch.png)
+
+## Match the Lighting menu to the connected zones
+
+The Lighting page uses the same effect IDs as the RAM write path. After a
+read, it offers only supported effects shared by every returned zone. The
+editor retains unavailable saved effects with an explanation and keeps
+unrelated settings when the effect changes. The compact layout keeps the
+zone count and the active controls visible.
+[Lighting verification](research/device-families.md#lighting-effect-availability)
+
+## Apply the advertised LIGHTSYNC Wave variant
+
+The Lighting menu can stage Wave with brightness and period when all returned
+zones advertise effect `0x16`. The service checks each zone again and uses
+its runtime index with a RAM-only destination. The mixed-zone test verifies
+that a zone with `0x04` alone prevents the entire operation. The synthetic
+desktop flows verify saving Wave and preserving an unavailable saved effect
+on X11 and Wayland. Physical lighting acceptance remains open.
+[Lighting verification](research/device-families.md#lighting-effect-availability).
+
+## Check what Linux offers for firmware updates
+
+The Device page and CLI query fwupd for a unique model match to a connected
+Logitech USB HID device. Private D-Bus regressions cover empty inventories
+and upgrade lists, missing and ambiguous results, and malformed replies.
+Bluetooth HID devices without HID++ reports stay ineligible. The local
+fwupd service did not list the connected PRO X 2. The X11 and Wayland
+fixtures verified the explicit check and permission-error recovery.
+[Update discovery](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
+
+## Read firmware offers on direct USB cameras and audio devices
+
+The fwupd check uses the USB instance observed through Video4Linux or ALSA
+when a device has no HID interface. It discards the result if that USB
+connection changed during the lookup. The private BRIO and audio checks
+cover same-port replacement. The native desktop fixture verifies the
+separate BRIO and headset results. [Firmware inventory evidence](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
+
+## Publish and verify the 0.30.0 downloads
+
+All nine downloads matched their recorded digests. The public AppImage passed
+six desktop fixtures and upgraded an idle 0.29.0 service with two saved
+profiles. The CachyOS build used the published recipe and portable archive.
+The packaged audio helpers passed direct Mono and AUX0 capture checks,
+including a PulseAudio client using Dilla’s CPAL version and buffer size.
+[Release verification](research/2026-12-12-0.30.0-release-acceptance.md).
+
+## Publish and verify the 0.29.0 downloads
+
+GitHub Actions published 0.29.0. All nine public files matched their uploaded
+digests and the tagged source matched the build record. Four private desktop
+flows passed on the downloaded AppImage. The released microphone helper
+preserved the existing recording route on generated Mono and AUX0 input,
+and the public recipe built the package on CachyOS.
+[Release verification](research/2026-12-12-0.29.0-release-acceptance.md).
+
+## Keep the normal default when the virtual headphones start
+
+In a private PipeWire graph, WirePlumber assigned default playback to the
+optional Logilux Headphones when the existing sink had lower priority. The
+stereo and surround exports now use low automatic routing priority. They
+remain selectable by application. Playback recovery still recognizes the
+complete module arguments used by earlier releases when it has the matching
+private owner record.
+The playback regression uses a regular output with a lower priority than
+the old exports. It checks automatic output selection before, during and
+after stereo, 5.1 and 7.1 playback through explicitly selected exports.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
+
+The stronger fixture reproduced a stereo failure on PipeWire 0.3.48.
+Its pipe sink does not apply the requested sink properties. Stereo now uses
+the same monitor transport as 5.1 and 7.1. The native helper keeps both stereo
+channels separate for EQ. Recovery still recognizes previously owned pipe
+sinks.
+[PipeWire 0.3.48 pipe sink](https://github.com/PipeWire/pipewire/blob/0.3.48/src/modules/module-protocol-pulse/modules/module-pipe-sink.c).
+
+Ubuntu 26.04 reproduced a separate packaging-test failure after all 39
+audio cases passed. The deliberately retained old PipeWire 1.6.2 export
+took over the shared fixture's default input. Its test now has a separate
+private server, so the ordinary suite still exercises automatic selection.
+Failure receipts include both default device snapshots.
+[Hosted package check](https://github.com/jonasthim/logilux/actions/runs/49041798900).
+
+## List paired slots on legacy LIGHTSPEED receivers
+
+The Device page and unprivileged CLI list reported slot numbers, wireless
+product IDs, device types and available names on supported register-based receivers.
+The operation uses the observed HID++ control interface. It checks the count
+before and after the slot reads and rejects duplicate interfaces. Emulated
+receivers with real hidraw passed through the CLI and service on CachyOS,
+Debian and Ubuntu. Those guests also checked that a read waiting on the same
+HID lock discards replies from the previous reader. X11 and Wayland fixtures
+passed reading, permission-error recovery and invalidation on reconnect.
+Physical receiver acceptance remains open.
+[LIGHTSPEED pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
+
+## Read a LIGHTSPEED pairing slot
+
+Static inspection of the Windows pairing feature confirms the slot argument
+for all three read operations, the device name boundary and byte order in
+the numeric fields. The lock-change decoder identifies three event fields.
+The note records the dispatch and parser addresses so the Linux reader can
+be checked against the same executable. Physical receiver validation remains
+open. The CLI now reads the three slot records from a selected USB receiver
+that advertises HID++ `0x1894`. Generated replies verify the wire requests,
+the slot echo and the record boundaries. An unprivileged CLI run against an
+emulated receiver passed on CachyOS, Debian and Ubuntu kernels. Invalid input
+and transport failures produce errors without partial JSON or changes to the
+saved app state.
+[Pairing reference](research/2026-12-12-lightspeed-pairing-reference.md)
+
+## Read LIGHTSPEED pairing receiver information
+
+The CLI now reads the capability and information records from USB receivers
+that advertise HID++ 0x1894. The Windows reference established the
+seven-byte information boundary. Three Linux kernel guests verified both
+reads and rejection of a short reply through hidraw as an ordinary user.
+Slot enumeration, physical receiver acceptance and pairing changes remain
+open. [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md)
+
+## Verify the native microphone band model
+
+REA resolved the native 32-band weighting and separate level and gain
+trackers. An original Rust prototype reproduced 39 of 40 generated mono
+comparisons to within 3.04e-7 absolute sample amplitude. The remaining
+speech-over-fan case reached 4.56e-5. Its causal streaming adapter adds
+256 frames of buffering, and the shipping microphone path remains on its
+existing implementation while integration is verified.
+[Native band model verification](research/2026-12-13-native-noise-band-model.md).
+
+## Measure native cleanup bands and all factory presets
+
+The isolated de-popper and de-esser share a 4:1 ratio in the factory
+configuration and report band gains separately from the mixed output.
+Eleven full-chain preset comparisons reached RMS error below 0.00018.
+AM reached about 0.00409 at the saved 130 ms Release. The native AM
+capture was identical at 130 and 270 ms. Logilux’s Release control
+changes gain recovery, and a comparison at 270 ms reduced AM's RMS
+error to about 0.000052. These are generated 48 kHz mono measurements.
+[Multiband and factory measurements](research/2026-12-13-native-voice-multiband.md).
+
+## Verify character voices on the regular microphone
+
+The 0.27.0 audio helper passed the isolated microphone fixture on both
+Mono and the PRO X 2 receiver's AUX0 format. A generated 375 Hz source
+produced the expected 305 and 445 Hz sidebands after selecting Robot, with the
+same recording stream connected and the same devices and defaults visible.
+The fixture also checks cleanup and a WirePlumber restart. The README
+explains when to reload the audio session and how to switch off the
+virtual route after installing direct audio.
+
+The published 0.29.0 audio helper and plugin passed the expanded package
+fixture on Mono and AUX0. A single recording stream measured both pitch
+shifts, the Robot sidebands and the Radio passband. Off returned the signal
+to the same levels as the original capture with cleanup enabled. The devices
+and defaults remained stable throughout the changes.
+[Direct route verification](research/2026-12-12-direct-character-voices.md)
+
+The published build also passed the same effect transitions through the
+ALSA PipeWire PCM on Mono and AUX0. Recorded samples and the PipeWire node
+identity confirmed that processing happened on the original input. The Arch
+install check now includes the AUX0 ALSA capture. Direct hardware selection
+and actual calls are outside this fixture.
+
+## Explain why stereo EQ opened a virtual output
+
+The playback worker reports when a stereo EQ session starts without the
+Logilux WirePlumber component loaded. The Headphones page shows the current
+route and restart instructions beside Output. A private service test verified
+that the fallback remains active and that a fresh snapshot carries the same
+status. X11 and Weston Wayland fixtures each passed 11 commands for fallback
+and Stop, and nine commands for the direct route. They used synthetic devices.
+[Headphones workflow](desktop-design.md#headphones-09-candidate).
+
+## Keep microphone Restart available during device polling
+
+The microphone source-switch workflow exposed a lost click during periodic
+read-only device refresh. Restart now queues behind that read while preserving
+the pending save and duplicate-start guards.
+
+## Identify the running service in CLI diagnostics
+
+`logilux doctor` reports the service build, protocol, compatibility and idle
+state. It uses read-only service inspection. CLI tests cover missing and stale
+sockets, a protocol mismatch, and an older active service whose work remains
+in progress.
+
+## 0.27.0 publication and downloads
+
+The stable release adds session-scoped button macros and independent
+restoration, limits the receiver probe deadline and preserves virtual
+microphone audio through a live buffer-size change. All public payloads
+matched the checksum manifest. The tag and build receipt identify the tested
+source. The AUR recipe is included with the downloads.
+[Release verification](research/2026-12-12-0.27.0-release-acceptance.md).
+
+## Store profile button bindings by device
+
+The profile store can retain different macro IDs for the same HID++ control
+on different devices. A saved button reference protects its macro from
+deletion. Tests cover save, reopen, export, import, duplication and preservation
+of the previous revision when a binding is invalid. The Assignments editor
+stages and removes those bindings with the usual profile Save and Discard
+controls. Private X11 and Wayland tests verified the saved values, the explicit
+opt-in and the profile summary. They also confirmed that draft edits sent no
+arm or mapping requests. The daemon follows the active saved profile, and
+its per-endpoint reader handles multiple buttons and releases independently.
+Guests verified switching profiles, pausing and rearming, multiple controls,
+and receiver recovery after a crash. The guest with private X11 switched
+between a linked executable and the desktop while the emulated button stayed
+connected. Review tightened Stop across profile saves, independent restore
+retries and arming other controls during a running toggle. Physical acceptance
+remains open.
+[Verification](research/2026-12-12-profile-button-macros.md).
+
+## Keep webcam preview bound to its reservation
+
+In a private sysfs fixture, a replacement camera reused the same device ID
+after Start and before the helper opened capture. The old daemon proceeded to
+probe the replacement. The helper now verifies the reserved USB connection
+and asks you to retry after reconnection. A fresh lease uses the new connection.
+[Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
+## Run camera acceptance alongside desktop checks
+
+The previous Rust CI run for profile-bound button macros took 48 minutes.
+Webcam preview and reversible camera checks accounted for 15 minutes on its
+single runner. Rust CI now builds the desktop and audio helper once, checks
+their identity in each QA job and runs the existing X11 and Wayland camera
+suites alongside the other desktop flows. The final `linux` check still
+requires every suite to pass. The first hosted run finished in about 30
+minutes, with both camera suites and the desktop workflow green.
+[Hosted verification](https://github.com/jonasthim/logilux/actions/runs/48968674085).
+
+The packaged 0.28.0 preview exposed an intermittent X11 fixture error where
+OCR missed the visible Stop preview button as the generated image changed.
+The fixture now reads that button from the preview header. It still verifies
+that the click releases the camera reservation.
+
+The Openbox preview fixture uses the same managed-window finder as resize
+acceptance. It can find an owned client through the window manager even when
+the legacy window name is missing, and records the observed clients on failure.
+It also reports a stopped window manager even when the application still
+renders. A local X11 trace showed the app sent the minimize request after
+Openbox exited because its extracted theme directory was outside the search path.
+With the theme path restored, the public 0.28.0 executable passed the
+18-command preview visibility fixture and released both reservations.
+
+## Keep the normal default when the virtual microphone starts
+
+WirePlumber selected the optional Logilux Microphone over an existing input
+with lower session priority in a private graph. The native export now uses
+a low priority so applications can opt in by name while automatic routing
+keeps the original source. The regression observes default-source selection
+during fallback and after Stop. The existing capture fixture opens the
+virtual input explicitly and verifies the recorded PCM.
+[WirePlumber default node selection](https://pipewire.pages.freedesktop.org/wireplumber/scripting/existing_scripts/default_nodes.html).
+
+## Explain why a microphone session needs the virtual input
+
+The microphone helper distinguishes a missing WirePlumber component from an
+input that cannot use direct processing. When the component was missing at
+Start, the virtual microphone remains usable and the Microphone page explains
+how to reload the audio session after installing Logilux and retry. Private
+audio tests verified Start and Stop with and without the component. Synthetic
+desktop tests cover showing and clearing the message and preserving the
+direct-processing guidance.
+
+## Prevent duplicate release drafts
+
+The tag created by the stable 0.25.0 publication started an older tag
+workflow. It uploaded a duplicate prerelease draft even though the public
+release already existed. Tag workflows now check for a public release
+before packaging. The publisher also checks before uploading and publishes
+the exact draft by its numeric release ID.
+[Incident and verification](research/2026-12-12-duplicate-release-prevention.md).
+
+Manual runs pass preflight without a release lookup. Publication verifies
+all nine uploaded assets against the build artifact before publishing the draft.
+
+A hosted preview hit GitHub's unauthenticated rate limit while fetching the
+official AppImage tool metadata. The metadata step now uses the read-only
+Actions credential, and the subsequent download still checks the official digest.
+
+## Verify firmware reads from the powered PRO X 2
+
+The PRO X 2 receiver and powered headset both report Bootloader 0.02 on
+Device Information version 5. The Rust query now sends one unindexed request
+on that version, matching the pinned G HUB request shape. Indexed requests
+on version 6 retain the duplicate response and deadline guards.
+[Firmware verification](research/2026-12-11-firmware-inventory.md#powered-pro-x-2-and-version-specific-requests).
+
+## Give manual macro playback time to switch apps
+
+Run saved macro now queues the visible saved revision for three seconds.
+The desktop checks that its window has lost keyboard focus before sending
+Run, and the daemon checks that revision before opening its input device.
+Cancel start is available during the countdown. A dirty draft, changed
+profile or lost service connection cancels the queued start.
+An automatic read waits until the countdown ends so it cannot interrupt a
+queued start. Stop playback remains available while a start is queued.
+[Countdown verification](research/2026-12-12-macro-playback-focus.md).
+
+## 0.25.1 publication and downloaded Wayland verification
+
+GitHub Actions published the fractional-scale window fix. All eight public
+payloads matched their checksums. The downloadable AppImage opened at
+1280 × 800 and passed resizing and title-bar checks at 100% and 125% on
+private KWin Wayland.
+[Release verification](research/2026-12-12-0.25.1-release-acceptance.md).
 
 ## 0.24.0 publication and downloads
 
@@ -26,7 +734,14 @@ X11, setting the minimized flag before the first paint prevented Openbox
 from receiving a new window on the baseline. With the paint request,
 Openbox took ownership and honored the injected minimized flag. Ordinary
 startup and all seven native resize and window-management checks passed on
-Openbox/X11 and Weston Wayland. The exact hosted failure remains intermittent.
+Openbox/X11 and Weston Wayland. The exact hosted failure remained intermittent.
+
+A later Catalogue check found the same unmapped startup on Openbox. Logilux
+now asks X11 to show the window once when the first frame still has not run
+after one second. A local eframe probe withheld draws on the unmapped X11
+window. The baseline reached its service and stayed invisible until timeout,
+and the recovery build opened Gear. Seven native resize and window-management
+checks passed on each of Openbox X11 and Weston Wayland.
 
 ## LIGHTSPEED pairing reference
 
@@ -96,6 +811,46 @@ the final tag against the same source commit. The packaging tests cover
 missing and annotated tags, tag changes, failed tag reads and incomplete
 checksums. [Release procedure](releases/README.md#optional-github-release-publishing-credential).
 
+## Preserve macros referenced by saved profiles
+
+The store checks saved profile assignments in the macro deletion transaction.
+A referenced macro and the profiles that use it remain available. The service
+reports a matching profile and leaves its running macro job alone when that
+job's deletion is denied. Portable profile imports still retain their macro
+references.
+
+## Follow the active profile's native button mappings
+
+The profile editor can opt into automatic HID++ button mappings. The daemon
+journals the current target and reporting flags before writing. Restoration
+checks the same connection and preserves a competing change. An active native
+mapping reserves its button against manual mapping and macro changes. Outside
+mapping changes stay in place across repeated daemon restarts. Private X11 and
+KWin guests verify focus changes and the persistent desktop override, with a
+native mapping and macro on separate buttons. Manual requests refresh button
+ownership before writing. A regression test covers requests between saving or
+switching profiles and the next automatic update. The two-slot receiver guest
+verifies saved identities with an empty registry and independent restoration
+after a unit is replaced and the daemon restarts. The desktop opt-in fixture
+waits for the reported current mapping before selecting a replacement. X11
+and Wayland verify that opting in saves the setting without writing a button.
+[Verification and limits](research/2026-12-11-assignment-controls.md#automatic-native-button-mappings)
+
+## Save native button mappings with a profile
+
+Assignments can stage an advertised HID++ action or a default action for the
+selected device. Saving the profile persists the entries. Applying them is a
+separate action with a saved-revision check, a fresh device and control read,
+and per-control verification. An uncertain write stops the remaining batch
+and preserves earlier readback results. The draft accepts only an advertised
+target or an available default, and native mappings appear in Profiles summaries.
+Schema 10 stores native mappings and IPC 23 adds explicit application.
+X11 and Wayland fixtures cover staging, saving, applying, reading and removing
+the saved target. An emulated G502 X on CachyOS 7.3.8, Debian 6.12 and
+Ubuntu 5.15 kernels verifies saved revision rejection, native application and
+restoration through kernel hidraw.
+[Verification and limits](research/2026-12-11-assignment-controls.md)
+
 ## Native device button mappings in Assignments
 
 The Assignments page reads the selected HID++ mouse or keyboard's button
@@ -118,6 +873,46 @@ changes prevent the worker from dispatching any queued remap.
 
 [Button mapping](research/2026-12-11-assignment-controls.md)
 
+An isolated UHID guest now exercises the published service's assignment
+reads over kernel hidraw. The virtual button table answers two controls and
+interleaves four pressed-state notifications with the reporting reply. Two
+independent hidraw readers see the same packets and wake on removal.
+The same scenario passed on Debian 13 with modular HID and UHID. The new
+Rust observer verified five press and release transitions, including a press
+held across disconnect, on all three guest kernels. It released the held
+control for cleanup once. The diversion API then verified temporary
+enable and restore without changing the existing mapping or other flags.
+It recovered from a lost acknowledgement and left conflicting settings and
+replacement devices untouched. The candidate daemon now runs an explicitly
+armed saved macro from a button press. Three guest kernels verified all
+four repeat modes, key release on disconnect, Stop, and restoration after
+restarting a killed daemon. The Assignments desktop panel now reads and arms
+the selected button and saved macro. Native X11 and Wayland fixtures checked
+arming, the title-bar Stop control and restoration retry. The daemon rejected
+both stale macro revisions and fabricated button observations in all three
+guests. The same candidate serializes command sessions per hidraw interface
+while the passive reader keeps listening. The three guests verified that exactly
+one of two concurrent reservations could enable a button. Receiver probing
+releases a failed command session before reopening. The guests also exercise
+software and onboard mode changes through the daemon and verify the resulting
+probe. They also verified
+triggers that support diversion, a malformed restore acknowledgement followed
+by retry, and deletion of an armed macro with a key held. Native fixtures confirm
+the old mapping disappears when Stop runs from a different page. Persistent
+profile bindings and physical device acceptance remain open. A two-slot
+receiver fixture checks releases during command contention, rejects a
+replacement even in the same slot, and restores when the original returns.
+Repeated deletion keeps the saved macro while restoration fails. The
+follow-up stores recovery per button, so a failed restore on one receiver
+slot leaves another slot usable. The guest verifies independent restores
+across a daemon restart and verifies that a locked HID interface still
+leaves time to restore a button on an independent interface. Assignments
+leaves the setup controls available while restoration is pending.
+Receiver scans now share one timeout across the receiver and its slots.
+Failed deletion stops the affected manual macro and keeps its saved
+definition until the pending button restore is verified.
+[Hidraw assignment verification](research/2026-12-12-hidpp-hidraw-acceptance.md).
+
 The native onboard-profile and assignment fixtures now confirm that the UI
 observed the empty inventory before reconnecting the simulated mouse.
 This covers invalidation after a real connection change even when no
@@ -136,6 +931,9 @@ and the held Ctrl release through the Logilux virtual input node.
 Weston in the same two kernel guests automatically discovered the device
 during the first macro and delivered both repeats and the Ctrl release to
 a focused native Wayland client. It removed the device at daemon shutdown.
+The fixture stages the kernel's module dependencies in order. Ubuntu 22.04
+passed the Wayland scenario with modular DRM, and Debian 13 passed raw and
+Xorg playback with modular evdev and uinput.
 [Playback verification](research/2026-12-12-macro-uinput-acceptance.md).
 
 ## Macro recording and edited profile copies
@@ -162,6 +960,14 @@ readable controls with matching metadata on a physical StreamCam. An unknown
 ID and the connected headset ID both failed before returning controls. The
 checks created no profile state, captured no frames, and wrote no settings.
 
+## Show driver-advertised camera image processing
+
+Image groups the camera's wide dynamic range, stabilization and sensor HDR
+controls when the Linux driver reports them. The 21-command private X11 and
+Wayland flows each verified three edits and three readback-confirmed restores.
+The host StreamCam inventory did not expose these controls.
+[Image processing verification](research/2026-12-12-camera-image-processing.md).
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio
@@ -173,6 +979,15 @@ files and that removing setup deleted the owned files. A fresh private
 PipeWire session used the installed component for measured stereo EQ
 and microphone processing without changing its devices or defaults.
 [Audio verification](research/2026-12-11-in-place-audio-processor.md)
+
+## Fit the startup window to the fractional Wayland scale
+
+The published build opened at about 1000 × 625 on a private KWin output
+scaled to 125%, below the 640-point minimum height. The candidate waits
+for logical monitor dimensions and fits the initial size to the available
+space. Real pointer gestures and title-bar actions passed on private KWin
+at 100% and 125%, plus Openbox and Weston resize regression checks.
+[Window resize evidence](research/2026-12-12-kwin-fractional-resize.md).
 
 ## Verify normal preview and Stop on a physical StreamCam
 
@@ -217,6 +1032,16 @@ pipes. The focused service test passes both layouts with a forced
 22.04, Ubuntu 26.04 and Arch. The earlier FIFO version reproduced missing
 or distorted directional audio.
 [Surround transport evidence](research/2026-12-11-spatial-playback-integration.md)
+
+## Preserve queued audio across live buffer changes
+
+The source regression played 256 frames, then produced silence for a
+257-frame request while the queue held 512 frames. Resetting priming on
+every change in requested size caused the gap. The candidate keeps priming
+through live size changes and re-primes on a real underrun or a return
+from idle. The regression verifies 768 samples in order through requests
+of 256, 257 and 255 frames.
+[Quantum acceptance](research/2026-12-11-native-microphone-quantum.md).
 
 ## Microphone effects through the existing input
 
@@ -282,6 +1107,14 @@ PCM at the selected sink during live EQ edits and a rejected gain update.
 A second playing sink stays at the same level. The active stream, device
 list, independent graph and session defaults survive the changes.
 [In-place audio evidence](research/2026-12-11-in-place-audio-processor.md)
+
+## Keep playback EQ active at lower graph rates
+
+The published playback EQ lost processing at 32 kHz and stayed dry when
+the graph returned to 48 kHz. The updated equalizer retains all settings
+and applies the bands allowed by the running sample rate. The private
+PipeWire fixture verifies live updates and a 48→32→48 kHz transition with
+the same output, playback stream and defaults. [Playback rate evidence](research/2026-12-11-in-place-audio-processor.md#playback-eq-on-a-lower-rate-graph).
 
 ## In-place audio package payloads
 
@@ -370,7 +1203,49 @@ retry. The real StreamCam advertised different 720p rates for MJPEG and YUYV
 in a read-only query. Generated driver replies cover negotiation and cleanup.
 [Camera rate verification](research/2026-12-11-preview-frame-intervals.md)
 
+## Run desktop acceptance jobs in parallel
+
+The successful G-SHIFT editor run spent 24 minutes in one general desktop
+job. Its test steps now run across three independent jobs. Each uses the
+same verified app and audio helper from the build. The `linux` check
+requires all three jobs and both camera backends. A failed job retains its
+synthetic screenshots, logs and fixture results.
+
+## Inspect stored G-SHIFT bindings
+
+The verified onboard backup can report a saved G-SHIFT trigger and alternate
+action records in supported HID++ layouts. It keeps the original sector bytes
+and preserves unknown actions. The desktop labels common shortcuts, clicks,
+media keys and DPI actions. The X11 and Wayland fixtures check known labels,
+raw bytes for an unrecognized action, and exact clipboard JSON.
+[Onboard backup verification](research/2026-12-11-onboard-profile-backup.md)
+
+The same view can draft a replacement alternate action and copy an edited
+archive. The original export stays available. Both button table layouts are
+covered, including the format-7 geometry from a published Superlight 2 capture.
+Generated sector and clipboard checks cover exact byte preservation and the
+recalculated checksum. A desktop regression test checks that hotplug for
+another device preserves staged edits and a reconnect of the edited mouse
+clears them. Applying the draft to device memory and physical write acceptance
+remain open.
+
+## Verify the G-SHIFT flash transaction in an emulator
+
+A wired format-7 fixture applies a staged alternate action to one disabled
+profile and verifies the complete sector. A second explicit edit restores
+the original bytes. Generated replies cover refusing stale data, skipping
+an unchanged write and detecting missing acknowledgements and incorrect
+readback. The same Rust test verifies edit and restore over guest hidraw
+on CachyOS, Debian and Ubuntu. Physical acceptance and an in-app write
+action remain open.
+[Transaction evidence](research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
 ## Onboard profile backup
+
+The verified backup also reports the selected user slot when its address
+matches the directory. The desktop presents it as a snapshot and drops it
+on reconnect. The selection is read from the device. Read errors leave
+the sector backup available.
 
 The explicit Device-page read and CLI export collect the HID++ user directory
 and its referenced profiles through the current device connection. A failed
@@ -2369,6 +3244,17 @@ the desktop's key mapping.
 
 [Assignment key capture](research/2026-12-11-assignment-key-capture.md)
 
+## Report when a live microphone is bypassed
+
+The service reports the bypass state of the applied microphone configuration.
+Both the direct route and the virtual microphone show **Bypassed** while
+carrying unprocessed audio. The stopped page explains how to turn on effects.
+The X11 and Wayland fixtures keep the live bypass status through draft edits
+and Save, then verify that one Restart applies the saved setting. Private
+PipeWire service tests cover bypass on both routes, direct restart on the
+existing input, and retention of the last applied state after a rejected
+restart. Physical speech verification remains open.
+
 ## Wait for the microphone input inventory to reach the desktop
 
 The microphone fixture had used the service's three-second polling interval
@@ -2382,3 +3268,157 @@ that never became viewable. Local X11 and Wayland resize runs passed. The
 X11 fixture now records the window manager's startup events and its final
 window inventory, including on failure. The seven pointer-driven checks
 and their existing time limits are unchanged.
+
+## Verify GNOME Wayland resizing and physical headset eligibility
+
+The 0.31.0 candidate passed pointer-driven resizing and title-bar button
+checks on private GNOME 46 and 50 Wayland at 100% and 125%. The packaged
+helper confirmed direct processing eligibility on the physical PRO X 2
+microphone and output. The headset kept the same default endpoint identities.
+[Desktop and device results](research/2026-12-13-gnome-resize-and-pro-x2-routing.md).
+
+## Recover playback after a briefly inherited state lock
+
+An Ubuntu 22.04 rehearsal encountered a busy playback lock during crash
+recovery. A focused regression retained a duplicate of the prior lock across
+owner close, as a subprocess can do between fork and exec. Recovery failed
+immediately even though the duplicate closed 30 ms later.
+
+The recovery entry point now gives a busy lock up to 100 ms to clear within its
+five-second deadline. A new playback job still rejects a busy lock immediately.
+Recovery keeps the owned markers while it waits and acquires the exclusive lock
+before touching them. The regression and all 40 playback unit tests pass.
+The same executables passed 39 private audio cases each on Ubuntu 22.04,
+Ubuntu 26.04 and Arch. The Ubuntu 26.04 legacy microphone check ran in its
+own audio server. All test sessions retained their defaults.
+
+## Report incomplete AppImage extraction
+
+A local temporary-storage quota left the AppImage's extracted executable
+truncated. The embedded runtime checks writes, flushes and close before
+launching the extracted app and removes a partial file on failure. With a
+private file-size limit, the old runtime reported success and started the
+fixture. The rebuilt runtime returned a write error, skipped the fixture and
+removed the extraction directory. The rebuilt image repeated the result
+under the local quota and launched from temporary storage with space available.
+
+## Measure Logilux character voices in Dilla’s mic test
+
+Dilla 0.2.0-alpha.35 used its **System default** input in a private audio
+session. Two runs through the app’s actual **Let’s check** loopback measured
+Giant, Chipmunk, Robot and Radio, followed by Off. Each run kept its capture
+stream on the same generated 48 kHz AUX0 microphone. The audio defaults
+matched the fixture’s initial values after teardown.
+[Dilla mic test](research/2026-12-13-dilla-microphone-loopback.md).
+
+## Match the microphone EQ position in the voice chain
+
+The development build applies three-band EQ after noise reduction and the
+gate/compressor. The original filter matches two generated standalone native
+responses within 1e-6. A separate gate/EQ capture reproduces the old order's
+sample error and verifies the corrected order through irregular reads.
+[Native measurements](research/2026-12-13-native-voice-eq.md).
+
+## Preserve microphone onsets during noise reduction
+
+Generated white and fan-like noise exposed excessive attenuation at speech
+onset. The development stage now lets a clear foreground band recover faster
+and uses the attenuation setting to scale the reduction. Both onset
+regressions pass, the established background stays suppressed, and release
+still shapes ordinary fluctuations.
+[Native comparisons and Rust limits](research/2026-12-13-native-voice-noise.md).
+
+## Retain quiet speech during noise reduction
+
+Generated speech over fan-like noise exposed excessive attenuation of the
+first consonant. Scaling the reduction with learned background RMS brought
+that onset from −28.47 dB to −6.75 dB and kept about 6.85 dB of background
+suppression. The same stage matched the native stationary broadband reduction
+within 0.92 dB at five measured levels. Physical speech and native per-band
+behavior remain open.
+[Generated speech verification](research/2026-12-13-native-voice-noise.md#generated-speech-and-background-levels).
+
+Two sudden broadband increases also recover more gradually. The 30–80 ms
+reduction improved from about 0.6 dB to 4.7 dB. The three generated speech
+measurements stayed the same.
+[Broadband rise verification](research/2026-12-13-native-voice-noise.md#sudden-increases-in-broadband-noise).
+
+## Publish and verify Logilux 0.31.0
+
+The stable workflow produced the DEB, RPM, AppImage, portable archive and AUR
+recipe with authored release notes. The public asset digests and release tag
+match the hosted results. The downloaded AppImage repeats temporary-storage
+failure handling and background-service lifetime acceptance. Both Dilla mic
+loops passed using the published AppImage’s audio helper and DSP. The public
+Arch recipe produced a CachyOS package with the same audio helper and DSP,
+and its direct microphone and stereo EQ controls passed private Wayland
+fixtures. Physical speech and calls remain open.
+[Public release verification](research/2026-12-12-0.31.0-candidate-acceptance.md#stable-release-verification).
+
+## Assign G-SHIFT triggers in an onboard draft
+
+**Edit G-SHIFT** opens the trigger buttons and alternate actions for the same
+onboard profile. Assigning a trigger changes a selected normal button record.
+Replacing an existing trigger uses a standard action in that slot. The draft
+preview updates the trigger list as it changes. Copying the draft recalculates
+the sector checksum and preserves all other records. The private X11 and
+Wayland flows switch layers by keyboard, compare the complete exported and stored backups and verify zero
+hardware writes. The format-7 transaction also applied and restored both
+changes through guest hidraw on CachyOS, Debian and Ubuntu. Each guest
+verified 36 write reports and exact restoration of the original backup.
+[Onboard G-SHIFT draft](research/2026-12-11-onboard-profile-backup.md#stage-alternate-actions).
+
+## Rehearse the Logilux 0.32.0 upgrade
+
+The candidate replaced the published 0.31.0 idle service while preserving two
+profiles and their selection. The direct and virtual microphone routes kept
+running until explicit Stop. The new service retained the saved profiles and
+regular audio defaults. X11 and Weston Wayland passed Wave, G-SHIFT draft and
+window-management checks.
+[0.32.0 rehearsal](research/2026-12-13-0.32.0-candidate-acceptance.md).
+
+GitHub published 0.32.0 after the clean distro package checks. All nine public
+asset digests matched, and the downloaded AppImage’s audio helper and DSP
+matched the Dilla-tested preview. The public helper also passed the generated
+AUX0 PulseAudio check for the four character voices and Off.
+[Stable publication](research/2026-12-13-0.32.0-candidate-acceptance.md#stable-publication).
+
+## Pair one device to an empty LIGHTSPEED receiver
+
+The development CLI checks all supported receiver slots before opening a
+15-second pairing window. It closes the window on completion or cancellation
+and reads the stored slots to confirm the new device. An occupied receiver or
+a changed USB connection prevents the write. Disposable CachyOS, Debian and
+Ubuntu guests verify the unprivileged CLI with an emulated hidraw receiver.
+[Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md#pair-one-device-to-an-empty-receiver).
+
+
+## Pair a replacement receiver from the Device page
+
+The Device page offers pairing after reading an empty receiver. The service
+consumes approval for that USB connection and keeps its socket responsive
+while the worker owns the pairing window. Native X11 and Wayland fixtures at
+940×640 exercise confirmation, cancellation and verified success. Disposable
+CachyOS, Debian and Ubuntu guests verify the service with an emulated receiver
+through real kernel hidraw, including rejection after receiver replacement.
+[Desktop and daemon verification](research/2026-12-12-lightspeed-pairing-reference.md#desktop-and-daemon-pairing).
+
+## Remove a selected legacy LIGHTSPEED pairing
+
+The development Device page offers **Unpair** for slots that report a distinct
+device identity. After confirmation, the daemon checks the receiver, slot,
+product and device serial, sends one Disconnect command and verifies the
+remaining slots. The ordinary-user daemon rejected a same-slot, same-model
+replacement in emulated CachyOS, Debian and Ubuntu guests before it sent any
+write. X11 and Wayland fixtures cover confirmation and the resulting inventory.
+Physical removal remains open.
+[Removal evidence](research/2026-12-12-lightspeed-pairing-reference.md#remove-one-verified-legacy-slot).
+
+## AppStream metadata in Linux packages
+
+The AppImage builder reported missing metadata in 0.34.0. The packaging
+candidate adds a version-independent application description for Linux
+software centers. The AppImage uses the component ID for its outer launcher.
+Native packages and the portable installer use the existing desktop entry
+and remove their metadata on uninstall. Release checks validate the XML
+and compare the packaged file across distributions.

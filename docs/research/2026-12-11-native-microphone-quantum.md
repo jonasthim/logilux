@@ -45,3 +45,24 @@ and Arch (1.6.12). All three stacks used the same six test executables and
 the same candidate app/helper pair. The private sessions kept both defaults
 unchanged and exposed zero physical devices. This matrix used locally built
 binaries, with hosted package and public download checks still pending.
+
+## Variable requests during recording
+
+A later package run measured a quiet span of 257 frames in its steady source
+capture. Five private repeats of the unchanged helper passed, so the cause
+of that run's gap remains unverified.
+[Hosted package log](https://github.com/jonasthim/logilux/actions/runs/48925269909).
+
+A deterministic source test found another way to produce a gap. It queued
+768 samples, rendered 256, then changed the next request to 257. The old
+gate switched back to priming and returned silence despite having 512
+samples left. The updated gate retains its primed state during live size
+changes and still re-primes on a real underrun or an idle-to-live transition.
+The regression verifies exact sample order through requests of 256, 257 and
+255 frames.
+
+All three native-source tests passed on a private PipeWire 1.6.12 server,
+including attach/detach, end-of-input and large and changing buffer sizes.
+A separate attach/detach run passed with the private graph forced to 44.1 kHz.
+The existing amplitude and quiet-span assertions passed. The sessions kept
+their defaults and exposed zero physical devices.

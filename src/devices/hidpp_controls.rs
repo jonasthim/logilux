@@ -42,6 +42,11 @@ pub struct DpiState {
     pub y_values: Vec<u16>,
     pub lift_off_distance: Option<u8>,
 }
+impl DpiState {
+    pub(crate) fn supports_y_value(&self, value: u16) -> bool {
+        !self.extended || self.y_current.is_none() || self.y_values.binary_search(&value).is_ok()
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RateState {
     pub current: u16,
@@ -64,6 +69,42 @@ pub struct LightingState {
     pub feature_id: u16,
     pub readable: bool,
     pub zones: Vec<LightingZone>,
+}
+
+const WAVE_EFFECT: u16 = 0x16;
+
+impl LightingEffect {
+    pub(crate) fn hidpp_id(self) -> Option<u16> {
+        match self {
+            Self::Off => Some(0),
+            Self::Static => Some(1),
+            Self::Cycle => Some(3),
+            Self::Breathing => Some(10),
+            Self::Wave => Some(WAVE_EFFECT),
+            _ => None,
+        }
+    }
+}
+
+impl LightingZone {
+    fn effect_index(&self, id: u16) -> Option<u8> {
+        self.effects
+            .iter()
+            .find(|effect| effect.id == id)
+            .map(|effect| effect.index)
+    }
+}
+
+impl LightingState {
+    pub fn supports_effect(&self, effect: LightingEffect) -> bool {
+        effect.hidpp_id().is_some_and(|id| {
+            !self.zones.is_empty()
+                && self
+                    .zones
+                    .iter()
+                    .all(|zone| zone.effect_index(id).is_some())
+        })
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct HidppState {
@@ -114,9 +155,7 @@ pub fn parse_dpi_list(bytes: &[u8]) -> Result<Vec<u16>> {
         }
     }
     if !terminated {
-        return Err(malformed(
-            "DPI list requires a complete terminated page; pagination is not yet supported",
-        ));
+        return Err(malformed("DPI list has no terminator"));
     }
     values.sort_unstable();
     values.dedup();
@@ -201,6 +240,27 @@ impl<T: Transport> Hidpp<T> {
         }
         Ok(None)
     }
+    fn extended_dpi_ranges(&mut self, feature: u8, axis: u8) -> Result<Vec<u16>> {
+        const PAGE_BYTES: usize = 13;
+        let mut ranges = Vec::new();
+        for page in 0..=u8::MAX {
+            let identity = [0, axis, page];
+            let data = self.request(feature, 2, &identity)?;
+            need(&data, 3 + PAGE_BYTES)?;
+            if data[..3] != identity {
+                return Err(malformed("DPI range page identity mismatch"));
+            }
+            // A word can straddle two replies, so keep the full byte stream.
+            ranges.extend_from_slice(&data[3..3 + PAGE_BYTES]);
+            if ranges.as_chunks::<2>().0.contains(&[0, 0]) {
+                return parse_dpi_list(&ranges);
+            }
+        }
+        Err(malformed(
+            "DPI ranges exceeded the page limit without a terminator",
+        ))
+    }
+
     fn dpi_info(&mut self) -> Result<Option<(Feature, DpiState)>> {
         if let Some(f) = self.feature(0x2202)? {
             let caps = self.request(f.index, 1, &[0])?;
@@ -208,15 +268,13 @@ impl<T: Transport> Hidpp<T> {
             if caps[0] != 0 {
                 return Err(malformed("DPI capabilities returned a different sensor"));
             }
-            let mut axes = Vec::new();
-            for axis in 0..if caps[2] & 1 != 0 { 2 } else { 1 } {
-                let data = self.request(f.index, 2, &[0, axis, 0])?;
-                need(&data, 5)?;
-                if data[..3] != [0, axis, 0] {
-                    return Err(malformed("DPI range page identity mismatch"));
-                }
-                axes.push(parse_dpi_list(&data[3..])?);
-            }
+            let has_y_axis = caps[2] & 1 != 0;
+            let values = self.extended_dpi_ranges(f.index, 0)?;
+            let y_values = if has_y_axis {
+                self.extended_dpi_ranges(f.index, 1)?
+            } else {
+                Vec::new()
+            };
             let data = self.request(f.index, 5, &[0])?;
             need(&data, 10)?;
             if data[0] != 0 {
@@ -225,14 +283,14 @@ impl<T: Transport> Hidpp<T> {
             let default = word(&data, 3)?;
             let raw = word(&data, 1)?;
             let current = if raw == 0 { default } else { raw };
-            let y_current = if caps[2] & 1 != 0 {
+            let y_current = if has_y_axis {
                 let raw = word(&data, 5)?;
                 Some(if raw == 0 { word(&data, 7)? } else { raw })
             } else {
                 None
             };
             let lift_off_distance = (caps[2] & 2 != 0).then_some(data[9]);
-            if lift_off_distance.is_some_and(|v| v > 2) {
+            if lift_off_distance.is_some_and(|v| v > 3) {
                 return Err(malformed(
                     "Unsupported lift-off distance; DPI writes disabled",
                 ));
@@ -242,11 +300,11 @@ impl<T: Transport> Hidpp<T> {
                 DpiState {
                     current,
                     default,
-                    values: axes.remove(0),
+                    values,
                     sensor_count: 1,
                     extended: true,
                     y_current,
-                    y_values: axes.pop().unwrap_or_default(),
+                    y_values,
                     lift_off_distance,
                 },
             )));
@@ -299,7 +357,7 @@ impl<T: Transport> Hidpp<T> {
         }
         let [hi, lo] = value.to_be_bytes();
         if info.extended {
-            if info.y_current.is_some() && !info.y_values.contains(&value) {
+            if !info.supports_y_value(value) {
                 return Err(unavailable(
                     "Selected DPI is outside the Y sensor's advertised values",
                 ));
@@ -480,21 +538,14 @@ impl<T: Transport> Hidpp<T> {
         let (f, info) = self
             .lighting_info()?
             .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
-        let id = match if lighting.brightness == 0 {
+        let effect = if lighting.brightness == 0 {
             LightingEffect::Off
         } else {
             lighting.effect
-        } {
-            LightingEffect::Off => 0,
-            LightingEffect::Static => 1,
-            LightingEffect::Cycle => 3,
-            LightingEffect::Breathing => 10,
-            _ => {
-                return Err(unavailable(
-                    "This lighting effect has no implemented hardware encoder",
-                ));
-            }
         };
+        let id = effect.hidpp_id().ok_or_else(|| {
+            unavailable("This lighting effect has no implemented hardware encoder")
+        })?;
         if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
             return Err(malformed("Invalid lighting parameters"));
         }
@@ -504,18 +555,15 @@ impl<T: Transport> Hidpp<T> {
         // Preflight every zone before the first write; an absent effect must not partially apply.
         let mut commands = Vec::new();
         for zone in &info.zones {
-            let effect = zone.effects.iter().find(|e| e.id == id).ok_or_else(|| {
+            let effect_index = zone.effect_index(id).ok_or_else(|| {
                 unavailable("Selected effect is not available on every lighting zone")
             })?;
             let mut params = vec![0; 13];
             params[0] = zone.index;
-            params[1] = effect.index;
-            let color = lighting
-                .color
-                .map(|v| ((u16::from(v) * u16::from(lighting.brightness) + 50) / 100) as u8);
+            params[1] = effect_index;
             let period = (lighting.period_ms as u16).to_be_bytes();
             match id {
-                1 => params[2..5].copy_from_slice(&color),
+                1 => params[2..5].copy_from_slice(&lighting.dimmed_color()),
                 3 => {
                     params[7..9].copy_from_slice(&period);
                     params[9] = lighting.brightness;
@@ -524,6 +572,12 @@ impl<T: Transport> Hidpp<T> {
                     params[2..5].copy_from_slice(&lighting.color);
                     params[5..7].copy_from_slice(&period);
                     params[8] = lighting.brightness;
+                }
+                WAVE_EFFECT => {
+                    params[3] = 0xff; // Full saturation.
+                    params[8..10].copy_from_slice(&period);
+                    params[10] = lighting.brightness;
+                    params[11] = 0; // Cycle direction.
                 }
                 _ => {}
             }
@@ -600,6 +654,8 @@ impl<T: Transport> Hidpp<T> {
         macro_rules! read {
             ($field:ident,$method:ident,$label:literal) => {
                 if !self.is_healthy() {
+                    // Close the failed session before acquiring a new command lock.
+                    drop(self);
                     match reopen() {
                         Ok(client) => self = client,
                         Err(e) => {
@@ -625,45 +681,83 @@ impl<T: Transport> Hidpp<T> {
         state
     }
     pub fn apply_settings(
-        &mut self,
+        mut self,
         device_id: &str,
         settings: &DeviceSettings,
         is_mouse: bool,
+        mut reopen: impl FnMut() -> Result<Self>,
     ) -> Result<ApplyReport> {
+        const ONBOARD: &str = "Device is in onboard mode. Enable software control before Apply.";
         settings.validate()?;
         let mut report = ApplyReport {
             device_id: device_id.into(),
             ..Default::default()
         };
         if self.onboard_mode()? == Some(1) {
-            report
-                .unavailable
-                .push("Device is in onboard mode. Enable software control before Apply.".into());
+            report.unavailable.push(ONBOARD.into());
             return Ok(report);
         }
         if is_mouse {
-            match self.set_dpi(settings.dpi[settings.active_dpi]) {
-                Ok(value) => report
-                    .applied
-                    .push(format!("Active DPI {value} (readback verified)")),
-                Err(e) => report.errors.push(format!("DPI: {e}")),
-            }
             report.unavailable.push("DPI stage storage and physical button assignments are not programmed by this adapter.".into());
         }
-        match self.set_report_rate(settings.report_rate) {
-            Ok(value) => report
-                .applied
-                .push(format!("Report rate {value} Hz (readback verified)")),
-            Err(e) => report.errors.push(format!("Report rate: {e}")),
+        enum Setting {
+            Dpi,
+            ReportRate,
+            Lighting,
         }
-        match self.set_lighting(&settings.lighting) {
-            Ok(true) => report
-                .applied
-                .push("Lighting (RAM only, readback verified)".into()),
-            Ok(false) => report
-                .applied
-                .push("Lighting acknowledged (RAM only; no readback available)".into()),
-            Err(e) => report.errors.push(format!("Lighting: {e}")),
+        let mut operations = vec![
+            ("Report rate", Setting::ReportRate),
+            ("Lighting", Setting::Lighting),
+        ];
+        if is_mouse {
+            operations.insert(0, ("DPI", Setting::Dpi));
+        }
+        for (label, setting) in operations {
+            if !self.is_healthy() {
+                // A failed transaction invalidates its session. Resume only at the
+                // next independent setting after checking the original connection.
+                drop(self);
+                let mut next = match reopen() {
+                    Ok(client) => client,
+                    Err(error) => {
+                        report.errors.push(format!("Remaining settings: {error}"));
+                        break;
+                    }
+                };
+                match next.onboard_mode() {
+                    Ok(Some(1)) => {
+                        report.unavailable.push(ONBOARD.into());
+                        break;
+                    }
+                    Ok(_) => self = next,
+                    Err(error) => {
+                        report
+                            .errors
+                            .push(format!("Could not recheck control mode: {error}"));
+                        break;
+                    }
+                }
+            }
+            let result = match setting {
+                Setting::Dpi => self
+                    .set_dpi(settings.dpi[settings.active_dpi])
+                    .map(|value| format!("Active DPI {value} (readback verified)")),
+                Setting::ReportRate => self
+                    .set_report_rate(settings.report_rate)
+                    .map(|value| format!("Report rate {value} Hz (readback verified)")),
+                Setting::Lighting => self.set_lighting(&settings.lighting).map(|verified| {
+                    if verified {
+                        "Lighting (RAM only, readback verified)"
+                    } else {
+                        "Lighting acknowledged (RAM only; no readback available)"
+                    }
+                    .into()
+                }),
+            };
+            match result {
+                Ok(message) => report.applied.push(message),
+                Err(error) => report.errors.push(format!("{label}: {error}")),
+            }
         }
         Ok(report)
     }

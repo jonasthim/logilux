@@ -3,8 +3,9 @@ use logilux::{
     client::{Client, ensure_service},
     devices::Device,
     error::{Error, Result},
-    protocol::{Request, Response},
+    protocol::{BUILD_VERSION, Request, Response, VERSION},
 };
+use serde_json::json;
 use std::{
     path::PathBuf,
     sync::{
@@ -45,8 +46,22 @@ fn sole_camera_id(devices: &[Device]) -> Result<&str> {
 extern "C" fn terminate(_signal: libc::c_int) {
     logilux::service::TERMINATE.store(true, Ordering::Relaxed);
 }
+fn cancellation_signals() {
+    // SAFETY: the handler only stores to a lock-free atomic flag.
+    unsafe {
+        libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, terminate as *const () as libc::sighandler_t);
+    }
+}
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--version") {
+        if args.len() != 1 {
+            return Err(Error::Protocol("Usage: logilux --version".into()));
+        }
+        println!("logilux {BUILD_VERSION}");
+        return Ok(());
+    }
     if args
         .first()
         .is_some_and(|arg| arg == "camera-control-helper")
@@ -63,7 +78,13 @@ fn run() -> Result<()> {
         .first()
         .is_some_and(|arg| arg == "camera-preview-helper")
     {
-        if args.len() != 3 || args[1].is_empty() || args[1].len() > 4096 {
+        if !(3..=4).contains(&args.len())
+            || args[1].is_empty()
+            || args[1].len() > 4096
+            || args
+                .get(3)
+                .is_some_and(|connection| connection.is_empty() || connection.len() > 128)
+        {
             return Err(Error::Protocol(
                 "Invalid camera preview helper arguments".into(),
             ));
@@ -73,7 +94,7 @@ fn run() -> Result<()> {
         if session.is_nil() {
             return Err(Error::Protocol("Camera preview session is missing".into()));
         }
-        return logilux::camera::helper::run(&args[1], session);
+        return logilux::camera::helper::run(&args[1], session, args.get(3).map(String::as_str));
     }
     // Administrator setup is independent of HOME, profiles and the user service.
     if args.first().is_some_and(|arg| arg == "device-access") {
@@ -112,9 +133,14 @@ fn run() -> Result<()> {
         if action != "status" {
             installer.apply(action == "install")?;
         }
+        let status = installer.status();
         println!(
             "{}",
-            serde_json::json!({"installed": installer.installed()})
+            serde_json::json!({
+                "installed": status.installed(),
+                "setup": status,
+                "different_native_policy": installer.different_native_policy(),
+            })
         );
         return Ok(());
     }
@@ -129,14 +155,10 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|onboard-profiles|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
-            // SAFETY: the handler only stores to a lock-free atomic flag.
-            unsafe {
-                libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t);
-                libc::signal(libc::SIGINT, terminate as *const () as libc::sighandler_t);
-            }
+            cancellation_signals();
             logilux::service::Service::bind(&state)?.run_until(Arc::new(AtomicBool::new(false)))?;
         }
         "devices" => println!(
@@ -199,6 +221,31 @@ fn run() -> Result<()> {
             }
             println!("{}", serde_json::to_string_pretty(&versions)?);
         }
+        "firmware-updates" => {
+            let [_, device_id] = args.as_slice() else {
+                return Err(Error::Protocol(
+                    "Usage: logilux firmware-updates DEVICE_ID".into(),
+                ));
+            };
+            ensure_service(&state)?;
+            let response = Client::new(&state).request(Request::FirmwareUpdates {
+                device_id: device_id.clone(),
+                connection_epoch: 0,
+            })?;
+            match response {
+                Response::FirmwareUpdates {
+                    device_id: returned,
+                    updates,
+                } if returned == *device_id => {
+                    println!("{}", serde_json::to_string_pretty(&updates)?);
+                }
+                _ => {
+                    return Err(Error::Protocol(
+                        "The firmware update response did not match this device".into(),
+                    ));
+                }
+            }
+        }
         "onboard-profiles" => {
             let Some(device_id) = args.get(1).filter(|_| args.len() == 2) else {
                 return Err(Error::Protocol(
@@ -224,14 +271,106 @@ fn run() -> Result<()> {
                 }
             }
         }
+        "pairing-receiver" => {
+            let Some(receiver_id) = args
+                .get(1)
+                .filter(|id| args.len() == 2 && !id.is_empty() && id.len() <= 4096)
+            else {
+                return Err(Error::Protocol(
+                    "Usage: logilux pairing-receiver RECEIVER_ID".into(),
+                ));
+            };
+            let report = logilux::devices::pairing::read_receiver(
+                std::path::Path::new("/sys"),
+                receiver_id,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        "pairing-slot" => {
+            let usage = || Error::Protocol("Usage: logilux pairing-slot RECEIVER_ID SLOT".into());
+            let [_, receiver_id, slot] = args.as_slice() else {
+                return Err(usage());
+            };
+            if receiver_id.is_empty() || receiver_id.len() > 4096 {
+                return Err(usage());
+            }
+            let slot = slot.parse::<u8>().map_err(|_| usage())?;
+            let report = logilux::devices::pairing::read_slot(
+                std::path::Path::new("/sys"),
+                receiver_id,
+                slot,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        "pairing-slots" => {
+            let usage = || Error::Protocol("Usage: logilux pairing-slots RECEIVER_ID".into());
+            let [_, receiver_id] = args.as_slice() else {
+                return Err(usage());
+            };
+            if receiver_id.is_empty() || receiver_id.len() > 4096 {
+                return Err(usage());
+            }
+            let report =
+                logilux::devices::pairing::read_slots(std::path::Path::new("/sys"), receiver_id)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        "pairing-start" => {
+            let usage =
+                || Error::Protocol("Usage: logilux pairing-start RECEIVER_ID --confirm".into());
+            let [_, receiver_id, confirm] = args.as_slice() else {
+                return Err(usage());
+            };
+            if receiver_id.is_empty() || receiver_id.len() > 4096 || confirm != "--confirm" {
+                return Err(usage());
+            }
+            cancellation_signals();
+            let paired = logilux::devices::pairing::pair_empty(
+                std::path::Path::new("/sys"),
+                receiver_id,
+                &logilux::service::TERMINATE,
+                || {
+                    eprintln!(
+                        "Pairing window open. Put the device into LIGHTSPEED pairing mode now."
+                    )
+                },
+            )?;
+            println!("{}", serde_json::to_string_pretty(&paired)?);
+        }
         "doctor" => {
-            let audio = logilux::audio::sinks();
-            println!(
-                "{}",
-                serde_json::to_string_pretty(
-                    &serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"state_directory":state,"service_socket_present":state.join("service.sock").exists(),"uinput_present":std::path::Path::new("/dev/uinput").exists(),"devices":logilux::devices::discover(std::path::Path::new("/sys")),"audio":match audio{Ok(s)=>serde_json::json!({"outputs":s}),Err(e)=>serde_json::json!({"error":e.to_string()})}})
-                )?
-            );
+            let service = match Client::new(&state).request(Request::ServiceInfo) {
+                Ok(Response::ServiceInfo(info)) => json!({
+                    "status": "running",
+                    "version": info.build_version,
+                    "protocol_version": info.protocol_version,
+                    "matches_cli": info.build_version == BUILD_VERSION && info.protocol_version == VERSION,
+                    "idle": info.idle(),
+                }),
+                Err(Error::Io(error))
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    ) =>
+                {
+                    json!({"status": "stopped"})
+                }
+                Ok(_) => json!({"status": "unavailable", "error": "Unexpected service response"}),
+                Err(error) => json!({"status": "unavailable", "error": error.to_string()}),
+            };
+            let audio = match logilux::audio::sinks() {
+                Ok(outputs) => json!({"outputs": outputs}),
+                Err(error) => json!({"error": error.to_string()}),
+            };
+            let report = json!({
+                "version": BUILD_VERSION,
+                "protocol_version": VERSION,
+                "state_directory": state,
+                "service_socket_present": state.join("service.sock").exists(),
+                "service": service,
+                "uinput_present": std::path::Path::new("/dev/uinput").exists(),
+                "devices": logilux::devices::discover(std::path::Path::new("/sys")),
+                "audio": audio,
+            });
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         "stop" => match Client::new(&state).request(Request::Shutdown) {
             Ok(Response::Message(message)) => println!("{message}"),
@@ -260,7 +399,24 @@ fn run() -> Result<()> {
             let request = if command == "macros" {
                 match action {
                     "list" => Request::Snapshot,
-                    "run" => Request::RunMacro { id: id()? },
+                    "run" => Request::RunMacro {
+                        id: id()?,
+                        expected_revision: None,
+                    },
+                    "arm" if args.len() == 5 => Request::ArmButtonMacro {
+                        id: id()?,
+                        device_id: args[3].clone(),
+                        proof: None,
+                        control_id: u16::from_str_radix(args[4].trim_start_matches("0x"), 16)
+                            .map_err(|_| {
+                                Error::Protocol("Enter the button control ID in hexadecimal".into())
+                            })?,
+                    },
+                    "arm" => {
+                        return Err(Error::Protocol(
+                            "Usage: logilux macros arm UUID DEVICE_ID CONTROL_HEX".into(),
+                        ));
+                    }
                     "stop" => Request::CancelMacro,
                     _ => return Err(Error::Protocol("Unknown macros command".into())),
                 }
@@ -287,15 +443,20 @@ fn run() -> Result<()> {
                     "delete" => Request::DeleteProfile { id: id()? },
                     "export" => Request::ExportProfile { id: id()? },
                     "import" => {
+                        use logilux::model::MAX_PROFILE_JSON;
                         use std::io::Read;
                         let path = args
                             .get(2)
                             .ok_or_else(|| Error::Protocol("Import requires a JSON file".into()))?;
                         let mut bytes = Vec::new();
                         std::fs::File::open(path)?
-                            .take(1048577)
+                            .take((MAX_PROFILE_JSON + 2) as u64)
                             .read_to_end(&mut bytes)?;
-                        if bytes.len() > 1048576 {
+                        // The CLI's profile export ends with one newline.
+                        if bytes.last() == Some(&b'\n') {
+                            bytes.pop();
+                        }
+                        if bytes.len() > MAX_PROFILE_JSON {
                             return Err(Error::Protocol("Import exceeds 1 MiB".into()));
                         }
                         Request::ImportProfile {

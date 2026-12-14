@@ -349,6 +349,74 @@ pub(super) fn value_slider_step<T: egui::emath::Numeric>(
     log: bool,
     step: Option<f64>,
 ) -> bool {
+    let value_range = range.clone();
+    slider_with_value(ui, value, range, log, step, |ui, value| {
+        ui.add(
+            egui::DragValue::new(value)
+                .range(value_range)
+                .suffix(suffix),
+        )
+        .changed()
+    })
+}
+
+pub(super) fn dpi_slider(ui: &mut egui::Ui, dpi: &mut u16, values: &[u16]) -> bool {
+    let Ok(mut index) = values.binary_search(dpi) else {
+        let nearest = nearest_dpi(values, *dpi);
+        ui.label(format!("{dpi} DPI unavailable"));
+        if ui.button(format!("Use {nearest} DPI")).clicked() {
+            *dpi = nearest;
+            return true;
+        }
+        return false;
+    };
+    if values.len() == 1 {
+        ui.label(format!("{dpi} DPI"));
+        return false;
+    }
+    let range = 0..=values.len() - 1;
+    let changed = slider_with_value(ui, &mut index, range.clone(), false, None, |ui, index| {
+        ui.add(
+            egui::DragValue::new(index)
+                .range(range.clone())
+                .suffix(" DPI")
+                .custom_formatter(|index, _| values[index.round() as usize].to_string())
+                .custom_parser(|text| {
+                    text.parse::<u16>()
+                        .ok()
+                        .and_then(|dpi| values.binary_search(&dpi).ok())
+                        .map(|index| index as f64)
+                }),
+        )
+        .changed()
+    });
+    if changed {
+        *dpi = values[index];
+    }
+    changed
+}
+
+pub(super) fn nearest_dpi(values: &[u16], dpi: u16) -> u16 {
+    let index = values.partition_point(|value| *value < dpi);
+    match (
+        index.checked_sub(1).map(|lower| values[lower]),
+        values.get(index),
+    ) {
+        (Some(lower), Some(&upper)) if lower.abs_diff(dpi) <= upper.abs_diff(dpi) => lower,
+        (_, Some(&upper)) => upper,
+        (Some(lower), None) => lower,
+        (None, None) => dpi,
+    }
+}
+
+fn slider_with_value<T: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut T,
+    range: std::ops::RangeInclusive<T>,
+    log: bool,
+    step: Option<f64>,
+    edit_value: impl FnOnce(&mut egui::Ui, &mut T) -> bool,
+) -> bool {
     ui.horizontal(|ui| {
         let response = ui
             .scope(|ui| {
@@ -400,9 +468,7 @@ pub(super) fn value_slider_step<T: egui::emath::Numeric>(
         );
         p.circle_filled(Pos2::new(x, y), 7., TEXT);
         focus(ui, &response);
-        ui.add(egui::DragValue::new(value).range(range).suffix(suffix))
-            .changed()
-            || response.changed()
+        edit_value(ui, value) || response.changed()
     })
     .inner
 }

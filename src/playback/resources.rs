@@ -3,17 +3,14 @@ use super::export::{ExportPlan, InputLayout};
 use crate::error::{Error, Result};
 use std::{
     collections::HashSet,
-    ffi::CString,
     fs::{self, File, Metadata, OpenOptions},
     io,
     os::{
         fd::AsRawFd,
-        unix::{
-            ffi::OsStrExt,
-            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
-        },
+        unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,7 +82,19 @@ pub(super) struct ExportRecord {
     fifo_identity: Option<Identity>,
 }
 impl RouteDirectory {
+    pub(super) fn open_for_recovery(root: &Path, deadline: Instant) -> Result<Self> {
+        // After a crash, a child between fork and exec can briefly retain the lock.
+        Self::open_until(
+            root,
+            deadline.min(Instant::now() + Duration::from_millis(100)),
+        )
+    }
+
     pub(super) fn open(root: &Path) -> Result<Self> {
+        Self::open_until(root, Instant::now())
+    }
+
+    fn open_until(root: &Path, deadline: Instant) -> Result<Self> {
         let m = fs::symlink_metadata(root)?;
         if !owned(&m) || !m.is_dir() {
             return Err(invalid(
@@ -105,9 +114,20 @@ impl RouteDirectory {
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(root.join("playback.lock"))?;
         marker(&lock.metadata()?)?;
-        // SAFETY: this live descriptor owns the same private lock throughout the route.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(invalid("Another playback route owns this state directory"));
+        loop {
+            // SAFETY: the live descriptor owns this private lock throughout the route.
+            if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                break;
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::WouldBlock {
+                return Err(error.into());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(invalid("Another playback route owns this state directory"));
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(5)));
         }
         Ok(Self {
             root,
@@ -172,15 +192,19 @@ impl RouteDirectory {
             if !seen.insert(id) {
                 return Err(invalid("Playback recovery marker is ambiguous"));
             }
-            let plan = match monitor_suffix {
+            let mut plan = match monitor_suffix {
                 Some(_) => ExportPlan::for_monitor(&self.root, id, layout)?,
                 None => ExportPlan::new(&self.root, id, layout)?,
             };
+            plan.recovering = true;
             records.push(self.record(id, plan)?);
         }
         Ok(records)
     }
+    #[cfg(test)]
     pub(super) fn create(&self, layout: InputLayout) -> Result<(ExportRecord, File)> {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
         let id = uuid::Uuid::new_v4();
         let plan = ExportPlan::new(&self.root, id, layout)?;
         self.create_marker(id, &plan)?;
@@ -289,6 +313,41 @@ mod tests {
         drop(second);
         assert!(RouteDirectory::open(root.path()).is_ok());
     }
+    #[test]
+    fn crash_recovery_waits_for_a_briefly_inherited_lock() {
+        let root = root();
+        let directory = RouteDirectory::open(root.path()).unwrap();
+        let export = directory.create_monitor(InputLayout::Stereo).unwrap();
+        drop(directory);
+
+        let crashed_owner = File::open(root.path().join("playback.lock")).unwrap();
+        assert_eq!(
+            unsafe { libc::flock(crashed_owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        // Closing the parent descriptor after a crash leaves the child's copy locked.
+        let inherited = crashed_owner.try_clone().unwrap();
+        drop(crashed_owner);
+        assert!(RouteDirectory::open(root.path()).is_err());
+        assert!(RouteDirectory::open_for_recovery(root.path(), Instant::now()).is_err());
+        assert!(export.marker.exists());
+
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(30));
+                drop(inherited);
+            });
+            let recovered = RouteDirectory::open_for_recovery(
+                root.path(),
+                Instant::now() + Duration::from_secs(5),
+            )
+            .unwrap();
+            assert_eq!(recovered.records().unwrap().len(), 1);
+            recovered.remove(&export).unwrap();
+        });
+        assert!(!export.marker.exists());
+    }
+
     #[test]
     fn surround_monitor_and_legacy_fifo_recover_only_their_own_modules() {
         let root = root();

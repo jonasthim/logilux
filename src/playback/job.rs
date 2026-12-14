@@ -1,7 +1,7 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
     PlaybackConfig,
-    in_place::InPlaceRoute,
+    in_place::{InPlaceRoute, Startup},
     processor::StereoEqStream,
     resources::RouteDirectory,
     route::{OwnedRoute, RouteObserver},
@@ -40,6 +40,8 @@ pub struct PlaybackStatus {
     pub output: String,
     #[serde(default)]
     pub in_place: bool,
+    #[serde(default)]
+    pub started_without_direct_policy: bool,
     pub target: Option<OutputTarget>,
     pub gains: [f32; 10],
     #[serde(default)]
@@ -60,7 +62,7 @@ impl Shared {
         }
         self.cancel.store(true, Ordering::Release);
         if let Ok(mut status) = self.status.lock()
-            && status.phase == "Running"
+            && matches!(status.phase.as_str(), "Running" | "Recovering")
         {
             status.phase = "Stopping".into();
         }
@@ -93,7 +95,7 @@ enum Change {
 
 enum Route {
     Virtual(Box<OwnedRoute>),
-    InPlace(InPlaceRoute),
+    InPlace(Box<InPlaceRoute>),
 }
 
 impl Route {
@@ -134,11 +136,9 @@ pub(crate) struct FollowProfile {
 }
 
 pub fn recover_orphans(root: &Path) -> Result<()> {
-    server::recover(
-        &RouteDirectory::open(root)?,
-        &mut Pactl,
-        Instant::now() + Duration::from_secs(5),
-    )
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let directory = RouteDirectory::open_for_recovery(root, deadline)?;
+    server::recover(&directory, &mut Pactl, deadline)
 }
 fn monitor(
     observer: RouteObserver,
@@ -272,15 +272,57 @@ fn run_loop(
             }
             _ => {}
         }
-        if let Ok(command) = commands.try_recv() {
-            apply_update(route, shared, command)?;
-        }
+        let update = commands
+            .try_recv()
+            .map_or(Ok(()), |command| apply_update(route, shared, command));
         if shared.cancel.load(Ordering::Acquire) {
             break;
         }
         match route {
-            Route::InPlace(route) => route.tick()?,
+            Route::InPlace(route) => {
+                // A failed control write can observe a policy restart before
+                // the lease process receives the matching removal event.
+                let grace = if update.is_err() {
+                    Duration::from_millis(250)
+                } else {
+                    Duration::ZERO
+                };
+                if let Err(error) = update.and_then(|()| route.tick()) {
+                    let ended = route.stereo_helper_ended(Instant::now() + grace, &shared.cancel);
+                    if shared.cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if !ended {
+                        return Err(error);
+                    }
+                    let gains = {
+                        let mut status = shared.status.lock().map_err(|_| {
+                            Error::Unavailable("Playback status is unavailable".into())
+                        })?;
+                        if shared.cancel.load(Ordering::Acquire) {
+                            break;
+                        }
+                        status.phase = "Recovering".into();
+                        status.gains
+                    };
+                    let result = route.restore_stereo(gains, &shared.cancel);
+                    if shared.cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    result.map_err(|error| {
+                        Error::Unavailable(format!(
+                            "Could not restore playback EQ on the original output ({error})"
+                        ))
+                    })?;
+                    if let Ok(mut status) = shared.status.lock()
+                        && !shared.cancel.load(Ordering::Acquire)
+                    {
+                        status.phase = "Running".into();
+                    }
+                }
+            }
             Route::Virtual(route) => {
+                update?;
                 let progress = route.tick(&shared.cancel)?;
                 if progress.frames > 0
                     && let Ok(mut status) = shared.status.lock()
@@ -320,13 +362,24 @@ fn worker(
     } = start;
     let route = (|| {
         let setup_end = deadline - Duration::from_millis(100);
-        if let Some(target) = pinned.as_ref()
-            && let Some(route) =
-                InPlaceRoute::try_start(&helper, target.clone(), config, setup_end, &shared.cancel)?
-        {
-            server::recover(&RouteDirectory::open(&root)?, &mut Pactl, setup_end)?;
-            return Ok(Route::InPlace(route));
-        }
+        let started_without_direct_policy = if let Some(target) = pinned.as_ref() {
+            match InPlaceRoute::try_start(
+                &helper,
+                target.clone(),
+                config,
+                setup_end,
+                &shared.cancel,
+            )? {
+                Startup::Active(route) => {
+                    server::recover(&RouteDirectory::open(&root)?, &mut Pactl, setup_end)?;
+                    return Ok((Route::InPlace(route), false));
+                }
+                Startup::PolicyMissing => true,
+                Startup::Unavailable => false,
+            }
+        } else {
+            false
+        };
         OwnedRoute::start(
             &root,
             &helper,
@@ -336,9 +389,14 @@ fn worker(
             setup_end,
             &shared.cancel,
         )
-        .map(|route| Route::Virtual(Box::new(route)))
+        .map(|route| {
+            (
+                Route::Virtual(Box::new(route)),
+                started_without_direct_policy,
+            )
+        })
     })();
-    let mut route = match route {
+    let (mut route, started_without_direct_policy) = match route {
         Ok(route) => route,
         Err(error) => {
             if let Ok(mut status) = shared.status.lock() {
@@ -375,6 +433,7 @@ fn worker(
         status.output = route.output().into();
         status.target = Some(route.endpoint().clone());
         status.in_place = matches!(route, Route::InPlace(_));
+        status.started_without_direct_policy = started_without_direct_policy;
         status.gains = config.gains;
         status.layout = config.layout;
     }

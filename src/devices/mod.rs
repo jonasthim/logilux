@@ -7,6 +7,7 @@ pub mod firmware;
 pub mod hidpp;
 pub mod hidpp_controls;
 pub mod onboard;
+pub mod pairing;
 pub mod registry;
 pub(crate) mod sound;
 pub mod transport;
@@ -280,6 +281,7 @@ fn discover_observed(
     let mut locations = BTreeMap::new();
     for (camera, has_video, device) in candidates {
         if has_video {
+            connections.record_video_usb(&device.id, &camera.path);
             locations.insert(device.id.clone(), camera.path.clone());
         }
         devices.insert(device.id.clone(), device);

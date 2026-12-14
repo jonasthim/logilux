@@ -49,15 +49,17 @@ and these component captures does not establish vendor full-chain timing,
 coefficient or PCM equality.**
 
 - EQ uses the actual three frequency/gain/Q tuples.
-- Noise reduction uses a 512-point sqrt-Hann STFT with 128-sample hops, spectral
-  power tracking and a stationary-noise estimate. It calibrates over the first
-  32 non-silent frames (about 85 ms), then tracks noise slowly while excluding
-  large spectral rises. Starting during speech can color the initial noise
-  estimate. Sensitivity controls over-subtraction, bias raises the noise
-  estimate, maximum attenuation sets the gain floor, and release controls gain
-  recovery. It adds a fixed **512 samples / 10.67 ms** of latency. The last 512
-  samples remain buffered until further input arrives; callers exporting a
-  finite recording can append 512 zero samples and trim the leading delay.
+- Noise reduction uses a 1,024-point transform, a sine window, 512-sample hops
+  and 32 frequency bands. The band envelopes follow the measured 48 kHz mono
+  reference. The adapter adds one 256-frame block of causal buffering to the
+  native 768-frame delay, for **1,024 samples / 21.33 ms**. At the standard
+  saved Release value of 270 ms, the slow gain envelope uses measured opening
+  timing. Logilux uses that value when loading a factory preset. The recovered
+  AM asset stores 130 ms. Both values produced identical native PCM, and
+  270 ms gives the closer Logilux response. Custom Release values adjust gain
+  recovery. Fully silent input
+  frames preserve the learned room estimate. See the
+  [native model measurements](https://github.com/jonasthim/logilux/pull/139).
 - Gate/compressor processing uses measured per-stage peak histories shared across
   channels, 32-frame
   gain interpolation, quantized gate hold, dual gate envelopes and cascaded
@@ -72,17 +74,22 @@ coefficient or PCM equality.**
   neither. The initial gate envelope is open. Even a 0 dB gate floor retains
   the enabled stage's delay. Changes use the existing explicit restart workflow;
   native live parameter/bypass transitions remain unverified.
-- De-esser and de-popper use unity-center band-pass filters with configured
-  frequency/Q. They reduce only the selected band, with threshold, attenuation
-  floor and attack/release dynamics; remaining frequencies pass through.
+- De-esser and de-popper share a two-band cleanup stage. Detectors use twice
+  the saved Q, and the gain filters use half that Q. Each band follows its saved
+  threshold, attenuation limit, attack and release with a shared 4:1 compression
+  ratio. The stage detects both bands before applying reductions and uses a
+  128-frame lookahead plus one 32-frame causal buffering block. Either band
+  enabled adds **160 samples / 3.33 ms** to the mono live chain. [Captured
+  mixed transients](../../tests/fixtures/native-cleanup-bands/README.md).
 - The limiter uses the reconstructed native linked peak/gain envelopes,
   smoothed dB boost, lookahead and hard normalized ceiling. The mono streaming
   adapter adds **160 samples / 3.33 ms** of latency (128 native ring samples plus
   32 samples of explicit buffering). Disabled limiting adds no delay. Noise
-  reduction and limiting together add **672 samples / 14 ms**. With gate and
-  compressor also enabled, the total is **960 samples / 20 ms**. Buffered tails
-  require further input; a finite recording can append the total enabled-stage
-  delay in zero samples and trim that leading delay.
+  reduction and limiting together add **1,184 samples / 24.67 ms**. With gate
+  and compressor also enabled, those stages total **1,472 samples / 30.67 ms**.
+  Adding the band cleanup stage brings all buffered cleanup to **1,632 samples /
+  34 ms**. Buffered tails require further input. A finite recording can append
+  the total enabled-stage delay in zero samples and trim that leading delay.
 
 All enabled chains normalize finite input to [−1, 1]. The gate/compressor input
 and the later limiter input are bounded to [−16, 16] as application policies protecting each
@@ -93,6 +100,10 @@ including signed zero and out-of-range finite values. Configuration and the
 entire input read are validated before any state/sample mutation. History and
 frame phase persist across arbitrary caller chunk boundaries.
 
+Noise reduction shares its fixed transform tables within the audio process.
+The benchmark compares the same generated input through the isolated stage
+and complete chain. [Processing measurements](../../docs/research/2026-12-13-noise-fft-performance.md).
+
 Synthetic tests cover gain/frequency/Q, noise attenuation and tone preservation,
 noise calibration after initial silence, STFT roundtrip/latency, measured gating,
 compressor response, frequency-selective band reduction, limiter boost/bounds/timing,
@@ -100,5 +111,7 @@ exact captured component integration with arbitrary reads, 160/672/960-sample
 impulse latency, parameter validation, bit-preserving disable and chunk invariance
 for all twelve presets. These tests do not capture physical microphones.
 The [gate/compressor native fixtures](../../tests/fixtures/gating/README.md) and
-standalone limiter fixtures are synthetic component evidence, not complete
-preset-chain equivalence.
+standalone limiter fixtures cover individual stages. The [full preset captures](../../tests/fixtures/native-cleanup-presets/README.md)
+compare all cleanup stages for Warm and Vintage, Broadcaster 1 and AM on
+generated 48 kHz mono input after aligning the stream delays. Physical speech and wider
+preset coverage remain open.

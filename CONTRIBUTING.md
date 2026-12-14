@@ -64,13 +64,18 @@ fixture checks live in [the runtime acceptance harness](tests/appimage_runtime.p
 and [fixture builder](tests/build_appimage_runtime_fixture.py). Run acceptance as
 an ordinary user. See [verified cases and remaining gates](docs/research/2026-12-10-appimage-extraction-acceptance.md).
 
-Run the tests for the path you changed. CI uses the following commands. High-pass and default limiter fixtures require captured bit equality; [gate/compressor fixtures](tests/fixtures/gating/README.md) document the exact selected cases and bounded Warm numerical difference. These Rust tests use synthetic PCM and need no vendor DLL or physical microphone.
+Run the tests for the path you changed. CI uses the following commands.
+High-pass and default limiter fixtures require captured bit equality.
+The [gate/compressor fixtures](tests/fixtures/gating/README.md) document
+their bounded Warm difference. The [microphone EQ fixtures](tests/fixtures/voice-eq/README.md)
+document impulse tolerances and how the combined test aligns the native
+wrapper and Rust adapter. All of these tests use generated PCM.
 
 ```sh
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features
-cargo test --release --locked --test highpass --test native_limiter --test native_gating
+cargo test --release --locked --test highpass --test native_limiter --test native_gating --test bluevoice
 ```
 
 Camera packet and generated-image decoder checks run without opening hardware:
@@ -314,9 +319,9 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
 ```
 
 For microphone effects, the private fixture keeps one recording stream
-connected during Start, a Blue VO!CE gain change, helper failure and
-WirePlumber restart. It measures the captured signal and checks device
-identity and session defaults.
+connected during Start, a Blue VO!CE gain change, a switch to the Robot
+character voice, helper failure and WirePlumber restart. It measures the
+captured signal and checks device identity and session defaults.
 
 ```sh
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
@@ -353,7 +358,7 @@ LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests
 The manual playback test uses QEMU/KVM with an installed x86_64 Linux kernel
 that supports uinput and evdev. Either can be built in or packaged as a
 module. The test needs readable kernel and module files, a system Python,
-`modinfo`, `cpio`, a C compiler with static libc and, for Zstandard modules,
+`modprobe`, `cpio`, a C compiler with static libc and, for Zstandard modules,
 `zstd`. The app and its sibling audio helper run from a temporary
 initramfs. The guest has no host input devices, disks or network attached.
 
@@ -369,7 +374,12 @@ python3 tests/macro_uinput_acceptance.py \
 ```
 
 For a source build, pass its executable and expected build and IPC versions.
-Use `--kernel-release` to boot another installed kernel. Set `TMPDIR` to a
+Use `--kernel-release` to boot another installed kernel. To test packages
+without installing them, extract the kernel and its matching modules into a
+private directory. Ensure its `lib/modules` points to the package's module
+tree, run `depmod -b "$guest_kernel_root" "$guest_kernel_release"`, and pass
+`--kernel-root "$guest_kernel_root" --kernel-release "$guest_kernel_release"`.
+Set `TMPDIR` to a
 writable directory with more space if `/tmp` is full or quota-limited. The
 fixture verifies raw key events, key release on Stop, permission recovery,
 reuse of the output and removal on shutdown.
@@ -384,10 +394,107 @@ Use `--weston-runtime /` in a separate run to test native Wayland delivery
 and automatic keyboard discovery. The host needs Weston with the DRM backend
 and kiosk shell, `seatd`, systemd udev, libinput data, `wayland-scanner`, XDG
 Shell protocol data and Wayland client development headers. The guest kernel
-needs `vkms` for its virtual KMS output. An extracted Weston package directory
+needs `vkms` for its virtual KMS output. The fixture stages and loads the
+selected kernel's module dependencies inside the guest in order.
+An extracted Weston package directory
 containing `usr/bin/weston` can replace `/`. Use `--xdg-shell-protocol` if the
 `xdg-shell.xml` file is outside the standard protocol data directory.
 [Kernel and desktop playback results](docs/research/2026-12-12-macro-uinput-acceptance.md).
+
+### Kernel-level G-SHIFT write replay
+
+The format-7 fixture uses the same disposable QEMU guest as the macro test.
+An emulated wired mouse exposes a hidraw node in the guest. The fixture
+checks its unique test identity before sending commands. The Rust test runs
+as an ordinary guest user and verifies the edit and restore byte for byte.
+
+From the checkout, set `app` to an extracted 0.31.0 AppImage binary beside
+its audio helper. Build the test and strip debug symbols from a separate
+copy to limit the size of the initramfs.
+
+```sh
+qa_dir=$(mktemp -d)
+cargo test --locked --no-default-features --lib --no-run --message-format json \
+  > "$qa_dir/build.jsonl"
+test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "logilux" and .executable != null) | .executable' "$qa_dir/build.jsonl")
+objcopy --strip-debug "$test_binary" "$qa_dir/onboard-shift-write-test"
+python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.31.0 --ipc 24 \
+  --onboard-shift-write-binary "$qa_dir/onboard-shift-write-test"
+```
+
+[Flash transaction evidence](docs/research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
+### Kernel-level HID++ assignments
+
+Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment
+reads through the guest kernel. The installed kernel needs generic HID,
+hidraw and UHID. The fixture emulates a G502 X inside the guest, checks two
+independent readers and exercises Logilux's public daemon request path.
+With IPC 23 or newer it also checks that Save leaves the device unchanged,
+rejects a stale apply revision, applies the saved target and reads back the
+restored default through the same guest hidraw device.
+IPC 24 adds checks for active profile selection, preservation of a competing
+write, and restoration from a record left by a killed daemon. With
+`--hidpp-macro-service`, the guest also exercises two wireless native mappings
+on one receiver. Both saved identities are resolved with an empty registry.
+The sibling restores while a replacement occupies the first slot. After a
+daemon restart, the original unit restores when it returns to that slot.
+Build the Rust observer separately with
+`cargo build --locked --no-default-features --example hidpp_assignment_events`.
+Pass `--hidpp-events-binary target/debug/examples/hidpp_assignment_events` on
+the same guest command to verify press and release transitions, cleanup on
+removal, and temporary diversion and restoration. Only the emulated mouse
+receives the configuration writes. The fixture also replaces that mouse with
+an identical model at the same hidraw path and verifies that restoration is
+refused on the replacement. For the daemon dispatch test, build the
+candidate `logilux` and `logilux-audio` executables and pass
+`--hidpp-assignment-read --hidpp-macro-service` with that binary.
+The test presses and releases an emulated device button, reads generated
+keys from the guest kernel and checks Stop, deletion while held, disconnect,
+a failed restore acknowledgement followed by retry, and post-crash restoration.
+It also verifies that a failed deletion releases keys from the same macro
+when it is playing manually.
+The observer case also attempts two simultaneous reservations for one control.
+The daemon dispatch run uses a second fixture with two receiver slots. It holds
+the command lock during probing and releases, replaces the armed unit in the same slot,
+and verifies independent restore records across restart before bringing back
+the original unit. With two separate interfaces, a held command lock on the
+first pending button still allows the second to recover in the same retry.
+[Hidraw assignment verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
+
+The saved mapping desktop fixture checks that **Save profile** and **Remove
+mapping** leave the device alone and that explicit Apply uses the saved
+revision. It runs in desktop CI on both backends. For a local X11 run:
+
+```sh
+QA_MODE=saved_button_mappings LOGILUX_UI_OUT="$PWD/target/saved-button-mappings-x11" python3 tests/native_ui.py < tests/saved_button_mappings_ui.jsonl
+```
+
+The Assignments desktop fixture uses a private service and a generated
+button inventory. It verifies the revision-scoped arm request, the title-bar
+Stop action and retrying a failed restoration. Run it on both backends.
+
+```sh
+QA_MODE=button_macro LOGILUX_UI_OUT="$PWD/target/button-macro-x11" python3 tests/native_ui.py < tests/button_macro_ui.jsonl
+QA_MODE=button_macro LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/button-macro-wayland" python3 tests/native_ui.py < tests/button_macro_ui.jsonl
+```
+
+Use `tests/profile_button_bindings_ui.jsonl` with the same fixture to check
+adding, saving, discarding and removing profile button macros on both desktops.
+It checks the saved profile and opt-in and counts device commands. The
+`--hidpp-macro-service` guest also exercises selected and persistent
+profiles, live playback from multiple saved controls, Stop and receiver recovery
+after a crash. Read the candidate IPC version from `src/protocol.rs` and pass
+it to `tests/macro_uinput_acceptance.py --ipc`.
+Add `--hidpp-profile-x11` to open real X11 windows in a guest and exercise
+foreground and persistent-profile selection while the daemon reads emulated
+HID++ input. The host needs Xvfb, xkbcomp, X11 keyboard and misc font data,
+and Xlib development headers. Use `--hidpp-profile-kwin` instead to drive a
+private KWin Wayland session. The KWin fixture stages the Arch/CachyOS KWin,
+Qt 6, D-Bus and Mesa paths, plus Wayland development headers,
+`wayland-scanner` and the XDG Shell XML. If the XML is installed elsewhere,
+pass its path with `--xdg-shell-protocol`. Only the emulated mouse receives
+button writes.
 
 ### HID++ profile application
 
@@ -453,6 +560,17 @@ cargo test --locked --lib saved_wheel_range_applies_manually
 QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```
 
+The Lighting fixtures use two synthetic zones. Run with `QA_LIGHTING_WAVE=1`
+to test saving an advertised Wave, or use the mixed-zone fixture to check
+that an unavailable saved Wave stays visible. Repeat both commands with
+`LOGILUX_UI_BACKEND=wayland` for Wayland.
+
+```bash
+cargo test --locked --test hidpp_controls
+QA_MODE=lighting_effects QA_LIGHTING_WAVE=1 python3 tests/native_ui.py < tests/lighting_wave_ui.jsonl
+QA_MODE=lighting_effects python3 tests/native_ui.py < tests/lighting_effects_ui.jsonl
+```
+
 Run the onboard profile reader and desktop export against generated HID++
 sectors and a private service. The UI case checks the clipboard JSON and
 retires the result after a read failure or reconnect.
@@ -462,6 +580,22 @@ cargo test --locked --lib devices::onboard
 QA_MODE=onboard_profiles python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
 QA_MODE=onboard_profiles LOGILUX_UI_BACKEND=wayland python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
 ```
+
+Use `QA_SHIFT_LAYOUT=1` with `QA_MODE=onboard_profiles` and
+`tests/onboard_shift_ui.jsonl` to check stored G-SHIFT trigger slots, alternate
+records and the copied backup with synthetic sectors.
+
+Run the draft fixture on X11 and Wayland. The Wayland command uses format 7
+to check both button tables at their newer sector offsets. The fixture moves
+the trigger to another normal slot, switches layers using Tab and Enter,
+changes an alternate action, and compares
+the complete exported backup with an independently recalculated checksum.
+
+```bash
+QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
+QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 QA_SHIFT_FORMAT=7 LOGILUX_UI_BACKEND=wayland python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
+```
+
 
 Run the receiver microphone controls against the scripted ALSA interface and
 private desktop fixtures. The ABI test uses the installed Linux C headers.
@@ -638,6 +772,14 @@ force another cold dependency build. Release packaging retains a separate
 Ubuntu 22 cache to preserve its glibc 2.35 baseline. Tests and actual native flows
 still run for each revision; cache reuse does not skip acceptance.
 
+After the Rust checks, the build job uploads the desktop and audio helper
+executables with their checksums and source revision. The desktop, device
+and assignment, audio and application, and X11 and Wayland camera jobs run in
+parallel using those exact files. Each job checks its checkout and both
+executables against the build receipt. The `linux` check requires all of
+these jobs to pass. If a job fails, its diagnostic artifact groups the
+screenshots, logs and fixture results for that job.
+
 The microphone restart retry/Stop fixture is separate from the character selection
 flow, using only private synthetic IPC:
 
@@ -678,9 +820,10 @@ Unlike screenshot-layout resizing, these checks drag real edges/corners, enforce
 Wayland evidence includes four native xdg_toplevel resize requests and committed
 client geometry. The private desktop shell disables startup animation so input
 is ready before testing. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can select
-private runtimes; an extracted Weston can also set
-LOGILUX_WESTON_DESKTOP_CLIENT to its desktop-shell helper. No host install is
-performed by either test. Outputs live in target/native-resize-{x11,wayland}.
+private runtimes. An extracted Openbox launcher should include its `usr/share`
+in `XDG_DATA_DIRS` so it can load the Clearlooks theme. An extracted Weston can
+set `LOGILUX_WESTON_DESKTOP_CLIENT` to its desktop-shell helper. No host install
+is performed by either test. Outputs live in target/native-resize-{x11,wayland}.
 
 Device-access setup is part of installation. Native packages install Logilux's
 own udev/modules-load policy. In a source build, the GUI offers **Set up device
@@ -763,9 +906,10 @@ as an independent functional case.
 
 The runtime-only [Ubuntu 26 image](tests/containers/audio-ubuntu26.Containerfile)
 and the Arch image run the identical clients read-only with hardware monitors
-disabled. All three stacks must pass 37 functional cases with their original
-defaults and zero hardware devices. Compare `compiled-inputs.json` before
-claiming the same-input result.
+disabled. All three stacks must pass every functional case named by the test
+driver, with their original defaults and zero hardware devices. The base suite
+includes the virtual microphone fallback when the direct component is absent.
+Compare `compiled-inputs.json` before claiming the same-input result.
 Stacks with the installed in-place policy also run three service cases for
 stereo EQ, microphone effects and direct 5.1/7.1 playback. The surround
 case verifies live EQ on the existing sink. The base suite exercises the
@@ -795,13 +939,17 @@ Pull requests changing the private server harness or its unit tests trigger the
 release package check so reviewers can inspect the resulting audio receipts.
 
 
-The release check runs the same 34 cases on an Arch runtime as well. A server
-reporting PipeWire 1.6.2 must retain a real, active legacy microphone and clear
-a stale marker without a live module. The retained test export belongs to the
-outer private server until it shuts down. The other tested server versions
-must unload the exact owned modules and preserve unrelated exports.
+A server reporting PipeWire 1.6.2 must retain a real, active legacy microphone
+and clear a stale marker without a live module. The retained test export belongs
+to the outer private server until it shuts down. The other tested server
+versions must unload the exact owned modules and preserve unrelated exports.
 
 ### Installed firmware
+
+For fwupd update discovery, run `cargo test --locked --lib devices::firmware::updates`.
+The native fixture in `tests/firmware_updates_ui.jsonl` checks the update list,
+permission errors and ambiguous matches. Use `QA_MODE=firmware_updates` with
+`tests/native_ui.py` and an isolated display, as in the firmware commands below.
 
 ```sh
 cargo test --locked --lib devices::firmware
@@ -814,6 +962,24 @@ The desktop scenario uses a synthetic receiver, an offline headset and a
 failed refresh followed by recovery. Use `logilux devices` and
 `logilux firmware DEVICE_ID` for a physical read. Record the component,
 protocol and result when adding hardware acceptance.
+
+### Receiver pairings
+
+Run `cargo test --locked --lib devices::pairing` for inventory and pairing
+regressions. The pairing tests check the open and close commands, empty-slot
+preflight, timeout, cancellation during polling and missing acknowledgements
+with a synthetic receiver.
+The writable CLI requires `--confirm`. Use an emulated receiver for automatic
+tests. Record any physical pairing separately.
+
+The desktop fixtures cover reading, permission-error recovery, reconnect,
+confirmation, cancellation and verified pairing at 940×640.
+Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
+
+```bash
+QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
+QA_MODE=pairing_session python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
+```
 
 ### Foreground camera controls
 

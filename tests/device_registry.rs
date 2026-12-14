@@ -259,12 +259,18 @@ fn failed_feature_isolated_from_remaining_controls_and_receiver_slots() {
         devices::{hidpp::Hidpp, registry::probe_with, transport::Transport},
         error::{Error, Result},
     };
-    use std::time::Duration;
-    struct Slot {
+    use std::{cell::Cell, time::Duration};
+    struct Slot<'a> {
         index: u8,
         reply: Option<Vec<u8>>,
+        in_use: &'a Cell<bool>,
     }
-    impl Transport for Slot {
+    impl Drop for Slot<'_> {
+        fn drop(&mut self) {
+            self.in_use.set(false);
+        }
+    }
+    impl Transport for Slot<'_> {
         fn send(&mut self, d: &[u8]) -> Result<()> {
             let mut r = vec![0; 20];
             r[..4].copy_from_slice(&[17, self.index, d[2], d[3]]);
@@ -297,11 +303,24 @@ fn failed_feature_isolated_from_remaining_controls_and_receiver_slots() {
             self.reply.take().ok_or(Error::Timeout)
         }
     }
+    let in_use = Cell::new(false);
     let result = probe_with(&parent(), |index, reports| {
         if index == 255 || index > 2 {
             Err(Error::Timeout)
         } else {
-            Hidpp::connect(Slot { index, reply: None }, index, reports)
+            assert!(
+                !in_use.replace(true),
+                "the failed command session still owns the receiver"
+            );
+            Hidpp::connect(
+                Slot {
+                    index,
+                    reply: None,
+                    in_use: &in_use,
+                },
+                index,
+                reports,
+            )
         }
     })
     .unwrap();

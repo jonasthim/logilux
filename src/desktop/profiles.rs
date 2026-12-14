@@ -1,4 +1,29 @@
 use super::*;
+
+fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
+    profile
+        .devices
+        .keys()
+        .chain(profile.button_macros.keys())
+        .chain(profile.button_mappings.keys())
+        .map(String::as_str)
+        .collect()
+}
+
+fn profile_assignment_count(profile: &Profile) -> usize {
+    profile.bindings.len()
+        + profile
+            .button_macros
+            .values()
+            .map(|buttons| buttons.len())
+            .sum::<usize>()
+        + profile
+            .button_mappings
+            .values()
+            .map(|buttons| buttons.len())
+            .sum::<usize>()
+}
+
 impl App {
     pub(super) fn profile_sidebar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("profile_list")
@@ -35,15 +60,16 @@ impl App {
                     .show(ui, |ui| {
                         for p in self.editor.snapshot.profiles.clone() {
                             let chosen = self.editor.draft.as_ref().is_some_and(|d| d.id == p.id);
+                            let devices = profile_devices(&p).len();
+                            let noun = if devices == 1 { "device" } else { "devices" };
                             let text = format!(
-                                "{}{}\n{} devices · revision {}",
+                                "{}{}\n{devices} {noun} · revision {}",
                                 p.name,
                                 if self.editor.snapshot.active_profile() == Some(p.id) {
                                     " · Active"
                                 } else {
                                     ""
                                 },
-                                p.devices.len(),
                                 p.revision
                             );
                             if widgets::row(ui, text, chosen, 52.).clicked() {
@@ -223,18 +249,28 @@ impl App {
                     .on_hover_text("Switch to this game's saved steering range. Save a range for the same wheel in the desktop fallback profile.")
                     .changed();
             }
+            if p.follow_button_macros || !p.button_macros.is_empty() {
+                changed |= ui.checkbox(&mut p.follow_button_macros, "Arm saved button macros when active")
+                    .on_hover_text("Arm the buttons saved in Assignments. Changing the active profile restores those buttons.")
+                    .changed();
+            }
+            if p.follow_button_mappings || !p.button_mappings.is_empty() {
+                changed |= ui.checkbox(&mut p.follow_button_mappings, "Apply saved button mappings when active")
+                    .on_hover_text("Use this profile's native targets and restore the previous mappings when the profile changes.")
+                    .changed();
+            }
         });
         ui.add_space(16.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(label("SAVED IN THIS PROFILE"));
-            for id in p.devices.keys() {
+            for id in profile_devices(&p) {
                 let d = self
                     .editor
                     .snapshot
                     .devices
                     .iter()
-                    .find(|d| &d.id == id)
+                    .find(|d| d.id == id)
                     .cloned();
                 ui.horizontal_wrapped(|ui| {
                     ui.label(d.as_ref().map(|d| d.name.as_str()).unwrap_or(id));
@@ -248,8 +284,14 @@ impl App {
                 });
                 ui.separator();
             }
+            let assignments = profile_assignment_count(&p);
+            let noun = if assignments == 1 {
+                "assignment"
+            } else {
+                "assignments"
+            };
             ui.label(mono(
-                format!("{} assignments · revision {}", p.bindings.len(), p.revision),
+                format!("{assignments} {noun} · revision {}", p.revision),
                 11.5,
             ));
         });
@@ -377,5 +419,21 @@ impl App {
                 self.dialog_focus = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_includes_devices_with_only_native_button_mappings() {
+        let mut profile = Profile::new("Imported mappings").unwrap();
+        profile
+            .button_mappings
+            .insert("mouse".into(), [(0xc3, 0x50), (0xc4, 0xc4)].into());
+
+        assert_eq!(profile_devices(&profile), ["mouse"].into());
+        assert_eq!(profile_assignment_count(&profile), 2);
     }
 }

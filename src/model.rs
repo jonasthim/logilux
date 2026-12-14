@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 8;
+pub const PROFILE_SCHEMA: u32 = 11;
+// Keep room for the second schema digit in profiles that were at the old limit.
+pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
 
 pub type Result<T> = std::result::Result<T, ModelError>;
@@ -26,10 +28,19 @@ pub struct Profile {
     pub follow_camera: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_wheel_range: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_button_macros: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_button_mappings: bool,
     pub persistent: bool,
     pub revision: u64,
     pub devices: BTreeMap<String, DeviceSettings>,
     pub bindings: BTreeMap<u16, Assignment>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub button_macros: BTreeMap<String, BTreeMap<u16, Uuid>>,
+    /// A target equal to the control ID restores the device's default action.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub button_mappings: BTreeMap<String, BTreeMap<u16, u16>>,
 }
 impl Profile {
     pub(crate) fn disable_automatic_activation(&mut self) {
@@ -38,6 +49,8 @@ impl Profile {
         self.follow_microphone = false;
         self.follow_camera = false;
         self.follow_wheel_range = false;
+        self.follow_button_macros = false;
+        self.follow_button_mappings = false;
     }
 
     pub fn new(name: &str) -> Result<Self> {
@@ -52,10 +65,14 @@ impl Profile {
             follow_microphone: false,
             follow_camera: false,
             follow_wheel_range: false,
+            follow_button_macros: false,
+            follow_button_mappings: false,
             persistent: false,
             revision: 0,
             devices: BTreeMap::new(),
             bindings: BTreeMap::new(),
+            button_macros: BTreeMap::new(),
+            button_mappings: BTreeMap::new(),
         })
     }
     pub fn validate(&self) -> Result<()> {
@@ -71,24 +88,81 @@ impl Profile {
                 "Invalid application path",
             )?;
         }
+        let button_count: usize = self
+            .button_macros
+            .values()
+            .map(BTreeMap::len)
+            .chain(self.button_mappings.values().map(BTreeMap::len))
+            .sum();
         require(
-            self.devices.len() <= 256 && self.bindings.len() <= 768,
+            self.devices.len() <= 256
+                && self.button_macros.len() <= 256
+                && self.button_mappings.len() <= 256
+                && self.bindings.len() + button_count <= 768,
             "Profile exceeds supported size",
         )?;
         for (id, settings) in &self.devices {
-            require(
-                !id.is_empty() && id.len() <= 512 && !id.contains('\0'),
-                "Invalid device identity",
-            )?;
+            validate_device_identity(id)?;
             settings.validate()?;
         }
         for (code, assignment) in &self.bindings {
             validate_key(*code)?;
             assignment.validate()?;
         }
+        for (device_id, bindings) in &self.button_macros {
+            validate_device_identity(device_id)?;
+            require(!bindings.is_empty(), "Device has no button bindings")?;
+            for (&control_id, &macro_id) in bindings {
+                require(valid_macro_button(control_id), "Invalid HID++ macro button")?;
+                require(!macro_id.is_nil(), "Macro identity is missing")?;
+            }
+        }
+        for (device_id, mappings) in &self.button_mappings {
+            validate_device_identity(device_id)?;
+            require(!mappings.is_empty(), "Device has no native button mappings")?;
+            if self.follow_button_mappings
+                && self.follow_button_macros
+                && let Some(macros) = self.button_macros.get(device_id)
+            {
+                require(
+                    !mappings.keys().any(|control| macros.contains_key(control)),
+                    "A button cannot automatically apply a native mapping and arm a macro in the same profile",
+                )?;
+            }
+            require(
+                mappings.iter().all(|(&source, &target)| {
+                    source != 0
+                        && target != 0
+                        && (!matches!(source, 0x50 | 0x51) || source == target)
+                }),
+                "Invalid native button mapping",
+            )?;
+        }
         Ok(())
     }
+
+    pub(crate) fn references_macro(&self, id: Uuid) -> bool {
+        self.bindings
+            .values()
+            .any(|binding| *binding == Assignment::Macro(id))
+            || self
+                .button_macros
+                .values()
+                .any(|bindings| bindings.values().any(|&macro_id| macro_id == id))
+    }
 }
+
+fn validate_device_identity(id: &str) -> Result<()> {
+    require(
+        !id.is_empty() && id.len() <= 512 && !id.contains('\0'),
+        "Invalid device identity",
+    )
+}
+
+pub(crate) fn valid_macro_button(control_id: u16) -> bool {
+    !matches!(control_id, 0 | 0x50 | 0x51)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Assignment {
     Key(u16),
@@ -206,6 +280,13 @@ pub struct Lighting {
     pub color: [u8; 3],
     pub brightness: u8,
     pub period_ms: u32,
+}
+impl Lighting {
+    pub(crate) fn dimmed_color(&self) -> [u8; 3] {
+        let brightness = u16::from(self.brightness.min(100));
+        self.color
+            .map(|channel| ((u16::from(channel) * brightness + 50) / 100) as u8)
+    }
 }
 impl Default for Lighting {
     fn default() -> Self {

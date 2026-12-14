@@ -38,7 +38,24 @@ impl Platform {
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].id, DEVICE_ID);
         let sink = format!("logilux_qa_associated_{}", uuid::Uuid::new_v4().simple());
-        let result=Command::new("pactl").args(["load-module","module-null-sink",&format!("sink_name={sink}"),"channels=2","channel_map=front-left,front-right","sink_properties=\"device.api=alsa api.alsa.pcm.card=0 device.bus=usb node.virtual=false priority.session=0\""]).output().unwrap();
+        // Keep the baseline as the automatic output in fallback tests. Direct
+        // tests retain the original priorities for explicit stream moves.
+        let priority = if std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1") {
+            0
+        } else {
+            -300
+        };
+        let result = Command::new("pactl")
+            .args([
+                "load-module",
+                "module-null-sink",
+                &format!("sink_name={sink}"),
+                "channels=2",
+                "channel_map=front-left,front-right",
+                &format!("sink_properties=\"device.api=alsa api.alsa.pcm.card=0 device.bus=usb node.virtual=false priority.session={priority}\""),
+            ])
+            .output()
+            .unwrap();
         assert!(
             result.status.success(),
             "{}",

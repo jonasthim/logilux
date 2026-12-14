@@ -55,6 +55,35 @@ end
 
 local nodes = {}
 local owners = {}
+local pending_microphones = {}
+local retirement_queries = {}
+local retirement_marker = ImplMetadata("logilux-in-place-mic-retirement-v1")
+
+local function confirm_retired_microphones(err)
+  if err then return end
+  local retiring = {}
+  for serial, lease in pairs(journal) do
+    if lease.retired then
+      retiring[serial] = lease
+      journal[serial] = nil
+    end
+  end
+  if next(retiring) and not save() then
+    for serial, lease in pairs(retiring) do
+      if lease.class == "Audio/Source" then journal[serial] = lease end
+    end
+  end
+  for _, query in pairs(retirement_queries) do
+    local retained = pending_microphones[query.instance] ~= nil
+    for _, lease in pairs(journal) do
+      retained = retained or lease.instance == query.instance
+    end
+    if not retained and not query.confirmed then
+      retirement_marker:set(0, query.key, nil, query.instance)
+      query.confirmed = true
+    end
+  end
+end
 local node_manager = ObjectManager {
   Interest {
     type = "node",
@@ -75,6 +104,14 @@ local client_manager = ObjectManager {
   Interest {
     type = "client",
     Constraint { "logilux.mic.instance", "+", type = "pw" },
+  },
+  Interest {
+    type = "client",
+    Constraint { "logilux.mic.pending", "+", type = "pw" },
+  },
+  Interest {
+    type = "client",
+    Constraint { "logilux.mic.retire-instance", "+", type = "pw" },
   },
 }
 -- Keep the managers and marker alive for the life of this component.
@@ -107,7 +144,7 @@ node_manager:connect("object-removed", function (_, node)
   end
 end)
 
-client_manager:connect("object-added", function (_, client)
+local function register_effect(client)
   local props = client.properties
   local owner = props["object.serial"]
   local microphone = props["logilux.mic.instance"] ~= nil
@@ -152,15 +189,25 @@ client_manager:connect("object-added", function (_, client)
   end
   owners[owner] = serial
   local label = microphone and "logilux_microphone" or "logilux_equalizer"
-  local graph = Json.Object {
+  local name = label .. "_" .. instance
+  local stereo_microphone = microphone and props["logilux.mic.channels"] == "2"
+  if stereo_microphone then
+    label = "logilux_stereo_microphone"
+  end
+  local graph = {
     nodes = Json.Array { Json.Object {
       type = "ladspa",
-      name = label .. "_" .. instance,
+      name = name,
       label = label,
       plugin = "liblogilux_pipewire_dsp",
       control = controls,
     } },
   }
+  if stereo_microphone then
+    graph.inputs = Json.Array { name .. ":Left In", name .. ":Right In" }
+    graph.outputs = Json.Array { name .. ":Left Out", name .. ":Right Out" }
+  end
+  graph = Json.Object(graph)
   if microphone then
     lease.pending_graph = graph:get_data()
     attach_microphone(node)
@@ -168,10 +215,49 @@ client_manager:connect("object-added", function (_, client)
     write_graph(node, instance, graph:get_data())
   end
   log:info(client, "registered Logilux effect lease")
+end
+
+client_manager:connect("object-added", function (_, client)
+  local props = client.properties
+  local owner = props["object.serial"]
+  local instance = props["logilux.mic.retire-instance"]
+  if instance ~= nil then
+    local token = props["logilux.mic.retire-token"]
+    if owner and valid_instance(instance) and valid_instance(token) then
+      retirement_queries[owner] = { instance = instance, key = "logilux.mic.retired." .. token }
+      Core.sync(confirm_retired_microphones)
+    end
+    return
+  end
+  local pending = props["logilux.mic.pending"]
+  if owner and valid_instance(pending) then
+    if pending_microphones[pending] then return end
+    pending_microphones[pending] = owner
+    client:connect("notify::properties", function ()
+      if client.properties["logilux.mic.instance"] == pending then
+        register_effect(client)
+      end
+    end)
+  end
+  if not pending or props["logilux.mic.instance"] == pending then
+    register_effect(client)
+  end
 end)
 
 client_manager:connect("object-removed", function (_, client)
-  local owner = client.properties["object.serial"]
+  local props = client.properties
+  local owner = props["object.serial"]
+  local query = retirement_queries[owner]
+  if query then
+    retirement_queries[owner] = nil
+    retirement_marker:set(0, query.key, nil, nil)
+    return
+  end
+  local pending = props["logilux.mic.pending"]
+  if pending and pending_microphones[pending] == owner then
+    pending_microphones[pending] = nil
+    Core.sync(confirm_retired_microphones)
+  end
   local serial = owners[owner]
   if not serial then
     return
@@ -179,12 +265,16 @@ client_manager:connect("object-removed", function (_, client)
   owners[owner] = nil
   local lease = journal[serial]
   local node = nodes[serial]
-  if node and not lease.pending_graph then
+  local pending_graph = lease.pending_graph
+  lease.pending_graph = nil
+  if node and not pending_graph then
     write_graph(node, lease.instance)
   end
-  Core.sync(function ()
-    journal[serial] = nil
-    save()
+  Core.sync(function (err)
+    if not err then
+      lease.retired = true
+      confirm_retired_microphones()
+    end
   end)
 end)
 
@@ -197,16 +287,22 @@ node_manager:connect("installed", function ()
       write_graph(node, lease.instance)
     end
   end
-  Core.sync(function ()
+  Core.sync(function (err)
+    if err then return end
     journal = {}
     if save() then
       local marker = ImplMetadata("logilux-in-place-eq-v1")
       logilux_eq_component[3] = marker
       local microphone = ImplMetadata("logilux-in-place-mic-v1")
       logilux_eq_component[4] = microphone
+      local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v1")
+      logilux_eq_component[5] = stereo_microphone
+      logilux_eq_component[6] = retirement_marker
+      retirement_marker:activate(Features.ALL)
       client_manager:activate()
       marker:activate(Features.ALL)
       microphone:activate(Features.ALL)
+      stereo_microphone:activate(Features.ALL)
       log:info("Logilux EQ lease policy loaded")
     end
   end)

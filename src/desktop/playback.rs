@@ -148,6 +148,9 @@ impl App {
             .into();
         }
         let active = &self.editor.snapshot.playback;
+        if active.phase == "Recovering" {
+            return "Restoring EQ on the selected output…".into();
+        }
         if active.phase == "Running"
             && let Some(followed) = &active.followed_profile
         {
@@ -255,12 +258,13 @@ impl App {
             .owner
             .as_ref()
             .is_some_and(|owner| owner.device_id == device_id);
-        let running_target =
-            if same_owner && matches!(active.phase.as_str(), "Running" | "Stopping") {
-                active.target.as_ref().map(|target| target.name.as_str())
-            } else {
-                None
-            };
+        let running_target = if same_owner
+            && matches!(active.phase.as_str(), "Running" | "Recovering" | "Stopping")
+        {
+            active.target.as_ref().map(|target| target.name.as_str())
+        } else {
+            None
+        };
         let selection = self.playback_output_for_device(&device_id);
         let selected =
             running_target.or_else(|| selection.as_ref().ok().map(|sink| sink.name.as_str()));
@@ -315,7 +319,7 @@ impl App {
                 }
             }
         }
-        if !same_owner && matches!(active.phase.as_str(), "Running" | "Stopping") {
+        if !same_owner && matches!(active.phase.as_str(), "Running" | "Recovering" | "Stopping") {
             ui.label(
                 RichText::new(
                     "EQ is running for another device. Stop it before starting this one.",
@@ -325,6 +329,23 @@ impl App {
             );
         }
         ui.label(RichText::new(self.playback_summary()).small().color(MUTED));
+        if same_owner && active.phase == "Running" && active.started_without_direct_policy {
+            ui.label(
+                RichText::new("Select Logilux Headphones in your app or sound settings.")
+                    .small()
+                    .color(MUTED),
+            );
+            ui.label(
+                RichText::new("Direct audio component is not loaded.")
+                    .small()
+                    .color(MUTED),
+            );
+            ui.label(
+                RichText::new("After setup, sign out and back in, then stop and start EQ.")
+                    .small()
+                    .color(MUTED),
+            );
+        }
         if let Some(error) =
             self.playback_ui
                 .error
@@ -339,7 +360,7 @@ impl App {
             || self.playback_ui.error.is_some()
             || matches!(
                 self.editor.snapshot.playback.phase.as_str(),
-                "Running" | "Stopping"
+                "Running" | "Recovering" | "Stopping"
             )
             || self.editor.snapshot.playback.error.is_some()
     }
@@ -417,6 +438,9 @@ impl App {
                 gains,
                 layout,
             });
+        }
+        if active.phase == "Recovering" {
+            return Err("Wait for EQ to restore, or choose Stop EQ.".into());
         }
         if active.error.is_some() || active.phase == "Stopping" {
             return Err("Stop EQ to finish cleanup before starting again.".into());
@@ -688,7 +712,7 @@ mod tests {
             }
         }
         let (mut a, _, _, _state) = app();
-        for phase in ["Running", "Stopping"] {
+        for phase in ["Running", "Recovering", "Stopping"] {
             a.editor.snapshot.playback = status(&a, 1, [0.; 10]);
             a.editor.snapshot.playback.phase = phase.into();
             for outputs in [vec![], vec![associated("replacement-output", "headset")]] {

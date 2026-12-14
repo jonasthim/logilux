@@ -31,12 +31,14 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     refresh_ubuntu_package_index
     install_ubuntu_packages /packages/*.deb
     logilux --help
+    logilux --version
     logilux-audio --version
     logilux device-access status
     test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
     test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
     test -f /usr/lib/udev/rules.d/60-logilux.rules
     test -f /usr/lib/modules-load.d/logilux.conf
+    cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
     cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
     install_ubuntu_packages python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
     python3 /source/tests/device_access_policy.py
@@ -47,9 +49,12 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit) LOGILUX_UI_OUT=/tmp/logilux-ui-appimage python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
     appimage=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)
     audio_home=$(runuser -u qa -- mktemp -d)
-    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup install | grep -Fx '{"installed":true}'
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup install | python3 -c 'import json, sys; data = json.load(sys.stdin); assert data["installed"] and data["setup"] == "current"'
     cmp "$audio_home/.local/share/logilux/audio/current/ladspa/liblogilux_pipewire_dsp.so" /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
-    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup remove | grep -Fx '{"installed":false}'
+    policy="$audio_home/.local/share/logilux/audio/current/share/wireplumber/scripts/logilux/eq-leases.lua"
+    runuser -u qa -- sh -c 'printf "%s\n" "-- stale policy fixture" > "$1"' sh "$policy"
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup status | python3 -c 'import json, sys; data = json.load(sys.stdin); assert data["installed"] and data["setup"] == "needs_update"'
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup remove | python3 -c 'import json, sys; data = json.load(sys.stdin); assert not data["installed"] and data["setup"] == "not_installed"'
     test ! -L "$audio_home/config/environment.d/70-logilux-portable-audio.conf"
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 QA_MODE=appimage_audio LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-ui-appimage-audio python3 /source/tests/native_ui.py < /source/tests/appimage_audio_ui.jsonl
     # Existing policy must offer activation repair; reject auth with inert helper.
@@ -69,6 +74,7 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test ! -f /usr/lib/udev/rules.d/60-logilux.rules
     test ! -f /usr/lib/modules-load.d/logilux.conf
     test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+    test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
     # Inert auth cancellation only inside this disposable container, as user qa.
     printf "#!/bin/sh\n# LOGILUX_INERT_AUTH_CANCELLATION\nexit 126\n" > /usr/bin/pkexec
     chmod 755 /usr/bin/pkexec
@@ -81,12 +87,14 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   # The minimal Fedora image excludes %doc by default; exercise our full payload.
   dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
+  logilux --version
   logilux-audio --version
   logilux device-access status
   test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
   test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
+  cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
   cmp /usr/lib64/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
   dnf install -y python3-xlib ImageMagick tesseract tesseract-langpack-eng libXtst xorg-x11-server-Xvfb mesa-dri-drivers
   python3 /source/tests/device_access_policy.py
@@ -100,6 +108,7 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
   test ! -e /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
+  test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
 LOGILUX_FEDORA_QA
 run_check archlinux:base <<'LOGILUX_ARCH_QA'
   pacman -Syu --noconfirm --needed base-devel
@@ -115,17 +124,19 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   printf '\n[options]\nNoExtract = !usr/share/doc/logilux/*\n' >> /etc/pacman.conf
   pacman -U --noconfirm ./*.pkg.tar.zst
   logilux --help
+  logilux --version
   logilux-audio --version
   logilux device-access status
   test -s /usr/share/doc/logilux/appimage-runtime/upstream/LICENSE
   test -s /usr/share/doc/logilux/AppImage-runtime-dependency-licenses.txt
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
+  cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
   cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
   cmp /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf /source/packaging/wireplumber/51-logilux-eq.conf
   cmp /usr/share/wireplumber/scripts/logilux/eq-leases.lua /source/packaging/wireplumber/eq-leases.lua
   pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa \
-    pipewire pipewire-pulse wireplumber libpulse dbus
+    pipewire pipewire-pulse pipewire-alsa alsa-utils wireplumber libpulse dbus
   python3 /source/tests/device_access_policy.py
   useradd -m qa
   runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib/ladspa/liblogilux_pipewire_dsp.so
@@ -158,6 +169,18 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
     --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_leases.py /usr/bin/logilux-audio --aux || microphone_status=$?
   find "$audio_qa/microphone-aux" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0
+  for graph_rate in 48000 32000 44100 96000; do
+    runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-alsa-$graph_rate" \
+      --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_leases.py /usr/bin/logilux-audio \
+      --aux --alsa --graph-rate "$graph_rate" || microphone_status=$?
+    find "$audio_qa/microphone-alsa-$graph_rate" -maxdepth 1 -name tests.log -exec cat {} \;
+    test "$microphone_status" -eq 0
+  done
+  runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-graph" \
+    --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_graph_recovery.py \
+    /usr/bin/logilux || microphone_status=$?
+  find "$audio_qa/microphone-graph" -maxdepth 1 -name tests.log -exec cat {} \;
+  test "$microphone_status" -eq 0
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   pacman -R --noconfirm logilux-bin
   test ! -f /usr/bin/logilux
@@ -165,6 +188,7 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
   test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+  test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
   test ! -e /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf
   test ! -e /usr/share/wireplumber/scripts/logilux/eq-leases.lua
 LOGILUX_ARCH_QA

@@ -1,0 +1,32 @@
+{"action":"route","query":"g502 x device"}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"click_text","text":"G-SHIFT bindings"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":4}
+{"action":"click_text","text":"Edit G-SHIFT"}
+{"action":"click_text","text":"Keep stored action"}
+{"action":"click_text","text":"Right click"}
+{"action":"assert_text","contains":["Right click","Copy edited backup","Discard G-SHIFT draft"]}
+{"action":"capture","path":"onboard-shift-draft.png"}
+{"action":"click_text","text":"Alternate actions"}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Keep stored action"}
+{"action":"click_text","text":"Use as G-SHIFT trigger"}
+{"action":"click_text","text":"Keep stored action"}
+{"action":"click_text","text":"Right click"}
+{"action":"assert_text","contains":["Trigger buttons","Use as G-SHIFT trigger","Right click","Draft G-SHIFT trigger slots: 1"]}
+{"action":"capture","path":"onboard-shift-trigger-draft.png"}
+{"action":"click_text","text":"Copy edited backup"}
+{"action":"assert_clipboard_shift_draft","slot":1,"edits":[{"layer":"alternate","button":1,"record":"80 01 00 02"},{"layer":"normal","button":1,"record":"90 0b ff 00"},{"layer":"normal","button":2,"record":"80 01 00 02"}]}
+{"action":"click_text","text":"Copy backup JSON"}
+{"action":"assert_clipboard_onboard"}
+{"action":"click_text","text":"Discard G-SHIFT draft"}
+{"action":"assert_text","contains":["Edit G-SHIFT"],"absent":["Copy edited backup","Right click"]}
+{"action":"click_text","text":"Edit G-SHIFT"}
+{"action":"click_text","text":"Keep stored action"}
+{"action":"click_text","text":"Right click"}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"assert_text","contains":["Edit G-SHIFT"],"absent":["Copy edited backup","Right click"]}
+{"action":"assert_ops","sequence":["OnboardProfiles","OnboardProfiles"],"counts":{"OnboardProfiles":2,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"quit"}

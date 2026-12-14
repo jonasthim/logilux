@@ -60,20 +60,55 @@ impl<T> Update<T> {
         budget: Duration,
         apply: impl FnOnce(T, Instant) -> Result<()>,
     ) {
-        let deadline = Instant::now() + budget;
-        if let Ok(mut state) = self.state.lock() {
-            if !matches!(*state, State::Pending) {
-                return;
-            }
-            *state = State::Executing(deadline);
-        } else {
+        let Some(deadline) = self.claim(budget) else {
             return;
-        }
+        };
         let result = apply(self.payload, deadline).map_err(|error| error.to_string());
-        if let Ok(mut state) = self.state.lock() {
+        if let Ok(mut state) = self.state.lock()
+            && matches!(*state, State::Executing(_))
+        {
             *state = State::Complete(result);
         }
         let _ = self.ready.try_send(());
+    }
+
+    /// Prepare a change using external I/O, then publish only bounded local
+    /// state while holding the acknowledgement lock. An expired request drops
+    /// its prepared resources outside that lock.
+    pub(crate) fn execute_prepared<F>(
+        self,
+        budget: Duration,
+        prepare: impl FnOnce(T, Instant) -> Result<F>,
+    ) where
+        F: FnOnce() -> Result<()>,
+    {
+        let Some(deadline) = self.claim(budget) else {
+            return;
+        };
+        let prepared = prepare(self.payload, deadline);
+        if let Ok(mut state) = self.state.lock()
+            && matches!(*state, State::Executing(_))
+        {
+            let result = match &prepared {
+                Err(error) => Err(error.to_string()),
+                Ok(_) if Instant::now() >= deadline => Err(Error::Timeout.to_string()),
+                Ok(_) => prepared
+                    .and_then(|publish| publish())
+                    .map_err(|e| e.to_string()),
+            };
+            *state = State::Complete(result);
+        }
+        let _ = self.ready.try_send(());
+    }
+
+    fn claim(&self, budget: Duration) -> Option<Instant> {
+        let mut state = self.state.lock().ok()?;
+        if !matches!(*state, State::Pending) {
+            return None;
+        }
+        let deadline = Instant::now() + budget;
+        *state = State::Executing(deadline);
+        Some(deadline)
     }
 }
 impl PendingUpdate {
@@ -130,15 +165,18 @@ impl PendingUpdate {
         let _ = self.ready.recv_timeout(
             until.saturating_duration_since(Instant::now()) + Duration::from_millis(100),
         );
-        match &*self
+        let mut state = self
             .state
             .lock()
-            .map_err(|_| Error::Unavailable("Audio update state is unavailable".into()))?
-        {
+            .map_err(|_| Error::Unavailable("Audio update state is unavailable".into()))?;
+        match &*state {
             State::Complete(result) => result.clone().map_err(Error::Unavailable),
-            _ => Err(Error::Unavailable(
-                "Audio update could not be confirmed".into(),
-            )),
+            _ => {
+                *state = State::Cancelled;
+                Err(Error::Unavailable(
+                    "Audio update could not be confirmed".into(),
+                ))
+            }
         }
     }
 }
@@ -282,6 +320,32 @@ mod tests {
         queued.execute_bounded(Duration::from_secs(1), |(), _| {
             panic!("cancelled external update ran")
         });
+    }
+
+    #[test]
+    fn a_prepared_update_cannot_publish_after_its_acknowledgement_times_out() {
+        let (command, waiter) = pair(());
+        let claimed = Arc::new(Barrier::new(2));
+        let resume = Arc::new(Barrier::new(2));
+        let worker_claimed = claimed.clone();
+        let worker_resume = resume.clone();
+        let worker = std::thread::spawn(move || {
+            command.execute_prepared(Duration::from_millis(10), |(), _| {
+                worker_claimed.wait();
+                worker_resume.wait();
+                Ok(|| panic!("the expired update published after its caller returned"))
+            });
+        });
+        claimed.wait();
+        let result = waiter.wait(Duration::ZERO);
+        resume.wait();
+        worker.join().unwrap();
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("could not be confirmed")
+        );
     }
     // The returned result must describe the actual worker commit, including errors.
     #[test]

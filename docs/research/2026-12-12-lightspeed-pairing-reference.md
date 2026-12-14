@@ -21,19 +21,40 @@ operations.
 
 | Function | Operation | Entry RVA | Observed boundary |
 |---|---|---|---|
-| 0 | Read capabilities | `0x1f3e2f0` | At least one payload byte |
-| 1 | Read receiver information | `0x1f3e520` | Request has no payload |
+| 0 | Read capabilities | `0x1f3e2f0` | Empty request. Reply has at least one payload byte. |
+| 1 | Read receiver information | `0x1f3e520` | Empty request. Reply has at least seven payload bytes. |
 | 2 | Open the pairing window | `0x1f3e750` | Separate completion parser |
 | 3 | Close the pairing window | `0x1f3ea80` | Separate completion path |
 | 4 | Remove a pairing | `0x1f3ed50` | Separate completion parser |
-| 5 | Read the paired device name | `0x1f3efb0` | At least 16 payload bytes, with matching slot in byte 0 |
-| 6 | Read paired device information | `0x1f3f210` | At least 13 payload bytes, with matching slot in byte 0 |
-| 7 | Read extended pairing information | `0x1f3f470` | At least 10 payload bytes, with matching slot in byte 0 |
+| 5 | Read the paired device name | `0x1f3efb0` | One-byte slot request. Reply has at least 16 payload bytes with matching slot in byte 0. |
+| 6 | Read paired device information | `0x1f3f210` | One-byte slot request. Reply has at least 13 payload bytes with matching slot in byte 0. |
+| 7 | Read extended pairing information | `0x1f3f470` | One-byte slot request. Reply has at least 10 payload bytes with matching slot in byte 0. |
 
-The handlers that verify the slot for functions 5, 6 and 7 begin at
-`0x1f450a0`, `0x1f45350` and `0x1f44ed0` respectively. The lock-change event
-handler at `0x1f3e0f0` checks for three payload bytes. These observations
-come from the executable's dispatch and reply-handling paths.
+Runtime type names identify the reply continuations for both empty requests.
+The capability continuation jumps from `0x1f46c64` to `0x1f45890` and checks
+for at least one byte at `0x1f4595d`. The receiver information continuation
+jumps from `0x1f46ca4` to `0x1f45d30`. The check at `0x1f45df5` requires
+seven bytes. The parser combines bytes 0 and 1 as a big-endian word, copies
+byte 2, and combines bytes 3 through 6 as a big-endian 32-bit value. Field
+meanings and any use as a slot count need corroboration with receiver reports.
+
+Functions 5, 6 and 7 store the slot in a one-byte buffer immediately
+before dispatch at `0x1f3f065`, `0x1f3f2c5` and `0x1f3f525`. The reply
+handlers begin at `0x1f450a0`, `0x1f45350` and `0x1f44ed0` respectively.
+
+- Function 5 copies bytes 1 through 15 up to the first zero byte. The
+  parser establishes the field boundary. Character encoding needs a capture.
+- Function 6 reads byte 1, assembles bytes 2 and 3 as a big-endian number,
+  and copies bytes 4 through 12 individually.
+- Function 7 assembles bytes 1 through 4 as a big-endian number and copies
+  bytes 5 through 9 individually. The meanings of the numeric fields in
+  functions 6 and 7 still need corroboration.
+
+The lock-change event handler at `0x1f3e0f0` requires three payload bytes.
+It treats byte 0 as true when equal to `1`. The diagnostic at `0x417e1d0`
+names bytes 0, 1 and 2 as locking information, error type and a remaining
+value respectively. The error codes and the unit of that last value need a
+receiver trace.
 
 ## Linux implementation boundary
 
@@ -47,5 +68,159 @@ reports for a write-capable workflow.
 · [Solaar receiver register implementation](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L331-L347)
 · [Solaar LIGHTSPEED receiver class](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L545-L554).
 
-The connected equipment for this inspection was a StreamCam and a PRO X 2
-audio receiver. Pairing traffic and physical acceptance remain open.
+`logilux pairing-receiver RECEIVER_ID` reads functions 0 and 1 from the
+selected feature. JSON includes the feature version, the first capability byte
+and the seven-byte receiver information record. It preserves the wire byte
+order. A missing feature or short reply returns an error before JSON is
+written. The command keeps unknown fields numeric and does not infer a slot
+count, receiver compatibility or pairing state from them.
+
+`logilux pairing-slot RECEIVER_ID SLOT` uses the selected receiver's observed
+USB HID++ interface and checks that the connection still matches at the end
+of the read. The CLI sends functions 5, 6 and 7 only after feature discovery.
+It requires the requested slot in each reply and returns the original bytes
+for both information records. The name stops at the first zero byte and is
+shown as text when the field contains valid UTF-8. The original name bytes
+remain available in either case. The three records arrive in separate replies.
+A rejected request is reported as an error. Empty-slot identification,
+receiver compatibility, pairing changes and physical acceptance remain open.
+
+Testing on disposable CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 kernels
+used an emulated USB HID++ receiver. On each kernel, the unprivileged CLI
+read one slot through real hidraw and decoded the same three records. A
+different slot in the reply and a rejected HID++ request both produced
+errors without partial JSON. The fixture observed the three expected slot
+reads for the successful request. No running service or profile database
+was needed.
+
+The receiver information fixture passed through the same guest hidraw path
+on those kernels. It checked the two empty requests, the capability byte,
+the seven-byte record and rejection of a three-byte reply. The slot command
+still read functions 5, 6 and 7. Both commands ran as the guest’s ordinary
+user. The local PRO X 2 headset receiver was outside this HID++ interface
+path, so it supplied no physical 0x1894 reply.
+
+## Legacy receiver inventory
+
+`logilux pairing-slots RECEIVER_ID` lists slot numbers, wireless product IDs,
+device type values and available names on the supported register-based USB
+LIGHTSPEED receivers `046d:c539`, `c53a`, `c53d`, `c53f`, `c541`, `c545`,
+`c547` and `c54d`. The command looks for one interface 2 that supports both
+HID++ report sizes. It reads the receiver's connection count, checks the
+seven addressable slot positions used by the Linux reference, and rereads
+its count before returning JSON. An inventory count mismatch, changed
+connection, timeout or malformed response returns an error. Slot reads use
+HID++ 1.0 register `0xB5` selectors `0x20` through `0x26`. An absent slot
+response contributes no row. A missing or undecodable name is returned as
+JSON `null`. The inventory does not report whether a paired device is awake.
+[Logitech receiver register specification](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=12) ·
+[Solaar receiver table](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/base_usb.py#L171-L178) ·
+[Solaar slot iteration](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L339-L365).
+
+Disposable CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 guests tested the
+unprivileged command and desktop's service request with an emulated receiver
+attached through kernel hidraw and synthetic USB interface metadata. The
+reader returned slots 2 and 7, rejected an ambiguous interface or the wrong
+interface, and returned an error with no partial JSON when the count changed.
+A second reader opened the same HID node while another held its command lock.
+The initial implementation returned the earlier reader's empty inventory.
+The corrected reader discarded buffered reports after taking the lock and
+returned the current two slots on all three kernels. The emulator accepted
+only register reads. Rust fixtures additionally check empty inventories,
+busy responses, interleaved slot reports, malformed replies and expired
+deadlines. Physical receiver inventory and pairing changes remain open.
+
+The Device page uses the same inventory reader when opened and after the
+receiver reconnects. A failed read clears the displayed rows and offers
+**Refresh pairings** for a retry. The X11 and Wayland fixtures check those
+paths, verify a fresh read when returning to the same receiver page and
+confirm that the inventory flow issues no device writes.
+[Synthetic receiver screenshot](../images/pairing-inventory.png).
+
+
+## Pair one device to an empty receiver
+
+The legacy command `logilux pairing-start RECEIVER_ID --confirm` uses the
+same supported receiver list and interface checks as the legacy slot reader.
+It holds the receiver command lock across the full operation. A verified empty
+inventory is required before a write. It sends register `0xB2` action `1` with
+device parameter zero and a 15-second receiver timeout. It then polls the
+connection count, sends action `2` to close the window and rereads the full
+inventory. It returns one saved slot on the same connection. Cancellation
+also closes the window and checks for a pairing that finished concurrently.
+An unconfirmed write is reported as an error. If the receiver disappears,
+the program avoids sending any command to its replacement. The receiver
+can expire the original window even if the command is interrupted.
+[Logitech receiver register specification](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=12) ·
+[Solaar register flow](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L331-L336).
+
+The unprivileged CLI passed via real kernel hidraw in disposable CachyOS
+7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 guests with an emulated receiver and
+interface metadata. The guest rejected a missing confirmation and a wrong
+control interface. A cancelled attempt and one that reached the 15-second
+timeout each sent Open and Close and returned no slot. A successful attempt
+sent Open and Close, reported a newly stored mouse and returned the same slot
+from a separate inventory read. Trying to
+start again with the occupied receiver sent no write. The ordinary user
+required no service or profile database. Physical pairing behavior and the
+other pairing workflows remain open.
+
+
+## Desktop and daemon pairing
+
+A successful empty inventory yields a one-use approval bound to the receiver’s
+observed sysfs interface. An unchanged read keeps that approval, and reading a
+different receiver leaves it usable. Start checks that connection before
+launching the worker and the worker checks again before writing. The UI shows preparation,
+the open window, cancellation and the stored slot when verified. The window
+runs independently of ordinary service requests. Idle shutdown refuses an
+active session. Explicit service shutdown requests closure and reaps the
+worker. A disconnected receiver’s result is cleared instead of being shown
+on a replacement with the same USB product and port.
+
+Private X11 and Weston Wayland fixtures at 940×640 confirmed opening the
+confirmation controls, backing out, starting, cancelling, retrying and
+showing the stored result with no profile writes. A QEMU fixture on CachyOS
+7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 ran the ordinary user daemon against an
+emulated hidraw receiver. It rejected stale approval after replacing the
+interface metadata, a duplicate start, mismatched cancellation and idle
+shutdown during pairing. The same daemon accepted the correct cancellation,
+then closed a second window on explicit service shutdown. After restarting,
+it completed pairing and returned the same slot from a fresh inventory.
+Physical receiver operation remains open.
+[Synthetic pairing window](../images/pairing-window.png).
+
+## Remove one verified legacy slot
+
+The legacy register adapter uses Set Register `0x80`, device pairing register
+`0xB2`, action `0x03`, the chosen slot and a zero final byte. Extended
+pairing information comes from Get Long Register `0xB5`, selector
+`0x30 + slot - 1`. The first four bytes after the selector identify the
+stored device. The Logitech register specification documents this format for
+Unifying receivers. Solaar uses the same legacy command and extended serial
+read and lists the receiver USB IDs in this adapter as supporting explicit
+unpairing. [Device Pairing Register](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=12) ·
+[Extended Pairing Information](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=14) ·
+[Solaar receiver implementation](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L417-L419) ·
+[Solaar receiver model records](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/base_usb.py#L119-L128).
+
+A fresh inventory yields one approval for the eligible slots on that
+connection. Missing, empty and duplicate serials leave affected slots
+read-only. Approval is consumed by a valid selection. The worker locks the
+receiver interface and checks the product and serial before issuing one
+Disconnect. Success requires the selected slot to disappear and the other
+slot records to match the inventory before the write. A timeout waiting for the
+acknowledgement never sends a second write. The serial is kept within the
+daemon. An armed macro or pending restoration of button reporting or a
+profile mapping blocks removal of that slot. The service defers new automatic
+button changes on a receiver with a pairing operation in progress.
+
+Generated frames cover acknowledgement loss, unchanged or unexpected
+readback, failed identity checks and which slots qualify for removal. The unprivileged daemon ran through
+guest hidraw on CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 with two
+emulated slots. The first approval failed after the slot returned a new serial
+for the same model. An updated approval removed slot 2 with exactly one
+Disconnect and left slot 7 visible. The desktop confirmation and readback
+passed at 940×640 on X11 and Weston Wayland. Physical receiver validation and
+pairing changes for HID++ feature `0x1894` remain open.
+[Synthetic removal confirmation](../images/unpair-slot.png).

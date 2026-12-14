@@ -4,7 +4,7 @@ The native Rust desktop follows the project owner's supplied [design handoff](su
 
 The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar, 68 px global rail and 232 px device pane stay fixed while content panes scroll. Profiles and macros use a 300 px list pane. The theme uses near-black chrome, layered dark cards and a lime accent. Inter and JetBrains Mono fonts, original device SVGs and icons are bundled; runtime loading does not require a CDN.
 
-Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart uses one acknowledged worker replacement and retains the exported input; a rejected replacement keeps the current stream available. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture.
+Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Hardware Apply waits for a current device and a completed inventory refresh. The same device check covers lighting control mode changes. [Device refresh checks](research/2026-12-13-device-action-hotplug.md). Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart retains the exported input. The desktop checks that the worker reports an active session on the requested input before clearing the pending changes. A different input or an unsuccessful replacement leaves the saved changes available for retry. Automatic input keeps the requested source after a mismatch. A successful Start clears an earlier Start error. The service reports pending microphone settings for the running profile and device, so the same Restart action appears after reopening the window. Another profile can be edited and saved while the current session runs. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture. An automatic device read keeps Restart available and the restart runs when the read finishes.
 
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
@@ -43,6 +43,25 @@ fixtures. Support labels distinguish verified reads, implemented paths, saved
 preferences, recognised and unconfirmed models, and unbuilt features. The catalogue's 150 definitions
 do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
+
+After a DPI read, the Sensitivity slider follows the mouse’s supported steps.
+Extended DPI uses the complete range reported for each axis.
+The number field accepts those same values. A saved stage the mouse cannot
+apply stays visible with a button to use the closest advertised value. Adding
+a stage uses a value from the reported list. On two-axis mice, the slider,
+value field, replacement and **Use current DPI** require a value supported on
+both axes. Apply sends the selected saved stage to the mouse.
+[Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png) · [Two-axis mouse fixture](images/advertised-dpi/dpi-dual-axis.png)
+
+Lighting lists the effects that the device advertises on every zone and shows
+the zone count next to the heading. A saved effect outside that list stays
+selected with an availability message. Only settings used by the selected
+effect appear in the editor. The device illustration shows the colour and
+brightness for Static and Breathing. Off, Cycle and Wave use neutral artwork.
+Wave shows brightness and period when every zone supports the same variant.
+The preview gets shorter at the minimum window width to keep the controls in
+view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
+[Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
 the available height. Scroll the model list to reach the final entry. Search
@@ -92,11 +111,36 @@ the range saved in the desktop fallback.
 
 When a connected HID++ device reports onboard mode, **Device → Onboard
 memory** offers **Read onboard profiles**. A verified result shows the number
-of profiles and enables **Copy backup JSON**. After a read failure or device
-reconnect, read again to copy a fresh backup.
+of profiles and enables **Copy backup JSON**. When the firmware reports a
+selection in the user directory, the result also shows the onboard slot
+selected at the time of the read. After a read failure or device reconnect,
+read again to copy a fresh backup.
 [Onboard memory with a synthetic mouse](images/onboard-profile-backup/onboard-profiles.png)
 
-The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. Ctrl K searches pages, devices, macros and voice presets, and only navigates.
+A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
+verified result. It lists the onboard trigger slots and the alternate action
+for each button. Common actions have a label with the original bytes in its
+tooltip. Other actions show their original bytes in the list.
+
+![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
+
+**Edit G-SHIFT** opens the draft for one profile. **Trigger buttons** shows
+normal button actions and lets you assign a trigger or replace an existing
+trigger with a regular action. **Alternate actions** shows the bindings used
+while a trigger is held. Tab moves focus between the layer controls and
+Enter selects the focused layer. The draft updates its trigger list and keeps
+both layers when you switch between them. **Copy edited backup** exports the
+draft and **Copy backup JSON** exports the original read. **Discard G-SHIFT
+draft**, a new read or reconnecting the selected mouse clears the draft.
+Connecting or disconnecting other devices preserves it.
+
+![Staged G-SHIFT alternate action in a synthetic onboard profile](images/onboard-g-shift-draft.png)
+
+![Staged G-SHIFT trigger change in a synthetic onboard profile](images/onboard-g-shift-trigger-draft.png)
+
+The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Since 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control adjusts gain recovery around the measured reference. Maximum attenuation sets an upper limit. The microphone transport shows up to 34 ms of signal cleanup delay at 48 kHz when noise reduction, gating, compression, band cleanup and limiting are enabled. Direct effects convert 32, 44.1, and 96 kHz graphs to the microphone chain’s 48 kHz rate. [Capture format verification](research/2026-12-13-microphone-capture-formats.md). Direct stereo processing keeps the left and right outputs separate and applies shared gate, compressor and limiter gain. [Stereo microphone measurements](research/2026-12-13-linked-stereo-microphone.md). [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
+
+![Microphone delay shown on the Character panel](images/microphone-character-latency.png)
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and
 mute status alongside voice processing. **Apply input gain** sends the selected
@@ -112,12 +156,35 @@ visible if disconnected, and a running input stays selected during processing.
 The screenshot uses a synthetic receiver and source.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png)
 
-When direct processing is active, the Microphone page confirms that effects
-are running on the selected input. The virtual route identifies **Logilux
-Microphone** as the input to select in the other app and reports its capture
-level. **Stop microphone** ends either route from the same controls.
+With direct effects ready, the Microphone page shows **Waiting for audio**
+and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
+when the selected input has an active recording link and a verified effects
+graph. **Activity unknown** appears while Logilux checks the connection or
+restores the effects graph, including between recordings. Recovery retries
+for up to four seconds on the same input. Stop stays available in all three
+states and cancels recovery.
+The virtual route identifies **Logilux
+Microphone** as the input to select in the other app. Automatic routing
+prioritizes the regular microphone. The virtual route reports its capture
+level. If the WirePlumber component was missing when processing started, the
+page explains how to reload the audio session after installing Logilux and retry
+direct processing. When a running session carries unprocessed audio, its
+status shows **Bypassed** until the worker applies updated processing
+settings. **Stop microphone** ends either route from the same controls.
+
+![Synthetic direct microphone ready for a recording app](images/in-place-microphone/microphone-waiting-for-audio.png)
 
 ![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+
+![Synthetic microphone activity status after the check times out](images/in-place-microphone/microphone-activity-unknown.png)
+
+![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
+
+[Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
+
+[Restart stays available after an input mismatch in the synthetic microphone fixture](images/microphone-restart/restart-input-mismatch.png)
+
+[Saving another profile while the microphone runs in the synthetic fixture](images/microphone-restart/other-profile-no-restart.png)
 
 See the [acceptance record](research/2026-12-08-design-handoff-acceptance.md) for native screenshots, reproducible fixture checks and verification boundaries.
 
@@ -159,7 +226,9 @@ versions and compositor-specific limits.
 ## Save confirmation quality iteration
 
 Profile and macro saves require exact persisted content and next-revision
-confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Clean
+confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Deleting
+an assigned macro reports a saved profile that still uses it. The user can
+remove the assignment and save the profile before trying again. Clean
 shortcuts do not write. The existing controls and layout are retained; native
 checks cover held acknowledgements and edits made while saving. See the
 [save-integrity acceptance](research/2026-12-08-save-integrity-acceptance.md).
@@ -169,6 +238,17 @@ panel. **Finish recording** and **F11** append the captured steps to the
 draft. **Cancel recording**, **F12** and window focus loss discard the
 capture. Save and playback are disabled while recording.
 [Synthetic macro recording](images/focused-macro-recording/macro-recording.png)
+
+**Run saved macro** shows a three-second countdown to switch to the target app.
+**Cancel start** clears the queued start. **Stop playback** stays available
+and also stops a running macro. The desktop defers automatic device reads
+during the countdown and sends the saved revision at the deadline if the
+Logilux window has lost keyboard focus.
+A changed revision, profile, or connection cancels the queued start. The
+service checks the saved revision before opening an input device.
+![Macro playback countdown](images/macro-playback-focus/countdown.png)
+
+[Macro countdown verification](research/2026-12-12-macro-playback-focus.md).
 
 ## Character voice control design
 
@@ -211,7 +291,9 @@ Confirmed Stop replaces older restart/error feedback with its own status; cleanu
 failures remain errors. If PipeWire 1.6.2 still hosts a legacy microphone, the
 service reports that it retained the export and advises signing out and back in.
 Current native microphone sessions use the existing Start, Restart and Stop
-controls.
+controls. Switching direct inputs during Restart completes after the previous
+graph is detached and the replacement graph responds. The pending Restart
+clears when the service confirms the requested input.
 
 ## Event-driven attachment refresh (0.8.4)
 
@@ -256,6 +338,13 @@ camera provides no default.
 
 [BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
 
+**Image processing** appears when the driver reports wide dynamic range,
+image stabilization or a sensor HDR mode. The switches and menu use the
+camera's reported values and the same live readback and Discard flow as the
+rest of Image. The HDR menu uses options provided by the driver.
+
+![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
+
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
 128px letterboxed stage above an independent control scroll pane. Start/Stop,
@@ -266,13 +355,28 @@ The card appears even without a profile, successful control read or any returned
 controls. Ordinary settings operations do not queue preview Start/Stop.
 
 Start begins one owned session. Starting and Live expose Stop; Stopping disables
-another Start until the worker has joined. Off/Error exposes Start/Retry. Each
-new attempt uses a new UUID and generation. Only a complete validated latest RGB
+another Start until the worker has joined. Off/Error exposes Start/Retry.
+When the driver says the camera is busy, the preview explains that another
+app may be using it. Close that app and choose **Retry preview**.
+
+![Busy preview with Retry preview on a synthetic StreamCam](images/camera-preview-busy.png)
+
+Each new attempt uses a new UUID and generation. Only a complete validated latest RGB
 frame reaches an egui texture; errors, Stop and navigation clear it. Subscription
 waits until a route/snapshot change and its preview reconciliation finish, so a
-delayed response cannot start capture midway through navigation. Device name
-and Off/Starting/Live/Stopping/Unavailable identify what is being shown. HDR and
-stabilization keep a separate Not built badge.
+delayed response cannot start capture midway through navigation. The device
+name and preview status identify the current session. A transient truncated
+MJPEG or YUYV frame leaves the current image visible until a valid frame
+arrives. Sustained damage reaches the existing Error and Retry state.
+[Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
+
+Start also records the current USB connection. If the camera reconnects before
+capture opens, the preview reports that the connection changed. Refresh devices
+and choose **Retry preview**. The next attempt records the new connection.
+
+![Preview Retry after reconnecting a synthetic StreamCam](images/camera-preview-reconnected.png)
+
+[Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
 
 Starting preview picks a rate from the Linux driver's advertised intervals
 for the negotiated format. Drivers without interval enumeration use their
@@ -327,7 +431,9 @@ Only a response matching profile, device and revision can confirm the operation;
 newer saved revisions or dirty drafts retain their pending settings. The existing
 layout and historical-result label are unchanged.
 The Onboard graph explicitly labels saved profile gains and offers Use current
-gains to copy the last device read.
+gains to copy the last device read. Headset requests recheck the receiver
+connection. After a reconnect, the Gear entry waits for a new battery reading.
+[Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md).
 
 ![Synthetic running Headphones at1280px](images/v0.9.0/headphones-wide.png)
 
@@ -338,10 +444,23 @@ gains to copy the last device read.
 [Saved revision awaiting Update](images/v0.9.0/headphones-update-ready.png) ·
 [Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
 
-With the development WirePlumber policy active, stereo Playback EQ displays
+With the Logilux WirePlumber component loaded, stereo Playback EQ displays
 “EQ is active on your selected output.” The current system and app output
-selections continue to work. A running virtual route displays the guidance for
-selecting Logilux Headphones.
+selections continue to work. Bands at or above half the running sample rate
+keep their saved values and take effect when the rate rises. A running
+virtual route displays the guidance for selecting Logilux Headphones.
+When stereo EQ starts while the component is
+unavailable, the same Output section tells the user to reload the audio session
+after setup and restart EQ. This guidance clears on Stop.
+The virtual output stays selectable in apps while WirePlumber gives the
+regular output priority for automatic playback.
+
+During direct stereo EQ recovery, Headphones shows **Restoring EQ on the
+selected output**. The output stays pinned and **Stop EQ** remains available.
+Save can still record profile edits. Applying a curve waits until the original
+output has a verified graph again. The fixture uses synthetic devices.
+
+![Headphones showing stereo EQ recovery on the selected output](images/headphones-eq-recovering.png)
 
 Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
 verifies an already playing stream on the selected headset. Starting without
@@ -356,6 +475,8 @@ the format change from 5.1 to 7.1 and the required restart.
 
 ![Synthetic stereo EQ running on the existing output](images/in-place-playback/headphones-in-place.png)
 
+![Synthetic stereo EQ using Logilux Headphones while the direct audio component is unavailable](images/in-place-playback/headphones-policy-missing.png)
+
 ![Synthetic 5.1 EQ running on the existing output](images/in-place-playback/headphones-surround-in-place.png)
 
 These use private fake inventory and IPC. The
@@ -367,10 +488,49 @@ exact saved values, explicit request counts and the separate audio evidence.
 The Device tab reads installed versions on first visit for eligible HID
 connections. **Refresh versions** retries a read. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
-contact. A connection change invalidates the displayed result. Availability
-of firmware installation is shown on its own row.
+contact. A connection change invalidates the displayed result.
 
-[Synthetic PRO X 2 firmware view](images/firmware-inventory/receiver.png).
+On eligible direct USB devices, **Check for updates** reads fwupd’s current
+inventory and upgrade metadata. The button for that device shows
+**Checking…** while the lookup runs. Other desktop controls and daemon
+commands stay available. Cameras and audio devices can use this check without
+a HID interface. It shows available versions, an empty result, or why the
+device could not be matched. Firmware installation remains open.
+
+[Synthetic installed versions](images/firmware-inventory/receiver.png) ·
+[Synthetic lookup in progress](images/firmware-inventory/checking.png) ·
+[Synthetic headset lookup](images/firmware-inventory/updates.png) ·
+[Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png).
+
+## Stored receiver pairings
+
+Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.
+The page reads the pairings when it opens and after the receiver reconnects.
+Each record shows the stored slot, the available name or reported device
+type, and its wireless product ID. An empty inventory reports **No paired
+devices reported**. A failed read clears the old records. Use **Refresh
+pairings** to reread or retry.
+
+An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
+opening the 15-second window. Put the device into LIGHTSPEED pairing mode when
+the page reports that the window is open. **Cancel pairing** on the Device page
+or **Stop pairing** in the title bar closes the window. The Device page shows
+when the service is closing the window and verifying the saved slot. It shows the
+stored device after the service verifies the slot. A reconnect requires a new
+read before pairing again.
+
+For an occupied receiver, eligible slots offer **Unpair**. **Confirm unpair**
+disconnects the named device from its slot. **Back** dismisses the confirmation.
+While Logilux verifies removal, the Device page shows progress. On success it
+shows the removed slot number and the remaining pairings. Slots without a
+usable extended device identity are read-only. If removal is blocked by a
+button macro or automatic mapping, use **Stop macro**, **Restore button**,
+or turn off automatic button mappings as prompted, then retry.
+
+[Synthetic pairing inventory](images/pairing-inventory.png) ·
+[Pairing at 940×640](images/pairing-window.png) ·
+[Confirming slot removal at 940×640](images/unpair-slot.png) ·
+[Supported receivers](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
 
 ## Device buttons in Assignments
 
@@ -393,6 +553,70 @@ defaults.
 ![Assignments page with a native mapping read back from a simulated HID++ device](images/assignment-native-remap.png)
 
 ![Read-only assignment on a simulated HID++ control using raw wheel reports](images/assignment-raw-wheel.png)
+
+With a profile open, choose an available action and select **Save mapping to
+draft**, then **Save profile**. The **Profile button mappings** card lists
+targets for the selected device. Profiles includes the device and counts its
+saved mappings. **Apply saved button mappings** becomes available after Save.
+It applies the saved revision and reports verified changes and errors together.
+**Remove mapping** edits the draft. To restore a hardware mapping, choose
+**Use default action** on the control row and apply it.
+
+![Saved profile button mappings on the synthetic G502 X](images/assignment-saved-native-map.png)
+
+![Profile summary with a single native mapping on a synthetic G502 X](images/profile-native-mapping-summary.png)
+
+In **Profiles**, **Apply saved button mappings when active** opts that profile
+into automatic native mappings. Save to enable it. Profile changes release
+prior mappings on the same device connection. A manual mapping or macro
+cannot take a button currently reserved by an automatic mapping. Automatic
+macros and native mappings can share a profile when they use different
+buttons.
+
+![Automatic button mapping option in the synthetic profile](images/automatic-button-mappings.png)
+
+## Arm a saved macro from Assignments
+
+Choose **While held** in the macro editor for a sequence that stops when you
+release its trigger. Save it before arming in Assignments. Select an eligible
+control and a compatible saved macro under **Button macro**.
+The app enables **Arm button macro** after **Read trigger button** confirms the
+mapping for that connection. The service checks that the mapping and saved
+macro revision still match before it changes the button. The panel names the
+armed macro and button after the service confirms the session. Use **Restore
+button** in the panel or **Stop macro** in the title bar, including after
+leaving Assignments. If restoration fails, the panel offers **Retry restore**.
+Stopping or observing a changed session clears the displayed mapping. Read the
+button again to see the restored settings. Arming lasts for the current session.
+If the original receiver slot no longer identifies the armed unit, restoration
+waits for that unit to return. Assignments keeps the arm controls available
+while another button is awaiting restoration. The title bar offers **Restore
+button** when no macro is armed. A failed deletion refreshes the header with
+the current restoration status. Retrying deletion also retries that macro's
+pending restores.
+
+[Assignments during a pending restore](images/button-macro/pending-restore.png).
+
+[While-held repeat mode in the synthetic macro editor](images/button-macro/while-held.png)
+
+[Read and arm a macro in the synthetic desktop fixture](images/button-macro/setup.png)
+
+![Armed button macro in the synthetic Assignments fixture](images/button-macro/armed.png)
+
+### Save and activate profile button macros
+
+Choose a control and compatible macro under **Button macro**, then select
+**Add to profile draft**. The device's **Profile button macros** card shows
+the draft assignments. Choose **Save profile** to persist them or **Discard**
+to restore the saved entries. **Remove button macro** stages a removal. In
+**Profiles**, enable **Arm saved button macros when active** and save. The
+Assignments panel lists the armed controls for this device. **Stop macro**
+restores the buttons and pauses the active saved revision for the current
+service session.
+
+![Saved button macro on the synthetic G502 X profile](images/button-macro/profile-draft.png)
+
+![Automatic arming enabled in the synthetic Desktop profile](images/button-macro/profile-activation.png)
 
 ## Capture keys in saved assignments
 
@@ -439,14 +663,20 @@ Actual pointer drags pass seven checks on private Openbox/X11 and Weston desktop
 Wayland: edge, both opposite corners, minimum, maximized suppression, Restore and
 Close. These checks do not substitute XConfigure for a user drag. Wayland logs
 contain exactly four native resize requests and committed client dimensions.
-This is reference-compositor acceptance, not a KWin/GNOME hardware claim.
+KWin's private Wayland session also passed pointer-driven resizing and the
+title-bar actions at 100% and 125%. At fractional scale the window waits
+for logical monitor dimensions before correcting its startup size. The
+correction runs once, before ordinary manual resizing. [KWin resize evidence](research/2026-12-12-kwin-fractional-resize.md).
+Private GNOME 46 and 50 Wayland sessions also passed the resize and title-bar
+button checks at 100% and 125%. [GNOME resize evidence](research/2026-12-13-gnome-resize-and-pro-x2-routing.md#gnome-wayland-resizing).
 
 ![Actual private Wayland resize at minimum](images/v0.8.4/window-minimum.png)
 
 At startup Logilux requests one paint even if eframe considers the window
 hidden. Eframe can then show the main window after rendering its first frame.
-The request is consumed once, so minimizing the window later still suspends
-painting normally.
+After one second without a visible X11 window, Logilux checks whether its
+own window is still unmapped and retries the map once. The request respects
+minimize and close requests and leaves focus to the window manager.
 
 Device access setup appears in Gear when Logilux's own policy is missing or
 outdated, and always remains inspectable in Settings. **Set up device access**
@@ -464,12 +694,28 @@ after deferred activation, with explicit administrator authentication.
 
 The AppImage offers **Set up direct audio** in Settings. It installs
 the bundled PipeWire and WirePlumber component for the current user
-in a local job. Users can update or remove the setup from the same
-card. Signing out and back in activates the change. The existing
-Headphones and Microphone controls report whether an effect runs on
-the selected audio device.
+in a local job. The same card reports whether the staged audio files
+match this AppImage. It checks in the background when Settings opens or
+the window regains focus. If a staged file is missing or different, it asks
+the user to update the setup. When a different system-installed policy
+takes precedence, the card asks for a matching native package before
+signing out. The update confirmation keeps the native-policy warning visible
+after the staged files match. Users can remove the setup from the same card.
+Signing out and back in loads staged changes. Headphones and Microphone
+report the route actually used by the running effect.
 
 ![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
+
+## AM microphone preset
+
+**AM** loads the measured noise recovery in **Signal cleanup**. Open
+**More** on Noise reduction to see its 270 ms Release. Saving stores
+that value in the profile. The existing microphone restart applies the
+saved settings when processing is running. Native X11 and Wayland
+fixtures verified the displayed value and saved preset with generated
+device state.
+
+![AM noise reduction release](images/microphone-am-release.png)
 
 ## Measured voice-stage timing in 0.12.0
 
@@ -596,6 +842,9 @@ data and private state.
 
 ## Headphones surround format
 
+The Logilux Headphones export has low automatic routing priority and remains
+selectable in the app that needs it.
+
 Headphones places the saved playback format beside Reset curve. Stereo
 keeps the existing playback path. The headset's optional 5.1 and 7.1
 formats expose matching channels on Logilux Headphones and render them
@@ -652,7 +901,12 @@ in again. When the service detects foreground apps, the setup button is hidden.
 Linked profiles offer **Apply mouse and keyboard settings when active**. The checkbox
 edits the draft. Save the profile to enable automatic changes to supported
 HID++ mouse and keyboard settings. Both profiles need saved values for the
-device. A brief focus change leaves the hardware alone.
+device. A brief focus change leaves the hardware alone. HID++ settings and
+saved steering range restore the desktop profile on the connection that took
+the override. If that connection was replaced, an active linked profile can
+apply its saved values after verifying the new connection.
+If another tool changes the live steering range during a linked session,
+leaving the app or stopping the service keeps the other tool's setting.
 
 **Use saved playback EQ when active** follows a linked profile on an already
 running playback route for the same device and format. The playback status
@@ -666,8 +920,10 @@ page shows the linked profile. The transition keeps the current input
 and virtual output while warming and crossfading the new processing.
 
 On HID++ devices, **Apply to device** checks the current connection and
-returns individual readback results. A connection change can require a
-device refresh before sending the saved settings.
+returns individual readback results. If a command times out, Apply only tries
+the remaining settings after it confirms the same connection and checks control
+mode again. A connection change stops the remaining writes. Refresh the device
+before trying Apply again.
 
 **Apply saved camera settings when active** uses the linked profile's saved
 image settings. When you focus the Image page, the service releases the

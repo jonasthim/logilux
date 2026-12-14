@@ -1,9 +1,14 @@
 //! LADSPA 1.1 ABI for the PipeWire filter graph. The host owns all port buffers.
+mod voice_rate;
+
 use libc::{c_char, c_int, c_ulong, c_void};
 use logilux::{
     dsp::{
-        SmoothEqualizer, VoiceStream,
-        pipewire::{EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT, voice_config},
+        Equalizer, SmoothEqualizer, VoiceStream,
+        pipewire::{
+            EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
+            supports_direct_microphone_rate, voice_config,
+        },
     },
     model::PlaybackLayout,
     playback::SurroundStream,
@@ -17,8 +22,11 @@ const VOICE_ID: c_ulong = 0x4c5801;
 const EQ_ID: c_ulong = 0x4c5802;
 const SURROUND_51_ID: c_ulong = 0x4c5803;
 const SURROUND_71_ID: c_ulong = 0x4c5804;
+const STEREO_VOICE_ID: c_ulong = 0x4c5805;
 const AUDIO_PORTS: usize = 2;
 const VOICE_PORTS: usize = AUDIO_PORTS + VOICE_CONTROL_COUNT;
+const STEREO_VOICE_AUDIO_PORTS: usize = 4;
+const STEREO_VOICE_PORTS: usize = STEREO_VOICE_AUDIO_PORTS + VOICE_CONTROL_COUNT;
 const EQ_PORTS: usize = AUDIO_PORTS + EQ_C_NAMES.len();
 const SURROUND_51_CHANNELS: usize = 6;
 const SURROUND_71_CHANNELS: usize = 8;
@@ -104,7 +112,32 @@ const fn surround_descriptors<const N: usize>() -> [c_int; N] {
     ports
 }
 
+const fn stereo_voice_names() -> PortNames<STEREO_VOICE_PORTS> {
+    let mut names = [ptr::null(); STEREO_VOICE_PORTS];
+    names[0] = c"Left In".as_ptr();
+    names[1] = c"Right In".as_ptr();
+    names[2] = c"Left Out".as_ptr();
+    names[3] = c"Right Out".as_ptr();
+    let mut index = 0;
+    while index < VOICE_CONTROL_COUNT {
+        names[STEREO_VOICE_AUDIO_PORTS + index] = VOICE_CONTROL_C_NAMES[index];
+        index += 1;
+    }
+    PortNames(names)
+}
+
+const fn stereo_voice_descriptors() -> [c_int; STEREO_VOICE_PORTS] {
+    let mut ports = [INPUT_CONTROL; STEREO_VOICE_PORTS];
+    ports[0] = INPUT_AUDIO;
+    ports[1] = INPUT_AUDIO;
+    ports[2] = OUTPUT_AUDIO;
+    ports[3] = OUTPUT_AUDIO;
+    ports
+}
+
 static VOICE_NAMES: PortNames<VOICE_PORTS> = port_names(VOICE_CONTROL_C_NAMES);
+static STEREO_VOICE_NAMES: PortNames<STEREO_VOICE_PORTS> = stereo_voice_names();
+static STEREO_VOICE_DESCRIPTORS: [c_int; STEREO_VOICE_PORTS] = stereo_voice_descriptors();
 static EQUALIZER_NAMES: PortNames<EQ_PORTS> = port_names(&EQ_C_NAMES);
 static VOICE_DESCRIPTORS: [c_int; VOICE_PORTS] = port_descriptors();
 static EQ_DESCRIPTORS: [c_int; EQ_PORTS] = port_descriptors();
@@ -112,11 +145,11 @@ static SURROUND_51_NAMES: PortNames<SURROUND_51_PORTS> = surround_names();
 static SURROUND_71_NAMES: PortNames<SURROUND_71_PORTS> = surround_names();
 static SURROUND_51_DESCRIPTORS: [c_int; SURROUND_51_PORTS] = surround_descriptors();
 static SURROUND_71_DESCRIPTORS: [c_int; SURROUND_71_PORTS] = surround_descriptors();
-static PORT_HINTS: [PortHint; VOICE_PORTS] = [PortHint {
+static PORT_HINTS: [PortHint; STEREO_VOICE_PORTS] = [PortHint {
     flags: 0,
     lower: 0.,
     upper: 0.,
-}; VOICE_PORTS];
+}; STEREO_VOICE_PORTS];
 
 const fn descriptor<const N: usize>(
     id: c_ulong,
@@ -155,6 +188,13 @@ static VOICE: Descriptor = descriptor(
     &VOICE_NAMES,
     &VOICE_DESCRIPTORS,
 );
+static STEREO_VOICE: Descriptor = descriptor(
+    STEREO_VOICE_ID,
+    c"logilux_stereo_microphone".as_ptr(),
+    c"Logilux linked stereo microphone".as_ptr(),
+    &STEREO_VOICE_NAMES,
+    &STEREO_VOICE_DESCRIPTORS,
+);
 static EQ: Descriptor = descriptor(
     EQ_ID,
     c"logilux_equalizer".as_ptr(),
@@ -185,12 +225,14 @@ pub extern "C" fn ladspa_descriptor(index: c_ulong) -> *const Descriptor {
         1 => &EQ,
         2 => &SURROUND_51,
         3 => &SURROUND_71,
+        4 => &STEREO_VOICE,
         _ => ptr::null(),
     }
 }
 
 enum Processor {
     Voice(Box<VoiceStream>),
+    ResampledVoice(Box<voice_rate::ResampledVoice>),
     Eq(Box<SmoothEqualizer>),
     Surround(Box<SurroundStream>, usize),
 }
@@ -198,14 +240,17 @@ enum Processor {
 struct Instance {
     id: c_ulong,
     rate: c_ulong,
-    ports: [*mut f32; VOICE_PORTS],
+    ports: [*mut f32; STEREO_VOICE_PORTS],
     processor: Option<Processor>,
 }
 
 unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -> Handle {
-    let id = if ptr::eq(descriptor, &VOICE) && rate == 48000 {
+    let voice_rate = u32::try_from(rate).is_ok_and(supports_direct_microphone_rate);
+    let id = if ptr::eq(descriptor, &VOICE) && voice_rate {
         VOICE_ID
-    } else if ptr::eq(descriptor, &EQ) && (44100..=192000).contains(&rate) {
+    } else if ptr::eq(descriptor, &STEREO_VOICE) && voice_rate {
+        STEREO_VOICE_ID
+    } else if ptr::eq(descriptor, &EQ) && Equalizer::supports_rate(rate as f64) {
         EQ_ID
     } else if ptr::eq(descriptor, &SURROUND_51) && rate == 48000 {
         SURROUND_51_ID
@@ -217,7 +262,7 @@ unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -
     Box::into_raw(Box::new(Instance {
         id,
         rate,
-        ports: [ptr::null_mut(); VOICE_PORTS],
+        ports: [ptr::null_mut(); STEREO_VOICE_PORTS],
         processor: None,
     }))
     .cast()
@@ -234,11 +279,30 @@ unsafe extern "C" fn connect_port(handle: Handle, port: c_ulong, data: *mut f32)
 unsafe extern "C" fn activate(handle: Handle) {
     // Audio state is built during graph activation, before the first run.
     let instance = unsafe { &mut *handle.cast::<Instance>() };
-    instance.processor = if instance.id == VOICE_ID {
-        unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[AUDIO_PORTS..VOICE_PORTS]) }
-            .and_then(|values| voice_config(&values))
-            .and_then(|config| VoiceStream::new(&config).ok())
-            .map(|voice| Processor::Voice(Box::new(voice)))
+    instance.processor = if matches!(instance.id, VOICE_ID | STEREO_VOICE_ID) {
+        let channels = if instance.id == STEREO_VOICE_ID { 2 } else { 1 };
+        let start = 2 * channels;
+        unsafe {
+            read_controls::<VOICE_CONTROL_COUNT>(
+                &instance.ports[start..start + VOICE_CONTROL_COUNT],
+            )
+        }
+        .and_then(|values| voice_config(&values))
+        .and_then(|config| {
+            if config.bypass {
+                return None;
+            }
+            let voice = VoiceStream::for_channels(&config, channels).ok()?;
+            Some(if instance.rate != 48000 {
+                Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
+                    voice,
+                    channels,
+                    instance.rate as u32,
+                )))
+            } else {
+                Processor::Voice(Box::new(voice))
+            })
+        })
     } else if instance.id == EQ_ID {
         let controls = unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) };
         let rate = instance.rate as f64;
@@ -271,6 +335,10 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     let instance = unsafe { &mut *handle.cast::<Instance>() };
     let count = samples as usize;
     if count == 0 || count > isize::MAX as usize / size_of::<f32>() {
+        return;
+    }
+    if instance.id == STEREO_VOICE_ID {
+        unsafe { run_stereo_voice(instance, count) };
         return;
     }
     if matches!(instance.id, SURROUND_51_ID | SURROUND_71_ID) {
@@ -322,6 +390,7 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     }
     let result = match &mut instance.processor {
         Some(Processor::Voice(voice)) => voice.process_samples(samples),
+        Some(Processor::ResampledVoice(voice)) => voice.process(samples),
         Some(Processor::Eq(eq)) => {
             if let Some(values) =
                 unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) }
@@ -339,6 +408,42 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     }
 }
 
+unsafe fn run_stereo_voice(instance: &mut Instance, count: usize) {
+    let inputs = &instance.ports[..2];
+    let outputs = &instance.ports[2..4];
+    let mut buffer = [0.0; 128];
+    for first in (0..count).step_by(buffer.len() / 2) {
+        let frames = (count - first).min(buffer.len() / 2);
+        let samples = &mut buffer[..frames * 2];
+        // Read both inputs before writing either output so aliased ports are safe.
+        for (frame, samples) in samples.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            for (sample, &input) in samples.iter_mut().zip(inputs) {
+                let value = if input.is_null() {
+                    0.0
+                } else {
+                    unsafe { *input.add(first + frame) }
+                };
+                *sample = if value.is_finite() { value } else { 0.0 };
+            }
+        }
+        let processed = match &mut instance.processor {
+            Some(Processor::Voice(voice)) => voice.process_samples(samples),
+            Some(Processor::ResampledVoice(voice)) => voice.process(samples),
+            _ => Ok(()),
+        };
+        if processed.is_err() {
+            samples.fill(0.0);
+        }
+        for (frame, samples) in samples.as_chunks::<2>().0.iter().enumerate() {
+            for (&sample, &output) in samples.iter().zip(outputs) {
+                if !output.is_null() {
+                    unsafe { *output.add(first + frame) = sample };
+                }
+            }
+        }
+    }
+}
+
 unsafe extern "C" fn cleanup(handle: Handle) {
     // The host calls this exactly once after the last callback.
     drop(unsafe { Box::from_raw(handle.cast::<Instance>()) });
@@ -352,22 +457,31 @@ mod tests {
     };
 
     fn render(id: c_ulong, controls: &mut [f32], samples: &mut [f32]) {
+        render_at_rate(id, 48000, 513, controls, samples);
+    }
+
+    fn render_at_rate(
+        id: c_ulong,
+        rate: c_ulong,
+        block: usize,
+        controls: &mut [f32],
+        samples: &mut [f32],
+    ) {
         let descriptor = match id {
             VOICE_ID => &VOICE,
             EQ_ID => &EQ,
             _ => panic!("Unknown test descriptor"),
         };
         assert_eq!(descriptor.port_count as usize, AUDIO_PORTS + controls.len());
-        // Test the host's supported in-place buffer layout across two calls.
+        // Exercise the host's supported in-place buffer layout across calls.
         unsafe {
-            let handle = (descriptor.instantiate)(descriptor, 48000);
+            let handle = (descriptor.instantiate)(descriptor, rate);
             assert!(!handle.is_null());
             for (index, control) in controls.iter_mut().enumerate() {
                 (descriptor.connect_port)(handle, (AUDIO_PORTS + index) as c_ulong, control);
             }
             descriptor.activate.unwrap()(handle);
-            let (first, second) = samples.split_at_mut(513);
-            for samples in [first, second] {
+            for samples in samples.chunks_mut(block) {
                 (descriptor.connect_port)(handle, 0, samples.as_mut_ptr());
                 (descriptor.connect_port)(handle, 1, samples.as_mut_ptr());
                 (descriptor.run)(handle, samples.len() as c_ulong);
@@ -426,10 +540,198 @@ mod tests {
     }
 
     #[test]
+    fn equalizer_keeps_available_bands_and_bypasses_the_nyquist_band() {
+        for rate in [8000, 16000, 32000] {
+            let mut in_band = [0.; 10];
+            in_band[5] = 6.;
+            let mut curve = in_band;
+            curve[9] = -12.;
+            let mut adjusted = tone();
+            let mut without_high_band = adjusted.clone();
+            render_at_rate(EQ_ID, rate, 157, &mut curve, &mut adjusted);
+            render_at_rate(EQ_ID, rate, 157, &mut in_band, &mut without_high_band);
+            assert_eq!(adjusted, without_high_band);
+            assert_ne!(adjusted, tone());
+            assert!(adjusted.iter().all(|sample| sample.is_finite()));
+        }
+    }
+
+    #[test]
+    fn resampled_voice_keeps_pitch_gain_and_samples_across_arbitrary_calls() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.high_pass_filter.enabled = false;
+        settings.multi_band_eq.enabled = false;
+        settings.noise_reduction.enabled = false;
+        settings.gating_compressor.noise_gate_enabled = false;
+        settings.gating_compressor.compressor_enabled = false;
+        settings.de_popper.enabled = false;
+        settings.de_esser.enabled = false;
+        settings.hard_limiter.enabled = true;
+        settings.hard_limiter.boost = 6.0;
+        let mut config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..VoiceConfig::default()
+        };
+        let original: Vec<_> = (0..22050)
+            .map(|index| (std::f32::consts::TAU * 735.0 * index as f32 / 44100.0).sin() * 0.1)
+            .collect();
+        let mut single = original.clone();
+        let mut irregular = original.clone();
+        render_at_rate(
+            VOICE_ID,
+            44100,
+            single.len(),
+            &mut voice_controls(&config),
+            &mut single,
+        );
+        render_at_rate(
+            VOICE_ID,
+            44100,
+            157,
+            &mut voice_controls(&config),
+            &mut irregular,
+        );
+        assert_eq!(single, irregular);
+        // 735 Hz has a 60-frame period at 44.1 kHz. Measure whole periods
+        // after the conversion buffers and limiter have settled.
+        let mut real = 0.0;
+        let mut imaginary = 0.0;
+        let measured = &single[4410..22050];
+        for (index, &sample) in measured.iter().enumerate() {
+            let phase = std::f64::consts::TAU * index as f64 / 60.0;
+            real += f64::from(sample) * phase.cos();
+            imaginary += f64::from(sample) * phase.sin();
+        }
+        let amplitude = 2.0 * real.hypot(imaginary) / measured.len() as f64;
+        assert!((0.196..0.203).contains(&amplitude), "{amplitude}");
+
+        config.bypass = true;
+        let mut dry = original.clone();
+        render_at_rate(VOICE_ID, 44100, 73, &mut voice_controls(&config), &mut dry);
+        assert_eq!(original, dry);
+    }
+
+    #[test]
+    fn stereo_microphone_shares_the_limiter_without_mixing_channels() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.high_pass_filter.enabled = false;
+        settings.multi_band_eq.enabled = false;
+        settings.noise_reduction.enabled = false;
+        settings.gating_compressor.noise_gate_enabled = false;
+        settings.gating_compressor.compressor_enabled = false;
+        settings.de_popper.enabled = false;
+        settings.de_esser.enabled = false;
+        settings.hard_limiter.enabled = true;
+        settings.hard_limiter.boost = 6.0;
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..VoiceConfig::default()
+        };
+        let stereo = &STEREO_VOICE;
+        let tones = [(375.0, 0.75), (1650.0, 0.05)];
+        for rate in [32000, 44100, 48000, 96000] {
+            let phase =
+                |hz: f64, frame: usize| std::f64::consts::TAU * hz * frame as f64 / rate as f64;
+            let mut channels = tones.map(|(hz, level)| {
+                (0..rate as usize / 2)
+                    .map(|frame| (level * phase(hz, frame).sin()) as f32)
+                    .collect::<Vec<_>>()
+            });
+            let mut controls = voice_controls(&config);
+            let handle = unsafe { (stereo.instantiate)(stereo, rate) };
+            assert!(!handle.is_null());
+            unsafe {
+                for (port, value) in controls.iter_mut().enumerate() {
+                    (stereo.connect_port)(
+                        handle,
+                        (STEREO_VOICE_AUDIO_PORTS + port) as c_ulong,
+                        value,
+                    );
+                }
+                stereo.activate.unwrap()(handle);
+                for offset in (0..channels[0].len()).step_by(157) {
+                    let frames = (channels[0].len() - offset).min(157);
+                    // The two output ports alias their corresponding inputs.
+                    for (channel, samples) in channels.iter_mut().enumerate() {
+                        let audio = samples[offset..].as_mut_ptr();
+                        (stereo.connect_port)(handle, channel as c_ulong, audio);
+                        (stereo.connect_port)(handle, (channel + 2) as c_ulong, audio);
+                    }
+                    (stereo.run)(handle, frames as c_ulong);
+                }
+                (stereo.cleanup)(handle);
+            }
+            let amplitude = |channel: usize, hz| {
+                let samples = &channels[channel][channels[channel].len() - rate as usize / 5..];
+                let (mut real, mut imaginary) = (0., 0.);
+                for (frame, sample) in samples.iter().enumerate() {
+                    let (sin, cos) = phase(hz, frame).sin_cos();
+                    real += f64::from(*sample) * cos;
+                    imaginary += f64::from(*sample) * sin;
+                }
+                2. * real.hypot(imaginary) / samples.len() as f64
+            };
+            let [(left_hz, left_level), (right_hz, right_level)] = tones;
+            let left = amplitude(0, left_hz) / left_level;
+            let right = amplitude(1, right_hz) / right_level;
+            assert!(
+                amplitude(0, right_hz) < 0.001,
+                "{rate}: right leaked into left"
+            );
+            assert!(
+                amplitude(1, left_hz) < 0.001,
+                "{rate}: left leaked into right"
+            );
+            assert!(
+                (0.9..1.25).contains(&left) && (left - right).abs() < 0.02,
+                "{rate}: {left} vs {right}"
+            );
+        }
+    }
+
+    #[test]
+    fn resampled_voice_bounds_full_scale_transients() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.high_pass_filter.enabled = false;
+        settings.noise_reduction.enabled = false;
+        settings.gating_compressor.noise_gate_enabled = false;
+        settings.gating_compressor.compressor_enabled = false;
+        settings.de_popper.enabled = false;
+        settings.de_esser.enabled = false;
+        settings.hard_limiter.enabled = false;
+        settings.multi_band_eq.enabled = true;
+        settings.multi_band_eq.low_band_filter.gain = 0.0;
+        settings.multi_band_eq.mid_band_filter.gain = 0.0;
+        settings.multi_band_eq.high_band_filter.gain = 0.0;
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..VoiceConfig::default()
+        };
+        let mut samples: Vec<_> = (0..4096)
+            .map(|index| if index / 512 % 2 == 0 { -1.0 } else { 1.0 })
+            .collect();
+        render_at_rate(
+            VOICE_ID,
+            44100,
+            127,
+            &mut voice_controls(&config),
+            &mut samples,
+        );
+        let peak = samples
+            .iter()
+            .map(|sample| sample.abs())
+            .fold(0.0, f32::max);
+        assert!(
+            (0.99..=1.0).contains(&peak),
+            "full-scale converted peak {peak}"
+        );
+    }
+
+    #[test]
     fn unsupported_voice_rate_does_not_instantiate() {
-        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 44100) };
+        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 24000) };
         assert!(invalid.is_null());
-        assert!(ladspa_descriptor(4).is_null());
+        assert!(ladspa_descriptor(5).is_null());
     }
 
     #[test]
