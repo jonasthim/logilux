@@ -1,3 +1,10 @@
+## Published 0.22.0 and 0.25.0 package records
+
+The archived releases each still serve all nine named files. A fresh download
+matched all nine published digests and all eight entries in each release's
+checksum manifest. The notes preserve the desktop and kernel tests run at
+publication. [0.22.0 public downloads](research/2026-12-11-0.22.0-release-acceptance.md) · [0.25.0 public downloads](research/2026-12-12-0.25.0-release-acceptance.md).
+
 ## Verify the published 0.40.0 packages and Dilla microphone
 
 All nine public downloads matched the release digests. The AppImage
