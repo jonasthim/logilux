@@ -18,10 +18,31 @@ from macro_uinput_guest import (
 )
 
 
-def prepare_connection_claims():
-    directory = Path('/run/logilux-hidpp')
-    directory.mkdir(parents=True, exist_ok=True)
-    directory.chmod(0o1777)
+def start_claim_listener(cleanup):
+    if PROTOCOL < 26:
+        return
+    owner = USER + 2
+    state = Path('/run/logilux-hidpp-claims')
+    state.mkdir(mode=0o700, parents=True)
+    os.chown(state, owner, owner)
+    path = Path('/run/logilux-hidpp.sock')
+    listener = cleanup.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET))
+    listener.bind(str(path))
+    cleanup.callback(path.unlink)
+    path.chmod(0o666)
+    listener.listen()
+    launcher = """import os, sys
+fd = int(sys.argv[1])
+if fd != 3:
+    os.dup2(fd, 3)
+    os.close(fd)
+os.set_inheritable(3, True)
+os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS='1')
+os.execv(sys.argv[2], [sys.argv[2], 'device-access', 'claim-listener'])
+"""
+    worker = start(cleanup, ['/usr/bin/python3', '-c', launcher, str(listener.fileno()), APP],
+                   user=owner, group=owner, extra_groups=[], pass_fds=[listener.fileno()])
+    return worker
 
 
 def start(cleanup, argv, **kwargs):
@@ -1109,6 +1130,12 @@ def test_lighting_claim_after_account_change():
         reply = request('ProbeDevice', {'device_id': device}, state=state, uid=uid)
         return reply['Ok']['HidppStates'][0]['state']['onboard_mode']
 
+    result = subprocess.run(
+        ['/usr/bin/python3', '-c', 'from pathlib import Path; Path("/run/logilux-hidpp-claims/foreign").touch()'],
+        capture_output=True, **as_other,
+    )
+    assert result.returncode != 0 and b'PermissionError' in result.stderr, result.stderr
+
     with ExitStack() as cleanup:
         emulator, path = start_emulator(cleanup)
         second = start(cleanup, [APP, 'daemon', '--state-dir', str(other_state)], **as_other)
@@ -1143,7 +1170,14 @@ def test_lighting_claim_after_account_change():
 
 
 def main():
-    prepare_connection_claims()
+    with ExitStack() as claims:
+        worker = start_claim_listener(claims)
+        run_fixture()
+        if worker is not None:
+            assert worker.poll() is None, 'HID++ claim listener stopped unexpectedly'
+
+
+def run_fixture():
     macro_service = Path('/hidpp-macro-service').exists()
     focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
     kwin_guest = Path('/hidpp-kwin-profile').exists()

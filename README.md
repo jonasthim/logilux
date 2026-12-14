@@ -173,6 +173,14 @@ sh scripts/install-user.sh
 
 The installer adds the binary, desktop entry, original icon, AppStream metadata, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
 
+In the 0.42 development build, native installation also sets up the systemd
+socket that protects HID++ command ownership. AppImage users can install it
+through **Settings → Set up device access**. The first Linux account with
+access to a connection keeps its reservation for tracked commands, including
+lighting takeover. After switching accounts, reconnect the receiver or device
+before using these controls. If the socket is unavailable, **Repair device
+access** retries its activation on a systemd desktop.
+
 The portable archive installer also registers the bundled audio component
 for your systemd user session. With compatible PipeWire and WirePlumber,
 sign out and back in to use stereo EQ and microphone effects on your

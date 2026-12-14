@@ -1,0 +1,12 @@
+# Logilux device-access policy revision 3
+# Logilux: access for the active local desktop session, before 73-seat-late.rules.
+# No world-write permissions, raw input-event access or dependency on Solaar.
+ACTION=="remove", GOTO="logilux_access_end"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess", ENV{.LOGILUX_HIDRAW_ACCESS}="1"
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess", ENV{.LOGILUX_HIDRAW_ACCESS}="1"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e84", TAG+="uaccess", ENV{.LOGILUX_HIDRAW_ACCESS}="1"
+# Boot-scoped ownership claims survive logind's per-user IPC cleanup.
+ENV{.LOGILUX_HIDRAW_ACCESS}=="1", RUN+="/usr/bin/mkdir -m 1777 -p /run/logilux-hidpp"
+SUBSYSTEM=="video4linux", ATTRS{idVendor}=="046d", TAG+="uaccess"
+SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
+LABEL="logilux_access_end"

@@ -73,6 +73,10 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test ! -f /usr/bin/logilux-audio
     test ! -f /usr/lib/udev/rules.d/60-logilux.rules
     test ! -f /usr/lib/modules-load.d/logilux.conf
+    test ! -e /usr/lib/systemd/system/logilux-hidpp.service
+    test ! -e /usr/lib/systemd/system/logilux-hidpp.socket
+    test ! -L /usr/lib/systemd/system/sockets.target.wants/logilux-hidpp.socket
+    test ! -L /usr/libexec/logilux-hidpp-claim
     test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
     test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
     # Inert auth cancellation only inside this disposable container, as user qa.
@@ -107,6 +111,10 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
+  test ! -e /usr/lib/systemd/system/logilux-hidpp.service
+  test ! -e /usr/lib/systemd/system/logilux-hidpp.socket
+  test ! -L /usr/lib/systemd/system/sockets.target.wants/logilux-hidpp.socket
+  test ! -L /usr/libexec/logilux-hidpp-claim
   test ! -e /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
   test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
 LOGILUX_FEDORA_QA
@@ -187,6 +195,10 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
   test ! -f /usr/lib/modules-load.d/logilux.conf
+  test ! -e /usr/lib/systemd/system/logilux-hidpp.service
+  test ! -e /usr/lib/systemd/system/logilux-hidpp.socket
+  test ! -L /usr/lib/systemd/system/sockets.target.wants/logilux-hidpp.socket
+  test ! -L /usr/libexec/logilux-hidpp-claim
   test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
   test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
   test ! -e /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf

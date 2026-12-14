@@ -111,6 +111,7 @@ fn run() -> Result<()> {
             "status" => serde_json::to_value(logilux::device_access::status())?,
             "setup" => serde_json::to_value(logilux::device_access::setup()?)?,
             "install-system" => serde_json::to_value(logilux::device_access::install_system()?)?,
+            "claim-listener" => return logilux::device_access::run_hidpp_claim_listener(),
             "activate-system" => serde_json::to_value(logilux::device_access::activate_system()?)?,
             _ => return Err(usage()),
         };

@@ -10,7 +10,11 @@ value=json.loads(subprocess.check_output(['/usr/bin/logilux','device-access','st
 assert value['policy_installed'] and value['module_load_configured'] and not value['blocked'], value
 assert not Path('/etc/udev/rules.d/60-logilux.rules').exists(), 'native install must not create portable configuration'
 assert not Path('/etc/modules-load.d/logilux.conf').exists()
-for relative in ['udev/rules.d/60-logilux.rules','modules-load.d/logilux.conf']:
+policy = ['udev/rules.d/60-logilux.rules', 'modules-load.d/logilux.conf',
+          'systemd/system/logilux-hidpp.service', 'systemd/system/logilux-hidpp.socket']
+assert Path('/usr/libexec/logilux-hidpp-claim').readlink() == Path('../bin/logilux')
+assert Path('/usr/lib/systemd/system/sockets.target.wants/logilux-hidpp.socket').readlink() == Path('../logilux-hidpp.socket')
+for relative in policy:
     info=Path('/usr/lib',relative).stat()
     assert info.st_uid==0 and info.st_mode & 0o777==0o644
 help_text=subprocess.check_output(['udevadm','--help'],text=True)
@@ -19,7 +23,7 @@ if 'verify' in help_text:
 # Exercise the shipped activation entry point with effective administrator
 # overrides. Refusal precedes udev/module operations; leave each file intact.
 for prefix in ['etc','run','usr/local/lib']:
-    for relative in ['udev/rules.d/60-logilux.rules','modules-load.d/logilux.conf']:
+    for relative in policy:
         path=Path('/',prefix,relative)
         path.parent.mkdir(parents=True,exist_ok=True)
         assert not path.exists() and not path.is_symlink()
