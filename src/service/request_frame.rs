@@ -14,7 +14,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_millis(500);
 pub(super) struct RequestFrame {
     reader: BufReader<UnixStream>,
     buffer: Vec<u8>,
-    deadline: Instant,
+    deadline: Option<Instant>,
 }
 
 impl RequestFrame {
@@ -29,7 +29,7 @@ impl RequestFrame {
         Ok(Self {
             reader: BufReader::new(stream),
             buffer: Vec::new(),
-            deadline: Instant::now() + REQUEST_TIMEOUT,
+            deadline: None,
         })
     }
 
@@ -40,14 +40,18 @@ impl RequestFrame {
     pub(super) fn receive(&mut self) -> Option<Result<Vec<u8>>> {
         let remaining = MAX_MESSAGE + 1 - self.buffer.len();
         let mut reader = (&mut self.reader).take(remaining as u64);
-        match reader.read_until(b'\n', &mut self.buffer) {
+        let result = reader.read_until(b'\n', &mut self.buffer);
+        let now = Instant::now();
+        if self.deadline.is_some_and(|deadline| now >= deadline) {
+            return Some(Err(Error::Timeout));
+        }
+        match result {
             Ok(_) => Some(finish_message(std::mem::take(&mut self.buffer))),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                if Instant::now() >= self.deadline {
-                    Some(Err(Error::Timeout))
-                } else {
-                    None
-                }
+                // A request already buffered behind a serial command still gets its
+                // first read. Start the window once this stream needs more bytes.
+                self.deadline.get_or_insert(now + REQUEST_TIMEOUT);
+                None
             }
             Err(error) => Some(Err(error.into())),
         }
@@ -66,8 +70,19 @@ mod tests {
         client.write_all(b"first").unwrap();
         assert!(frame.receive().is_none());
 
-        frame.deadline = Instant::now();
+        frame.deadline = Some(Instant::now());
         client.write_all(b"second").unwrap();
+        assert!(matches!(frame.receive(), Some(Err(Error::Timeout))));
+    }
+    #[test]
+    fn completing_a_partial_frame_after_its_deadline_does_not_dispatch_it() {
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let mut frame = RequestFrame::new(stream).unwrap();
+        client.write_all(b"first").unwrap();
+        assert!(frame.receive().is_none());
+
+        frame.deadline = Some(Instant::now());
+        client.write_all(b"second\n").unwrap();
         assert!(matches!(frame.receive(), Some(Err(Error::Timeout))));
     }
 }
