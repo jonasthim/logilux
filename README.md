@@ -420,6 +420,8 @@ in **Settings**. When the Headphones
 page displays **Logilux Headphones**, select that output in the app you want
 to process. If the page says the direct audio component is not loaded, sign
 out and back in after setup, then stop and start EQ to retry the regular output.
+In the development AppImage, **Open direct audio setup** takes you to the
+setup card in Settings while the current EQ session continues.
 If WirePlumber restarts during direct stereo playback, Logilux tries to
 restore the last applied curve on the same output. **Stop EQ** cancels the
 attempt. A disconnected output requires starting EQ on the new connection.
