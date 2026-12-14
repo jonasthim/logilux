@@ -82,6 +82,15 @@ read. The peer check, request size limit and dispatch deadlines still apply. A l
 a reply while a second client's earlier request is incomplete, then both clients
 receive their own results when the earlier request finishes.
 
+## Verify keyboard permission for Wayland text macros on KDE
+
+An isolated KDE session named Logilux in the portal prompt and granted
+keyboard access for one session. A focused GTK field received ordinary
+text, a euro sign, an emoji and Return. Canceling a fresh prompt granted
+no device access and left the field intact. Integration with the macro
+editor, GNOME verification and physical desktop acceptance remain open.
+[KDE portal verification](research/2026-12-14-wayland-text-portal.md).
+
 ## Keep the direct microphone dry when all effects are off
 
 At graph rates that need conversion, the old direct plugin still reshaped
