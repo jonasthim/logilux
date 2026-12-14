@@ -1,3 +1,12 @@
+## Keep the local service responsive while clients send requests
+
+The service reads incomplete socket requests in short passes and dispatches
+one complete request at a time. The 500 ms window starts when a frame needs
+more bytes and expires even if the remaining bytes arrive before the next
+read. The peer check, request size limit and dispatch deadlines still apply. A live private-socket regression verified that one client receives
+a reply while a second client's earlier request is incomplete, then both clients
+receive their own results when the earlier request finishes.
+
 ## Verify the published 0.41.0 packages and Dilla microphone
 
 All nine public downloads matched the published digests. The AppImage
