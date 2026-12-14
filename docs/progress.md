@@ -21,6 +21,15 @@ or a recipe that would drop the AUR epoch leaves the remote commit intact.
 Live AUR publication requires the repository's configured
 AUR account. [Release workflow](releases/README.md#optional-aur-publication).
 
+## Install runtime dependencies for prebuilt desktop CI fixtures
+
+The build job still installs the compiler toolchain and development headers.
+The desktop, device, audio and camera jobs use the verified artifacts from
+that build and install their runtime libraries and fixture tools. A hosted
+audio workflow previously spent nearly 29 minutes downloading 137 MB of
+packages, including CMake and the Clang development headers.
+[Hosted dependency log](https://github.com/jonasthim/logilux/actions/runs/49289327367/job/151656476798).
+
 ## Keep large service replies from delaying other clients
 
 The service sends replies in short, nonblocking passes and resumes each reply

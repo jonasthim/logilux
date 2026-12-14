@@ -21,6 +21,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      LOGILUX_BUILD_DEPENDENCIES: "1"
       TURBOJPEG_SOURCE: vendor
       TURBOJPEG_STATIC: "1"
     steps:
@@ -29,18 +30,28 @@ jobs:
         with:
           persist-credentials: false
       - &linux_dependencies
-        name: Install Linux build and desktop QA dependencies
+        name: Install Linux workflow dependencies
         run: |
           ubuntu_archive=(
             -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
             -o Dir::Etc::sourceparts=-
           )
+          dependencies=(
+            libudev1 libpipewire-0.3-0t64 libgl1 libwayland-client0
+            libwayland-cursor0 libwayland-egl1 libxkbcommon0 libxcb-render0
+            libxcb-shape0 libxcb-xfixes0 libxkbcommon-x11-0 libx11-xcb1
+            python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb
+            libgl1-mesa-dri weston wl-clipboard libegl1 openbox
+          )
+          if [[ "${LOGILUX_BUILD_DEPENDENCIES:-0}" == 1 ]]; then
+            dependencies+=(
+              build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev
+              libclang-dev libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev
+              libxcb-shape0-dev libxcb-xfixes0-dev
+            )
+          fi
           sudo apt-get "${ubuntu_archive[@]}" update
-          sudo apt-get "${ubuntu_archive[@]}" install -y --no-install-recommends build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev libclang-dev \
-            libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
-            libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-0 libx11-xcb1 \
-            python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri \
-            weston wl-clipboard libegl1 openbox
+          sudo apt-get "${ubuntu_archive[@]}" install -y --no-install-recommends "${dependencies[@]}"
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Identify toolchain for build cache
