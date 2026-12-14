@@ -4,6 +4,8 @@ The Rust service now asks KDE for keyboard access before running text macros.
 In an isolated KWin session, a focused GTK client received `A€🦀` and one
 Return with matching releases. Playback required consent. Revoking it stopped
 a macro during its delay, and dismissing a new prompt left the target intact.
+Private D-Bus tests verify keyboard-only grants, cancellation while waiting
+for consent and key delivery ending when the portal closes the session.
 IPC 29 carries the permission state. X11 retains its active-layout playback.
 [KDE Wayland text verification](research/2026-12-15-kde-wayland-text-macros.md).
 

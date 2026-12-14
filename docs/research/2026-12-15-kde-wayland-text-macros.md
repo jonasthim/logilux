@@ -26,6 +26,11 @@ service, and Logilux can remove it from Macros. KDE can also end the session.
 [Portal keyboard API](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) ·
 [Portal application registration](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html).
 
+The automated private-bus fixture checks the exact keyboard grant against
+absent and invalid masks, denied consent and cancellation during Start. It
+also checks that session closure, removal of permission and portal owner
+loss prevent subsequent key events. [Run the fixture](../../CONTRIBUTING.md#kernel-level-macro-playback).
+
 The earlier GNOME probe lost the initial letter and emoji, so the development
 build makes the portal workflow available on KDE. Hardware-triggered text,
 GNOME and other Wayland compositors remain open. The verification covered an

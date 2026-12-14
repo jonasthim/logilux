@@ -185,7 +185,10 @@ impl KeyboardPortal {
         let worker_cancel = cancel.clone();
         let job = thread::Builder::new()
             .name("logilux-keyboard-consent".into())
-            .spawn(move || block_on(KeyboardSession::authorize(&worker_cancel)))?;
+            .spawn(move || {
+                let builder = Builder::session().map_err(portal_error)?;
+                block_on(KeyboardSession::authorize(builder, &worker_cancel))
+            })?;
         self.error = None;
         self.grant = Some(Grant { cancel, job });
         Ok(())
@@ -241,10 +244,8 @@ pub(crate) struct KeyboardSession {
 }
 
 impl KeyboardSession {
-    async fn authorize(cancel: &AtomicBool) -> Result<Self> {
-        let builder = Builder::session()
-            .map_err(portal_error)?
-            .method_timeout(CALL_TIMEOUT);
+    async fn authorize(builder: Builder<'_>, cancel: &AtomicBool) -> Result<Self> {
+        let builder = builder.method_timeout(CALL_TIMEOUT);
         let connection = race(
             async { builder.build().await.map_err(portal_error) },
             async { wait_for_cancellation(cancel, Instant::now() + CALL_TIMEOUT).await },
@@ -543,3 +544,7 @@ mod tests {
         assert!(error.to_string().contains("U+001B"));
     }
 }
+
+#[cfg(test)]
+#[path = "keyboard_portal_tests.rs"]
+mod transport_tests;

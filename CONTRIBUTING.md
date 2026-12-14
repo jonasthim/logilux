@@ -412,6 +412,13 @@ display and opens the virtual input device explicitly. The focused client
 checks German layout key events and refusal before typing when a character is
 unmapped or the virtual keyboard uses a different keystroke.
 
+The keyboard portal tests use `dbus-daemon` to start private session buses.
+Run them with the same command used in Linux CI.
+
+```sh
+cargo test --locked --all-features --lib input::keyboard_portal::transport_tests -- --ignored
+```
+
 Use `--weston-runtime /` in a separate run to test native Wayland delivery
 and automatic keyboard discovery. The host needs Weston with the DRM backend
 and kiosk shell, `seatd`, systemd udev, libinput data, `wayland-scanner`, XDG
