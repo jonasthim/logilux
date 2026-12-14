@@ -69,6 +69,10 @@ those IDs and exactly one matching fwupd entry. Receiver children and
 Bluetooth devices are outside this lookup. The service rechecks the USB
 connection and uniqueness before returning. It reads firmware versions
 from fwupd’s current metadata without refreshing or installing anything.
+Before returning the versions, the checker reads the fwupd inventory again
+and requires the same device ID and installed version. A different ID or
+installed version, or a vanished match, requires a new check. Duplicate IDs
+or multiple matching entries produce an ambiguous result.
 [fwupd D-Bus methods](https://github.com/fwupd/fwupd/blob/2.1.10/src/org.freedesktop.fwupd.xml) ·
 [USB instance IDs](https://github.com/fwupd/fwupd/blob/2.1.10/libfwupdplugin/fu-usb-device.c#L1225-L1248) ·
 [GUID generation](https://github.com/fwupd/fwupd/blob/2.1.10/libfwupd/fwupd-common.c#L421-L446).
@@ -94,5 +98,12 @@ results, and an explicit BRIO lookup with distinct versions. The CLI queried
 fwupd for the connected StreamCam using a separate Logilux state directory.
 fwupd returned `not_listed`. A physical BRIO lookup and installing or
 recovering firmware from Logilux remain open.
+In the private D-Bus regression, released 0.44.0 showed an offer after fwupd
+changed the matching device ID. The candidate discarded the offer when either
+the fwupd ID or installed version changed, when the USB connection changed, or
+when a second matching entry appeared. The next stable check succeeded. Macro
+Stop stayed responsive while the private service held each iteration open.
+The fixture used generated USB records and no physical firmware writes.
+
 [Synthetic headset lookup](../images/firmware-inventory/updates.png) ·
 [Synthetic BRIO lookup](../images/firmware-inventory/camera-updates.png).

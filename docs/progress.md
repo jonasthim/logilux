@@ -203,6 +203,14 @@ pending label and results. The connected StreamCam and PRO X 2 returned the
 same fwupd result in 0.40.0 and in the candidate.
 [Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
+## Confirm the firmware device again before showing offers
+
+Logilux checks that fwupd still reports the same device ID and installed
+version after reading upgrades. It shows ambiguity if the inventory no longer
+identifies exactly one entry. The 0.44.0 AppImage returned a stale offer when
+a private fwupd fixture replaced the matching entry during a check.
+[Lookup evidence](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
+
 ## Keep explicit service restart approval with the queued action
 
 The desktop now queues each approved restart with its inspected service peer.

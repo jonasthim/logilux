@@ -17,6 +17,8 @@ FIRMWARE = "org.freedesktop.fwupd"
 WORK = Path("/work")
 STARTED = WORK / "inventory-started"
 RELEASE = WORK / "inventory-release"
+REQUESTED = WORK / "upgrades-requested"
+SCENARIO = WORK / "scenario"
 
 
 def fixture():
@@ -35,12 +37,23 @@ def fixture():
             STARTED.touch()
             wait_for(RELEASE.exists, "The firmware inventory was never released", timeout=3)
             guid = str(uuid.uuid5(uuid.NAMESPACE_DNS, r"USB\VID_046D&PID_086B"))
-            return [{"Guid": dbus.Array([guid], signature="s"),
-                     "DeviceId": "1" * 40, "Version": "1.42"}]
+            row = {"Guid": dbus.Array([guid], signature="s"),
+                   "DeviceId": "1" * 40, "Version": "1.42"}
+            if REQUESTED.exists():
+                scenario = SCENARIO.read_text()
+                if scenario == "fwupd_replaced":
+                    row["DeviceId"] = "2" * 40
+                if scenario == "fwupd_upgraded":
+                    row["Version"] = "1.44"
+                if scenario == "fwupd_ambiguous":
+                    return [row, {**row, "DeviceId": "2" * 40}]
+            return [row]
 
         @dbus.service.method(FIRMWARE, in_signature="s", out_signature="aa{sv}")
         def GetUpgrades(self, device):
             assert device == "1" * 40
+            assert not REQUESTED.exists()
+            REQUESTED.touch()
             return [{"Version": "1.43"}]
 
     firmware = Firmware(name, "/")
@@ -104,9 +117,11 @@ def run(binary):
             assert len(devices) == 1 and devices[0]["usb_id"] == "046d:086b", devices
             device = {"device_id": devices[0]["id"], "connection_epoch": 0}
             with concurrent.futures.ThreadPoolExecutor(3) as pool:
-                for replaced in (False, True):
+                for scenario in ("usb_replaced", "fwupd_replaced", "fwupd_upgraded", "fwupd_ambiguous", "stable"):
                     STARTED.unlink(missing_ok=True)
                     RELEASE.unlink(missing_ok=True)
+                    REQUESTED.unlink(missing_ok=True)
+                    SCENARIO.write_text(scenario)
                     check = pool.submit(request, "FirmwareUpdates", protocol, device)
                     try:
                         wait_for(STARTED.exists, "Daemon did not query the private firmware service")
@@ -114,20 +129,26 @@ def run(binary):
                         duplicate = pool.submit(request, "FirmwareUpdates", protocol, device)
                         assert "Macro stopped" in stop.result(timeout=.75)["Ok"]["Message"]
                         assert "already running" in duplicate.result(timeout=.75)["Err"]["message"]
-                        if replaced:
+                        if scenario == "usb_replaced":
                             (usb / "devnum").write_text("15\n")
                     finally:
                         RELEASE.touch()
                     result = check.result(timeout=3)
-                    if replaced:
+                    if scenario == "usb_replaced":
                         assert "connection changed" in result["Err"]["message"], result
+                    elif scenario in ("fwupd_replaced", "fwupd_upgraded"):
+                        assert "Err" in result and "fwupd device changed" in result["Err"]["message"], (scenario, result)
                     else:
                         updates = result["Ok"]["FirmwareUpdates"]
                         assert updates["device_id"] == device["device_id"], updates
-                        assert updates["updates"]["versions"] == ["1.43"], updates
+                        if scenario == "fwupd_ambiguous":
+                            assert updates["updates"] == {"state": "ambiguous"}, updates
+                        else:
+                            assert updates["updates"]["versions"] == ["1.43"], updates
             request("Shutdown", 1)
             assert daemon.wait(timeout=4) == 0
-            print("Macro cancellation stayed available and firmware replies remained bound to the device.")
+            print("Macro cancellation stayed available. USB replacement and fwupd identity, "
+                  "version and ambiguity changes discarded stale offers. A fresh check succeeded.")
         finally:
             for process in (daemon, firmware):
                 if process.poll() is None:

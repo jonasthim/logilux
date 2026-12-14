@@ -135,27 +135,12 @@ fn model_guid(usb_id: &str) -> Option<Uuid> {
 fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
     let proxy = Proxy::new(connection, SERVICE, "/", SERVICE)
         .map_err(|_| Error::Unavailable("The system firmware service is unavailable".into()))?;
-    let devices: Vec<Row> = match proxy.call("GetDevices", &()) {
-        Ok(devices) => devices,
-        Err(error) if nothing_to_do(&error) => return Ok(UpdateCheck::NotListed),
-        Err(_) => {
-            return Err(Error::Unavailable(
-                "Could not read the fwupd device list. Check that fwupd is running.".into(),
-            ));
-        }
+    let target = match fwupd_target(&proxy, guid)? {
+        TargetMatch::Missing => return Ok(UpdateCheck::NotListed),
+        TargetMatch::Ambiguous => return Ok(UpdateCheck::Ambiguous),
+        TargetMatch::Matched(target) => target,
     };
-    let mut matches = devices.iter().filter(|row| matches_guid(row, guid));
-    let Some(row) = matches.next() else {
-        return Ok(UpdateCheck::NotListed);
-    };
-    if matches.next().is_some() {
-        return Ok(UpdateCheck::Ambiguous);
-    }
-    let id = string(row, "DeviceId")
-        .filter(|id| id.len() == 40 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(|| Error::Protocol("fwupd reported an invalid device ID".into()))?;
-    let installed = version(row);
-    let rows: Vec<Row> = match proxy.call("GetUpgrades", &(id,)) {
+    let rows: Vec<Row> = match proxy.call("GetUpgrades", &(target.id.as_str(),)) {
         Ok(rows) => rows,
         Err(error) if nothing_to_do(&error) => Vec::new(),
         Err(_) => {
@@ -172,6 +157,16 @@ fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
             versions.push(upgrade);
         }
     }
+    match fwupd_target(&proxy, guid)? {
+        TargetMatch::Matched(current) if current == target => {}
+        TargetMatch::Ambiguous => return Ok(UpdateCheck::Ambiguous),
+        _ => {
+            return Err(Error::Unavailable(
+                "The fwupd device changed during the firmware check. Check again.".into(),
+            ));
+        }
+    }
+    let installed = target.installed;
     if versions.is_empty() {
         Ok(UpdateCheck::NoUpgrades { installed })
     } else {
@@ -180,6 +175,50 @@ fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
             versions,
         })
     }
+}
+
+#[derive(PartialEq, Eq)]
+struct FirmwareTarget {
+    id: String,
+    installed: Option<String>,
+}
+
+enum TargetMatch {
+    Missing,
+    Ambiguous,
+    Matched(FirmwareTarget),
+}
+
+fn fwupd_target(proxy: &Proxy<'_>, guid: Uuid) -> Result<TargetMatch> {
+    let devices: Vec<Row> = match proxy.call("GetDevices", &()) {
+        Ok(devices) => devices,
+        Err(error) if nothing_to_do(&error) => return Ok(TargetMatch::Missing),
+        Err(_) => {
+            return Err(Error::Unavailable(
+                "Could not read the fwupd device list. Check that fwupd is running.".into(),
+            ));
+        }
+    };
+    let mut matched = devices.iter().filter(|row| matches_guid(row, guid));
+    let Some(row) = matched.next() else {
+        return Ok(TargetMatch::Missing);
+    };
+    if matched.next().is_some() {
+        return Ok(TargetMatch::Ambiguous);
+    }
+    let id = string(row, "DeviceId")
+        .filter(|id| id.len() == 40 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| Error::Protocol("fwupd reported an invalid device ID".into()))?;
+    if devices.iter().any(|other| {
+        !std::ptr::eq(row, other)
+            && string(other, "DeviceId").is_some_and(|other_id| other_id.eq_ignore_ascii_case(id))
+    }) {
+        return Ok(TargetMatch::Ambiguous);
+    }
+    Ok(TargetMatch::Matched(FirmwareTarget {
+        id: id.to_owned(),
+        installed: version(row),
+    }))
 }
 
 fn nothing_to_do(error: &zbus::Error) -> bool {
@@ -215,6 +254,7 @@ fn version(row: &Row) -> Option<String> {
 mod tests {
     use super::*;
     use std::{
+        collections::VecDeque,
         os::unix::{fs::symlink, net::UnixStream},
         sync::{Arc, Mutex},
     };
@@ -297,7 +337,7 @@ mod tests {
     }
 
     struct FirmwareService {
-        devices: std::result::Result<Vec<Row>, FwupdError>,
+        inventories: VecDeque<std::result::Result<Vec<Row>, FwupdError>>,
         upgrades: std::result::Result<Vec<Row>, FwupdError>,
         requested: Arc<Mutex<Vec<String>>>,
     }
@@ -305,7 +345,9 @@ mod tests {
     #[zbus::interface(name = "org.freedesktop.fwupd")]
     impl FirmwareService {
         fn get_devices(&mut self) -> std::result::Result<Vec<Row>, FwupdError> {
-            std::mem::replace(&mut self.devices, Ok(Vec::new()))
+            self.inventories
+                .pop_front()
+                .expect("unexpected firmware inventory request")
         }
 
         fn get_upgrades(&mut self, device: &str) -> std::result::Result<Vec<Row>, FwupdError> {
@@ -336,10 +378,18 @@ mod tests {
         let selected = "1".repeat(40);
         let foreign = "2".repeat(40);
         let matched = || usb_row(guid, &selected);
+        let upgraded = || {
+            let mut row = matched();
+            row.insert("Version".into(), owned(Value::from("1.44")));
+            row
+        };
         let nothing = || FwupdError::NothingToDo("empty".into());
         let cases = [
             (
-                Ok(vec![usb_row(unrelated, &foreign), matched()]),
+                vec![
+                    Ok(vec![usb_row(unrelated, &foreign), matched()]),
+                    Ok(vec![matched(), usb_row(unrelated, &foreign)]),
+                ],
                 Ok(vec![
                     version_row("1.43"),
                     version_row("1.43"),
@@ -352,25 +402,25 @@ mod tests {
                 true,
             ),
             (
-                Err(nothing()),
+                vec![Err(nothing())],
                 Ok(vec![]),
                 Ok(UpdateCheck::NotListed),
                 false,
             ),
             (
-                Ok(vec![usb_row(unrelated, &foreign)]),
+                vec![Ok(vec![usb_row(unrelated, &foreign)])],
                 Ok(vec![]),
                 Ok(UpdateCheck::NotListed),
                 false,
             ),
             (
-                Ok(vec![matched(), usb_row(guid, &foreign)]),
+                vec![Ok(vec![matched(), usb_row(guid, &foreign)])],
                 Ok(vec![]),
                 Ok(UpdateCheck::Ambiguous),
                 false,
             ),
             (
-                Ok(vec![matched()]),
+                vec![Ok(vec![matched()]), Ok(vec![matched()])],
                 Err(nothing()),
                 Ok(UpdateCheck::NoUpgrades {
                     installed: Some("1.42".into()),
@@ -378,22 +428,55 @@ mod tests {
                 true,
             ),
             (
-                Ok(vec![matched()]),
+                vec![Ok(vec![matched()])],
                 Ok(vec![version_row("\n")]),
                 Err("fwupd reported an invalid upgrade version"),
                 true,
             ),
             (
-                Ok(vec![usb_row(guid, "malformed")]),
+                vec![Ok(vec![usb_row(guid, "malformed")])],
                 Ok(vec![]),
                 Err("fwupd reported an invalid device ID"),
                 false,
             ),
+            (
+                vec![Ok(vec![matched()]), Ok(vec![usb_row(guid, &foreign)])],
+                Ok(vec![version_row("1.43")]),
+                Err("fwupd device changed during the firmware check"),
+                true,
+            ),
+            (
+                vec![Ok(vec![matched()]), Ok(vec![upgraded()])],
+                Ok(vec![version_row("1.43")]),
+                Err("fwupd device changed during the firmware check"),
+                true,
+            ),
+            (
+                vec![Ok(vec![matched()]), Err(nothing())],
+                Ok(vec![version_row("1.43")]),
+                Err("fwupd device changed during the firmware check"),
+                true,
+            ),
+            (
+                vec![
+                    Ok(vec![matched()]),
+                    Ok(vec![matched(), usb_row(guid, &foreign)]),
+                ],
+                Ok(vec![version_row("1.43")]),
+                Ok(UpdateCheck::Ambiguous),
+                true,
+            ),
+            (
+                vec![Ok(vec![matched(), usb_row(unrelated, &selected)])],
+                Ok(vec![]),
+                Ok(UpdateCheck::Ambiguous),
+                false,
+            ),
         ];
-        for (devices, upgrades, expected, expect_query) in cases {
+        for (inventories, upgrades, expected, expect_query) in cases {
             let requested = Arc::new(Mutex::new(Vec::new()));
             let service = FirmwareService {
-                devices,
+                inventories: inventories.into(),
                 upgrades,
                 requested: requested.clone(),
             };
