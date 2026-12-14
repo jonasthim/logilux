@@ -13,13 +13,14 @@ use std::{
     time::{Duration, Instant},
 };
 // Real adapters run against literal wire transactions; only the hardware IO is substituted.
+type DelayedOwnershipReply = (u8, u8, [u8; 3]);
 struct Wire {
     steps: VecDeque<(u8, u8, Vec<u8>, Vec<u8>)>,
     reply: Option<Vec<u8>>,
     timeout_at: Option<(u8, u8)>,
     software_id: u8,
     assert_consumed: bool,
-    late_write: Option<(u8, u8)>,
+    delayed_ownership: Option<DelayedOwnershipReply>,
     late_reply: Option<Vec<u8>>,
     reply_delay: Duration,
 }
@@ -32,7 +33,7 @@ impl Drop for Wire {
                 self.steps
             );
             assert!(self.late_reply.is_none());
-            assert!(self.late_write.is_none());
+            assert!(self.delayed_ownership.is_none());
         }
     }
 }
@@ -53,12 +54,13 @@ impl Transport for Wire {
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
         if function == 5
             && args == [0]
-            && let Some((observed_feature, stale_id)) = self.late_write
+            && let Some((observed_feature, stale_id, payload)) = self.delayed_ownership
             && observed_feature == feature
         {
-            self.late_write = None;
+            self.delayed_ownership = None;
             let mut late = vec![0; 20];
-            late[..7].copy_from_slice(&[17, 255, feature, (function << 4) | stale_id, 1, 1, 0]);
+            late[..4].copy_from_slice(&[17, 255, feature, (function << 4) | stale_id]);
+            late[4..7].copy_from_slice(&payload);
             self.late_reply = Some(late);
         }
         if self.timeout_at == Some((feature, function)) && self.steps.is_empty() {
@@ -108,7 +110,7 @@ fn mock_device(
     software_id: u8,
     timeout_at: Option<(u8, u8)>,
     assert_consumed: bool,
-    late_write: Option<(u8, u8)>,
+    delayed_ownership: Option<DelayedOwnershipReply>,
 ) -> Hidpp<Wire> {
     Hidpp::connect_with_software_id(
         Wire {
@@ -117,7 +119,7 @@ fn mock_device(
             timeout_at,
             software_id,
             assert_consumed,
-            late_write,
+            delayed_ownership,
             late_reply: None,
             reply_delay: Duration::ZERO,
         },
@@ -744,7 +746,7 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
                     id,
                     None,
                     true,
-                    Some((6, 12)),
+                    Some((6, 12, [1, 1, 0])),
                 ))
             },
             |_| Ok(()),
@@ -795,7 +797,7 @@ fn an_unanswered_forward_read_cannot_satisfy_the_next_actions_read() {
         next,
         None,
         true,
-        Some((6, first)),
+        Some((6, first, [0, 0, 4])),
     )
     .set_host_mode(
         true,
@@ -820,7 +822,7 @@ fn rgb_read_ignores_a_set_acknowledgement_with_the_same_header() {
         12,
         None,
         true,
-        Some((6, 12)),
+        Some((6, 12, [1, 1, 0])),
     )
     .set_host_mode(
         true,
@@ -877,7 +879,7 @@ fn legacy_deadline_before_the_setter_only_restores_the_earlier_onboard_write() {
             timeout_at: None,
             software_id: 14,
             assert_consumed: true,
-            late_write: None,
+            delayed_ownership: None,
             late_reply: None,
             reply_delay: Duration::ZERO,
         },
@@ -981,7 +983,7 @@ fn forward_budget_allows_slow_valid_paired_lighting_control_replies() {
             timeout_at: None,
             software_id: 14,
             assert_consumed: true,
-            late_write: None,
+            delayed_ownership: None,
             late_reply: None,
             reply_delay: Duration::from_millis(250),
         },
