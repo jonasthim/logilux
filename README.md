@@ -59,6 +59,8 @@ build waits for a connected service and fresh inventory before enabling Apply.
 The service rejects a conflicting save before accessing the device. Older
 completions preserve newer saved settings and unsaved edits as pending.
 The desktop and background service use matching builds for profile writes.
+Opening Logilux or using a profile command during service shutdown waits
+for the previous service to finish closing.
 [Device refresh checks](docs/research/2026-12-13-device-action-hotplug.md).
 See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
 for the current protocol and saved-data versions.
@@ -445,6 +447,9 @@ setup card in Settings while the current EQ session continues.
 If WirePlumber restarts during direct stereo playback, Logilux tries to
 restore the last applied curve on the same output. **Stop EQ** cancels the
 attempt. A disconnected output requires starting EQ on the new connection.
+When using **Logilux Headphones**, EQ keeps processing during one slow output
+check and retries the check. If two checks time out in a row, EQ stops and
+reports the timeout.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
@@ -808,7 +813,8 @@ including Stop for running macros. The CLI equivalent is
 In the development build, **Device → Check for updates** offers an install
 button when fwupd supplies a supported upgrade for a direct Logitech USB
 device. Review the installed and target versions and choose **Confirm firmware
-update**. Keep the device connected and follow any system prompts. Logilux
+update**. Automatic device reads pause while the confirmation is visible.
+Keep the device connected and follow any system prompts. Logilux
 shows the operation in the title bar and verifies the installed version after
 updating. If fwupd stages the upgrade or the device reconnects, run **Check for
 updates** again after any requested restart or reconnect. If fwupd requires

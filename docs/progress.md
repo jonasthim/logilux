@@ -14,6 +14,14 @@ step. A private Xorg guest delivered Shift, AltGr and Return to a focused
 client and refused an unmapped character without typing a prefix. Native
 Wayland text remains open. [Test and limits](research/2026-12-14-x11-text-macros.md).
 
+## Wait for service cleanup before relaunching
+
+The stable 0.46.0 candidate failed during the Arch microphone verification
+when its CLI tried to relaunch the service between test phases. Holding the
+old service lock without a socket reproduced the same startup failure. The
+startup path now waits for the lock or connects to an instance that becomes
+available during that wait. A private CLI test verifies the restart window.
+
 ## Verify the published 0.45.0 release
 
 All nine downloads matched their published digests. The public AppImage
@@ -288,6 +296,12 @@ process exits. The two shutdown requests and a second install stay blocked
 while it waits. Peer tests cover the USB device changing during final readback
 and instructions from a device that requires manual update mode.
 [Firmware installation evidence](research/2026-12-11-firmware-inventory.md#install-one-fwupd-upgrade).
+
+A Wayland check clicked **Confirm firmware update** as an automatic device
+read began. The confirmation stayed open without sending the install
+request. The desktop now defers automatic reads while the confirmation
+is open on the selected device. The scheduler regression verifies that a
+due read waits and resumes after dismissal.
 
 ## Keep explicit service restart approval with the queued action
 
@@ -3912,3 +3926,16 @@ Logilux Headphones because the direct component is unavailable. The private
 AppImage desktop fixture checks that the Settings action keeps the running EQ
 output and microphone operation. Native package and active direct-route
 fixtures cover where the setup link is absent.
+
+## Keep playback EQ running during a slow output check
+
+The virtual playback EQ previously stopped on one 500 ms inventory timeout.
+The output monitor now retries once and clears the retry count after a valid
+check. Consecutive timeouts still stop playback EQ and show the timeout during
+cleanup. The private PipeWire test delays only the monitor's inventory
+command. Generated audio keeps its verified gain, output and helper through
+two separate delays. All nine private playback tests passed on the host. The
+same Ubuntu-built test executable and audio helper passed all nine on Ubuntu
+22.04 (PipeWire 0.3.48) and Arch (PipeWire 1.6.12), including output
+replacement, persistent server stalls and bounded Stop. The test sessions
+kept their original audio defaults.

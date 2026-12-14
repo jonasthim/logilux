@@ -1211,8 +1211,13 @@ impl App {
             })
             .collect();
         self.automatic.reconcile(&states, now);
-        // Keep the worker free for the focus-sensitive start at the deadline.
-        if self.pending > 0 || self.scheduled_macro.is_some() || self.firmware_install_active() {
+        // Keep the worker free during the macro countdown and the firmware
+        // confirmation gesture. A background read can disable the buttons.
+        if self.pending > 0
+            || self.scheduled_macro.is_some()
+            || self.reviewing_firmware_update()
+            || self.firmware_install_active()
+        {
             return;
         }
         if let Some(ticket) = self
