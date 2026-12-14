@@ -355,6 +355,17 @@ and starts as a published0.8.4/IPC8 peer; newer-only activity fields are omitted
 for that older peer. Native X11/Wayland verification is rerun for final preview
 integration. The current camera controller is described below.
 
+## Settings audio output
+
+The Audio output card shows the level reported by the audio server and
+holds a user edit until Apply. The slider follows the reported level when
+there is no edit. A snapshot that omits the selected output clears the
+previous edit from any page. Settings asks for an available output while
+the selection is missing. If the same output reconnects, the slider shows
+its latest reading.
+
+![Settings audio output with a synthetic speaker and verified current level](images/settings-audio-volume.png)
+
 ## Camera preview (0.10.0 development)
 
 For a BRIO that reports the field-of-view extension, **Image → Framing and
@@ -382,6 +393,15 @@ camera controls. With a profile selected, Image keeps the save dock present so
 the first edit does not shift a slider during a drag.
 The card appears even without a profile, successful control read or any returned
 controls. Ordinary settings operations do not queue preview Start/Stop.
+
+When a driver enumerates a control without returning its current value,
+Image shows **Value unreadable** in that row. The count shows how many
+current values were read. **Use defaults** skips unreadable rows and modes
+that depend on an unreadable manual value. The mode row names the value to
+read first. **Refresh controls** retries the missing values. Independent
+controls can still be edited and restored.
+
+![A synthetic camera with readable contrast and an autofocus switch waiting for a focus read](images/camera-values-unreadable.png)
 
 Start begins one owned session. Starting and Live expose Stop; Stopping disables
 another Start until the worker has joined. Off/Error exposes Start/Retry.

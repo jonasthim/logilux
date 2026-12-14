@@ -40,7 +40,7 @@ impl App {
             dialog_focus: None,
             state_dir: state,
             audio_selection: String::new(),
-            audio_volume: 0,
+            audio_volume: None,
             playback_ui: Default::default(),
             preview,
             camera_live: Default::default(),
@@ -1441,6 +1441,39 @@ mod tests {
         }
         assert!(requests.try_recv().is_err());
     }
+    #[test]
+    fn a_reconnected_output_does_not_restore_an_edit_from_another_page() {
+        let (mut app, _, events, _t) = app();
+        let sink = crate::audio::AudioSink {
+            name: "headset".into(),
+            description: "Fixture headphones".into(),
+            volume: 65,
+            muted: false,
+            device_id: None,
+            playback_error: None,
+        };
+        app.editor.snapshot.audio = vec![sink.clone()];
+        app.audio_selection = sink.name.clone();
+        app.audio_volume = Some(25);
+        app.page = Page::Devices;
+        let mut reconnected = app.editor.snapshot.clone();
+        reconnected.audio[0].volume = 82;
+        let mut disconnected = reconnected.clone();
+        disconnected.audio.clear();
+        for snapshot in [disconnected, reconnected] {
+            events
+                .send(worker::Event::Reply {
+                    request: Some(Request::Snapshot),
+                    result: Ok(Response::Snapshot(Box::new(snapshot))),
+                })
+                .unwrap();
+        }
+        app.receive();
+        assert_eq!(app.audio_selection, sink.name);
+        assert_eq!(app.editor.snapshot.audio[0].volume, 82);
+        assert_eq!(app.audio_volume, None);
+    }
+
     #[test]
     fn save_tracks_changes_for_devices_other_than_the_open_page() {
         let (mut a, requests, events, _t) = app();

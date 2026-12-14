@@ -1,0 +1,14 @@
+{"action":"route","query":"settings"}
+{"action":"assert_text","contains":["Headset output (fixture)","Current volume 65%"]}
+{"action":"fixture","values":{"audio":[{"name":"qa_output","description":"Headset output (fixture)","volume":82,"muted":false,"device_id":"qa-headset"}]}}
+{"action":"assert_text","contains":["Current volume 82%"],"absent":["Current volume 65%"]}
+{"action":"click_text","text":"Apply volume"}
+{"action":"assert_ops","sequence":["SetAudioVolume"],"volume_requests":[{"sink":"qa_output","percent":82}]}
+{"action":"fixture","values":{"audio":[{"name":"backup","description":"Backup speakers","volume":44,"muted":false,"device_id":null}]}}
+{"action":"assert_text","contains":["Selected output unavailable","Choose an available output"],"absent":["Apply volume","Current volume 44%"]}
+{"action":"click_text","text":"Selected output unavailable"}
+{"action":"click_text","text":"Backup speakers"}
+{"action":"assert_text","contains":["Current volume 44%","Apply volume"],"absent":["Selected output unavailable"]}
+{"action":"click_text","text":"Apply volume"}
+{"action":"assert_ops","sequence":["SetAudioVolume","SetAudioVolume"],"volume_requests":[{"sink":"qa_output","percent":82},{"sink":"backup","percent":44}],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"quit"}

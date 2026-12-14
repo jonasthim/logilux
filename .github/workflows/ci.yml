@@ -337,6 +337,10 @@ jobs:
           python3 tests/brio_camera_ui.py
           LOGILUX_UI_OUT="$PWD/target/brio-camera-ui" python3 tests/native_ui.py < target/brio-camera-ui/commands.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/brio-camera-wayland-ui" python3 tests/native_ui.py < target/brio-camera-ui/commands.jsonl
+      - name: Exercise Settings output volume and a disconnected selection
+        run: |
+          LOGILUX_UI_OUT="$PWD/target/settings-volume-x11" python3 tests/native_ui.py < tests/settings_volume_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/settings-volume-wayland" python3 tests/native_ui.py < tests/settings_volume_ui.jsonl
       - name: Exercise saved-revision hardware Apply through synthetic IPC
         run: |
           LOGILUX_UI_OUT="$PWD/target/apply-revision-ui-x11" python3 tests/native_ui.py < tests/apply_revision_ui.jsonl

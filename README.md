@@ -123,8 +123,8 @@ lists the packages, checksums and changes for that version.
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
 glibc 2.35 or newer and desktop graphics libraries. The workflow ships the
-AUR recipe and requires registry credentials to upload the package to AUR.
-On Arch-based distributions, when the current build is only on GitHub,
+AUR recipe. Registry upload uses a configured AUR publishing account and can
+be retried independently of the GitHub release. On Arch-based distributions, when the current build is only on GitHub,
 extract its `-aur.tar.gz` recipe and run `makepkg -si` in the extracted
 directory. The recipe downloads and verifies the matching binary archive.
 [Release automation](docs/releases/README.md).
@@ -305,6 +305,13 @@ up to 64 devices and clearly mark truncation. Copying does not upload anything.
 Report preview with synthetic fixture data.
 
 ## Device settings and microphone effects
+
+In **Settings → Audio output**, choose an output, adjust the level and select
+**Apply volume**. The app shows the current server level alongside your
+edit. If the selected output disappears, Logilux clears the edit even while
+another page is open. If the output returns, the slider follows its current
+level. You can also choose another available output. Logilux verifies the
+result on each channel.
 
 Create a profile and open a device. **Save profile** persists settings;
 **Apply to device** separately writes saved hardware settings. Camera controls
@@ -516,6 +523,11 @@ builds: profiles remain readable, but camera preferences saved under old IDs mus
 be entered and saved again for the newly identified camera. Discovery can list a camera before video-node access is available;
 **Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
+If the driver reports a control but its current value cannot be read, Image
+marks it **Value unreadable**. **Refresh controls** retries the read. **Use
+defaults** adjusts controls with a readable baseline so Discard can restore them.
+If a mode would change a manual setting whose current value is unreadable,
+Image asks you to refresh that setting before changing the mode.
 
 Supported BRIO webcams that report the expected Logitech extension show
 **Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.

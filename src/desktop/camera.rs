@@ -1,5 +1,6 @@
 use super::*;
 use crate::camera::CameraControl;
+use crate::camera::control::unreadable_mode_dependency;
 
 const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
 const IMAGE_STABILIZATION: u32 = 0x009a0916;
@@ -29,18 +30,36 @@ fn group(c: &CameraControl) -> usize {
         0
     }
 }
-pub(super) fn display_value(c: &CameraControl, settings: &DeviceSettings, edited: bool) -> i32 {
-    if edited {
-        settings.camera.get(&c.id).copied().or(c.current)
+pub(super) fn display_value(
+    c: &CameraControl,
+    settings: &DeviceSettings,
+    edited: bool,
+) -> Option<i32> {
+    let current = c.current?;
+    Some(if edited {
+        settings.camera.get(&c.id).copied().unwrap_or(current)
     } else {
-        c.current.or_else(|| settings.camera.get(&c.id).copied())
-    }
-    .unwrap_or(c.default)
+        current
+    })
 }
+
+fn read_count(controls: &[CameraControl]) -> String {
+    let read = controls.iter().filter(|c| c.current.is_some()).count();
+    if read == controls.len() {
+        format!("{read} controls read")
+    } else {
+        format!("{read} of {} current values read", controls.len())
+    }
+}
+
 fn default_edits(controls: &[CameraControl]) -> Vec<(u32, i32)> {
     let mut edits: Vec<_> = controls
         .iter()
-        .filter(|c| c.validate_value(c.default).is_ok())
+        .filter(|c| {
+            c.current.is_some()
+                && c.validate_value(c.default).is_ok()
+                && unreadable_mode_dependency(controls, c.id).is_none()
+        })
         .map(|c| (c.id, c.default))
         .collect();
     edits.sort_by_key(|(id, _)| matches!(*id, 0x0098090c | 0x009a0901 | 0x009a090c));
@@ -51,6 +70,7 @@ fn control(
     c: &CameraControl,
     settings: &mut DeviceSettings,
     edited: bool,
+    blocked_dependency: Option<&str>,
 ) -> bool {
     let mut value = display_value(c, settings, edited);
     let before = value;
@@ -59,31 +79,35 @@ fn control(
         ui.horizontal_wrapped(|ui| {
             let label_width = (ui.available_width() * 0.38).clamp(130., 220.);
             ui.add_sized([label_width, 32.], egui::Label::new(&c.name).truncate());
-            ui.add_enabled_ui(c.writable(), |ui| {
+            let Some(value) = value.as_mut() else {
+                ui.label(RichText::new("Value unreadable").small().color(FAINT));
+                return;
+            };
+            ui.add_enabled_ui(c.writable() && blocked_dependency.is_none(), |ui| {
                 if c.kind == 2 {
-                    let mut checked = value != 0;
+                    let mut checked = *value != 0;
                     if widgets::toggle(ui, &mut checked, "Enabled").changed() {
-                        value = i32::from(checked);
+                        *value = i32::from(checked);
                     }
                 } else if matches!(c.kind, 3 | 9) {
                     egui::ComboBox::from_id_salt("value")
                         .width(ui.available_width().min(250.))
                         .selected_text(
                             c.menu
-                                .get(&value)
+                                .get(value)
                                 .map(String::as_str)
                                 .unwrap_or("Choose value"),
                         )
                         .show_ui(ui, |ui| {
                             for (option, label) in &c.menu {
-                                ui.selectable_value(&mut value, *option, label);
+                                ui.selectable_value(value, *option, label);
                             }
                         });
                 } else {
                     ui.spacing_mut().slider_width = (ui.available_width() - 90.).clamp(70., 220.);
                     widgets::value_slider_step(
                         ui,
-                        &mut value,
+                        value,
                         c.minimum..=c.maximum,
                         "",
                         false,
@@ -92,7 +116,13 @@ fn control(
                 }
             });
         });
-        if !c.writable() {
+        if let Some(dependency) = blocked_dependency {
+            ui.label(
+                RichText::new(format!("Read {dependency} first"))
+                    .small()
+                    .color(FAINT),
+            );
+        } else if before.is_some() && !c.writable() {
             ui.label(
                 RichText::new(if c.flags & 0x10 != 0 {
                     "Automatic"
@@ -105,7 +135,9 @@ fn control(
         }
         ui.separator();
     });
-    if value != before {
+    if let Some(value) = value
+        && Some(value) != before
+    {
         settings.camera.insert(c.id, value);
         true
     } else {
@@ -131,11 +163,7 @@ impl App {
         if ui.available_width() < 850.
             && let Some(controls) = self.readings.cameras.get(&d.id)
         {
-            ui.label(
-                RichText::new(format!("{} controls read", controls.len()))
-                    .small()
-                    .color(MUTED),
-            );
+            ui.label(RichText::new(read_count(controls)).small().color(MUTED));
         }
         let eligible = self.camera_preview_device(ui.ctx()).as_deref() == Some(&d.id);
         ui.add_space(12.);
@@ -196,6 +224,7 @@ impl App {
             });
             return;
         };
+        let any_read = controls.iter().any(|c| c.current.is_some());
         if let Some(error) = self.camera_live.error.as_ref() {
             ui.colored_label(DANGER, error);
         } else if self.camera_live.has_history() {
@@ -203,17 +232,24 @@ impl App {
                 RichText::new("Previewing changes · Save keeps them; Discard restores the camera.")
                     .color(ACCENT),
             );
-        } else {
+        } else if any_read {
             ui.label(
                 RichText::new("Changes preview immediately. Save keeps them in your profile.")
                     .small()
                     .color(MUTED),
             );
         }
+        if controls.iter().any(|c| c.current.is_none()) {
+            ui.label(
+                RichText::new("Use Refresh controls to retry unreadable values.")
+                    .small()
+                    .color(MUTED),
+            );
+        }
         ui.label(
             RichText::new(format!(
-                "{} controls read at {}. Ranges come from the camera itself.",
-                controls.len(),
+                "{} at {}. Ranges come from the camera itself.",
+                read_count(&controls),
                 self.readings.time_label(&d.id)
             ))
             .color(MUTED),
@@ -241,11 +277,13 @@ impl App {
         let s = profile.devices.entry(d.id.clone()).or_default();
         let mut changed = false;
         let mut edits = Vec::new();
+        let current_values_available = controls.iter().any(|c| c.current.is_some() && c.writable());
+        let defaults = default_edits(&controls);
         ui.add_enabled_ui(editable, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
-                        !self.camera_live.busy(),
+                        current_values_available && !self.camera_live.busy(),
                         egui::Button::new("Use current values"),
                     )
                     .clicked()
@@ -259,8 +297,11 @@ impl App {
                     }
                     changed = true;
                 }
-                if ui.button("Use defaults").clicked() {
-                    for (id, value) in default_edits(&controls) {
+                if ui
+                    .add_enabled(!defaults.is_empty(), egui::Button::new("Use defaults"))
+                    .clicked()
+                {
+                    for (id, value) in defaults {
                         s.camera.insert(id, value);
                         edits.push((id, value));
                     }
@@ -292,6 +333,8 @@ impl App {
                             context
                                 .as_ref()
                                 .is_some_and(|ctx| self.camera_live.touched(ctx, c.id)),
+                            unreadable_mode_dependency(&controls, c.id)
+                                .map(|dependent| dependent.name.as_str()),
                         ) {
                             changed = true;
                             edits.push((c.id, s.camera[&c.id]));
@@ -348,8 +391,12 @@ mod tests {
     fn unchanged_rows_show_hardware_while_newer_gestures_keep_their_draft() {
         let mut settings = DeviceSettings::default();
         settings.camera.insert(1, 90);
-        assert_eq!(display_value(&c(1, 40), &settings, false), 40);
-        assert_eq!(display_value(&c(1, 40), &settings, true), 90);
+        assert_eq!(display_value(&c(1, 40), &settings, false), Some(40));
+        assert_eq!(display_value(&c(1, 40), &settings, true), Some(90));
+        let mut unreadable = c(1, 40);
+        unreadable.current = None;
+        assert_eq!(display_value(&unreadable, &settings, false), None);
+        assert_eq!(display_value(&unreadable, &settings, true), None);
     }
     #[test]
     fn defaults_send_manual_values_before_modes_and_skip_unwritable_controls() {
@@ -363,7 +410,32 @@ mod tests {
         unknown_default.maximum = 90;
         unknown_default.default = -1;
         unknown_default.menu.insert(78, "78°".into());
-        let edits = default_edits(&[c(auto, 1), c(manual, 10), blocked, unknown_default]);
+        let mut unreadable = c(5, 65);
+        unreadable.current = None;
+        let edits = default_edits(&[
+            c(auto, 1),
+            c(manual, 10),
+            blocked,
+            unknown_default,
+            unreadable,
+        ]);
         assert_eq!(edits, vec![(manual, 30), (auto, 30)]);
+    }
+
+    #[test]
+    fn defaults_skip_automatic_modes_with_unreadable_manual_baselines() {
+        let auto = 0x009a0901;
+        let mut manual = c(0x009a0902, 10);
+        manual.current = None;
+        let unrelated = c(1, 25);
+        assert_eq!(
+            default_edits(&[c(auto, 1), manual.clone(), unrelated.clone()]),
+            vec![(unrelated.id, unrelated.default)]
+        );
+        manual.flags = 0x10;
+        assert_eq!(
+            default_edits(&[c(auto, 1), manual, unrelated]),
+            vec![(1, 30), (auto, 30)]
+        );
     }
 }

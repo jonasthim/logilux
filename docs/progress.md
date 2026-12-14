@@ -8,6 +8,19 @@ output at 48 and 96 kHz, and a private upgrade from 0.42.0 kept the recorder
 connected during the replacement.
 [Release verification](research/2026-12-14-0.43.0-release-acceptance.md).
 
+## Retry AUR publication from a stable GitHub release
+
+A missed AUR upload can be retried after the GitHub release has finished.
+The checkout reads the published recipe and verifies the download digest and
+the portable archive's source URL and checksum. The published 0.42.0 recipe
+passed read-only staging. Generated negative cases reject altered assets,
+prereleases, drafts and unexpected archive members. An isolated Git remote
+verified the first upload, an update and an identical retry. Retrying an older
+upstream version, a recipe changed by an AUR maintainer at the same version,
+or a recipe that would drop the AUR epoch leaves the remote commit intact.
+Live AUR publication requires the repository's configured
+AUR account. [Release workflow](releases/README.md#optional-aur-publication).
+
 ## Keep large service replies from delaying other clients
 
 The service sends replies in short, nonblocking passes and resumes each reply
@@ -899,6 +912,19 @@ Openbox exited because its extracted theme directory was outside the search path
 With the theme path restored, the public 0.28.0 executable passed the
 18-command preview visibility fixture and released both reservations.
 
+## Verify the selected system output volume
+
+The public 0.42.0 AppImage sent 65% after the fixture's external level moved
+to 82%. The development Settings card follows the latest reading until
+the user edits the slider and asks for another selection when the output
+disappears. Both desktop fixtures applied 82% to the first output and 44%
+after explicitly choosing the replacement. Review found that reopening Settings
+could reuse an earlier edit if the output disappeared and returned on another
+page. A desktop regression verifies that the reconnect keeps the current
+server level and clears the pre-disconnect edit. A private audio service changed
+asymmetric stereo levels to 73% on each channel and verified that another
+output and the session default stayed the same.
+
 ## Keep the normal default when the virtual microphone starts
 
 WirePlumber selected the optional Logilux Microphone over an existing input
@@ -1533,6 +1559,24 @@ The package lifetime check expects the typed disconnect reply from an AppImage
 camera helper read of a missing device. It still checks that an adjustment
 against that missing device is rejected and that the pinned app survives
 until the daemon shuts down.
+
+## Show unreadable camera values
+
+A published build displayed a default value and a hardware verification
+badge when the driver reported a control without returning its current value.
+Image now identifies the unreadable row and reports the count of verified
+values. Defaults and reversible mode changes preserve the readings that
+Discard needs to restore the previous settings. The previous candidate
+could enable autofocus with unreadable manual focus, leaving an independent
+contrast edit unrestored. The generated X11 and Weston Wayland fixture
+verifies that **Use defaults** now changes only Contrast and **Discard**
+restores it while autofocus stays off. It also checks the empty and partial
+read states. The camera service test verifies rejection before a write when
+an automatic mode would overwrite an unreadable manual exposure. A private candidate service
+moved Contrast on a physical StreamCam (046d:0893) by one driver step and
+verified the readback. The service restored the original contrast on the
+same connection. All 17 current values matched the initial read after
+restoration. This test did not start video. The partial-read case was synthetic.
 
 ## Foreground camera release fixture
 

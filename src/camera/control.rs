@@ -83,6 +83,14 @@ fn adjust_checked(
             message: error.to_string(),
         };
     }
+    if let Some(dependent) = unreadable_mode_dependency(&controls, id) {
+        return Adjustment::Rejected {
+            message: format!(
+                "Refresh controls so {} can be restored before changing {}",
+                dependent.name, control.name
+            ),
+        };
+    }
     let before = controls;
     if let Err(error) = io.set(id, value) {
         return Adjustment::Uncertain {
@@ -261,6 +269,17 @@ pub(super) fn camera_dependency(id: u32) -> Option<u32> {
         0x009a090a => Some(0x009a090c), // Focus distance.
         _ => None,
     }
+}
+
+pub(crate) fn unreadable_mode_dependency(
+    controls: &[CameraControl],
+    mode: u32,
+) -> Option<&CameraControl> {
+    controls.iter().find(|control| {
+        control.current.is_none()
+            && control.writable()
+            && camera_dependency(control.id) == Some(mode)
+    })
 }
 
 pub(super) const VOLATILE: u32 = 0x0080;
@@ -474,6 +493,7 @@ mod tests {
         replace_at: usize,
         drift: bool,
         immediate_failure: Option<u32>,
+        unreadable: Option<u32>,
     }
 
     impl BatchCamera {
@@ -485,6 +505,7 @@ mod tests {
                 replace_at: 0,
                 drift: false,
                 immediate_failure: None,
+                unreadable: None,
             }
         }
     }
@@ -502,7 +523,7 @@ mod tests {
                     maximum: 100,
                     step: 1,
                     default: 10,
-                    current: Some(value),
+                    current: (self.unreadable != Some(id)).then_some(value),
                     flags: if id == EXPOSURE && self.values[&AUTO_EXPOSURE] != 1 {
                         0x10
                     } else {
@@ -542,6 +563,28 @@ mod tests {
 
     fn saved() -> BTreeMap<u32, i32> {
         BTreeMap::from([(AUTO_EXPOSURE, 1), (EXPOSURE, 30), (BRIGHTNESS, 75)])
+    }
+
+    #[test]
+    fn reversible_mode_adjustment_requires_a_readable_writable_dependent() {
+        let mut driver = BatchCamera::new();
+        driver.values.insert(AUTO_EXPOSURE, 1);
+        driver.unreadable = Some(EXPOSURE);
+        let result = adjust(&mut driver, AUTO_EXPOSURE, 3);
+        assert!(
+            matches!(result, Adjustment::Rejected { message } if message.contains("can be restored"))
+        );
+        assert!(driver.changes.is_empty());
+        assert!(matches!(
+            adjust(&mut driver, BRIGHTNESS, 75),
+            Adjustment::Verified { .. }
+        ));
+        driver.values.insert(AUTO_EXPOSURE, 3);
+        assert!(matches!(
+            adjust(&mut driver, AUTO_EXPOSURE, 1),
+            Adjustment::Verified { .. }
+        ));
+        assert_eq!(driver.changes, [BRIGHTNESS, AUTO_EXPOSURE]);
     }
 
     #[test]

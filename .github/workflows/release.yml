@@ -6,6 +6,7 @@ name: Release packages
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - '.github/workflows/aur.yml'
       - 'scripts/*release*'
       - 'scripts/*appimage*'
       - 'scripts/*packages*'
@@ -355,18 +356,22 @@ jobs:
     needs: [build, publish]
     if: vars.AUR_USERNAME != '' && github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.prerelease
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: publish-logilux-bin-to-aur
     env:
-      AUR_USERNAME: ${{ vars.AUR_USERNAME }}
-      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-      AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
       RELEASE_VERSION: ${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: logilux-release
-          path: release
+      - name: Stage the published recipe from GitHub Releases
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/stage-aur-release.py "v$RELEASE_VERSION" release/aur
       - name: Publish logilux-bin to AUR
+        env:
+          AUR_USERNAME: ${{ vars.AUR_USERNAME }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
         run: scripts/publish-aur.sh release/aur

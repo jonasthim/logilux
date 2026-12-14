@@ -35,6 +35,11 @@ fn audio_inventory_reads_actual_channel_values() {
     assert!(!sinks[0].muted);
 }
 #[test]
+fn output_inventory_preserves_levels_above_unity_gain() {
+    let data = br#"[{"name":"headset","mute":false,"volume":{"left":{"value_percent":"120%"},"right":{"value_percent":"130%"}}}]"#;
+    assert_eq!(parse_sinks(data).unwrap()[0].volume, 125);
+}
+#[test]
 fn malformed_audio_output_is_not_empty_success() {
     assert!(parse_sinks(b"not json").is_err());
     assert!(parse_sinks(br#"{}"#).is_err());

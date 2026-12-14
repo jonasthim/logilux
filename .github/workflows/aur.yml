@@ -1,0 +1,34 @@
+name: Publish existing release to AUR
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  aur:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: publish-logilux-bin-to-aur
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Stage the latest stable recipe from GitHub Releases
+        id: release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          python3 scripts/stage-aur-release.py "$tag" release/aur
+          printf 'version=%s\n' "${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: Publish logilux-bin to AUR
+        env:
+          AUR_USERNAME: ${{ vars.AUR_USERNAME }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: scripts/publish-aur.sh release/aur
