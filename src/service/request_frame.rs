@@ -12,7 +12,7 @@ use std::{
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(500);
 
 pub(super) struct RequestFrame {
-    pub(super) stream: UnixStream,
+    reader: BufReader<UnixStream>,
     buffer: Vec<u8>,
     deadline: Instant,
 }
@@ -27,15 +27,19 @@ impl RequestFrame {
         }
         stream.set_nonblocking(true)?;
         Ok(Self {
-            stream,
+            reader: BufReader::new(stream),
             buffer: Vec::new(),
             deadline: Instant::now() + REQUEST_TIMEOUT,
         })
     }
 
+    pub(super) fn into_stream(self) -> UnixStream {
+        self.reader.into_inner()
+    }
+
     pub(super) fn receive(&mut self) -> Option<Result<Vec<u8>>> {
         let remaining = MAX_MESSAGE + 1 - self.buffer.len();
-        let mut reader = BufReader::new(&self.stream).take(remaining as u64);
+        let mut reader = (&mut self.reader).take(remaining as u64);
         match reader.read_until(b'\n', &mut self.buffer) {
             Ok(_) => Some(finish_message(std::mem::take(&mut self.buffer))),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {

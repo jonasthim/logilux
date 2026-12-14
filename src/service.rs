@@ -368,7 +368,7 @@ impl Service {
                     incoming.push_back(connection);
                     continue;
                 };
-                if let Err(error) = self.handle_request(connection.stream, message) {
+                if let Err(error) = self.handle_request(connection.into_stream(), message) {
                     eprintln!("Service request: {error}");
                 }
                 progressed = true;
@@ -3050,7 +3050,9 @@ mod tests {
     fn dispatch_preloaded(service: &mut Service, stream: UnixStream) {
         let mut connection = RequestFrame::new(stream).unwrap();
         let message = connection.receive().expect("the request was already sent");
-        service.handle_request(connection.stream, message).unwrap();
+        service
+            .handle_request(connection.into_stream(), message)
+            .unwrap();
     }
 
     #[test]
