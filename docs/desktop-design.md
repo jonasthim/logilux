@@ -579,8 +579,11 @@ read before pairing again.
 For an occupied receiver, eligible slots offer **Unpair**. **Confirm unpair**
 disconnects the named device from its slot. **Back** dismisses the confirmation.
 While Logilux verifies removal, the Device page shows progress. On success it
-shows the removed slot number and the remaining pairings. Slots without a
-usable extended device identity are read-only. If removal is blocked by a
+shows the removed slot number and the remaining pairings. When the receiver
+provides extended identities for those pairings, Logilux verifies they still
+identify the same devices. **Refresh pairings** rereads the receiver after
+an unverified removal. Slots without a usable extended device identity are
+read-only. If removal is blocked by a
 button macro or automatic mapping, use **Stop macro**, **Restore button**,
 or turn off automatic button mappings as prompted, then retry.
 
