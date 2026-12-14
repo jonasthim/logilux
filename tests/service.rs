@@ -93,6 +93,64 @@ fn apply_requires_an_explicit_saved_revision_on_the_wire() {
 }
 
 #[test]
+fn first_request_waits_for_the_previous_service_to_unlock() {
+    use std::{
+        fs::OpenOptions,
+        os::unix::fs::OpenOptionsExt,
+        process::{Command, Stdio},
+        time::{Duration, Instant},
+    };
+
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
+    let state = private_temp();
+    let instance = OpenOptions::new()
+        .create_new(true)
+        .mode(0o600)
+        .write(true)
+        .open(state.path().join("service.lock"))
+        .unwrap();
+    instance.try_lock().unwrap();
+    assert!(!state.path().join("service.sock").exists());
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_logilux"))
+        .args(["profiles", "list", "--state-dir"])
+        .arg(state.path())
+        .env_remove("APPIMAGE")
+        .env_remove("APPDIR")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env_remove("XDG_RUNTIME_DIR")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !state.path().join("upgrade.lock").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let started = state.path().join("upgrade.lock").exists();
+    std::thread::sleep(Duration::from_millis(200));
+    let premature = child.try_wait().unwrap();
+    drop(instance);
+    let output = child.wait_with_output().unwrap();
+    if state.path().join("service.sock").exists() {
+        let client = Client::new(state.path());
+        client.request(Request::Shutdown).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while state.path().join("service.sock").exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!state.path().join("service.sock").exists());
+    }
+    assert!(started, "the client never reached startup");
+    assert!(
+        premature.is_none() && output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "[]");
+}
+
+#[test]
 fn first_launch_profile_flow_uses_real_private_socket_and_database() {
     let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let t = private_temp();

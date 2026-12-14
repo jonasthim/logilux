@@ -566,6 +566,25 @@ fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
     result
 }
 
+fn wait_for_service_slot(
+    state: &Path,
+    socket: &Path,
+    deadline: Instant,
+) -> Result<Option<Inspection>> {
+    // Shutdown removes the socket before releasing the instance lock. A
+    // daemon that is still starting can also hold the lock before binding.
+    let instance = io::private_lock(&state.join("service.lock"))?;
+    while !io::try_lock(&instance)? {
+        io::pause(deadline)?;
+        match inspect(socket, None, deadline) {
+            Ok(info) => return Ok(Some(info)),
+            Err(error) if io::absent(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
+}
+
 fn ensure(state: &Path, forced: Option<&ServicePeer>) -> Result<()> {
     io::validate_state(state)?;
     // A verified lighting write and its rollback can occupy the service thread.
@@ -573,9 +592,15 @@ fn ensure(state: &Path, forced: Option<&ServicePeer>) -> Result<()> {
     let lock = io::private_lock(&state.join("upgrade.lock"))?;
     io::lock_until(&lock, deadline)?;
     recover(state, deadline)?;
-    let info = match inspect(&state.join("service.sock"), forced, deadline) {
+    let socket = state.join("service.sock");
+    let info = match inspect(&socket, forced, deadline) {
         Ok(info) => info,
-        Err(e) if io::absent(&e) && forced.is_none() => return launch(state, deadline),
+        Err(e) if io::absent(&e) && forced.is_none() => {
+            match wait_for_service_slot(state, &socket, deadline)? {
+                Some(info) => info,
+                None => return launch(state, deadline),
+            }
+        }
         Err(e) => return Err(e),
     };
     if info.matching() {
