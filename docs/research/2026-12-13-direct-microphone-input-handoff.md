@@ -132,3 +132,14 @@ to the recorded Unix socket even if the replacement service has a different
 PipeWire remote. A new service can verify readable records while it reports a
 separate warning for unreadable files. Legacy virtual microphone cleanup keeps
 its own result. **Stop microphone** retries both pending checks.
+
+## Original socket retirement checks
+
+The candidate used the second entry in an ordered PipeWire socket list when
+the first socket was unavailable. The service recorded the connected socket,
+attached Robot to the existing input and recovered the original sound after
+Stop. A separate private session kept a graph record while its original
+server was still running, even though Logilux had switched to another server.
+After the original process exited and its socket disappeared, Stop cleared
+the record while the other server stayed up. Nine private audio checks and
+968 Rust tests passed. These checks used generated audio.
