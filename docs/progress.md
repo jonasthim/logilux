@@ -371,7 +371,12 @@ the error directs users of paired gear to reconnect the receiver. The service
 verifies the paired identity again when refreshing settings. Fixtures also
 cover a stray RGB setter echo before the current readback, contention before
 a recovery session sends, and a legacy deadline expiring before its setter.
-IPC 26 rejects lighting requests from the previous protocol.
+IPC 26 requires deadlines on lighting control and Apply requests. After
+discovery, the service checks the remaining caller time before opening the
+lighting session or applying saved settings. The CLI service check allows
+for the bounded lighting work already on the service thread. Private socket
+checks cover missing deadlines and a healthy service that takes more than
+eight seconds to answer while work is queued.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones

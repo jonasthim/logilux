@@ -40,7 +40,11 @@ def request(op, body=None, *, timeout=4):
     payload = {'op': op}
     if body is not None:
         payload['data'] = body
+    if PROTOCOL >= 26 and op in ('SetHostControl', 'ApplyDevice'):
+        timeout = max(timeout, 26)
     msg = dict(client_version=BUILD, version=version, id=request_id, request=payload)
+    if PROTOCOL >= 26 and not bootstrap:
+        msg['deadline_monotonic_ns'] = time.monotonic_ns() + int(timeout * 1_000_000_000)
     with socket.socket(socket.AF_UNIX) as stream:
         stream.settimeout(timeout)
         os.seteuid(USER)

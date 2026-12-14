@@ -13,6 +13,8 @@ pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
 pub(crate) const HOST_CONTROL_BUDGET: Duration =
     Duration::from_secs(HOST_CONTROL_FORWARD_BUDGET.as_secs() + 6);
+pub(crate) const HOST_CONTROL_WINDOW: Duration =
+    HOST_CONTROL_BUDGET.saturating_add(Duration::from_secs(1));
 pub(crate) const APPLY_DEVICE_WINDOW: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,21 +428,33 @@ impl WireRequest {
         clock.checked_add(nanos).ok_or(Error::Timeout)
     }
 
-    pub(crate) fn check_dispatch_deadline(&self) -> Result<()> {
-        let Some(deadline) = self.deadline_monotonic_ns else {
-            return Ok(());
-        };
-        let now = monotonic_ns()?;
-        let remaining = Duration::from_nanos(deadline.saturating_sub(now));
+    pub(crate) fn dispatch_deadline(&self) -> Result<Option<Instant>> {
         let needed = match self.request {
-            Request::SetHostControl { .. } => HOST_CONTROL_BUDGET + Duration::from_secs(1),
+            Request::SetHostControl { .. } => HOST_CONTROL_WINDOW,
             Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
             _ => Duration::ZERO,
         };
-        if deadline <= now || remaining < needed {
+        let Some(deadline) = self.deadline_monotonic_ns else {
+            return if needed.is_zero() {
+                Ok(None)
+            } else {
+                Err(Error::Protocol(
+                    "This device command requires a deadline".into(),
+                ))
+            };
+        };
+        let sampled = Instant::now();
+        let remaining = deadline
+            .checked_sub(monotonic_ns()?)
+            .ok_or(Error::Timeout)?;
+        let remaining = Duration::from_nanos(remaining);
+        if remaining.is_zero() || remaining < needed {
             return Err(Error::Timeout);
         }
-        Ok(())
+        sampled
+            .checked_add(remaining)
+            .map(Some)
+            .ok_or(Error::Timeout)
     }
 }
 

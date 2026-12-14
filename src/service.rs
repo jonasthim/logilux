@@ -1560,6 +1560,14 @@ impl Service {
         }
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
+        self.dispatch_until(request, None)
+    }
+
+    fn dispatch_until(
+        &mut self,
+        request: Request,
+        client_deadline: Option<Instant>,
+    ) -> Result<Response> {
         let target = match &request {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
@@ -1769,6 +1777,11 @@ impl Service {
                 {
                     crate::camera::control_helper::selected_camera(&cameras, &device_id)?;
                     self.camera_profile_idle(&device_id)?;
+                    check_device_command_window(
+                        client_deadline,
+                        Instant::now(),
+                        APPLY_DEVICE_WINDOW,
+                    )?;
                     return Ok(Response::Applied(crate::protocol::AppliedDevice {
                         profile_id,
                         revision: profile.revision,
@@ -1777,6 +1790,7 @@ impl Service {
                 }
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
+                check_device_command_window(client_deadline, Instant::now(), APPLY_DEVICE_WINDOW)?;
                 let mut report = crate::devices::ApplyReport {
                     device_id: device_id.clone(),
                     ..Default::default()
@@ -2124,8 +2138,6 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let now = Instant::now();
-                let deadline = now + HOST_CONTROL_BUDGET;
                 let check_connection = || {
                     connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
@@ -2142,6 +2154,9 @@ impl Service {
                 let connection = connections.observed_hid(&device).ok_or_else(|| {
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
                 })?;
+                let now = Instant::now();
+                check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
+                let deadline = now + HOST_CONTROL_BUDGET;
                 let recovery = self
                     .lighting_recovery
                     .entry((hid_path, address.index))
@@ -2514,8 +2529,8 @@ impl Service {
                     build_version: Some(BUILD_VERSION.into()),
                 });
             }
-            wire.check_dispatch_deadline()?;
-            self.dispatch(wire.request)
+            let deadline = wire.dispatch_deadline()?;
+            self.dispatch_until(wire.request, deadline)
         })();
         let mut response = WireResponse {
             service_version: Some(BUILD_VERSION.into()),
@@ -2549,6 +2564,19 @@ fn boot_id() -> Result<String> {
     let id = uuid::Uuid::parse_str(value.trim())
         .map_err(|_| Error::Protocol("Invalid Linux boot identity".into()))?;
     Ok(id.to_string())
+}
+
+fn check_device_command_window(
+    client_deadline: Option<Instant>,
+    now: Instant,
+    needed: Duration,
+) -> Result<()> {
+    // In-process callers already own the service thread. Socket callers must
+    // still have their full window after discovery and identity resolution.
+    if client_deadline.is_some_and(|deadline| deadline.saturating_duration_since(now) < needed) {
+        return Err(Error::Timeout);
+    }
+    Ok(())
 }
 
 impl Drop for Service {
@@ -2598,6 +2626,63 @@ mod tests {
                 .message
                 .contains("Unsupported protocol version")
         );
+    }
+
+    #[test]
+    fn lighting_and_apply_socket_requests_require_a_deadline() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let device_id = "missing mouse".to_owned();
+        for (index, request) in [
+            Request::SetHostControl {
+                device_id: device_id.clone(),
+                enabled: true,
+            },
+            Request::ApplyDevice {
+                device_id,
+                profile_id: uuid::Uuid::nil(),
+                expected_revision: 0,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (mut client, stream) = UnixStream::pair().unwrap();
+            let wire = WireRequest {
+                client_version: Some(BUILD_VERSION.into()),
+                deadline_monotonic_ns: None,
+                version: VERSION,
+                id: index as u64 + 1,
+                request,
+            };
+            serde_json::to_writer(&mut client, &wire).unwrap();
+            client.write_all(b"\n").unwrap();
+            service.handle_connection(stream).unwrap();
+            let reply: WireResponse =
+                serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+            assert_eq!(reply.id, wire.id);
+            assert!(
+                reply
+                    .result
+                    .unwrap_err()
+                    .message
+                    .contains("requires a deadline")
+            );
+        }
+    }
+
+    #[test]
+    fn device_discovery_does_not_extend_the_socket_command_window() {
+        let accepted = Instant::now();
+        for window in [HOST_CONTROL_WINDOW, APPLY_DEVICE_WINDOW] {
+            let deadline = Some(accepted + window + Duration::from_secs(1));
+            assert!(check_device_command_window(deadline, accepted, window).is_ok());
+            let resolved = accepted + Duration::from_secs(2);
+            assert!(matches!(
+                check_device_command_window(deadline, resolved, window),
+                Err(Error::Timeout)
+            ));
+        }
     }
 
     #[test]
