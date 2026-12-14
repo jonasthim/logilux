@@ -20,7 +20,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
   Switch profiles or turn off automatic mappings before applying a manual change to the same button.
 - Under **Gear → device → Assignments**, use **Capture input**, **Capture output** or **Capture chord** to enter a supported physical key without looking up its Linux code. Press Escape to cancel. Choose **Save binding to draft**, then save the profile.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
-- Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. An unavailable saved stage stays in the profile and offers the closest supported replacement.
+- Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. Extended DPI reads include all verified range pages and a DPI change preserves the current lift-off distance. An unavailable saved stage stays in the profile and offers the closest supported replacement.
 - The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
@@ -181,9 +181,10 @@ audio setup → Set up direct audio** to install the same component for
 your account. Settings identifies staged audio files that need an update
 to match this AppImage. **Update direct audio setup** replaces those files
 and **Remove setup** removes them. Sign out and back in to load the
-change. If Settings reports a different native Logilux audio policy,
-update your native package too, since the system audio session can use it
-first.
+change. If Settings reports a different system-installed audio policy,
+install a native Logilux package that matches the AppImage before signing
+out. The native policy takes precedence in the standard setup, even after
+the AppImage audio files have been updated.
 
 ## Editing profiles
 
@@ -224,7 +225,9 @@ detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
-settings passed readback. To switch settings automatically on a supported HID++
+settings passed readback. If a hardware request times out, Logilux can try the
+remaining settings after rechecking the same connection. The timed-out setting
+requires a new Apply. To switch settings automatically on a supported HID++
 mouse or keyboard, save settings for that device in both profiles, set the
 fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
 on the linked profile and save. This applies differences in DPI, polling rate and
@@ -537,6 +540,8 @@ protect the service from automatic idle replacement. Native desktop acceptance
 uses generated moving video, separate from physical camera/driver acceptance.
 See the [preview acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md)
 and [service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
+A physical StreamCam restored its 15 fps baseline after Stop or a client
+close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
 write. Discard waits while operations are pending, so it cannot restore an old
@@ -665,7 +670,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.40.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.41.0 uses database and profile schema 11 and IPC 25. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -730,8 +735,9 @@ opens the selected device read-only and runs without the background service.
 
 For a direct Logitech USB device, **Device → Check for updates** shows the
 versions offered by the system’s `fwupd` service. The development build also
-checks cameras and audio devices discovered without HID. The optional service
-uses its current metadata. The CLI equivalent is
+checks cameras and audio devices discovered without HID. The button shows
+**Checking…** while fwupd responds. The rest of the app stays available,
+including Stop for running macros. The CLI equivalent is
 `logilux firmware-updates DEVICE_ID`. Firmware installation from Logilux
 remains open.
 [Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)
