@@ -66,6 +66,13 @@ enum ProfileConnection {
     WheelRange([u64; 6]),
 }
 
+#[derive(Clone, Copy)]
+enum HidppRead {
+    Manual,
+    Automatic,
+    Profile,
+}
+
 struct ServiceLock(File);
 
 impl ServiceLock {
@@ -93,13 +100,6 @@ impl Drop for ServiceLock {
         // A concurrent child can still share this file description before exec.
         let _ = self.0.unlock();
     }
-}
-
-#[derive(Clone, Copy)]
-enum HidppRead {
-    Manual,
-    Automatic,
-    Profile,
 }
 
 pub struct Service {
