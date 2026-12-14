@@ -732,8 +732,9 @@ opens the selected device read-only and runs without the background service.
 
 For a direct Logitech USB device, **Device → Check for updates** shows the
 versions offered by the system’s `fwupd` service. The development build also
-checks cameras and audio devices discovered without HID. The optional service
-uses its current metadata. The CLI equivalent is
+checks cameras and audio devices discovered without HID. The button shows
+**Checking…** while fwupd responds. The rest of the app stays available,
+including Stop for running macros. The CLI equivalent is
 `logilux firmware-updates DEVICE_ID`. Firmware installation from Logilux
 remains open.
 [Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)
