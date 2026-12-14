@@ -1,10 +1,11 @@
-## Verify the published 0.42.0 downloads and audio handoff
+## Keep the local service responsive while clients send requests
 
-The nine downloads matched their public digests, including the AppImage,
-native packages and AUR recipe. The public AppImage passed Dilla tests at
-48 and 96 kHz. A private upgrade from the public 0.41.0 AppImage retained
-the same recorder and regular microphone through the service handoff.
-[Release verification](research/2026-12-14-0.42.0-release-acceptance.md).
+The service reads incomplete socket requests in short passes and dispatches
+one complete request at a time. The 500 ms window starts when a frame needs
+more bytes and expires even if the remaining bytes arrive before the next
+read. The peer check, request size limit and dispatch deadlines still apply. A live private-socket regression verified that one client receives
+a reply while a second client's earlier request is incomplete, then both clients
+receive their own results when the earlier request finishes.
 
 ## Verify the published 0.41.0 packages and Dilla microphone
 
@@ -13,6 +14,14 @@ passed Dilla's generated-audio microphone check at 48 and 96 kHz on the
 existing input and output. A read-only candidate check read mixer gain and
 mute on the physical PRO X 2 receiver while the headset was disconnected.
 [Release verification](research/2026-12-14-0.41.0-release-acceptance.md).
+
+## Verify the published 0.42.0 downloads and audio handoff
+
+The nine downloads matched their public digests, including the AppImage,
+native packages and AUR recipe. The public AppImage passed Dilla tests at
+48 and 96 kHz. A private upgrade from the public 0.41.0 AppImage retained
+the same recorder and regular microphone through the service handoff.
+[Release verification](research/2026-12-14-0.42.0-release-acceptance.md).
 
 ## Release the service instance lock after shutdown
 

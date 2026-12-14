@@ -417,3 +417,64 @@ fn service_rejects_incompatible_protocol_or_build_before_profile_write() {
     };
     assert!(snapshot.profiles.is_empty());
 }
+
+#[test]
+fn an_unfinished_request_does_not_delay_a_second_client() {
+    use logilux::protocol::WireResponse;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixStream,
+        time::Duration,
+    };
+
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
+    let state = private_temp();
+    let server = Service::bind(state.path()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let join = std::thread::spawn(move || server.run_until(flag).unwrap());
+    assert!(matches!(
+        Client::new(state.path())
+            .request(Request::ServiceInfo)
+            .unwrap(),
+        Response::ServiceInfo(_)
+    ));
+
+    let socket = state.path().join("service.sock");
+    let mut first = UnixStream::connect(&socket).unwrap();
+    first
+        .write_all(br#"{"version":1,"id":1,"request":"#)
+        .unwrap();
+
+    let mut second = UnixStream::connect(&socket).unwrap();
+    second
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .unwrap();
+    writeln!(
+        second,
+        r#"{{"version":1,"id":2,"request":{{"op":"ServiceInfo"}}}}"#
+    )
+    .unwrap();
+    let mut line = String::new();
+    let second_read = BufReader::new(second).read_line(&mut line);
+
+    let first_read = second_read.is_ok().then(|| {
+        first
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        writeln!(first, r#"{{"op":"ServiceInfo"}}}}"#).unwrap();
+        let mut line = String::new();
+        BufReader::new(first).read_line(&mut line).unwrap();
+        serde_json::from_str::<WireResponse>(&line).unwrap()
+    });
+    stop.store(true, Ordering::Relaxed);
+    join.join().unwrap();
+
+    second_read.expect("a complete request must receive a reply while the first is incomplete");
+    let reply: WireResponse = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply.id, 2);
+    assert!(matches!(reply.result.unwrap(), Response::ServiceInfo(_)));
+    let reply = first_read.unwrap();
+    assert_eq!(reply.id, 1);
+    assert!(matches!(reply.result.unwrap(), Response::ServiceInfo(_)));
+}

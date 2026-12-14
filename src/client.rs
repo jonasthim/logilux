@@ -134,6 +134,10 @@ pub(crate) fn read_message(reader: impl BufRead) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut limited = reader.take((MAX_MESSAGE + 1) as u64);
     limited.read_until(b'\n', &mut bytes)?;
+    finish_message(bytes)
+}
+
+pub(crate) fn finish_message(mut bytes: Vec<u8>) -> Result<Vec<u8>> {
     if bytes.len() > MAX_MESSAGE || bytes.last() != Some(&b'\n') {
         return Err(Error::Protocol(
             "Incomplete or oversized service message".into(),

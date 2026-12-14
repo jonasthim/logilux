@@ -1,21 +1,17 @@
 use crate::{
     application_focus,
-    client::read_message,
     error::{Error, Result},
     profile_device_settings,
     protocol::*,
     store::{Store, StoredButtonDiversion},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs::{self, File, OpenOptions, TryLockError},
-    io::{BufReader, Write},
-    os::{
-        fd::AsRawFd,
-        unix::{
-            fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-            net::{UnixListener, UnixStream},
-        },
+    io::Write,
+    os::unix::{
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     sync::{
@@ -29,11 +25,14 @@ mod lighting_journal;
 mod pairing;
 mod profile_buttons;
 mod profile_mappings;
+mod request_frame;
+use request_frame::RequestFrame;
 type MacroJob = (
     Arc<AtomicBool>,
     std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
 );
 pub static TERMINATE: AtomicBool = AtomicBool::new(false);
+const MAX_PENDING_REQUESTS: usize = 8;
 const PROFILE_DEVICE_INTERVAL: Duration = Duration::from_millis(250);
 const PROFILE_DEVICE_BUDGET: Duration = Duration::from_millis(300);
 const PROFILE_BUTTON_DISCOVERY_BUDGET: Duration = Duration::from_millis(1200);
@@ -327,6 +326,7 @@ impl Service {
         }
         let mut next_profile_update = Instant::now();
         let mut next_connection_scan = next_profile_update;
+        let mut incoming = VecDeque::new();
         while !stop.load(Ordering::Relaxed)
             && !TERMINATE.load(Ordering::Relaxed)
             && !self.shutdown_requested
@@ -346,18 +346,39 @@ impl Service {
             if let Err(error) = self.poll_firmware_check() {
                 eprintln!("Firmware check reply: {error}");
             }
-            match self.listener.accept() {
-                Ok((stream, _)) => {
-                    if let Err(error) = self.handle_connection(stream) {
-                        eprintln!("Service request: {error}");
+            let mut progressed = false;
+            if incoming.len() < MAX_PENDING_REQUESTS {
+                match self.listener.accept() {
+                    Ok((stream, _)) => {
+                        progressed = true;
+                        match RequestFrame::new(stream) {
+                            Ok(connection) => incoming.push_back(connection),
+                            Err(error) => eprintln!("Service request: {error}"),
+                        }
                     }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error.into()),
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10))
+            }
+            // Let complete requests pass clients that are still sending their frames.
+            // Keep dispatch serial for device commands and profile writes.
+            for _ in 0..incoming.len() {
+                let mut connection = incoming.pop_front().expect("pending request");
+                let Some(message) = connection.receive() else {
+                    incoming.push_back(connection);
+                    continue;
+                };
+                if let Err(error) = self.handle_request(connection.into_stream(), message) {
+                    eprintln!("Service request: {error}");
                 }
-                Err(e) => return Err(e.into()),
+                progressed = true;
+                break;
+            }
+            if !progressed {
+                std::thread::sleep(Duration::from_millis(10));
             }
         }
+        drop(incoming);
         self.firmware_check.take();
         self.pairing.stop();
         self.restore_profile_cameras();
@@ -2854,31 +2875,13 @@ impl Service {
         Ok(())
     }
 
-    fn handle_connection(&mut self, stream: UnixStream) -> Result<()> {
-        stream.set_read_timeout(Some(Duration::from_millis(500)))?;
+    fn handle_request(&mut self, stream: UnixStream, message: Result<Vec<u8>>) -> Result<()> {
+        stream.set_nonblocking(false)?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-        let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
-        let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-        // SAFETY: credentials/size have the exact SO_PEERCRED ABI and valid writable storage.
-        if unsafe {
-            libc::getsockopt(
-                stream.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_PEERCRED,
-                (&mut credentials as *mut libc::ucred).cast(),
-                &mut size,
-            )
-        } != 0
-            || credentials.uid != unsafe { libc::geteuid() }
-        {
-            return Err(Error::Unavailable(
-                "Service peer belongs to a different user".into(),
-            ));
-        }
         let mut id = 0;
         let mut response_version = VERSION;
         let request = (|| {
-            let bytes = read_message(BufReader::new(&stream))?;
+            let bytes = message?;
             let wire: WireRequest = serde_json::from_slice(&bytes)?;
             id = wire.id;
             let bootstrap = wire.version == 1 && wire.request.is_bootstrap();
@@ -2979,6 +2982,8 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::read_message;
+    use std::io::BufReader;
     use std::{
         io::BufRead,
         process::{Child, Command, Stdio},
@@ -3042,6 +3047,14 @@ mod tests {
         }
     }
 
+    fn dispatch_preloaded(service: &mut Service, stream: UnixStream) {
+        let mut connection = RequestFrame::new(stream).unwrap();
+        let message = connection.receive().expect("the request was already sent");
+        service
+            .handle_request(connection.into_stream(), message)
+            .unwrap();
+    }
+
     #[test]
     fn previous_ipc_cannot_dispatch_a_lighting_write_even_with_the_same_build() {
         let state = tempfile::tempdir().unwrap();
@@ -3059,7 +3072,7 @@ mod tests {
         };
         serde_json::to_writer(&mut client, &wire).unwrap();
         client.write_all(b"\n").unwrap();
-        service.handle_connection(stream).unwrap();
+        dispatch_preloaded(&mut service, stream);
         let reply: WireResponse =
             serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
         assert_eq!(reply.id, wire.id);
@@ -3101,7 +3114,7 @@ mod tests {
             };
             serde_json::to_writer(&mut client, &wire).unwrap();
             client.write_all(b"\n").unwrap();
-            service.handle_connection(stream).unwrap();
+            dispatch_preloaded(&mut service, stream);
             let reply: WireResponse =
                 serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
             assert_eq!(reply.id, wire.id);
@@ -3149,7 +3162,7 @@ mod tests {
         serde_json::to_writer(&mut client, &wire).unwrap();
         client.write_all(b"\n").unwrap();
         std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        service.handle_connection(stream).unwrap();
+        dispatch_preloaded(&mut service, stream);
         let reply: WireResponse =
             serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
         assert_eq!(reply.id, wire.id);
@@ -3177,7 +3190,7 @@ mod tests {
         };
         serde_json::to_writer(&mut client, &wire).unwrap();
         client.write_all(b"\n").unwrap();
-        service.handle_connection(stream).unwrap();
+        dispatch_preloaded(&mut service, stream);
         let reply: WireResponse =
             serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
         assert_eq!(reply.id, wire.id);
