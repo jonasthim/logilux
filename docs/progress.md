@@ -1,3 +1,13 @@
+## Release the service instance lock after shutdown
+
+Hosted headless CI reported that a replacement service could not open the same
+state directory after its predecessor stopped. Keeping a duplicate of the
+predecessor's lock descriptor reproduced the failure. The daemon now explicitly
+unlocks after the socket, store and service-owned workers have been released,
+including when a concurrently started helper still shares the old descriptor.
+The microphone recovery check keeps the duplicate open while it starts the
+replacement and verifies that the replacement sees the pending cleanup.
+
 ## Verify the published 0.41.0 packages and Dilla microphone
 
 All nine public downloads matched the published digests. The AppImage
