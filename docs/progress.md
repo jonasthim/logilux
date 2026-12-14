@@ -515,15 +515,21 @@ The journal lives in the Linux account's home directory at
 `.local/state/logilux/hidpp-lighting/<boot-id>`. Daemons with different
 `HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
 reservations. Hosts sharing the account home use separate boot directories.
-An empty account-owned claim in `/run/logilux-hidpp` binds tracked HID++
-commands to the first Linux account on that boot and physical connection. The
-installed udev policy creates the directory on device add or refresh. Before
-claiming the connection, the daemon checks that the kernel grants its current
-account read/write access to the actual hidraw node. The claim contains no
-device or profile data and survives account logout. Logind
-can remove per-user files in `/dev/shm` during IPC cleanup. A second account
-can use the tracked commands after reconnecting the receiver or device.
-[Logind IPC cleanup](https://github.com/systemd/systemd/blob/main/src/shared/clean-ipc.c).
+An installed systemd socket at `/run/logilux-hidpp.sock` accepts ownership
+requests for tracked HID++ commands. The unprivileged listener obtains the
+Linux UID from the kernel and verifies a writable hidraw descriptor for
+the observed live connection. It stores the UID for that boot and connection
+in its private runtime directory. The session service sends HID++ commands
+after ownership is confirmed. The reservation survives service restarts and logout. Another account can
+use tracked commands after reconnecting the receiver or device. This keeps
+an inactive account from reserving an endpoint through the Logilux service
+or by creating an ownership file directly. The CachyOS UHID guest checks both
+accounts with the real ownership listener running under a separate UID. The
+first account applies lighting, another account is refused on the existing
+connection, and the second account can apply after reconnecting. Native
+package staging verifies the installed units and executable link. Portable
+setup verifies offline registration, policy ownership and administrator masks.
+
 Under the interface lock, the service rechecks the connection before accessing
 the journal. Releasing the journal unlocks it even if a fork briefly holds an
 inherited descriptor. A test keeps a duplicate descriptor open while it

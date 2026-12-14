@@ -1,0 +1,10 @@
+[Unit]
+Description=Logilux HID++ connection ownership socket
+
+[Socket]
+ListenSequentialPacket=/run/logilux-hidpp.sock
+SocketMode=0666
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

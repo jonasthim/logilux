@@ -2310,6 +2310,7 @@ impl Service {
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
                 })?;
                 use crate::devices::hidpp_controls::RECONNECT_LIGHTING_DEVICE;
+                check_device_command_window(client_deadline, Instant::now(), HOST_CONTROL_WINDOW)?;
                 let boot_id = boot_id()?;
                 let journal = lighting_journal::Journal::acquire(
                     &hid_path,
@@ -2941,7 +2942,7 @@ impl Service {
         Ok(())
     }
 }
-fn boot_id() -> Result<String> {
+pub(crate) fn boot_id() -> Result<String> {
     let value = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
     let id = uuid::Uuid::parse_str(value.trim())
         .map_err(|_| Error::Protocol("Invalid Linux boot identity".into()))?;

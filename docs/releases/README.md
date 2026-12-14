@@ -281,20 +281,21 @@ The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop
 and graphics libraries; they are not glibc-independent bundles.
 
-Native packages own `/usr/lib/udev/rules.d/60-logilux.rules` and
-`/usr/lib/modules-load.d/logilux.conf`; installation activates policy without
-starting the app. AUR releases include `logilux.install` in both the recipe
-archive and optional registry publication. Portable setup writes
-`/etc/udev/rules.d/60-logilux.rules` and `/etc/modules-load.d/logilux.conf`
-through an authenticated one-shot helper. These share the native basenames;
-normal Linux precedence applies. Unknown administrator files and masks block
-replacement; only exact known installer revisions advance. Test normal
-installer invocation, policy presence/ownership, native install hooks, deferred
-activation in containers, removal, and the GUI retry path. The current udev
-policy creates `/run/logilux-hidpp` on supported HID interface events. The
-boot-scoped directory has a root owner and the sticky bit. Logilux creates
-account-owned claim files there while running as the desktop user. Never activate test
-rules on the development host or run the GUI/session daemon as root.
+Native packages own `/usr/lib/udev/rules.d/60-logilux.rules`,
+`/usr/lib/modules-load.d/logilux.conf`, the systemd units
+`logilux-hidpp.socket` and `logilux-hidpp.service`, and the listener entry
+point at `/usr/libexec/logilux-hidpp-claim`. Package installation activates
+the socket and refreshes the policy. The unprivileged listener starts when
+a tracked HID++ command needs an ownership record. Use the same entry point
+in native and portable installs. Portable setup uses the authenticated
+one-shot helper to install the policy and units under `/etc` and provision
+a system-owned executable when the native package is absent.
+
+Keep the same unit and policy basenames across package formats to respect
+Linux precedence. Unknown administrator files and masks block replacement.
+Verify root ownership, offline registration, active desktop activation, and
+package removal in disposable systems. Test the GUI setup and repair paths
+with the app and user daemon running under a normal account.
 
 The successful AppImage administrator test uses the compiled inert authenticator
 only inside a fresh disposable container. It verifies root-owned private

@@ -9,3 +9,8 @@ post_remove() {
         udevadm control --reload-rules || true
     fi
 }
+pre_remove() {
+    if [ -d /run/systemd/system ]; then
+        systemctl stop logilux-hidpp.service logilux-hidpp.socket || true
+    fi
+}

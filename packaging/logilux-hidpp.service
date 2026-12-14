@@ -1,0 +1,16 @@
+[Unit]
+Description=Logilux HID++ connection ownership
+Requires=logilux-hidpp.socket
+After=logilux-hidpp.socket
+
+[Service]
+ExecStart=/usr/libexec/logilux-hidpp-claim device-access claim-listener
+DynamicUser=yes
+RuntimeDirectory=logilux-hidpp-claims
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+DevicePolicy=closed
