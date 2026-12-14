@@ -163,6 +163,7 @@ pub enum Request {
     },
     SetAudioVolume {
         sink: String,
+        target: crate::audio::VolumeTarget,
         percent: u8,
     },
     ProbeDevice {

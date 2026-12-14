@@ -583,6 +583,7 @@ mod tests {
             muted: false,
             device_id: Some("headset".into()),
             playback_error: None,
+            volume_target: None,
         });
         a.playback_ui.target = "physical-output".into();
         a.connected = true;
@@ -898,6 +899,7 @@ mod tests {
             muted: false,
             device_id: Some("headset".into()),
             playback_error: None,
+            volume_target: None,
         });
         a.request_playback_eq();
         assert!(requests.try_recv().is_err());

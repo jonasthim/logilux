@@ -933,6 +933,14 @@ server level and clears the pre-disconnect edit. A private audio service changed
 asymmetric stereo levels to 73% on each channel and verified that another
 output and the session default stayed the same.
 
+When a replacement kept the same name between snapshots, the previous
+service accepted the old request and set both channels on the replacement
+to 73%. The new request identifies the output by index and optional
+PipeWire serial. An isolated server confirmed that a stale request leaves
+the replacement at its original 35% and 52%. A fresh request reaches 73% on
+both channels while preserving the separate output and default. The desktop
+also clears the old edit when it observes a same-name replacement.
+
 ## Keep the normal default when the virtual microphone starts
 
 WirePlumber selected the optional Logilux Microphone over an existing input

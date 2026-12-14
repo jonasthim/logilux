@@ -181,6 +181,12 @@ fn verify_device_source(
     }
     Ok(())
 }
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct VolumeTarget {
+    pub index: u32,
+    pub serial: Option<u64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AudioSink {
     pub name: String,
@@ -189,6 +195,8 @@ pub struct AudioSink {
     pub muted: bool,
     pub device_id: Option<String>,
     pub playback_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_target: Option<VolumeTarget>,
 }
 fn channel_volumes(row: &Value) -> Result<Vec<u16>> {
     let channels = row
@@ -240,6 +248,7 @@ pub fn parse_sinks(json: &[u8]) -> Result<Vec<AudioSink>> {
                 volume: average as u16,
                 muted,
                 device_id: None,
+                volume_target: output_identity(row).ok(),
                 playback_error: crate::audio_layout::ChannelLayout::from_inventory(row)
                     .and_then(crate::audio_layout::ChannelLayout::require_stereo)
                     .err()
@@ -264,19 +273,19 @@ pub fn sinks_for_devices(
     }
     Ok(sinks)
 }
-pub fn set_volume(sink: &str, percent: u8) -> Result<()> {
+pub fn set_volume(sink: &str, target: VolumeTarget, percent: u8) -> Result<()> {
     use std::time::{Duration, Instant};
     let deadline = Instant::now() + Duration::from_secs(5);
-    set_volume_using(sink, percent, |args| pactl_until(args, deadline))
+    set_volume_using(sink, target, percent, |args| pactl_until(args, deadline))
 }
 
-fn output_identity(row: &Value) -> Result<(u32, Option<u64>)> {
+fn output_identity(row: &Value) -> Result<VolumeTarget> {
     let index = row["index"]
         .as_u64()
         .and_then(|index| u32::try_from(index).ok())
         .ok_or_else(|| Error::Protocol("Audio output index is missing or invalid".into()))?;
     let serial = crate::playback::links::number(&row["properties"]["object.serial"]);
-    Ok((index, serial))
+    Ok(VolumeTarget { index, serial })
 }
 
 fn volume_output<'a>(rows: &'a [Value], sink: &str) -> Result<&'a Value> {
@@ -289,6 +298,7 @@ fn volume_output<'a>(rows: &'a [Value], sink: &str) -> Result<&'a Value> {
 
 fn set_volume_using(
     sink: &str,
+    target: VolumeTarget,
     percent: u8,
     mut run: impl FnMut(&[&str]) -> Result<Vec<u8>>,
 ) -> Result<()> {
@@ -297,17 +307,21 @@ fn set_volume_using(
     }
     let inventory = ["--format=json", "list", "sinks"];
     let before: Vec<Value> = serde_json::from_slice(&run(&inventory)?)?;
-    let identity = output_identity(volume_output(&before, sink)?)?;
+    if output_identity(volume_output(&before, sink)?)? != target {
+        return Err(Error::Unavailable(
+            "The selected audio output changed. Review the current volume and try again".into(),
+        ));
+    }
     run(&[
         "set-sink-volume",
-        &identity.0.to_string(),
+        &target.index.to_string(),
         &format!("{percent}%"),
     ])?;
 
     let verify = (|| {
         let after: Vec<Value> = serde_json::from_slice(&run(&inventory)?)?;
         let output = volume_output(&after, sink)?;
-        if output_identity(output)? != identity {
+        if output_identity(output)? != target {
             return Err(Error::Unavailable("The audio output changed".into()));
         }
         if channel_volumes(output)?
@@ -418,6 +432,29 @@ mod volume_tests {
     }
 
     #[test]
+    fn same_named_replacement_is_rejected_before_setting_volume() {
+        for (index, serial) in [(7, 92), (8, 91)] {
+            let mut reads = 0;
+            let target = VolumeTarget {
+                index: 7,
+                serial: Some(91),
+            };
+            let result = set_volume_using("headset", target, 40, |args| {
+                assert_eq!(args, ["--format=json", "list", "sinks"]);
+                reads += 1;
+                Ok(inventory(index, serial, 60, 60))
+            });
+            assert_eq!(reads, 1);
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("audio output changed")
+            );
+        }
+    }
+
+    #[test]
     fn verifies_the_original_output_and_every_channel_after_setting_volume() {
         for (index, serial, left, right, expected_error) in [
             (7, 91, 40, 40, None),
@@ -434,7 +471,11 @@ mod volume_tests {
                 ),
             ]
             .into_iter();
-            let result = set_volume_using("headset", 40, |args| {
+            let target = VolumeTarget {
+                index: 7,
+                serial: Some(91),
+            };
+            let result = set_volume_using("headset", target, 40, |args| {
                 let (expected, reply) = replies.next().unwrap();
                 assert_eq!(args, expected);
                 Ok(reply)
