@@ -28,6 +28,9 @@ changed or became unreadable. The worker also rechecks a mode after it
 sets and verifies that mode itself. A synthetic shutter-priority to manual
 change left exposure writable under both modes. Logilux kept the exposure
 value in that changed mode and continued the independent brightness write.
+The production helper tests confirm that brightness can still apply when a
+lost manual baseline blocks the affected mode and dependent setting.
+Restoration keeps its initial checks.
 [Foreground camera verification](research/2026-12-11-foreground-camera.md#dependent-settings-and-mode-changes).
 
 ## Keep large service replies from delaying other clients

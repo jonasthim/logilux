@@ -72,3 +72,14 @@ mode is unreadable or has changed, it reports the affected setting and
 continues independent writes. Exposure time still applies when the
 baseline or the verified mode stays current. These cases use generated
 control values.
+
+The production helper allows an independent write when a manual reading
+changes or disappears after profile preparation. It checks the original
+manual reading before the mode write, then skips a dependent write if the
+mode is unavailable or the helper cannot establish a reversible manual
+baseline. Tests with exposure and brightness verify this through the
+helper's regular apply path. If the driver exposes a mode, the helper
+requires a verified baseline or a mode change confirmed by the current
+batch. A stable read-only mode can serve as the baseline. A driver that
+exposes only the manual setting can still apply that setting. The same
+changed manual baseline still prevents a restoration attempt.

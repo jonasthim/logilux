@@ -271,7 +271,8 @@ including any manual value that a saved automatic mode may overwrite.
 A USB camera that connects or reconnects while its linked app is active picks
 up the saved settings after the service sees the new connection. Logilux skips
 a dependent camera setting if its mode changes or becomes unreadable before
-the write.
+the write. If a manual reading changes after profile preparation, independent
+settings can still apply on the same connection.
 If a restore is interrupted, Logilux rereads the camera before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement

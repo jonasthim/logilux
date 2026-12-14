@@ -1,7 +1,7 @@
 //! Foreground camera settings use the existing bounded control worker.
 use super::{
     CameraControl,
-    control::{VOLATILE, camera_dependency, writable_mode_dependents},
+    control::{VOLATILE, camera_dependency, readable_mode, writable_mode_dependents},
     control_helper::{
         ApplyCommand, ApplyGuard, ApplyOutcome, ApplyReply, ControlHelpers, ControlOperation,
         ControlResult, ReadCommand, ReadOutcome, ReadReply,
@@ -126,11 +126,7 @@ impl Held {
             if self.restore.contains_key(&id) {
                 continue;
             }
-            match controls
-                .get(&id)
-                .filter(|c| stable(c))
-                .and_then(|c| c.current)
-            {
+            match controls.get(&id).and_then(|control| readable_mode(control)) {
                 Some(value) if value == expected => {
                     guard.insert(id, expected);
                 }
@@ -759,13 +755,15 @@ impl Plan {
         self.before
             .iter()
             .filter_map(|control| {
-                ((self.affected(control.id)
-                    || self
-                        .desired
-                        .keys()
-                        .any(|id| camera_dependency(*id) == Some(control.id)))
-                    && stable(control))
-                .then_some((control.id, control.current?))
+                let is_mode = self
+                    .desired
+                    .keys()
+                    .any(|&id| camera_dependency(id) == Some(control.id));
+                if is_mode || (self.affected(control.id) && stable(control)) {
+                    readable_mode(control).map(|value| (control.id, value))
+                } else {
+                    None
+                }
             })
             .collect()
     }
@@ -820,8 +818,8 @@ impl Plan {
                 && let Some(value) = self
                     .before
                     .iter()
-                    .find(|c| c.id == mode && stable(c))
-                    .and_then(|c| c.current)
+                    .find(|c| c.id == mode)
+                    .and_then(readable_mode)
             {
                 expected.insert(mode, value);
             }
@@ -909,6 +907,24 @@ mod tests {
         plan.before[1].flags = 0;
         plan.check().unwrap();
         assert_eq!(plan.expected(), [(MODE, 1), (EXPOSURE, 45)].into());
+    }
+
+    #[test]
+    fn read_only_mode_remains_a_guard_for_its_manual_setting() {
+        let plan = Plan {
+            connection: "camera-1".into(),
+            desired: Values::from([(EXPOSURE, 50)]),
+            before: vec![control(MODE, 1, 0x04), control(EXPOSURE, 45, 0)],
+        };
+        plan.check().unwrap();
+        assert_eq!(plan.expected(), [(MODE, 1), (EXPOSURE, 45)].into());
+        let after = [control(MODE, 1, 0x04), control(EXPOSURE, 50, 0)];
+        let mut held = plan.held(&after, Some(&[EXPOSURE])).unwrap();
+        assert_eq!(held.expected, [(MODE, 1), (EXPOSURE, 50)].into());
+        assert!(matches!(
+            held.restore_state(&after, &[]),
+            Restoration::Ready(_)
+        ));
     }
 
     #[test]

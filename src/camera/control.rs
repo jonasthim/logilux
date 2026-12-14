@@ -215,14 +215,23 @@ pub(super) fn apply_saved(
             };
         }
     };
+    apply_saved_to(&mut io, &device.id, desired, guard)
+}
+
+fn apply_saved_to(
+    io: &mut impl ControlIo,
+    device_id: &str,
+    desired: &BTreeMap<u32, i32>,
+    guard: Option<&ApplyGuard>,
+) -> ApplyOutcome {
     if let Some(guard) = guard
-        && let Err(error) = check_guard(&mut io, guard)
+        && let Err(error) = check_guard(io, desired, guard)
     {
         return ApplyOutcome::Rejected {
             message: error.to_string(),
         };
     }
-    match apply_controls(&mut io, &device.id, desired, guard) {
+    match apply_controls(io, device_id, desired, guard) {
         Ok(batch) => ApplyOutcome::Verified {
             report: batch.report,
             controls: if guard.is_some() {
@@ -242,7 +251,11 @@ pub(super) fn apply_saved(
     }
 }
 
-fn check_guard(io: &mut impl ControlIo, guard: &ApplyGuard) -> Result<()> {
+fn check_guard(
+    io: &mut impl ControlIo,
+    desired: &BTreeMap<u32, i32>,
+    guard: &ApplyGuard,
+) -> Result<()> {
     if io.connection()? != guard.connection {
         return Err(Error::Unavailable(
             "Camera connection changed before the profile could be applied".into(),
@@ -250,6 +263,16 @@ fn check_guard(io: &mut impl ControlIo, guard: &ApplyGuard) -> Result<()> {
     }
     let controls = io.controls()?;
     for (id, value) in &guard.expected {
+        // The per-mode guard can reject a changed manual baseline while
+        // still applying independent settings in a foreground profile.
+        if guard.require_mode_baseline
+            && (camera_dependency(*id).is_some_and(|mode| desired.contains_key(&mode))
+                || desired
+                    .keys()
+                    .any(|&dependent| camera_dependency(dependent) == Some(*id)))
+        {
+            continue;
+        }
         if !controls
             .iter()
             .any(|control| control.id == *id && control.current == Some(*value))
@@ -288,6 +311,11 @@ pub(crate) fn unreadable_mode_dependency(
 }
 
 pub(super) const VOLATILE: u32 = 0x0080;
+
+pub(super) fn readable_mode(control: &CameraControl) -> Option<i32> {
+    control.current.filter(|_| control.flags & VOLATILE == 0)
+}
+
 const MODE_CONTROLS: [u32; 4] = [0x0098090c, 0x009a0901, 0x009a090c, FIELD_OF_VIEW];
 
 fn has_current_mode_baseline(
@@ -365,23 +393,28 @@ fn apply_controls(
                 .push(format!("Control {id:08x} is no longer available"));
             continue;
         };
+        let expected = guard.and_then(|guard| {
+            guard
+                .expected
+                .iter()
+                .find_map(|&(target, expected)| (target == id).then_some(expected))
+        });
         let mode = camera_dependency(id);
         let mode_applied = mode.is_some_and(|mode| confirmed_modes.contains(&mode));
         if let Some(guard) = guard
             && let Some(mode) = mode
         {
-            let live_mode = live
+            let mode_control = live.iter().find(|entry| entry.id == mode);
+            let live_mode = mode_control.and_then(readable_mode);
+            let observed_mode = guard
+                .expected
                 .iter()
-                .find(|entry| entry.id == mode)
-                .and_then(|entry| entry.current);
+                .find_map(|&(target, value)| (target == mode).then_some(value));
             let requested_mode_unavailable = desired
                 .get(&mode)
                 .is_some_and(|&expected| live_mode != Some(expected));
             let mode_changed = !mode_applied
-                && guard
-                    .expected
-                    .iter()
-                    .any(|&(target, expected)| target == mode && live_mode != Some(expected));
+                && observed_mode.map_or(mode_control.is_some(), |value| live_mode != Some(value));
             if requested_mode_unavailable || mode_changed {
                 report.errors.push(format!(
                     "{} could not be changed because its camera mode changed or is unavailable",
@@ -389,12 +422,15 @@ fn apply_controls(
                 ));
                 continue;
             }
+            if guard.require_mode_baseline && !mode_applied && expected.is_none() {
+                report.errors.push(format!(
+                    "{} could not be changed because there is no reversible manual baseline",
+                    control.name
+                ));
+                continue;
+            }
         }
-        if let Some(guard) = guard
-            && let Some((_, expected)) = guard.expected.iter().find(|(target, _)| *target == id)
-            && !mode_applied
-            && control.current != Some(*expected)
-        {
+        if !mode_applied && expected.is_some_and(|expected| control.current != Some(expected)) {
             report.errors.push(format!(
                 "{} changed during the camera application",
                 control.name
@@ -560,6 +596,7 @@ mod tests {
         immediate_failure: Option<u32>,
         unreadable: Option<u32>,
         mode_after_readback: Option<i32>,
+        manual_became_writable: bool,
     }
 
     impl BatchCamera {
@@ -573,6 +610,7 @@ mod tests {
                 immediate_failure: None,
                 unreadable: None,
                 mode_after_readback: None,
+                manual_became_writable: false,
             }
         }
     }
@@ -591,7 +629,13 @@ mod tests {
                     step: 1,
                     default: 10,
                     current: (self.unreadable != Some(id)).then_some(value),
-                    flags: if id == EXPOSURE && !matches!(self.values[&AUTO_EXPOSURE], 1 | 2) {
+                    flags: if id == EXPOSURE
+                        && !self.manual_became_writable
+                        && self
+                            .values
+                            .get(&AUTO_EXPOSURE)
+                            .is_some_and(|mode| !matches!(mode, 1 | 2))
+                    {
                         0x10
                     } else {
                         0
@@ -728,6 +772,118 @@ mod tests {
         assert_eq!(driver.values, saved());
         assert_eq!(report.applied.len(), 3);
         assert!(report.errors.is_empty());
+    }
+
+    #[test]
+    fn foreground_helper_continues_independent_writes_when_the_mode_baseline_drifts() {
+        for (manual, unreadable) in [(21, None), (20, Some(EXPOSURE))] {
+            let mut driver = BatchCamera::new();
+            driver.values.insert(AUTO_EXPOSURE, 1);
+            driver.values.insert(EXPOSURE, manual);
+            driver.unreadable = unreadable;
+            let mut guard = ApplyGuard {
+                connection: "connection-1".into(),
+                expected: vec![(AUTO_EXPOSURE, 1), (EXPOSURE, 20), (BRIGHTNESS, 10)],
+                require_mode_baseline: false,
+            };
+            let desired = [(AUTO_EXPOSURE, 3), (EXPOSURE, 30), (BRIGHTNESS, 75)].into();
+            let restore = apply_saved_to(&mut driver, "synthetic-camera", &desired, Some(&guard));
+            assert!(matches!(restore, ApplyOutcome::Rejected { .. }));
+            assert!(driver.changes.is_empty());
+
+            guard.require_mode_baseline = true;
+            let apply = apply_saved_to(&mut driver, "synthetic-camera", &desired, Some(&guard));
+            let ApplyOutcome::Verified {
+                report, written, ..
+            } = apply
+            else {
+                panic!("foreground mode rejection must continue independent writes: {apply:?}");
+            };
+            assert_eq!(written, [BRIGHTNESS]);
+            assert_eq!(driver.values[&AUTO_EXPOSURE], 1);
+            assert_eq!(driver.values[&EXPOSURE], manual);
+            assert!(
+                report
+                    .errors
+                    .iter()
+                    .any(|issue| issue.contains("manual camera value"))
+            );
+        }
+    }
+
+    #[test]
+    fn foreground_helper_skips_a_newly_writable_manual_control_when_mode_application_fails() {
+        let mut driver = BatchCamera::new();
+        driver.manual_became_writable = true;
+        let guard = ApplyGuard {
+            connection: "connection-1".into(),
+            expected: vec![(AUTO_EXPOSURE, 3), (BRIGHTNESS, 10)],
+            require_mode_baseline: true,
+        };
+        let apply = apply_saved_to(&mut driver, "synthetic-camera", &saved(), Some(&guard));
+        let ApplyOutcome::Verified {
+            report, written, ..
+        } = apply
+        else {
+            panic!("foreground mode rejection must continue independent writes: {apply:?}");
+        };
+        assert_eq!(written, [BRIGHTNESS]);
+        assert_eq!(driver.values[&AUTO_EXPOSURE], 3);
+        assert_eq!(driver.values[&EXPOSURE], 20);
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|issue| issue.contains("manual camera value"))
+        );
+    }
+
+    #[test]
+    fn foreground_helper_requires_a_readable_mode_when_the_camera_exposes_it() {
+        let desired = [(EXPOSURE, 30), (BRIGHTNESS, 75)].into();
+        for (mode_exposed, mode_unreadable, mode_observed) in [
+            (true, true, false),
+            (true, false, false),
+            (true, true, true),
+            (false, false, false),
+        ] {
+            let mut guard = ApplyGuard {
+                connection: "connection-1".into(),
+                expected: vec![(EXPOSURE, 20), (BRIGHTNESS, 10)],
+                require_mode_baseline: true,
+            };
+            if mode_observed {
+                guard.expected.push((AUTO_EXPOSURE, 1));
+            }
+            let mut driver = BatchCamera::new();
+            if mode_exposed {
+                driver.values.insert(AUTO_EXPOSURE, 1);
+                driver.unreadable = mode_unreadable.then_some(AUTO_EXPOSURE);
+            } else {
+                driver.values.remove(&AUTO_EXPOSURE);
+            }
+            let apply = apply_saved_to(&mut driver, "synthetic-camera", &desired, Some(&guard));
+            let ApplyOutcome::Verified {
+                report, written, ..
+            } = apply
+            else {
+                panic!("an unreadable mode must preserve unrelated settings: {apply:?}");
+            };
+            if mode_exposed {
+                assert_eq!(written, [BRIGHTNESS]);
+                assert_eq!(driver.values[&EXPOSURE], 20);
+                assert!(
+                    report
+                        .errors
+                        .iter()
+                        .any(|issue| issue.contains("camera mode"))
+                );
+            } else {
+                assert_eq!(written, [BRIGHTNESS, EXPOSURE]);
+                assert_eq!(driver.values[&EXPOSURE], 30);
+                assert!(report.errors.is_empty());
+            }
+        }
     }
 
     #[test]
