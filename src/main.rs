@@ -64,6 +64,17 @@ fn run() -> Result<()> {
     }
     if args
         .first()
+        .is_some_and(|arg| arg == "keyboard-layout-helper")
+    {
+        if args.len() != 1 {
+            return Err(Error::Protocol(
+                "Invalid keyboard layout helper arguments".into(),
+            ));
+        }
+        return logilux::input::keyboard_layout_helper();
+    }
+    if args
+        .first()
         .is_some_and(|arg| arg == "camera-control-helper")
     {
         if args.len() != 1 {

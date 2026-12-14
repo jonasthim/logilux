@@ -106,7 +106,7 @@ def completed(expected):
     return until(observe, expected)
 
 
-def verify_xorg(node_path, repeated, held):
+def verify_xorg(node_path, repeated, held, text, unsupported):
     node = Path('/sys/class/input') / node_path.name
     classification = subprocess.run(['/usr/bin/udevadm', 'test-builtin', 'input_id', str(node)],
                                     text=True, capture_output=True, timeout=4, check=True).stdout.splitlines()
@@ -127,6 +127,8 @@ def verify_xorg(node_path, repeated, held):
                 return Path('/tmp/.X11-unix/X0').is_socket()
 
             until(serving, 'Xorg display socket')
+            subprocess.run(['/usr/bin/setxkbmap', '-display', ':0', '-layout', 'de'],
+                           **AS_USER, check=True, timeout=4)
             with client_log.open('wb') as client_err, subprocess.Popen(
                 ['/usr/bin/logilux-xorg-capture'], **AS_USER, stdout=subprocess.PIPE,
                 stderr=client_err, bufsize=0,
@@ -145,6 +147,26 @@ def verify_xorg(node_path, repeated, held):
                     assert read_line() == 'press 37 ffe3'
                     assert 'key cleanup completed' in cli('macros', 'stop')
                     assert read_line() == 'release 37 ffe3'
+                    cli('macros', 'run', unsupported)
+                    completed('Macro failed')
+                    diagnostics = request('Snapshot')['Ok']['Snapshot']['diagnostics']
+                    assert any('U+1F980' in message for message in diagnostics), diagnostics
+                    assert not select.select([client.stdout], [], [], 0.1)[0], 'Partial text reached Xorg'
+                    cli('macros', 'run', text)
+                    typed = []
+                    for _ in range(10):
+                        try:
+                            typed.append(read_line())
+                        except AssertionError as error:
+                            snapshot = request('Snapshot')['Ok']['Snapshot']
+                            raise AssertionError((typed, snapshot['macro_status'],
+                                                  snapshot['diagnostics'])) from error
+                    assert typed == [
+                        'press 50 ffe1', 'press 52 59', 'release 52 59', 'release 50 ffe1',
+                        'press 108 fe03', 'press 26 20ac', 'release 26 20ac', 'release 108 fe03',
+                        'press 36 ff0d', 'release 36 ff0d',
+                    ], typed
+                    completed('1 cycles · 10 events')
                     assert client.wait(timeout=4) == 0
                 finally:
                     if client.poll() is None:
@@ -160,7 +182,7 @@ def verify_xorg(node_path, repeated, held):
                 server.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 server.kill()
-    return {'events': 6, 'input_properties': classification}
+    return {'events': 16, 'input_properties': classification, 'text_layout': 'de'}
 
 
 def prepare_user():
@@ -180,7 +202,9 @@ def prepare_uinput():
 def main():
     prepare_uinput()
     assert event_node() is None
-    with subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER) as daemon:
+    has_xorg = Path('/usr/bin/logilux-xorg-capture').is_file()
+    daemon_user = dict(AS_USER, env={**AS_USER['env'], 'DISPLAY': ':0'}) if has_xorg else AS_USER
+    with subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **daemon_user) as daemon:
         try:
             until(lambda: (STATE/'service.sock').exists(), 'service socket')
             info = request('ServiceInfo')['Ok']['ServiceInfo']
@@ -190,9 +214,11 @@ def main():
             assert int(uid) == USER
             repeated = save(1, {'Count': 2}, [{'KeyDown': KEY_A}, {'Delay': 30}, {'KeyUp': KEY_A}])
             held = save(2, 'Toggle', [{'KeyDown': KEY_LEFTCTRL}, {'Delay': 15000}, {'KeyUp': KEY_LEFTCTRL}])
-            text = save(3, 'Once', [{'Text': 'sample'}])
-            rejected = request('RunMacro', {'id': text})
-            assert 'keyboard-layout adapter' in rejected['Err']['message'] and event_node() is None, rejected
+            text = save(3, 'Once', [{'Text': 'Y€\r\n'}])
+            unsupported = save(4, 'Once', [{'Text': 'Y🦀'}])
+            if not has_xorg:
+                rejected = request('RunMacro', {'id': text})
+                assert 'X11 keyboard layout' in rejected['Err']['message'] and event_node() is None, rejected
 
             # A session without permission must fail before creating an input device.
             Path('/dev/uinput').chmod(0o400)
@@ -227,7 +253,7 @@ def main():
                 assert not select.select([fd], [], [], 0.1)[0], 'Unexpected input reports following completion'
             finally:
                 os.close(fd)
-            xorg = verify_xorg(node_path, repeated, held) if Path('/usr/bin/logilux-xorg-capture').is_file() else None
+            xorg = verify_xorg(node_path, repeated, held, text, unsupported) if has_xorg else None
             assert 'Message' in request('Shutdown')['Ok']
             assert daemon.wait(timeout=4) == 0
             until(lambda: not node_path.exists(), 'virtual input device removal')

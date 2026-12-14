@@ -1,3 +1,10 @@
+## Type text in macros on X11
+
+Logilux reads the active XKB group and lock state before typing a saved text
+step. A private Xorg guest delivered Shift, AltGr and Return to a focused
+client and refused an unmapped character without typing a prefix. Native
+Wayland text remains open. [Test and limits](research/2026-12-14-x11-text-macros.md).
+
 ## Verify the published 0.45.0 release
 
 All nine downloads matched their published digests. The public AppImage

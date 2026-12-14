@@ -7,6 +7,10 @@ use std::{
     io::Write,
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
 };
+pub(crate) mod keyboard;
+#[doc(hidden)]
+pub use keyboard::layout_helper as keyboard_layout_helper;
+
 const UI_SET_EVBIT: libc::c_ulong = 0x40045564;
 const UI_SET_KEYBIT: libc::c_ulong = 0x40045565;
 const UI_DEV_SETUP: libc::c_ulong = 0x405c5503;

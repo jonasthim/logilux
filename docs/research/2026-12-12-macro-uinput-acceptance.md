@@ -68,7 +68,7 @@ loaded modular evdev and uinput and passed both raw playback and focused
 Xorg delivery. These runs used the published 0.25.0 build and an umask of 077.
 [Linux module dependency discovery](https://man7.org/linux/man-pages/man8/modprobe.8.html).
 
-This confirms the running Weston's automatic discovery path in the guests.
-Other compositor seats, physical desktop acceptance, text playback and
-device-triggered assignments remain open.
+These Weston runs confirm automatic discovery in the tested guests. Native
+Wayland text and physical desktop acceptance remain open.
 [Repeat the test](../../CONTRIBUTING.md#kernel-level-macro-playback).
+[X11 text playback verification](2026-12-14-x11-text-macros.md).

@@ -794,11 +794,8 @@ impl Service {
     }
 
     fn validate_playback_steps(definition: &crate::model::MacroDefinition) -> Result<()> {
-        if !crate::macros::supports_linux_playback(definition) {
-            return Err(Error::Unavailable(
-                "Text playback needs a keyboard-layout adapter; key-code sequences are supported"
-                    .into(),
-            ));
+        if let Some(reason) = crate::macros::playback_limit(definition) {
+            return Err(Error::Unavailable(reason.into()));
         }
         Ok(())
     }
@@ -816,6 +813,20 @@ impl Service {
         let flag = cancel.clone();
         let output = self.macro_output.clone();
         let job = std::thread::spawn(move || {
+            let mut read_keymap = || crate::input::keyboard::session_layout(&flag);
+            let keymap = if crate::macros::requires_keymap(&definition) {
+                let layout = read_keymap();
+                if flag.load(Ordering::Relaxed) {
+                    return Ok(crate::macros::ExecutionReport {
+                        cancelled: true,
+                        ..Default::default()
+                    });
+                }
+                crate::macros::validate_text_steps(&definition, &layout?)?;
+                Some(&mut read_keymap as &mut dyn FnMut() -> Result<_>)
+            } else {
+                None
+            };
             // The worker owns the device while executing; errors/panics destroy it
             // as a final release fallback. Only a successful cleanup returns it.
             let existing = output
@@ -840,7 +851,7 @@ impl Service {
                     ..Default::default()
                 });
             }
-            let result = crate::macros::execute(&definition, &mut sink, &flag);
+            let result = crate::macros::execute_with_keymap(&definition, &mut sink, &flag, keymap);
             if result.is_ok() {
                 *output
                     .lock()

@@ -24,7 +24,7 @@ int main(void) {
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     puts("READY");
-    for (int count = 0; count < 6;) {
+    for (int count = 0; count < 16;) {
         XNextEvent(display, &event);
         if (event.type != KeyPress && event.type != KeyRelease) {
             continue;
