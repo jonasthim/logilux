@@ -21,19 +21,6 @@ or a recipe that would drop the AUR epoch leaves the remote commit intact.
 Live AUR publication requires the repository's configured
 AUR account. [Release workflow](releases/README.md#optional-aur-publication).
 
-## Verify the other paired devices after removing a receiver slot
-
-Two paired devices can share a name and wireless product ID. The legacy
-receiver worker now verifies any readable extended identity for each
-unaffected slot after removal. It refuses to write if the selected device’s
-serial now appears in another slot. Generated HID reports cover same-model
-replacement, an unreadable peer identity, unavailable extended information
-and a lost acknowledgement with just one Disconnect. Published 0.44.0
-incorrectly reported success in a CachyOS hidraw guest. The updated build
-reported an unverified removal through the same emulated receiver on
-CachyOS, Debian and Ubuntu, with one Disconnect per run.
-[Receiver verification](research/2026-12-12-lightspeed-pairing-reference.md#remove-one-verified-legacy-slot).
-
 ## Keep large service replies from delaying other clients
 
 The service sends replies in short, nonblocking passes and resumes each reply
@@ -3758,6 +3745,19 @@ replacement in emulated CachyOS, Debian and Ubuntu guests before it sent any
 write. X11 and Wayland fixtures cover confirmation and the resulting inventory.
 Physical removal remains open.
 [Removal evidence](research/2026-12-12-lightspeed-pairing-reference.md#remove-one-verified-legacy-slot).
+
+## Verify the other paired devices after removing a receiver slot
+
+Two paired devices can share a name and wireless product ID. The legacy
+receiver worker now verifies any readable extended identity for each
+unaffected slot after removal. It refuses to write if the selected device’s
+serial now appears in another slot. Generated HID reports cover same-model
+replacement, an unreadable peer identity, unavailable extended information
+and a lost acknowledgement with just one Disconnect. Published 0.44.0
+incorrectly reported success in a CachyOS hidraw guest. The updated build
+reported an unverified removal through the same emulated receiver on
+CachyOS, Debian and Ubuntu, with one Disconnect per run.
+[Receiver verification](research/2026-12-12-lightspeed-pairing-reference.md#remove-one-verified-legacy-slot).
 
 ## AppStream metadata in Linux packages
 
