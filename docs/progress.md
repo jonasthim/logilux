@@ -1,3 +1,12 @@
+## Verify the published 0.46.0 release
+
+All nine downloads matched their published digests. The public AppImage
+replaced the old 0.45.0 service and preserved the generated profile. Private
+verification confirmed the microphone handoff and signed firmware installation,
+including recovery when the firmware reply is lost. Dilla passed on its
+original input and output at 48 and 96 kHz. The public AUR recipe passed
+staging. [Release verification](research/2026-12-15-0.46.0-release-acceptance.md).
+
 ## Wait for service cleanup before relaunching
 
 The stable 0.46.0 candidate failed during the Arch microphone verification
