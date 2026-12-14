@@ -77,12 +77,22 @@ const SOFTWARE_CLUSTERS: u8 = 1;
 pub(crate) const RECONNECT_LIGHTING_DEVICE: &str = "Reconnect the USB receiver for paired gear, or reconnect a directly connected device. Then retry software control.";
 
 /// An ambiguous recovery request can still return on this physical HID connection.
-#[derive(Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LightingSoftwareIds(u16);
 
 impl LightingSoftwareIds {
+    const IDS: [u8; 4] = [0x0e, 0x0f, 0x09, 0x06];
+
+    pub(crate) fn all_reserved() -> Self {
+        let mut ids = Self::default();
+        for id in Self::IDS {
+            ids.retire(id);
+        }
+        ids
+    }
+
     pub fn available(&self, active: Option<u8>) -> Option<u8> {
-        [0x0e, 0x0f, 0x09, 0x06]
+        Self::IDS
             .into_iter()
             .find(|&id| Some(id) != active && self.0 & (1 << id) == 0)
     }

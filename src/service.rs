@@ -64,11 +64,6 @@ enum ProfileConnection {
     WheelRange([u64; 6]),
 }
 
-struct LightingRecovery {
-    connection: crate::devices::HidConnection,
-    software_ids: crate::devices::hidpp_controls::LightingSoftwareIds,
-}
-
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -82,7 +77,6 @@ pub struct Service {
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
-    lighting_recovery: BTreeMap<(PathBuf, u8), LightingRecovery>,
     firmware_check: Option<PendingFirmwareCheck>,
     pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
@@ -253,7 +247,6 @@ impl Service {
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
-            lighting_recovery: Default::default(),
             firmware_check: None,
             pairing: Default::default(),
             assignment_observation: None,
@@ -2175,53 +2168,70 @@ impl Service {
                 let connection = connections.observed_hid(&device).ok_or_else(|| {
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
                 })?;
+                use crate::devices::hidpp_controls::{
+                    LightingSoftwareIds, RECONNECT_LIGHTING_DEVICE,
+                };
+                let boot_id = boot_id()?;
+                let mut software_ids = self.store.lighting_software_ids(
+                    &hid_path,
+                    address.index,
+                    &boot_id,
+                    connection,
+                )?;
+                let forward_id = software_ids
+                    .available(None)
+                    .ok_or_else(|| Error::Unavailable(RECONNECT_LIGHTING_DEVICE.into()))?;
+                // Until the command finishes, any forward or recovery ID could
+                // have a reply pending if the daemon exits in the middle.
                 let now = Instant::now();
                 check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
-                let deadline = now + HOST_CONTROL_BUDGET;
-                let recovery = self
-                    .lighting_recovery
-                    .entry((hid_path, address.index))
-                    .or_insert_with(|| LightingRecovery {
-                        connection: connection.clone(),
-                        software_ids: Default::default(),
-                    });
-                if &recovery.connection != connection {
-                    recovery.connection = connection.clone();
-                    recovery.software_ids = Default::default();
-                }
-                let forward_id = recovery.software_ids.available(None).ok_or_else(|| {
-                    Error::Unavailable(
-                        crate::devices::hidpp_controls::RECONNECT_LIGHTING_DEVICE.into(),
-                    )
-                })?;
-                let forward = crate::devices::registry::open_lighting_verified(
-                    &self.sysfs,
-                    &connections,
-                    &device,
-                    now + HOST_CONTROL_FORWARD_BUDGET,
-                    forward_id,
-                    &mut recovery.software_ids,
+                self.store.record_lighting_software_ids(
+                    &hid_path,
+                    address.index,
+                    &boot_id,
+                    connection,
+                    LightingSoftwareIds::all_reserved(),
                 )?;
-                forward.set_host_mode(
-                    enabled,
-                    Some(deadline),
-                    &mut recovery.software_ids,
-                    |software_id, ids| {
-                        crate::devices::registry::open_lighting_verified(
-                            &self.sysfs,
-                            &connections,
-                            &device,
-                            deadline,
-                            software_id,
-                            ids,
-                        )
-                    },
-                    |client| {
-                        check_connection()?;
-                        crate::devices::registry::verify_identity(client, address)?;
-                        check_connection()
-                    },
-                )?;
+                let result: Result<Instant> = (|| {
+                    let now = Instant::now();
+                    check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
+                    let deadline = now + HOST_CONTROL_BUDGET;
+                    let forward = crate::devices::registry::open_lighting_verified(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        now + HOST_CONTROL_FORWARD_BUDGET,
+                        forward_id,
+                        &mut software_ids,
+                    )?;
+                    forward.set_host_mode(
+                        enabled,
+                        Some(deadline),
+                        &mut software_ids,
+                        |software_id, ids| {
+                            crate::devices::registry::open_lighting_verified(
+                                &self.sysfs,
+                                &connections,
+                                &device,
+                                deadline,
+                                software_id,
+                                ids,
+                            )
+                        },
+                        |client| {
+                            check_connection()?;
+                            crate::devices::registry::verify_identity(client, address)?;
+                            check_connection()
+                        },
+                    )?;
+                    Ok(deadline)
+                })();
+                self.store.record_lighting_software_ids(
+                    &hid_path, address.index, &boot_id, connection, software_ids,
+                ).map_err(|error| Error::Unavailable(format!(
+                    "The lighting recovery record could not be updated: {error}. Read the control mode before retrying. {RECONNECT_LIGHTING_DEVICE}"
+                )))?;
+                let deadline = result?;
                 let entries = check_connection()
                     .and_then(|()| crate::devices::registry::probe_until(&device, deadline))
                     .and_then(|entries| {
@@ -2841,6 +2851,73 @@ mod tests {
                     .contains("requires a deadline")
             );
         }
+    }
+
+    #[test]
+    fn lighting_recovery_survives_a_restart_and_expires_on_a_new_connection() {
+        use crate::devices::hidpp_controls::LightingSoftwareIds;
+
+        let state = tempfile::tempdir().unwrap();
+        let database = state.path().join("db");
+        let observation = state.path().join("hid");
+        fs::create_dir(&observation).unwrap();
+        fs::write(observation.join("uevent"), "HID_NAME=Lighting fixture\n").unwrap();
+        let connection = crate::devices::HidConnection::read(state.path(), &observation).unwrap();
+        let endpoint = Path::new("/dev/hidraw7");
+        let boot_id = "boot";
+        let slot = 2;
+        {
+            let store = Store::open(&database).unwrap();
+            store
+                .record_lighting_software_ids(
+                    endpoint,
+                    slot,
+                    boot_id,
+                    &connection,
+                    LightingSoftwareIds::all_reserved(),
+                )
+                .unwrap();
+        }
+        let load = |store: &Store, boot, slot, connection| {
+            store
+                .lighting_software_ids(endpoint, slot, boot, connection)
+                .unwrap()
+        };
+        {
+            let store = Store::open(&database).unwrap();
+            assert!(
+                load(&store, boot_id, slot, &connection)
+                    .available(None)
+                    .is_none()
+            );
+            assert!(
+                load(&store, "next boot", slot, &connection)
+                    .available(None)
+                    .is_some()
+            );
+            assert!(
+                load(&store, boot_id, 3, &connection)
+                    .available(None)
+                    .is_some()
+            );
+            let mut used = LightingSoftwareIds::default();
+            let unanswered = used.available(None).unwrap();
+            used.retire(unanswered);
+            store
+                .record_lighting_software_ids(endpoint, slot, boot_id, &connection, used)
+                .unwrap();
+        }
+        let store = Store::open(&database).unwrap();
+        let ids = load(&store, boot_id, slot, &connection);
+        assert_eq!(ids.available(None), Some(0x0f));
+        fs::rename(&observation, state.path().join("old-hid")).unwrap();
+        fs::create_dir(&observation).unwrap();
+        fs::write(observation.join("uevent"), "HID_NAME=Lighting fixture\n").unwrap();
+        let replacement = crate::devices::HidConnection::read(state.path(), &observation).unwrap();
+        assert_eq!(
+            load(&store, boot_id, slot, &replacement).available(None),
+            Some(0x0e)
+        );
     }
 
     #[test]

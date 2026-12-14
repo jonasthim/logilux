@@ -239,7 +239,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
     dynamic = guest_stdlib / 'lib-dynload'
     dynamic.mkdir()
     extensions = []
-    for name in ('_socket', '_struct', '_posixsubprocess', 'select', '_json', 'math', 'fcntl'):
+    for name in ('_socket', '_struct', '_posixsubprocess', 'select', '_json', 'math', 'fcntl', '_sqlite3'):
         for extension in stdlib.glob(f'lib-dynload/{name}.*.so'):
             shutil.copy2(extension, dynamic / extension.name)
             extensions.append(extension)

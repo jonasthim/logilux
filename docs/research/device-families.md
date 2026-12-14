@@ -56,7 +56,11 @@ physical compatibility with every firmware version.
   fails, restoration opens a fresh handle with a separate HID++ software ID.
   The service excludes IDs used by the kernel and known userspace tools,
   and retires an ID only when a request may still have an outstanding reply.
-  A timeout waiting for the HID command lock leaves the ID available.
+  A timeout waiting for the HID command lock leaves the ID available. The
+  service records the reserve in its state database before the first command.
+  Normal completion keeps only IDs with a possible outstanding reply. An
+  interruption can leave the reserve in place across a restart. A new HID
+  connection or a new boot clears the reserve.
   Function 5 readbacks match the read selector, and write acknowledgements
   echo the setter request before readback can confirm cluster ownership.
   A mode change reserves a spare ID for recovery when it

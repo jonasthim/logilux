@@ -402,7 +402,11 @@ only the current reply sets those flags. Socket checks cover an expired save
 waiting for dispatch and an Apply with too little time left to finish. A slow paired fixture uses
 the longer forward budget, and a command that needs no setter succeeds
 while the last usable software ID is reserved for its reads. When IDs run out,
-the error directs users of paired gear to reconnect the receiver. The service
+the error directs users of paired gear to reconnect the receiver. The
+reserve is written to the state database before a command sends so an
+interrupted daemon cannot reuse the IDs after restarting. Private database
+checks reopen the store and exercise an interrupted command, an unanswered
+reply and a replacement connection. The service
 checks the paired identity before reading settings, after opening another
 handle and before publishing the refreshed settings. A fixture swaps the
 unit after a read times out and confirms that the replacement gets no
@@ -419,7 +423,9 @@ for the bounded lighting work already on the service thread. Private socket
 checks cover missing deadlines and a healthy service that takes more than
 eight seconds to answer while work is queued. A private Linux guest with
 kernel 7.3.8 verified both lighting mode changes through the real service
-socket and an emulated HID++ endpoint.
+socket and an emulated HID++ endpoint. It also killed the daemon while the
+emulated device was paused, then confirmed that the replacement service
+required a reconnect before accepting another control change.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones

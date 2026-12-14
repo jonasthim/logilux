@@ -55,7 +55,10 @@ both axes. Apply sends the selected saved stage to the mouse.
 
 A failed **Enable software control** or **Return control to device** reports
 whether the previous control mode was restored. If the command completed and
-the refresh failed, read the current control mode before retrying.
+the refresh failed, read the current control mode before retrying. If the
+service cannot safely reuse a command ID, the error asks you to reconnect
+the receiver or the directly connected device. Restarting the service keeps
+the affected IDs reserved on the same connection.
 
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays

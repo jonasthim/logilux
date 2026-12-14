@@ -1,7 +1,12 @@
 use crate::{
-    devices::assignment_controls::{DiversionRecovery, MappingRecovery},
+    devices::{
+        HidConnection,
+        assignment_controls::{DiversionRecovery, MappingRecovery},
+        hidpp_controls::LightingSoftwareIds,
+    },
     model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
+use rusqlite::OptionalExtension;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -60,6 +65,17 @@ fn mapping_recovery_key(device: &str, control: u16) -> String {
     format!("profile_button_mapping:{device}:{control:04x}")
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LightingJournal {
+    boot_id: String,
+    connection: HidConnection,
+    software_ids: LightingSoftwareIds,
+}
+
+fn lighting_journal_key(endpoint: &Path, index: u8) -> String {
+    format!("lighting_software_ids:{}:{index}", endpoint.display())
+}
+
 pub struct Store {
     connection: rusqlite::Connection,
 }
@@ -84,6 +100,58 @@ impl Store {
         transaction.commit()?;
         Ok(Self { connection })
     }
+    pub(crate) fn lighting_software_ids(
+        &self,
+        endpoint: &Path,
+        index: u8,
+        boot_id: &str,
+        connection: &HidConnection,
+    ) -> Result<LightingSoftwareIds> {
+        let record: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT value FROM metadata WHERE key=?1",
+                [lighting_journal_key(endpoint, index)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(record) = record else {
+            return Ok(LightingSoftwareIds::default());
+        };
+        let journal: LightingJournal = serde_json::from_str(&record)?;
+        if journal.boot_id == boot_id && &journal.connection == connection {
+            return Ok(journal.software_ids);
+        }
+        Ok(LightingSoftwareIds::default())
+    }
+
+    pub(crate) fn record_lighting_software_ids(
+        &self,
+        endpoint: &Path,
+        index: u8,
+        boot_id: &str,
+        connection: &HidConnection,
+        software_ids: LightingSoftwareIds,
+    ) -> Result<()> {
+        let key = lighting_journal_key(endpoint, index);
+        if software_ids == LightingSoftwareIds::default() {
+            self.connection
+                .execute("DELETE FROM metadata WHERE key=?1", [key])?;
+        } else {
+            let journal = LightingJournal {
+                boot_id: boot_id.into(),
+                connection: connection.clone(),
+                software_ids,
+            };
+            self.connection.execute(
+                "INSERT INTO metadata(key,value) VALUES(?1,?2)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                rusqlite::params![key, serde_json::to_string(&journal)?],
+            )?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn button_diversions(&self) -> Result<Vec<StoredButtonDiversion>> {
         let mut query = self.connection.prepare(
             "SELECT key,value FROM metadata
@@ -167,7 +235,6 @@ impl Store {
         read_profiles(&self.connection)
     }
     pub fn profile(&self, id: Uuid) -> Result<Profile> {
-        use rusqlite::OptionalExtension;
         let body: Option<String> = self
             .connection
             .query_row(
@@ -250,7 +317,6 @@ impl Store {
         Ok(())
     }
     pub fn selected_profile(&self) -> Result<Option<Uuid>> {
-        use rusqlite::OptionalExtension;
         let id: Option<String> = self
             .connection
             .query_row(
@@ -263,7 +329,6 @@ impl Store {
             .transpose()
     }
     pub fn persistent_profile(&self) -> Result<Option<Uuid>> {
-        use rusqlite::OptionalExtension;
         let switching: Option<String> = self
             .connection
             .query_row(
@@ -287,7 +352,6 @@ impl Store {
         }
     }
     pub fn set_persistent_profile(&mut self, id: Option<Uuid>) -> Result<()> {
-        use rusqlite::OptionalExtension;
         let transaction = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -321,7 +385,6 @@ impl Store {
     }
     pub fn save_macro(&mut self, definition: &MacroDefinition) -> Result<()> {
         definition.validate()?;
-        use rusqlite::OptionalExtension;
         let transaction = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
