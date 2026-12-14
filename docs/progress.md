@@ -51,6 +51,18 @@ audio workflow previously spent nearly 29 minutes downloading 137 MB of
 packages, including CMake and the Clang development headers.
 [Hosted dependency log](https://github.com/jonasthim/logilux/actions/runs/49289327367/job/151656476798).
 
+## Show why playback EQ is stopping
+
+A paused private Pulse server reproduced a stopping state with no cause
+until route cleanup finished. The development service publishes the monitor
+error with the stopping state and still records the final cleanup result.
+Headphones shows that error beside **Stopping EQ** and uses the running
+revision for start and update feedback. All eight playback-route tests and
+fourteen desktop state tests passed. The playback-route suite also passed on
+Ubuntu 22.04 using the published 0.45.0 helper. Native X11 and Weston Wayland exercised
+the updated status with fixture data.
+[Desktop status](desktop-design.md#headphones-09-candidate).
+
 ## Keep large service replies from delaying other clients
 
 The service sends replies in short, nonblocking passes and resumes each reply

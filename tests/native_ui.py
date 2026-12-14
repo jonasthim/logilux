@@ -809,6 +809,11 @@ try:
    if 'layout' in command:expected['playback_layout']=command['layout']
    assert actual==expected,actual
    continue
+  if action=='playback_stopping':
+   active=snapshot['playback']
+   assert active['phase']=='Running',active
+   active.update(phase='Stopping',error=command['error'])
+   continue
   if action=='playback_recovery':
    active=snapshot['playback']
    assert active['in_place'] and active['phase'] in ('Running','Recovering'),active

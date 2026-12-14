@@ -512,6 +512,13 @@ output has a verified graph again. The fixture uses synthetic devices.
 
 ![Headphones showing stereo EQ recovery on the selected output](images/headphones-eq-recovering.png)
 
+If the processing route fails, Headphones shows **Stopping EQ** and the
+reported failure while it releases the route. An ordinary Stop keeps the
+same progress label without displaying an error. The Headphones page shows
+start and update confirmation with the running revision.
+
+![Headphones stopping after a synthetic route timeout](images/headphones-eq-stopping.png)
+
 Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
 verifies an already playing stream on the selected headset. Starting without
 a compatible stream uses the multichannel export and displays the existing
