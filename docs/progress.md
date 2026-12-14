@@ -8,6 +8,14 @@ installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
+## Wait for service cleanup before relaunching
+
+The stable 0.46.0 candidate failed during the Arch microphone verification
+when its CLI tried to relaunch the service between test phases. Holding the
+old service lock without a socket reproduced the same startup failure. The
+startup path now waits for the lock or connects to an instance that becomes
+available during that wait. A private CLI test verifies the restart window.
+
 ## Verify the published 0.45.0 release
 
 All nine downloads matched their published digests. The public AppImage

@@ -59,6 +59,8 @@ build waits for a connected service and fresh inventory before enabling Apply.
 The service rejects a conflicting save before accessing the device. Older
 completions preserve newer saved settings and unsaved edits as pending.
 The desktop and background service use matching builds for profile writes.
+Opening Logilux or using a profile command during service shutdown waits
+for the previous service to finish closing.
 [Device refresh checks](docs/research/2026-12-13-device-action-hotplug.md).
 See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
 for the current protocol and saved-data versions.
