@@ -585,7 +585,9 @@ a HID interface. It shows available versions, an empty result, or why the
 device could not be matched. If fwupd changes the matching entry or installed
 version during the lookup, run **Check for updates** again. Select an offered
 version, review the device and both versions, then choose **Confirm firmware
-update**. **Back** dismisses the confirmation. The title bar shows **Updating
+update**. Automatic device reads wait while the confirmation is visible, so
+they cannot disable the button during the click. **Back** dismisses the
+confirmation and resumes normal reads. The title bar shows **Updating
 firmware** while the background service runs the operation. The service keeps
 status available during the update. Device operations and service restart wait
 until the update finishes. A verified result shows the installed version. A

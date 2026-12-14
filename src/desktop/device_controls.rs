@@ -272,6 +272,19 @@ impl App {
         }
     }
 
+    pub(super) fn reviewing_firmware_update(&self) -> bool {
+        self.page == Page::Device
+            && self.tab == DeviceTab::Identity
+            && self
+                .firmware_confirmation
+                .as_ref()
+                .is_some_and(|confirmation| {
+                    self.editor.selected_device.as_ref() == Some(&confirmation.device_id)
+                        && self.readings.connection_epoch(&confirmation.device_id)
+                            == Some(confirmation.epoch)
+                })
+    }
+
     fn firmware_updates(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         use crate::{
             devices::firmware::updates::{self, UpdateCheck},
@@ -1451,6 +1464,63 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn firmware_confirmation_keeps_automatic_reads_from_disabling_the_button() {
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let camera = crate::devices::Device {
+            id: "qa-brio".into(),
+            model_id: "4kpro".into(),
+            name: "Fixture BRIO 4K Stream".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:086b".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(crate::protocol::Snapshot {
+                    devices: vec![camera.clone()],
+                    ..Default::default()
+                }))),
+            })
+            .unwrap();
+        app.receive();
+        let epoch = app.readings.connection_epoch(&camera.id).unwrap();
+        app.page = Page::Device;
+        app.tab = DeviceTab::Identity;
+        app.editor.selected_device = Some(camera.id.clone());
+        app.firmware_confirmation = Some(FirmwareConfirmation {
+            device_id: camera.id.clone(),
+            epoch,
+            approval: uuid::Uuid::new_v4(),
+            installed: "1.0".into(),
+            selected: "2.0".into(),
+        });
+
+        let ctx = egui::Context::default();
+        app.automatic_reads(&ctx);
+        assert!(
+            requests.try_recv().is_err(),
+            "automatic read during confirmation"
+        );
+        assert_eq!(app.pending, 0);
+
+        app.firmware_confirmation = None;
+        app.automatic_reads(&ctx);
+        assert!(matches!(
+            requests.try_recv().unwrap(),
+            Request::AutomaticReadDevice { device_id, connection_epoch }
+                if device_id == camera.id && connection_epoch == epoch
+        ));
+    }
 
     #[test]
     fn alsa_firmware_result_is_retired_on_same_id_reconnect() {

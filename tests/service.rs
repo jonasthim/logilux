@@ -93,6 +93,64 @@ fn apply_requires_an_explicit_saved_revision_on_the_wire() {
 }
 
 #[test]
+fn first_request_waits_for_the_previous_service_to_unlock() {
+    use std::{
+        fs::OpenOptions,
+        os::unix::fs::OpenOptionsExt,
+        process::{Command, Stdio},
+        time::{Duration, Instant},
+    };
+
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
+    let state = private_temp();
+    let instance = OpenOptions::new()
+        .create_new(true)
+        .mode(0o600)
+        .write(true)
+        .open(state.path().join("service.lock"))
+        .unwrap();
+    instance.try_lock().unwrap();
+    assert!(!state.path().join("service.sock").exists());
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_logilux"))
+        .args(["profiles", "list", "--state-dir"])
+        .arg(state.path())
+        .env_remove("APPIMAGE")
+        .env_remove("APPDIR")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env_remove("XDG_RUNTIME_DIR")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !state.path().join("upgrade.lock").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let started = state.path().join("upgrade.lock").exists();
+    std::thread::sleep(Duration::from_millis(200));
+    let premature = child.try_wait().unwrap();
+    drop(instance);
+    let output = child.wait_with_output().unwrap();
+    if state.path().join("service.sock").exists() {
+        let client = Client::new(state.path());
+        client.request(Request::Shutdown).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while state.path().join("service.sock").exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!state.path().join("service.sock").exists());
+    }
+    assert!(started, "the client never reached startup");
+    assert!(
+        premature.is_none() && output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "[]");
+}
+
+#[test]
 fn first_launch_profile_flow_uses_real_private_socket_and_database() {
     let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let t = private_temp();
@@ -483,10 +541,24 @@ fn an_unfinished_request_does_not_delay_a_second_client() {
 fn a_large_reply_can_wait_for_its_reader_without_delaying_other_clients() {
     use logilux::protocol::{BUILD_VERSION, VERSION, WireResponse};
     use std::{
-        io::{BufRead, BufReader, Write},
+        io::{self, BufRead, BufReader, Read, Write},
         os::unix::net::UnixStream,
         time::Duration,
     };
+
+    struct InterruptOnce {
+        stream: UnixStream,
+        interrupt_next: bool,
+    }
+
+    impl Read for InterruptOnce {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if std::mem::take(&mut self.interrupt_next) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.stream.read(buf)
+        }
+    }
 
     let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let state = private_temp();
@@ -526,9 +598,13 @@ fn a_large_reply_can_wait_for_its_reader_without_delaying_other_clients() {
         }),
     )
     .unwrap();
-    let mut first = BufReader::new(first);
+    let mut first = BufReader::new(InterruptOnce {
+        stream: first,
+        interrupt_next: true,
+    });
     // Wait until the first reply starts arriving, then leave the rest unread.
-    assert!(!first.fill_buf().unwrap().is_empty());
+    let mut first_byte = [0];
+    first.read_exact(&mut first_byte).unwrap();
 
     let mut second = UnixStream::connect(&socket).unwrap();
     second
@@ -542,7 +618,7 @@ fn a_large_reply_can_wait_for_its_reader_without_delaying_other_clients() {
     let mut info = String::new();
     let info_read = BufReader::new(second).read_line(&mut info);
 
-    let mut snapshot = String::new();
+    let mut snapshot = String::from(char::from(first_byte[0]));
     let snapshot_read = info_read.is_ok().then(|| first.read_line(&mut snapshot));
     drop(first);
     stop.store(true, Ordering::Relaxed);
@@ -552,7 +628,7 @@ fn a_large_reply_can_wait_for_its_reader_without_delaying_other_clients() {
     let reply: WireResponse = serde_json::from_str(&info).unwrap();
     assert_eq!((reply.id, reply.version), (2, 1));
     assert!(matches!(reply.result.unwrap(), Response::ServiceInfo(_)));
-    assert!(snapshot_read.unwrap().unwrap() > 1048576);
+    assert!(snapshot_read.unwrap().unwrap() + first_byte.len() > 1048576);
     let reply: WireResponse = serde_json::from_str(&snapshot).unwrap();
     assert_eq!((reply.id, reply.version), (1, VERSION));
     let Response::Snapshot(snapshot) = reply.result.unwrap() else {

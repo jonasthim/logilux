@@ -510,6 +510,130 @@ fn playback_reports_monitor_error_while_cleanup_is_still_running() {
 }
 
 #[test]
+#[ignore = "requires tests/private_audio.py; delays one private playback inventory at a time"]
+fn playback_survives_single_monitor_timeouts_on_the_same_export() {
+    let private = private_root();
+    if let Some(directory) = std::env::var_os("LOGILUX_QA_MONITOR_STATE") {
+        let directory = std::path::PathBuf::from(directory);
+        assert!(directory.starts_with(std::env::var("XDG_RUNTIME_DIR").unwrap()));
+        let mut gains = [0.; 10];
+        gains[5] = 6.;
+        let mut job = start_job(private.path(), "logilux_qa_baseline", gains, owner()).unwrap();
+        let initial = job.status();
+        let helper = child_pid(&initial.output);
+        let tone = directory.join("tone.f32");
+        let period: Vec<_> = (0..48)
+            .flat_map(|sample| {
+                let value = 0.08 * (std::f32::consts::TAU * sample as f32 / 48.).sin();
+                [value.to_le_bytes(); 2].into_iter().flatten()
+            })
+            .collect();
+        fs::write(&tone, period.repeat(8000)).unwrap();
+        let player = Command::new("pacat")
+            .args([
+                "--playback",
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--channel-map=front-left,front-right",
+                "--device",
+                &initial.output,
+            ])
+            .arg(tone)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _player = Children(vec![player]);
+        let wait_for = |condition: &dyn Fn(&logilux::playback::PlaybackStatus) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let status = job.status();
+                assert_eq!(status.phase, "Running", "{status:?}");
+                assert_eq!(status.output, initial.output);
+                assert_eq!(status.owner, initial.owner);
+                assert_eq!(status.gains, gains);
+                if condition(&status) {
+                    break status;
+                }
+                assert!(Instant::now() < deadline, "{status:?}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait_for(&|status| status.peak > 0.12);
+        for marker in ["first", "second"] {
+            let delayed = directory.join("delayed");
+            let checked = directory.join("checked");
+            fs::write(directory.join("delay-once"), marker).unwrap();
+            let active =
+                wait_for(&|_| fs::read_to_string(&delayed).is_ok_and(|value| value == marker));
+            wait_for(&|status| {
+                fs::read_to_string(&checked).is_ok_and(|value| value == marker)
+                    && status.frames >= active.frames + 24000
+                    && status.peak > 0.12
+            });
+        }
+        assert_eq!(child_pid(&initial.output), helper);
+        assert_eq!(job.stop().phase, "Stopped");
+        return;
+    }
+
+    let original = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&original)
+        .map(|path| path.join("pactl"))
+        .find(|path| path.is_file())
+        .unwrap();
+    let bin = state(private.path(), "bin");
+    let wrapper = bin.join("pactl");
+    fs::write(
+        &wrapper,
+        r#"#!/bin/sh
+if [ "$1" = --format=json ] && [ "$2" = list ]; then
+  case "$3" in
+    sink-inputs)
+      if [ -f "$LOGILUX_QA_MONITOR_STATE/delay-once" ]; then
+        mv "$LOGILUX_QA_MONITOR_STATE/delay-once" "$LOGILUX_QA_MONITOR_STATE/delayed"
+        exec sleep 60
+      fi ;;
+    clients)
+      if [ -f "$LOGILUX_QA_MONITOR_STATE/delayed" ]; then
+        "$LOGILUX_REAL_PACTL" "$@" || exit
+        cp "$LOGILUX_QA_MONITOR_STATE/delayed" "$LOGILUX_QA_MONITOR_STATE/checked"
+        exit
+      fi ;;
+  esac
+fi
+exec "$LOGILUX_REAL_PACTL" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let path =
+        std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&original))).unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "playback_survives_single_monitor_timeouts_on_the_same_export",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("PATH", path)
+        .env("LOGILUX_REAL_PACTL", real)
+        .env("LOGILUX_QA_MONITOR_STATE", private.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
 #[ignore = "requires tests/private_audio.py; fault tools affect only the test child"]
 fn startup_faults_share_one_deadline_and_preserve_unconfirmed_cleanup() {
     if let Ok(mode) = std::env::var("LOGILUX_PLAYBACK_START_FAULT") {
