@@ -1004,7 +1004,10 @@ Run `python3 tests/firmware_updates_concurrency.py target/debug/logilux` after
 building to test rechecks on a private D-Bus service and generated USB records.
 This fixture needs Bubblewrap, a D-Bus session runner and Python D-Bus and
 PyGObject bindings. It keeps macro Stop available during the lookup and tests
-USB replacement, changed fwupd entries, ambiguity and retry.
+USB replacement, changed fwupd entries, ambiguity and retry. The same Rust
+suite exercises the installer with a private D-Bus peer, generated USB camera
+and cabinet stream. Use an isolated test device when verifying actual fwupd
+installation. The suite itself does not flash hardware.
 
 ```sh
 cargo test --locked --lib devices::firmware

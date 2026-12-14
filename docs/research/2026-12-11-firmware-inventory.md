@@ -107,3 +107,32 @@ The fixture used generated USB records and no physical firmware writes.
 
 [Synthetic headset lookup](../images/firmware-inventory/updates.png) ·
 [Synthetic BRIO lookup](../images/firmware-inventory/camera-updates.png).
+
+## Install one fwupd upgrade
+
+`logilux firmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm`
+reserves the Logilux service, stopping it only when idle. It uses the two
+versions supplied by the user and fwupd’s current upgrade list. It accepts a
+single direct USB connection and one fwupd entry. Composite updates belong in
+the system firmware updater. Logilux follows the configured HTTPS mirror when
+fwupd provides one. The cabinet needs a SHA-256 checksum, trusted metadata and
+payload, and one matching release. The checker verifies the exact USB
+connection, fwupd entry and upgrade again after download. It submits the open
+file to the same fwupd process with interactive system authorization and no
+install overrides. It only reports a verified result after a readback of the
+selected version on the same connection. A staged update or a connection reset
+requires a fresh read.
+[fwupd D-Bus methods](https://github.com/fwupd/fwupd/blob/2.1.10/src/org.freedesktop.fwupd.xml) ·
+[fwupd cabinet signing](https://github.com/fwupd/fwupd/blob/2.1.10/docs/only-trusted.md).
+
+A private HTTPS server and D-Bus fixture exercised the actual CLI with a
+generated USB camera. It checked the configured mirror and idle daemon handoff,
+rejected an absent confirmation, a wrong download checksum, an untrusted
+cabinet reply and a changed offer, and observed one installation request for
+each successful or staged case. An independent Rust `zbus` probe used real
+fwupd 2.1.10 and PolicyKit inside an isolated environment with only fwupd’s test
+camera. It verified that the default trust policy rejects an untrusted cabinet
+and that a locally signed synthetic cabinet installs 1.2.4 over 1.2.2. The CLI
+verification and the real daemon rehearsal use different test devices. No
+physical firmware was written. Device-page installation and physical recovery
+remain open.

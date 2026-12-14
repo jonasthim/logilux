@@ -211,6 +211,17 @@ identifies exactly one entry. The 0.44.0 AppImage returned a stale offer when
 a private fwupd fixture replaced the matching entry during a check.
 [Lookup evidence](research/2026-12-11-firmware-inventory.md#linux-update-discovery).
 
+## Install one selected firmware upgrade from the CLI
+
+The development CLI checks the starting version, downloads the selected fwupd
+upgrade over HTTPS and verifies its SHA-256 checksum. It reinspects the
+cabinet and the USB and fwupd device before requesting system authorization.
+The private CLI fixture exercises verified installation and a staged result,
+and rejects unsigned details, a changed offer and a wrong checksum before it
+requests installation. A separate real fwupd test upgraded its emulated camera
+from 1.2.2 to 1.2.4. The Device page and physical acceptance are open.
+[Firmware installation evidence](research/2026-12-11-firmware-inventory.md#install-one-fwupd-upgrade).
+
 ## Keep explicit service restart approval with the queued action
 
 The desktop now queues each approved restart with its inspected service peer.

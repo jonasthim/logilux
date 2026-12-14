@@ -553,8 +553,9 @@ inventory and upgrade metadata. The button for that device shows
 commands stay available. Cameras and audio devices can use this check without
 a HID interface. It shows available versions, an empty result, or why the
 device could not be matched. If fwupd changes the matching entry or installed
-version during the lookup, run **Check for updates** again. Firmware installation
-remains open.
+version during the lookup, run **Check for updates** again. Installation is
+available through `logilux firmware-install` in the development CLI. The
+Device page currently handles availability and firmware version reads.
 
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
 [Synthetic lookup in progress](images/firmware-inventory/checking.png) ·

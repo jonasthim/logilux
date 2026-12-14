@@ -785,8 +785,17 @@ device or installed version changes during the lookup, run **Check for updates**
 again to get the current list. The button shows
 **Checking…** while fwupd responds. The rest of the app stays available,
 including Stop for running macros. The CLI equivalent is
-`logilux firmware-updates DEVICE_ID`. Firmware installation from Logilux
-remains open.
+`logilux firmware-updates DEVICE_ID`.
+
+The development CLI can install one upgrade offered by fwupd for a direct
+Logitech USB device. Use the installed and target versions from the check.
+For example, `logilux firmware-install DEVICE_ID 1.0 2.0 --confirm` asks the
+system firmware service to install 2.0 from 1.0. Stop active Logilux sessions
+first. The CLI reserves the device service during installation. Keep the
+USB device connected and follow any prompts from the system. If the device
+reconnects or fwupd stages the upgrade, check the installed version again.
+The Device page currently checks availability. Firmware installation from its
+UI and physical acceptance remain open.
 [Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.

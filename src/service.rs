@@ -103,6 +103,65 @@ impl Drop for ServiceLock {
     }
 }
 
+fn private_state_directory(state: &Path) -> Result<()> {
+    if state.exists() {
+        let metadata = fs::symlink_metadata(state)?;
+        if !metadata.is_dir()
+            || metadata.file_type().is_symlink()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.permissions().mode() & 0o077 != 0
+        {
+            return Err(Error::Unavailable(
+                "State directory must be a private directory owned by this user (mode 0700)".into(),
+            ));
+        }
+    } else {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700).create(state)?;
+    }
+    Ok(())
+}
+
+/// The standalone firmware command holds the service's hardware reservation
+/// until fwupd finishes, allowing an ordinary user to authorize the update.
+pub fn install_firmware(
+    state: &Path,
+    device_id: &str,
+    installed: &str,
+    selected: &str,
+) -> Result<crate::devices::firmware::updates::InstallResult> {
+    private_state_directory(state)?;
+    let sysfs = Path::new("/sys");
+    let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+    let mut matched = devices.iter().filter(|device| device.id == device_id);
+    let device = matched
+        .next()
+        .filter(|_| matched.next().is_none())
+        .filter(|device| crate::devices::firmware::updates::supported(device))
+        .ok_or_else(|| {
+            Error::Unavailable("Select one connected direct Logitech USB device".into())
+        })?;
+    let lock_path = state.join("service.lock");
+    let _lock = match ServiceLock::acquire(&lock_path) {
+        Ok(lock) => lock,
+        Err(Error::Unavailable(_)) => {
+            crate::client::Client::new(state).request(Request::ShutdownIfIdle)?;
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                match ServiceLock::acquire(&lock_path) {
+                    Ok(lock) => break lock,
+                    Err(Error::Unavailable(_)) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Err(error) => return Err(error),
+    };
+    crate::devices::firmware::updates::install(sysfs, &connections, device, installed, selected)
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -203,22 +262,7 @@ impl Service {
         let sysfs = fs::canonicalize(sysfs)?;
         let camera_sysfs = sysfs.clone();
         let control_sysfs = sysfs.clone();
-        if state.exists() {
-            let metadata = fs::symlink_metadata(state)?;
-            if !metadata.is_dir()
-                || metadata.file_type().is_symlink()
-                || metadata.uid() != unsafe { libc::geteuid() }
-                || metadata.permissions().mode() & 0o077 != 0
-            {
-                return Err(Error::Unavailable(
-                    "State directory must be a private directory owned by this user (mode 0700)"
-                        .into(),
-                ));
-            }
-        } else {
-            let mut builder = fs::DirBuilder::new();
-            builder.recursive(true).mode(0o700).create(state)?;
-        }
+        private_state_directory(state)?;
         let lock = ServiceLock::acquire(&state.join("service.lock"))?;
         let socket = state.join("service.sock");
         if let Ok(metadata) = fs::symlink_metadata(&socket) {

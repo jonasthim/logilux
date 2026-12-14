@@ -9,6 +9,10 @@ use zbus::{
     zvariant::{Array, OwnedValue},
 };
 
+mod install;
+pub use install::InstallResult;
+pub(crate) use install::install;
+
 const SERVICE: &str = "org.freedesktop.fwupd";
 const NOTHING_TO_DO: &str = "org.freedesktop.fwupd.NothingToDo";
 type Row = HashMap<String, OwnedValue>;
@@ -133,22 +137,13 @@ fn model_guid(usb_id: &str) -> Option<Uuid> {
 }
 
 fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
-    let proxy = Proxy::new(connection, SERVICE, "/", SERVICE)
-        .map_err(|_| Error::Unavailable("The system firmware service is unavailable".into()))?;
+    let proxy = proxy(connection)?;
     let target = match fwupd_target(&proxy, guid)? {
         TargetMatch::Missing => return Ok(UpdateCheck::NotListed),
         TargetMatch::Ambiguous => return Ok(UpdateCheck::Ambiguous),
         TargetMatch::Matched(target) => target,
     };
-    let rows: Vec<Row> = match proxy.call("GetUpgrades", &(target.id.as_str(),)) {
-        Ok(rows) => rows,
-        Err(error) if nothing_to_do(&error) => Vec::new(),
-        Err(_) => {
-            return Err(Error::Unavailable(
-                "fwupd could not check upgrades for the matched device".into(),
-            ));
-        }
-    };
+    let rows = upgrade_rows(&proxy, &target.id)?;
     let mut versions = Vec::new();
     for row in &rows {
         let upgrade = version(row)
@@ -177,10 +172,27 @@ fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
     }
 }
 
+fn proxy(connection: &Connection) -> Result<Proxy<'_>> {
+    Proxy::new(connection, SERVICE, "/", SERVICE)
+        .map_err(|_| Error::Unavailable("The system firmware service is unavailable".into()))
+}
+
+fn upgrade_rows(proxy: &Proxy<'_>, id: &str) -> Result<Vec<Row>> {
+    match proxy.call("GetUpgrades", &(id,)) {
+        Ok(rows) => Ok(rows),
+        Err(error) if nothing_to_do(&error) => Ok(Vec::new()),
+        Err(_) => Err(Error::Unavailable(
+            "fwupd could not check upgrades for the matched device".into(),
+        )),
+    }
+}
+
 #[derive(PartialEq, Eq)]
 struct FirmwareTarget {
     id: String,
     installed: Option<String>,
+    composite_shared: bool,
+    guids: Vec<Uuid>,
 }
 
 enum TargetMatch {
@@ -218,6 +230,20 @@ fn fwupd_target(proxy: &Proxy<'_>, guid: Uuid) -> Result<TargetMatch> {
     Ok(TargetMatch::Matched(FirmwareTarget {
         id: id.to_owned(),
         installed: version(row),
+        composite_shared: string(row, "ParentDeviceId").is_some()
+            || devices.iter().any(|other| {
+                !std::ptr::eq(row, other)
+                    && (string(other, "ParentDeviceId") == Some(id)
+                        || string(row, "CompositeId").is_some_and(|group| {
+                            !group.is_empty() && string(other, "CompositeId") == Some(group)
+                        }))
+            }),
+        guids: {
+            let mut guids: Vec<_> = guids(row).collect();
+            guids.sort_unstable();
+            guids.dedup();
+            guids
+        },
     }))
 }
 
@@ -226,16 +252,16 @@ fn nothing_to_do(error: &zbus::Error) -> bool {
 }
 
 fn matches_guid(row: &Row, guid: Uuid) -> bool {
+    guids(row).any(|reported| reported == guid)
+}
+
+fn guids(row: &Row) -> impl Iterator<Item = Uuid> + '_ {
     row.get("Guid")
         .and_then(|value| <&Array>::try_from(value).ok())
-        .is_some_and(|values| {
-            values.iter().any(|value| {
-                <&str>::try_from(value)
-                    .ok()
-                    .and_then(|value| Uuid::parse_str(value).ok())
-                    == Some(guid)
-            })
-        })
+        .into_iter()
+        .flat_map(|values| values.iter())
+        .filter_map(|value| <&str>::try_from(value).ok())
+        .filter_map(|value| Uuid::parse_str(value).ok())
 }
 
 fn string<'a>(row: &'a Row, key: &str) -> Option<&'a str> {
