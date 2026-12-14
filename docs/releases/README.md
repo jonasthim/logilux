@@ -127,8 +127,9 @@ Create an AUR account and register a dedicated SSH public key there. Add:
 
 Stable manual publications then push PKGBUILD, .SRCINFO and the install hook
 to `logilux-bin` after the GitHub release succeeds. SSH requires the configured
-host key and pushes without force. The publisher rejects a version older than
-the one already in AUR.
+host key and pushes without force. The publisher preserves a newer AUR
+version or epoch and rejects a different recipe at the same upstream
+version. This protects changes an AUR maintainer made after the GitHub release.
 
 If AUR publication was skipped or failed, run **Publish existing release to
 AUR** on `main` from the Actions tab, or dispatch the same workflow with:

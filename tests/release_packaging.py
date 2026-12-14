@@ -103,7 +103,7 @@ class AurRelease(unittest.TestCase):
                             transfer.assert_not_called()
 
 
-    def test_publisher_can_retry_but_does_not_replace_a_newer_aur_version(self):
+    def test_publisher_preserves_aur_packaging_changes_when_retrying(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             remote = root / 'aur.git'
@@ -139,6 +139,34 @@ class AurRelease(unittest.TestCase):
             self.assertNotEqual(stale.returncode, 0)
             self.assertIn('0.10.0, which is newer than 0.9.0', stale.stderr)
             self.assertEqual(head(), current)
+
+            maintainer = root / 'maintainer'
+            subprocess.run(['git', 'clone', str(remote), str(maintainer)], check=True, capture_output=True)
+
+            def publish_maintainer_update(description):
+                git = ['git', '-C', str(maintainer)]
+                subprocess.run([*git, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                                'commit', '-am', description], check=True, capture_output=True)
+                subprocess.run([*git, 'push', 'origin', 'master'], check=True, capture_output=True)
+                return head()
+
+            pkgbuild = maintainer / 'PKGBUILD'
+            srcinfo = maintainer / '.SRCINFO'
+            pkgbuild.write_text(pkgbuild.read_text().replace('pkgrel=1', 'pkgrel=2'))
+            srcinfo.write_text(srcinfo.read_text().replace('pkgrel = 1', 'pkgrel = 2'))
+            revision = publish_maintainer_update('Use AUR package revision 2')
+            same_version = publish('0.10.0')
+            self.assertNotEqual(same_version.returncode, 0)
+            self.assertIn('different recipe for 0.10.0', same_version.stderr)
+            self.assertEqual(head(), revision)
+
+            pkgbuild.write_text(pkgbuild.read_text().replace('pkgrel=2', 'pkgrel=2\nepoch=1'))
+            srcinfo.write_text(srcinfo.read_text().replace('pkgrel = 2', 'pkgrel = 2\n\tepoch = 1'))
+            with_epoch = publish_maintainer_update('Increase the AUR package epoch')
+            lost_epoch = publish('0.11.0')
+            self.assertNotEqual(lost_epoch.returncode, 0)
+            self.assertIn('newer package epoch', lost_epoch.stderr)
+            self.assertEqual(head(), with_epoch)
 
 
 class Packaging(unittest.TestCase):

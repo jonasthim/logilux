@@ -5,8 +5,10 @@ The checkout reads the published recipe and verifies the download digest and
 the portable archive's source URL and checksum. The published 0.42.0 recipe
 passed read-only staging. Generated negative cases reject altered assets,
 prereleases, drafts and unexpected archive members. An isolated Git remote
-verified the first upload, a version update, an identical retry and rejection
-of an older version. Live AUR publication requires the repository's configured
+verified the first upload, an update and an identical retry. Retrying an older
+upstream version, a recipe changed by an AUR maintainer at the same version,
+or a recipe that would drop the AUR epoch leaves the remote commit intact.
+Live AUR publication requires the repository's configured
 AUR account. [Release workflow](releases/README.md#optional-aur-publication).
 
 ## Keep large service replies from delaying other clients
