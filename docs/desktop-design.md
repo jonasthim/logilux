@@ -68,8 +68,10 @@ the receiver or the directly connected device. Restarting the service keeps
 the affected IDs reserved on the same connection. Logilux checks the original
 unit after lighting readback and refreshes only the requested endpoint. Other
 paired devices stay visible. If automatic reads use up their separate command
-IDs, the last verified settings stay visible. Use **Read live settings** for a
-manual refresh or reconnect the receiver to resume automatic reads. The same
+IDs, the last reading stays visible. When an automatic read fails, Logilux marks
+that reading as stale and requires a fresh read before using it as hardware
+proof. Use **Read live settings** for a manual refresh or reconnect the
+receiver to resume automatic reads. The same
 physical connection has one Linux account owner for tracked HID++ commands.
 After an account switch, reconnect the receiver or directly connected device
 when Logilux reports that the first account owns the connection.

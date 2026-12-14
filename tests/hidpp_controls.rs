@@ -1334,8 +1334,8 @@ fn changed_receiver_slot_after_successful_readback_is_unconfirmed() {
                 if verified == 1 {
                     Ok(())
                 } else {
-                    Err(Error::Unavailable(
-                        "Receiver slot changed after readback".into(),
+                    Err(Error::HidDeviceChanged(
+                        "Receiver slot changed after readback",
                     ))
                 }
             },
@@ -1345,6 +1345,50 @@ fn changed_receiver_slot_after_successful_readback_is_unconfirmed() {
     assert!(error.contains("Could not confirm the control mode on the original device"));
     assert!(error.contains("Receiver slot changed after readback"));
     assert_eq!(verified, 2);
+}
+
+#[test]
+fn busy_final_identity_check_restores_after_verifying_the_original_unit() {
+    let forward = mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 0]),
+            (6, 5, vec![1, 1, 0], vec![1, 1, 0]),
+            (6, 5, vec![0], vec![0, 1, 0]),
+            (0, 0, vec![0, 3], vec![0xff, 0x08]),
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (6, 5, vec![0], vec![0, 1, 0]),
+            (6, 5, vec![1, 0, 0], vec![1, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 0]),
+        ],
+        14,
+        None,
+        true,
+        None,
+    );
+    let mut verified = 0;
+    let mut ids = LightingSoftwareIds::default();
+    let error = forward
+        .set_host_mode(
+            true,
+            None,
+            &mut ids,
+            |_, _| panic!("a matched busy rejection keeps the existing command lock"),
+            |client| {
+                verified += 1;
+                if verified == 2 {
+                    client.identity()?;
+                }
+                Ok(())
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("error 08"));
+    assert!(error.contains("Previous control restored"));
+    assert_eq!(verified, 4);
+    assert_eq!(ids.available(None), Some(14));
 }
 
 #[test]

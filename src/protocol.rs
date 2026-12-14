@@ -11,8 +11,14 @@ pub const VERSION: u32 = 26;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
+// Linux USB HID can block for USB_CTRL_SET_TIMEOUT after a send starts.
+const HOST_CONTROL_SEND_ALLOWANCE: Duration = Duration::from_secs(5);
+const HOST_CONTROL_RECOVERY_BUDGET: Duration = Duration::from_secs(6);
+pub(crate) const HOST_CONTROL_RECOVERY_CUTOFF: Duration = HOST_CONTROL_FORWARD_BUDGET
+    .saturating_add(HOST_CONTROL_SEND_ALLOWANCE)
+    .saturating_add(HOST_CONTROL_RECOVERY_BUDGET);
 pub(crate) const HOST_CONTROL_BUDGET: Duration =
-    Duration::from_secs(HOST_CONTROL_FORWARD_BUDGET.as_secs() + 6);
+    HOST_CONTROL_RECOVERY_CUTOFF.saturating_add(HOST_CONTROL_SEND_ALLOWANCE);
 pub(crate) const HOST_CONTROL_WINDOW: Duration =
     HOST_CONTROL_BUDGET.saturating_add(Duration::from_secs(1));
 pub(crate) const APPLY_DEVICE_WINDOW: Duration = Duration::from_secs(8);

@@ -632,12 +632,29 @@ impl App {
                 Err(error) => {
                     self.camera_request_failed(request.as_ref(), &error.message);
                     self.playback_failed(request.as_ref(), &error.message);
+                    let paired = automatic.as_ref().is_some_and(|ticket| {
+                        error.reachable
+                            && self.editor.snapshot.devices.iter().any(|device| {
+                                device.id == ticket.id
+                                    && device.hidpp.as_ref().is_some_and(|address| {
+                                        address.parent_id.is_some() && address.identity.is_some()
+                                    })
+                            })
+                    });
                     if let Some(ticket) = &automatic {
-                        self.automatic
-                            .complete(ticket, false, std::time::Instant::now());
+                        let now = std::time::Instant::now();
+                        if paired {
+                            self.automatic.fail_paired_read(ticket, now);
+                        } else {
+                            self.automatic.complete(ticket, false, now);
+                        }
                     }
                     if let Some(target) = device_results::read_target(request.as_ref()) {
-                        self.readings.failed(target, &error.message);
+                        if paired {
+                            self.readings.failed_paired_read(target, &error.message);
+                        } else {
+                            self.readings.failed(target, &error.message);
+                        }
                     }
                     if let Some(Request::SaveProfile { profile, .. }) = &request {
                         self.profile_switch_failed(profile, &error);
