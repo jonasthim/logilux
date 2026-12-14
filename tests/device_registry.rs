@@ -212,7 +212,7 @@ fn paired_refresh_reports_unconfirmed_when_a_timed_out_getter_can_reply_late() {
                 result
                     .unwrap_err()
                     .to_string()
-                    .contains("Could not confirm paired settings")
+                    .contains("Could not confirm settings")
             );
         } else if unit == 2 {
             assert!(

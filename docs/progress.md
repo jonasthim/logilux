@@ -404,14 +404,16 @@ the longer forward budget, and a command that needs no setter succeeds
 while the last usable software ID is reserved for its reads. When IDs run out,
 the error directs users of paired gear to reconnect the receiver. The
 reserve is written to the user's shared HID++ journal before a command sends.
-An interface lock keeps the reserve and recovery consistent across daemons,
-including when they use different state directories. Private journal checks
-cover concurrent access, an interrupted command, an unanswered reply and a
-replacement connection. The service
-checks the paired identity before reading and before publishing the
-refreshed settings. If a probe times out and would have to reuse its
-software ID, it reports an unconfirmed read. A fixture leaves a late reply
-pending and checks that the failed probe opens no new handle. Fixtures cover a stray RGB setter echo before the current
+The journal lives under Logilux's per-user XDG state directory, and changing
+`--state-dir` still uses the same lighting journal. Under the interface lock,
+the service rechecks the connection before reading or writing reservations.
+The post-command refresh runs under that lock with a tracked lighting ID.
+It verifies the paired identity again before publishing settings and retires
+the ID if the read cannot be confirmed. The CachyOS guest confirmed both
+control-mode changes by readback and verified that an interrupted command's
+reservations survived a service restart and an alternate `--state-dir`.
+Ordinary paired reads stop at an uncertain reply. A fixture leaves a late reply pending and verifies that the
+failed probe opens no new handle. Fixtures cover a stray RGB setter echo before the current
 readback, contention before a recovery session sends, and a legacy deadline
 expiring before its setter. On devices with a readable legacy lighting
 owner, takeover preserves the sync-event setting and verifies both values

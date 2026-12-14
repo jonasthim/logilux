@@ -72,7 +72,7 @@ pub fn probe_with<T: Transport>(
         let mut reopen = || open(index, reports);
         let client = reopen()?;
         let state = if let Some(identity) = address.identity.as_deref() {
-            client.state_verified(identity, |client| verify_identity(client, address))?
+            client.state_confirmed(Some(identity), |client| verify_identity(client, address))?
         } else {
             client.state_with_reconnect(reopen)
         };
@@ -226,6 +226,27 @@ pub(crate) fn open_lighting_verified(
     })?;
     verify_current_interface(sysfs, connections, device)?;
     Ok(client)
+}
+
+pub(crate) fn read_lighting_device(
+    client: Hidpp<Hidraw>,
+    device: &Device,
+) -> Result<Vec<ProbedDevice>> {
+    let address = device
+        .hidpp
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+    let state = client.state_confirmed(address.identity.as_deref(), |client| {
+        verify_identity(client, address)
+    })?;
+    let mut parent = device.clone();
+    if let Some(parent_id) = &address.parent_id {
+        parent.id.clone_from(parent_id);
+    }
+    Ok(vec![ProbedDevice {
+        device: endpoint_device(&parent, address.index, &state),
+        state,
+    }])
 }
 
 fn verify_current_interface(

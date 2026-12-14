@@ -965,23 +965,23 @@ impl<T: Transport> Hidpp<T> {
         state
     }
 
-    pub(crate) fn state_verified(
+    pub(crate) fn state_confirmed(
         mut self,
-        identity: &str,
+        identity: Option<&str>,
         mut verify: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<HidppState> {
         let unconfirmed = || {
             unavailable(
-                "Could not confirm paired settings after a failed HID++ request. Read the device again.",
+                "Could not confirm settings after a failed HID++ request. Read the device again.",
             )
         };
         verify(&mut self)?;
         let mut state = HidppState {
-            identity: Some(identity.into()),
+            identity: identity.map(str::to_owned),
             ..Default::default()
         };
-        // The probe opener uses the ordinary software ID. Reopening with it
-        // here could allow a late reply to pass as an identity read.
+        // Keep this observation on one session so a late reply cannot be
+        // mistaken for a fresh read on a new session.
         let mut client = self.read_state(&mut state, || Err(unconfirmed()))?;
         if !client.is_healthy() {
             return Err(unconfirmed());

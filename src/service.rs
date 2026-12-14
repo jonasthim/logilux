@@ -2179,6 +2179,7 @@ impl Service {
                     &boot_id,
                     connection,
                 )?;
+                check_connection()?;
                 let mut software_ids = journal.read()?;
                 let forward_id = software_ids
                     .available(None)
@@ -2188,7 +2189,7 @@ impl Service {
                 let now = Instant::now();
                 check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
                 journal.write(LightingSoftwareIds::all_reserved())?;
-                let result: Result<(Instant, bool)> = (|| {
+                let mut switch_and_read = || -> Result<_> {
                     let now = Instant::now();
                     check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
                     let deadline = now + HOST_CONTROL_BUDGET;
@@ -2220,24 +2221,36 @@ impl Service {
                             check_connection()
                         },
                     )?;
-                    Ok((deadline, verified))
-                })();
-                journal.write(software_ids).map_err(|error| Error::Unavailable(format!(
-                    "The lighting recovery record could not be updated: {error}. Read the control mode before retrying. {RECONNECT_LIGHTING_DEVICE}"
-                )))?;
-                drop(journal);
-                let (deadline, verified) = result?;
-                let entries = check_connection()
-                    .and_then(|()| crate::devices::registry::probe_until(&device, deadline))
-                    .and_then(|entries| {
+                    let refresh = (|| {
+                        let software_id = software_ids
+                            .available(None)
+                            .ok_or_else(|| Error::Unavailable(RECONNECT_LIGHTING_DEVICE.into()))?;
+                        let client = crate::devices::registry::open_lighting_verified(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                            deadline,
+                            software_id,
+                            &mut software_ids,
+                        )?;
+                        let entries = crate::devices::registry::read_lighting_device(client, &device)
+                            .inspect_err(|_| software_ids.retire(software_id))?;
                         check_connection()?;
                         Ok(entries)
-                    })
-                    .map_err(|error| {
+                    })().map_err(|error: Error| {
                         Error::Unavailable(format!(
                             "Control command completed, but refreshing device settings failed: {error}. Read the current control mode before retrying."
                         ))
                     })?;
+                    Ok((refresh, verified))
+                };
+                let result = switch_and_read();
+                check_connection()?;
+                journal.write(software_ids).map_err(|error| Error::Unavailable(format!(
+                    "The lighting recovery record could not be updated: {error}. Read the control mode before retrying. {RECONNECT_LIGHTING_DEVICE}"
+                )))?;
+                drop(journal);
+                let (entries, verified) = result?;
                 self.device_registry.replace(&device, entries.clone());
                 return Ok(if verified {
                     Response::HidppStates(entries)

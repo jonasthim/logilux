@@ -13,7 +13,7 @@ import time
 import uuid
 
 from macro_uinput_guest import (
-    APP, AS_USER, BUILD, PROTOCOL, STATE, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
+    APP, AS_USER, BUILD, PROTOCOL, STATE, UID_DIR, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
     pair, prepare_uinput, prepare_user, read_events, request, save, until,
 )
 
@@ -963,7 +963,10 @@ def test_receiver_native_mappings():
 
 
 def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, endpoint, device_id):
-    record = Path('/tmp') / f'logilux-hidpp-{USER}' / f'{endpoint.name}-255.json'
+    record = UID_DIR / '.local/state/logilux/hidpp-lighting' / f'{endpoint.name}-255.json'
+    if not record.parent.exists():
+        # Earlier IPC 26 builds stored reservations in a private temporary directory.
+        record = Path('/tmp') / f'logilux-hidpp-{USER}' / f'{endpoint.name}-255.json'
     assert not record.exists(), 'A verified lighting change retained its software IDs'
     emulator.send_signal(signal.SIGSTOP)
     try:

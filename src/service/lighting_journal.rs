@@ -34,9 +34,12 @@ impl<'a> Journal<'a> {
         boot_id: &'a str,
         connection: &'a HidConnection,
     ) -> Result<Self> {
-        let uid = unsafe { libc::geteuid() };
-        let directory = Path::new("/tmp").join(format!("logilux-hidpp-{uid}"));
-        match DirBuilder::new().mode(0o700).create(&directory) {
+        let directory = crate::store::default_state_directory()?.join("hidpp-lighting");
+        match DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&directory)
+        {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.into()),

@@ -638,21 +638,29 @@ fn rgb_effect_uses_volatile_bit_without_eeprom_destination() {
 #[test]
 fn rgb_software_control_changes_only_cluster_ownership() {
     for (enabled, before, after) in [(true, 2, 3), (false, 3, 2)] {
-        let d = device(vec![
-            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
-            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
-            (6, 5, vec![0], vec![0, before, 4]),
-            (6, 5, vec![1, after, 4], vec![1, after, 4]),
-            (6, 5, vec![0], vec![0, after, 4]),
-        ]);
-        d.set_host_mode(
-            enabled,
+        let d = mock_device(
+            vec![
+                (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+                (6, 5, vec![0], vec![0, before, 4]),
+                (6, 5, vec![1, after, 4], vec![1, after, 4]),
+                (6, 5, vec![0], vec![0, after, 4]),
+            ],
+            12,
             None,
-            &mut LightingSoftwareIds::default(),
-            |_, _| panic!("the first session succeeds"),
-            |_| Ok(()),
-        )
-        .unwrap();
+            true,
+            None,
+        );
+        assert!(
+            d.set_host_mode(
+                enabled,
+                None,
+                &mut LightingSoftwareIds::default(),
+                |_, _| panic!("the first session succeeds"),
+                |_| Ok(()),
+            )
+            .unwrap()
+        );
     }
 }
 
