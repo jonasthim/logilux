@@ -8,7 +8,7 @@ use crate::{
 };
 use std::{
     collections::BTreeMap,
-    fs::{self, File, OpenOptions},
+    fs::{self, File, OpenOptions, TryLockError},
     io::{BufReader, Write},
     os::{
         fd::AsRawFd,
@@ -21,6 +21,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     time::{Duration, Instant},
 };
@@ -45,17 +46,57 @@ struct HeadsetBattery {
     charging: bool,
 }
 
+type FirmwareLookup = Result<(
+    crate::devices::Device,
+    crate::devices::Connections,
+    crate::devices::firmware::updates::UpdateCheck,
+)>;
+
+struct PendingFirmwareCheck {
+    reply: Option<(UnixStream, u64, u32)>,
+    result: mpsc::Receiver<FirmwareLookup>,
+    expires: Instant,
+}
+
 #[derive(PartialEq, Eq)]
 enum ProfileConnection {
     Hid(crate::devices::HidConnection),
     WheelRange([u64; 6]),
 }
 
+struct ServiceLock(File);
+
+impl ServiceLock {
+    fn acquire(path: &Path) -> Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self(file)),
+            Err(TryLockError::WouldBlock) => Err(Error::Unavailable(
+                "The device service is already running".into(),
+            )),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+}
+
+impl Drop for ServiceLock {
+    fn drop(&mut self) {
+        // A concurrent child can still share this file description before exec.
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
     state_dir: PathBuf,
-    _lock: File,
     application_focus: Option<application_focus::Monitor>,
     application_profiles: Vec<crate::model::Profile>,
     profile_devices: profile_device_settings::Controller,
@@ -64,6 +105,7 @@ pub struct Service {
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
+    firmware_check: Option<PendingFirmwareCheck>,
     pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
     button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
@@ -93,6 +135,8 @@ pub struct Service {
     observe_native_cameras: bool,
     control_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     shutdown_requested: bool,
+    // Release the instance lock after dropping the listener and remaining owners.
+    _lock: ServiceLock,
 }
 impl Service {
     /// Alternate control backends provide fresh inventory and owned children.
@@ -164,20 +208,7 @@ impl Service {
             let mut builder = fs::DirBuilder::new();
             builder.recursive(true).mode(0o700).create(state)?;
         }
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(state.join("service.lock"))?;
-        // SAFETY: the lock file descriptor remains alive for this service's lifetime.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(Error::Unavailable(
-                "The device service is already running".into(),
-            ));
-        }
+        let lock = ServiceLock::acquire(&state.join("service.lock"))?;
         let socket = state.join("service.sock");
         if let Ok(metadata) = fs::symlink_metadata(&socket) {
             if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
@@ -220,9 +251,9 @@ impl Service {
             )?,
             control_inventory: Box::new(move || crate::devices::discover(&control_sysfs)),
             shutdown_requested: false,
+            _lock: lock,
             store,
             state_dir: state.into(),
-            _lock: lock,
             application_focus: None,
             application_profiles: Vec::new(),
             profile_devices: Default::default(),
@@ -233,6 +264,7 @@ impl Service {
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
+            firmware_check: None,
             pairing: Default::default(),
             assignment_observation: None,
             button_macros: BTreeMap::new(),
@@ -301,6 +333,9 @@ impl Service {
                 }
             }
             self.poll_button_macro();
+            if let Err(error) = self.poll_firmware_check() {
+                eprintln!("Firmware check reply: {error}");
+            }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Err(error) = self.handle_connection(stream) {
@@ -313,6 +348,7 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.firmware_check.take();
         self.pairing.stop();
         self.restore_profile_cameras();
         self.restore_profile_devices();
@@ -1840,14 +1876,21 @@ impl Service {
                 } else if device.hidpp.is_some() {
                     // Leave room in the eight-second IPC window for request handling.
                     let deadline = Instant::now() + Duration::from_secs(6);
-                    let mut client = crate::devices::registry::open_current_verified(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                        deadline,
+                    let open = || {
+                        crate::devices::registry::open_current_verified(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                            deadline,
+                        )
+                    };
+                    let client = open()?;
+                    report = client.apply_settings(
+                        &device_id,
+                        settings,
+                        device.kind == "MOUSE",
+                        open,
                     )?;
-                    report = client.apply_settings(&device_id, settings, device.kind == "MOUSE")?;
-                    drop(client);
                     if connections.owns_hid(&self.sysfs, &device)
                         && let Ok(entries) =
                             crate::devices::registry::probe_until(&device, deadline)
@@ -1943,13 +1986,8 @@ impl Service {
                     versions,
                 });
             }
-            Request::FirmwareUpdates { device_id, .. } => {
-                let (physical, connections) =
-                    crate::devices::discover_with_connections(&self.sysfs);
-                let device = self.device_registry.resolve(&physical, &device_id)?;
-                let updates =
-                    crate::devices::firmware::updates::check(&self.sysfs, &connections, &device)?;
-                return Ok(Response::FirmwareUpdates { device_id, updates });
+            Request::FirmwareUpdates { .. } => {
+                unreachable!("firmware checks are deferred at the socket")
             }
             Request::PairingInventory { device_id, .. } => {
                 let (physical, connections) =
@@ -2410,7 +2448,82 @@ impl Service {
         }
         Ok(Response::Snapshot(Box::new(self.snapshot()?)))
     }
-    fn handle_connection(&mut self, mut stream: UnixStream) -> Result<()> {
+    fn start_firmware_check(
+        &mut self,
+        stream: UnixStream,
+        id: u64,
+        version: u32,
+        device_id: &str,
+    ) -> Result<()> {
+        let mut start = || {
+            if self.firmware_check.is_some() {
+                return Err(Error::Unavailable(
+                    "A firmware update check is already running.".into(),
+                ));
+            }
+            let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
+            let device = self.device_registry.resolve(&physical, device_id)?;
+            let sysfs = self.sysfs.clone();
+            let (send, receive) = mpsc::sync_channel(1);
+            std::thread::Builder::new()
+                .name("firmware-lookup".into())
+                .spawn(move || {
+                    let result =
+                        crate::devices::firmware::updates::check(&sysfs, &connections, &device);
+                    let _ = send.send(result.map(|updates| (device, connections, updates)));
+                })?;
+            Ok(receive)
+        };
+        match start() {
+            Ok(result) => {
+                self.firmware_check = Some(PendingFirmwareCheck {
+                    reply: Some((stream, id, version)),
+                    result,
+                    expires: Instant::now() + Duration::from_secs(7),
+                });
+                Ok(())
+            }
+            Err(error) => Self::write_reply(stream, id, version, Err(error)),
+        }
+    }
+
+    fn poll_firmware_check(&mut self) -> Result<()> {
+        let Some(pending) = &mut self.firmware_check else {
+            return Ok(());
+        };
+        // The bus may stall before method timeouts start. Release the caller
+        // within its deadline and retain one worker until it returns.
+        if Instant::now() >= pending.expires
+            && let Some((stream, id, version)) = pending.reply.take()
+        {
+            Self::write_reply(stream, id, version, Err(Error::Timeout))?;
+        }
+        let result = match pending.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
+                "The firmware update check ended early.".into(),
+            )),
+            Err(mpsc::TryRecvError::Empty) => return Ok(()),
+        };
+        if let Some((stream, id, version)) = self.firmware_check.take().unwrap().reply {
+            let outcome = result.and_then(|(device, connections, updates)| {
+                let updates = crate::devices::firmware::updates::verify_result(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    updates,
+                )?;
+                Ok(Response::FirmwareUpdates {
+                    device_id: device.id,
+                    updates,
+                })
+            });
+            Self::write_reply(stream, id, version, outcome)?;
+        }
+        Ok(())
+    }
+
+    fn handle_connection(&mut self, stream: UnixStream) -> Result<()> {
         stream.set_read_timeout(Some(Duration::from_millis(500)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
@@ -2433,7 +2546,7 @@ impl Service {
         }
         let mut id = 0;
         let mut response_version = VERSION;
-        let result = (|| {
+        let request = (|| {
             let bytes = read_message(BufReader::new(&stream))?;
             let wire: WireRequest = serde_json::from_slice(&bytes)?;
             id = wire.id;
@@ -2448,8 +2561,23 @@ impl Service {
                     build_version: Some(BUILD_VERSION.into()),
                 });
             }
-            self.dispatch(wire.request)
+            Ok(wire.request)
         })();
+        match request {
+            Ok(Request::FirmwareUpdates { device_id, .. }) => {
+                self.start_firmware_check(stream, id, response_version, &device_id)
+            }
+            Ok(request) => Self::write_reply(stream, id, response_version, self.dispatch(request)),
+            Err(error) => Self::write_reply(stream, id, response_version, Err(error)),
+        }
+    }
+
+    fn write_reply(
+        mut stream: UnixStream,
+        id: u64,
+        response_version: u32,
+        result: Result<Response>,
+    ) -> Result<()> {
         let mut response = WireResponse {
             service_version: Some(BUILD_VERSION.into()),
             version: response_version,
@@ -2501,7 +2629,68 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::{Child, Command, Stdio};
+    use std::{
+        io::BufRead,
+        process::{Child, Command, Stdio},
+    };
+
+    #[test]
+    fn expired_firmware_check_closes_its_reply_but_owns_the_slot_until_completion() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let error = |client, expected_id| {
+            let mut reader = BufReader::new(client);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let reply: WireResponse = serde_json::from_str(&line).unwrap();
+            assert_eq!((reply.id, reply.version), (expected_id, VERSION));
+            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+            reply.result.unwrap_err().message
+        };
+
+        for result_already_queued in [false, true] {
+            let (send, result) = mpsc::sync_channel(1);
+            let (client, stream) = UnixStream::pair().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            service.firmware_check = Some(PendingFirmwareCheck {
+                reply: Some((stream, 1, VERSION)),
+                result,
+                expires: Instant::now(),
+            });
+            let queue_result = || {
+                send.send(Err(Error::Unavailable("Late firmware reply".into())))
+                    .unwrap();
+            };
+            if result_already_queued {
+                queue_result();
+            }
+            service.poll_firmware_check().unwrap();
+            assert_eq!(error(client, 1), Error::Timeout.to_string());
+
+            if !result_already_queued {
+                let (client, stream) = UnixStream::pair().unwrap();
+                service
+                    .start_firmware_check(stream, 2, VERSION, "camera")
+                    .unwrap();
+                assert!(error(client, 2).contains("already running"));
+                queue_result();
+                service.poll_firmware_check().unwrap();
+            }
+            assert!(service.firmware_check.is_none());
+            let (client, stream) = UnixStream::pair().unwrap();
+            service
+                .start_firmware_check(stream, 3, VERSION, "camera")
+                .unwrap();
+            assert!(error(client, 3).contains("Device is disconnected"));
+        }
+    }
 
     #[test]
     fn stopping_again_verifies_each_unresolved_direct_microphone_graph() {
@@ -2620,9 +2809,17 @@ printf 'Detached\n'
         }
         .write(&state)
         .unwrap();
+        // Duplication keeps the same open-file description alive, just as a
+        // concurrent fork does during the interval before close-on-exec.
+        let inherited_lock = first._lock.0.try_clone().unwrap();
+        assert!(matches!(
+            Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs),
+            Err(Error::Unavailable(message)) if message == "The device service is already running"
+        ));
         drop(first);
         let mut replacement =
             Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        drop(inherited_lock);
         assert_eq!(replacement.last_voice_status.phase, "Failed");
         assert!(replacement.info().voice_active);
         assert!(replacement.dispatch(Request::ShutdownIfIdle).is_err());
