@@ -1029,6 +1029,13 @@ impl App {
                             self.notice = Some((lines.join("\n"), failed));
                             self.send(Request::Snapshot);
                         }
+                        Response::LightingControlAcknowledged(_) => {
+                            self.notice = Some((
+                                "The device acknowledged the lighting change. Ownership and sync settings are unavailable for verification.".into(),
+                                false,
+                            ));
+                            self.send(Request::Snapshot);
+                        }
                         Response::HidppStates(entries) => {
                             if automatic.is_none() {
                                 self.notice = Some((

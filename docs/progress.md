@@ -403,18 +403,22 @@ waiting for dispatch and an Apply with too little time left to finish. A slow pa
 the longer forward budget, and a command that needs no setter succeeds
 while the last usable software ID is reserved for its reads. When IDs run out,
 the error directs users of paired gear to reconnect the receiver. The
-reserve is written to the state database before a command sends so an
-interrupted daemon cannot reuse the IDs after restarting. Private database
-checks reopen the store and exercise an interrupted command, an unanswered
-reply and a replacement connection. The service
-checks the paired identity before reading settings, after opening another
-handle and before publishing the refreshed settings. A fixture swaps the
-unit after a read times out and confirms that the replacement gets no
-settings queries. Fixtures cover a stray RGB setter echo before the current
+reserve is written to the user's shared HID++ journal before a command sends.
+An interface lock keeps the reserve and recovery consistent across daemons,
+including when they use different state directories. Private journal checks
+cover concurrent access, an interrupted command, an unanswered reply and a
+replacement connection. The service
+checks the paired identity before reading and before publishing the
+refreshed settings. If a probe times out and would have to reuse its
+software ID, it reports an unconfirmed read. A fixture leaves a late reply
+pending and checks that the failed probe opens no new handle. Fixtures cover a stray RGB setter echo before the current
 readback, contention before a recovery session sends, and a legacy deadline
 expiring before its setter. On devices with a readable legacy lighting
 owner, takeover preserves the sync-event setting and verifies both values
-during restoration. Fixtures also cover setter timeout and getter busy.
+during restoration. A device without owner readback reports an unverified
+acknowledgement. If an onboard change may have reset an unknown owner, the
+rollback reports that uncertainty. Fixtures also cover a timed-out setter
+and a busy getter. The allocator skips the firmware's wired enumeration ID.
 [Legacy lighting control reference](https://openlogi.org/hidpp/features/x8070-color-led-effects#get_sw_control-fn-7).
 IPC 26 requires deadlines on lighting control and Apply requests. After
 discovery, the service checks the remaining caller time before opening the
@@ -424,8 +428,8 @@ checks cover missing deadlines and a healthy service that takes more than
 eight seconds to answer while work is queued. A private Linux guest with
 kernel 7.3.8 verified both lighting mode changes through the real service
 socket and an emulated HID++ endpoint. It also killed the daemon while the
-emulated device was paused, then confirmed that the replacement service
-required a reconnect before accepting another control change.
+emulated device was paused. Afterward, both a replacement service and a
+second service with a different state directory required a reconnect.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones

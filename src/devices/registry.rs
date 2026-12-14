@@ -72,9 +72,7 @@ pub fn probe_with<T: Transport>(
         let mut reopen = || open(index, reports);
         let client = reopen()?;
         let state = if let Some(identity) = address.identity.as_deref() {
-            client.state_with_verified_reconnect(identity, reopen, |client| {
-                verify_identity(client, address)
-            })?
+            client.state_verified(identity, |client| verify_identity(client, address))?
         } else {
             client.state_with_reconnect(reopen)
         };

@@ -218,6 +218,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
+    (root / 'tmp').chmod(0o1777)
     (root / 'etc/passwd').write_text('root:x:0:0:root:/root:/bin/false\nqa:x:1000:1000:temporary user:/home/qa:/bin/false\n')
     (root / 'etc/group').write_text('root:x:0:\nqa:x:1000:\n')
     (root / 'fixture.json').write_text(json.dumps((build, protocol)))
@@ -239,7 +240,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
     dynamic = guest_stdlib / 'lib-dynload'
     dynamic.mkdir()
     extensions = []
-    for name in ('_socket', '_struct', '_posixsubprocess', 'select', '_json', 'math', 'fcntl', '_sqlite3'):
+    for name in ('_socket', '_struct', '_posixsubprocess', 'select', '_json', 'math', 'fcntl'):
         for extension in stdlib.glob(f'lib-dynload/{name}.*.so'):
             shutil.copy2(extension, dynamic / extension.name)
             extensions.append(extension)

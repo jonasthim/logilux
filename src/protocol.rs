@@ -339,6 +339,7 @@ pub enum Response {
     ProfileCreated(Profile),
     Applied(AppliedDevice),
     HidppStates(Vec<crate::devices::registry::ProbedDevice>),
+    LightingControlAcknowledged(Vec<crate::devices::registry::ProbedDevice>),
     FirmwareVersions {
         device_id: String,
         versions: Vec<crate::devices::firmware::Versions>,

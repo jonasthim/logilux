@@ -180,7 +180,7 @@ impl Readings {
                 | Request::AutomaticReadDevice { device_id, .. }
                 | Request::SetHostControl { device_id, .. },
             ),
-            Response::HidppStates(entries),
+            Response::HidppStates(entries) | Response::LightingControlAcknowledged(entries),
         ) = (request, response)
         {
             for previous in self.scope(device_id) {
@@ -244,7 +244,7 @@ impl Readings {
                     },
                 );
             }
-            Response::HidppStates(entries) => {
+            Response::HidppStates(entries) | Response::LightingControlAcknowledged(entries) => {
                 for entry in entries {
                     let id = &entry.device.id;
                     self.issues.remove(id);

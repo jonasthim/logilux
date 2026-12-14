@@ -593,7 +593,7 @@ fn extended_dpi_rejects_an_unterminated_stream_without_a_write() {
 }
 
 #[test]
-fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
+fn legacy_takeover_without_an_owner_getter_is_acknowledged_but_unverified() {
     let d = device(vec![
         (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
@@ -604,14 +604,16 @@ fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
         (10, 2, vec![], vec![2]),
         (6, 8, vec![1], vec![]),
     ]);
-    d.set_host_mode(
-        true,
-        None,
-        &mut LightingSoftwareIds::default(),
-        |_, _| panic!("the first session succeeds"),
-        |_| Ok(()),
-    )
-    .unwrap();
+    let verified = d
+        .set_host_mode(
+            true,
+            None,
+            &mut LightingSoftwareIds::default(),
+            |_, _| panic!("the first session succeeds"),
+            |_| Ok(()),
+        )
+        .unwrap();
+    assert!(!verified);
 }
 
 #[test]
@@ -1018,7 +1020,7 @@ fn a_busy_legacy_owner_read_leaves_lighting_untouched() {
 }
 
 #[test]
-fn legacy_deadline_before_the_setter_only_restores_the_earlier_onboard_write() {
+fn legacy_deadline_leaves_unknown_lighting_unconfirmed_after_onboard_restore() {
     let cutoff = Instant::now() + Duration::from_millis(250);
     let mut checks = 0;
     let client = Hidpp::connect_with_software_id(
@@ -1070,15 +1072,18 @@ fn legacy_deadline_before_the_setter_only_restores_the_earlier_onboard_write() {
             },
         )
         .unwrap_err();
-    assert!(error.to_string().contains("Previous control restored"));
-    assert_eq!(checks, 4);
+    let message = error.to_string();
+    assert!(message.contains("Could not confirm restoration"));
+    assert!(message.contains("Legacy lighting control could not be verified"));
+    assert_eq!(checks, 3);
 }
 
 #[test]
 fn the_last_available_id_can_confirm_an_unchanged_control_mode() {
     let mut ids = LightingSoftwareIds::default();
-    for _ in 0..3 {
+    for expected in [0x0e, 0x09] {
         let id = ids.available(None).unwrap();
+        assert_eq!(id, expected);
         assert!(matches!(
             timed_out_rgb_read(id).set_host_mode(
                 true,
@@ -1091,6 +1096,7 @@ fn the_last_available_id_can_confirm_an_unchanged_control_mode() {
         ));
     }
     let id = ids.available(None).unwrap();
+    assert_eq!(id, 0x06);
     assert!(ids.available(Some(id)).is_none());
     mock_device(
         vec![

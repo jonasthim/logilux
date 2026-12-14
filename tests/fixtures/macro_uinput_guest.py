@@ -33,7 +33,7 @@ def until(check, description, timeout=4):
     raise AssertionError(f'Timed out waiting for {description}')
 
 
-def request(op, body=None, *, timeout=4):
+def request(op, body=None, *, timeout=4, state=STATE):
     bootstrap = op in ('ServiceInfo', 'Shutdown')
     version = 1 if bootstrap else PROTOCOL
     request_id = next(REQUEST_IDS)
@@ -49,7 +49,7 @@ def request(op, body=None, *, timeout=4):
         stream.settimeout(timeout)
         os.seteuid(USER)
         try:
-            stream.connect(str(STATE/'service.sock'))
+            stream.connect(str(state/'service.sock'))
         finally:
             os.seteuid(0)
         stream.sendall(json.dumps(msg).encode() + b'\n')

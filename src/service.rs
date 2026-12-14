@@ -25,6 +25,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod lighting_journal;
 mod pairing;
 mod profile_buttons;
 mod profile_mappings;
@@ -2172,12 +2173,13 @@ impl Service {
                     LightingSoftwareIds, RECONNECT_LIGHTING_DEVICE,
                 };
                 let boot_id = boot_id()?;
-                let mut software_ids = self.store.lighting_software_ids(
+                let journal = lighting_journal::Journal::acquire(
                     &hid_path,
                     address.index,
                     &boot_id,
                     connection,
                 )?;
+                let mut software_ids = journal.read()?;
                 let forward_id = software_ids
                     .available(None)
                     .ok_or_else(|| Error::Unavailable(RECONNECT_LIGHTING_DEVICE.into()))?;
@@ -2185,14 +2187,8 @@ impl Service {
                 // have a reply pending if the daemon exits in the middle.
                 let now = Instant::now();
                 check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
-                self.store.record_lighting_software_ids(
-                    &hid_path,
-                    address.index,
-                    &boot_id,
-                    connection,
-                    LightingSoftwareIds::all_reserved(),
-                )?;
-                let result: Result<Instant> = (|| {
+                journal.write(LightingSoftwareIds::all_reserved())?;
+                let result: Result<(Instant, bool)> = (|| {
                     let now = Instant::now();
                     check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
                     let deadline = now + HOST_CONTROL_BUDGET;
@@ -2204,7 +2200,7 @@ impl Service {
                         forward_id,
                         &mut software_ids,
                     )?;
-                    forward.set_host_mode(
+                    let verified = forward.set_host_mode(
                         enabled,
                         Some(deadline),
                         &mut software_ids,
@@ -2224,14 +2220,13 @@ impl Service {
                             check_connection()
                         },
                     )?;
-                    Ok(deadline)
+                    Ok((deadline, verified))
                 })();
-                self.store.record_lighting_software_ids(
-                    &hid_path, address.index, &boot_id, connection, software_ids,
-                ).map_err(|error| Error::Unavailable(format!(
+                journal.write(software_ids).map_err(|error| Error::Unavailable(format!(
                     "The lighting recovery record could not be updated: {error}. Read the control mode before retrying. {RECONNECT_LIGHTING_DEVICE}"
                 )))?;
-                let deadline = result?;
+                drop(journal);
+                let (deadline, verified) = result?;
                 let entries = check_connection()
                     .and_then(|()| crate::devices::registry::probe_until(&device, deadline))
                     .and_then(|entries| {
@@ -2244,7 +2239,11 @@ impl Service {
                         ))
                     })?;
                 self.device_registry.replace(&device, entries.clone());
-                return Ok(Response::HidppStates(entries));
+                return Ok(if verified {
+                    Response::HidppStates(entries)
+                } else {
+                    Response::LightingControlAcknowledged(entries)
+                });
             }
             Request::ArmButtonMacro {
                 id,
@@ -2851,73 +2850,6 @@ mod tests {
                     .contains("requires a deadline")
             );
         }
-    }
-
-    #[test]
-    fn lighting_recovery_survives_a_restart_and_expires_on_a_new_connection() {
-        use crate::devices::hidpp_controls::LightingSoftwareIds;
-
-        let state = tempfile::tempdir().unwrap();
-        let database = state.path().join("db");
-        let observation = state.path().join("hid");
-        fs::create_dir(&observation).unwrap();
-        fs::write(observation.join("uevent"), "HID_NAME=Lighting fixture\n").unwrap();
-        let connection = crate::devices::HidConnection::read(state.path(), &observation).unwrap();
-        let endpoint = Path::new("/dev/hidraw7");
-        let boot_id = "boot";
-        let slot = 2;
-        {
-            let store = Store::open(&database).unwrap();
-            store
-                .record_lighting_software_ids(
-                    endpoint,
-                    slot,
-                    boot_id,
-                    &connection,
-                    LightingSoftwareIds::all_reserved(),
-                )
-                .unwrap();
-        }
-        let load = |store: &Store, boot, slot, connection| {
-            store
-                .lighting_software_ids(endpoint, slot, boot, connection)
-                .unwrap()
-        };
-        {
-            let store = Store::open(&database).unwrap();
-            assert!(
-                load(&store, boot_id, slot, &connection)
-                    .available(None)
-                    .is_none()
-            );
-            assert!(
-                load(&store, "next boot", slot, &connection)
-                    .available(None)
-                    .is_some()
-            );
-            assert!(
-                load(&store, boot_id, 3, &connection)
-                    .available(None)
-                    .is_some()
-            );
-            let mut used = LightingSoftwareIds::default();
-            let unanswered = used.available(None).unwrap();
-            used.retire(unanswered);
-            store
-                .record_lighting_software_ids(endpoint, slot, boot_id, &connection, used)
-                .unwrap();
-        }
-        let store = Store::open(&database).unwrap();
-        let ids = load(&store, boot_id, slot, &connection);
-        assert_eq!(ids.available(None), Some(0x0f));
-        fs::rename(&observation, state.path().join("old-hid")).unwrap();
-        fs::create_dir(&observation).unwrap();
-        fs::write(observation.join("uevent"), "HID_NAME=Lighting fixture\n").unwrap();
-        let replacement = crate::devices::HidConnection::read(state.path(), &observation).unwrap();
-        assert_eq!(
-            load(&store, boot_id, slot, &replacement).available(None),
-            Some(0x0e)
-        );
     }
 
     #[test]

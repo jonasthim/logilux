@@ -106,6 +106,7 @@ struct Endpoint {
     index: u8,
     unit: u8,
     timeout_after_identity: bool,
+    late_reply: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     allow_state_reads: bool,
     reply: Option<Vec<u8>>,
 }
@@ -133,6 +134,8 @@ impl Transport for Endpoint {
                         "replacement unit settings were queried"
                     );
                     if self.timeout_after_identity && id == 5 {
+                        self.timeout_after_identity = false;
+                        self.late_reply.as_ref().unwrap().set(true);
                         return Ok(());
                     }
                 }
@@ -164,6 +167,7 @@ fn receiver_enumeration_checks_all_slots_without_setters_or_cross_slot_identity(
                 index,
                 unit: index,
                 timeout_after_identity: false,
+                late_reply: None,
                 allow_state_reads: true,
                 reply: None,
             },
@@ -179,22 +183,22 @@ fn receiver_enumeration_checks_all_slots_without_setters_or_cross_slot_identity(
 }
 
 #[test]
-fn paired_refresh_checks_identity_before_and_after_a_timeout() {
+fn paired_refresh_reports_unconfirmed_when_a_timed_out_getter_can_reply_late() {
     let receiver = parent();
     let expected = "00000001000100020003";
     let paired = endpoint_device(&receiver, 1, &state(expected));
-    for (sessions, restored) in [(vec![2], false), (vec![1, 2], false), (vec![1, 1], true)] {
-        let count = sessions.len();
-        let mut units = sessions.into_iter();
-        let mut opened = 0;
+    for (unit, timeout) in [(1, false), (1, true), (2, false)] {
+        let late_reply = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut opened = false;
         let result = probe_with(&paired, |index, reports| {
-            let unit = units.next().expect("unexpected extra probe session");
-            opened += 1;
+            assert!(!opened, "reopening could consume the delayed feature reply");
+            opened = true;
             Hidpp::connect(
                 Endpoint {
                     index,
                     unit,
-                    timeout_after_identity: opened == 1 && count == 2,
+                    timeout_after_identity: timeout,
+                    late_reply: Some(late_reply.clone()),
                     allow_state_reads: unit == 1,
                     reply: None,
                 },
@@ -202,18 +206,25 @@ fn paired_refresh_checks_identity_before_and_after_a_timeout() {
                 reports,
             )
         });
-        assert_eq!(opened, count);
-        if restored {
-            let entries = result.unwrap();
-            assert_eq!(entries[0].device.id, paired.id);
-            assert_eq!(entries[0].state.identity.as_deref(), Some(expected));
-        } else {
+        if timeout {
+            assert!(late_reply.get());
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Could not confirm paired settings")
+            );
+        } else if unit == 2 {
             assert!(
                 result
                     .unwrap_err()
                     .to_string()
                     .contains("slot/device changed")
             );
+        } else {
+            let entries = result.unwrap();
+            assert_eq!(entries[0].device.id, paired.id);
+            assert_eq!(entries[0].state.identity.as_deref(), Some(expected));
         }
     }
 }

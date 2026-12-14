@@ -81,7 +81,7 @@ pub(crate) const RECONNECT_LIGHTING_DEVICE: &str = "Reconnect the USB receiver f
 pub struct LightingSoftwareIds(u16);
 
 impl LightingSoftwareIds {
-    const IDS: [u8; 4] = [0x0e, 0x0f, 0x09, 0x06];
+    const IDS: [u8; 3] = [0x0e, 0x09, 0x06];
 
     pub(crate) fn all_reserved() -> Self {
         let mut ids = Self::default();
@@ -807,7 +807,7 @@ impl<T: Transport> Hidpp<T> {
         software_ids: &mut LightingSoftwareIds,
         mut reopen: impl FnMut(u8, &mut LightingSoftwareIds) -> Result<Self>,
         mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let forward_id = self.software_id();
         let changes = match self.host_mode_plan(enabled) {
             Ok(changes) => changes,
@@ -822,6 +822,7 @@ impl<T: Transport> Hidpp<T> {
             return Err(unavailable(RECONNECT_LIGHTING_DEVICE));
         }
         let mut last_attempted = None;
+        let mut verified = true;
         for (index, change) in changes.iter().copied().enumerate() {
             let mut before_setter = None;
             let result = (|| {
@@ -860,9 +861,11 @@ impl<T: Transport> Hidpp<T> {
                                 self.write_legacy_lighting_control(feature, expected)
                             }
                             Some(_) => Ok(()),
-                            None => self
-                                .request(feature.index, 8, &[u8::from(enabled)])
-                                .map(|_| ()),
+                            None => {
+                                self.request(feature.index, 8, &[u8::from(enabled)])?;
+                                verified = false;
+                                Ok(())
+                            }
                         }
                     }
                 }
@@ -885,17 +888,15 @@ impl<T: Transport> Hidpp<T> {
                 // Changing onboard mode can reset the lighting controls even
                 // before the forward lighting setter is reached.
                 for (step, attempted) in changes.iter().copied().enumerate() {
-                    if step > last_attempted
-                        && !matches!(
-                            attempted,
-                            ModeChange::Rgb { .. }
-                                | ModeChange::Legacy {
-                                    before: Some(_),
-                                    ..
-                                }
-                        )
-                    {
-                        break;
+                    if step > last_attempted {
+                        match attempted {
+                            ModeChange::Legacy { before: None, .. } => {
+                                problems.push("Legacy lighting control could not be verified after restoring onboard mode".into());
+                                break;
+                            }
+                            ModeChange::Onboard { .. } => break,
+                            _ => {}
+                        }
                     }
                     if recovery
                         .as_ref()
@@ -953,7 +954,7 @@ impl<T: Transport> Hidpp<T> {
                 }));
             }
         }
-        Ok(())
+        Ok(verified)
     }
     /// A failed transaction gets a new handle before another independent feature is queried.
     pub fn state_with_reconnect(self, reopen: impl FnMut() -> Result<Self>) -> HidppState {
@@ -964,25 +965,26 @@ impl<T: Transport> Hidpp<T> {
         state
     }
 
-    pub(crate) fn state_with_verified_reconnect(
+    pub(crate) fn state_verified(
         mut self,
         identity: &str,
-        mut reopen: impl FnMut() -> Result<Self>,
         mut verify: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<HidppState> {
+        let unconfirmed = || {
+            unavailable(
+                "Could not confirm paired settings after a failed HID++ request. Read the device again.",
+            )
+        };
         verify(&mut self)?;
         let mut state = HidppState {
             identity: Some(identity.into()),
             ..Default::default()
         };
-        let mut client = self.read_state(&mut state, || {
-            let mut client = reopen()?;
-            verify(&mut client)?;
-            Ok(client)
-        })?;
+        // The probe opener uses the ordinary software ID. Reopening with it
+        // here could allow a late reply to pass as an identity read.
+        let mut client = self.read_state(&mut state, || Err(unconfirmed()))?;
         if !client.is_healthy() {
-            drop(client);
-            client = reopen()?;
+            return Err(unconfirmed());
         }
         verify(&mut client)?;
         Ok(state)

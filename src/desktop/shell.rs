@@ -1964,6 +1964,47 @@ mod tests {
         source
     }
     #[test]
+    fn legacy_lighting_acknowledgement_is_visible_and_bound_to_the_control_request() {
+        use crate::devices::registry::{ProbedDevice, endpoint_device};
+
+        let source = review_hidpp_source("receiver");
+        let state = receiver_entry("child", "receiver").state;
+        let entry = ProbedDevice {
+            device: endpoint_device(&source, 1, &state),
+            state,
+        };
+        for (request, matched) in [
+            (
+                Request::SetHostControl {
+                    device_id: source.id.clone(),
+                    enabled: true,
+                },
+                true,
+            ),
+            (
+                Request::ProbeDevice {
+                    device_id: source.id.clone(),
+                },
+                false,
+            ),
+        ] {
+            let (mut app, _requests, events, _t) = app();
+            app.editor.snapshot.devices = vec![source.clone()];
+            events
+                .send(worker::Event::Reply {
+                    request: Some(request),
+                    result: Ok(Response::LightingControlAcknowledged(vec![entry.clone()])),
+                })
+                .unwrap();
+            app.receive();
+            let (message, is_error) = app.notice.as_ref().unwrap();
+            assert_eq!(app.readings.hidpp.contains_key(&entry.device.id), matched);
+            assert_eq!(message.contains("unavailable for verification"), matched);
+            assert_eq!(*is_error, !matched);
+        }
+    }
+
+    #[test]
     fn review_receiver_endpoint_ids_and_slots_must_be_canonical() {
         use crate::devices::{
             hidpp_controls::HidppState,
