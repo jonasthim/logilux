@@ -1896,6 +1896,14 @@ and checks the saved Starting/Stop image afterward. Exact one-Start, zero-open,
 lease-expiry and complete-command assertions remain. See
 [the retained failure and correction](research/2026-12-10-late-preview-fixture-acceptance.md).
 
+## Pin CI and packaging actions to Node.js 24
+
+Hosted runners warned that they were overriding the declared Node.js 20
+runtime for cache and artifact actions. Both workflows now use full commit
+pins for the Node.js 24 releases. The desktop jobs still verify the source
+revision and executable checksums, and release archives still carry the
+package checksum manifest.
+
 ## Package CI ownership-fixture signal correction
 
 Package run48456036376 failed because the before-helper-guard fixture died from
