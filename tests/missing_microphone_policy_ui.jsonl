@@ -1,6 +1,6 @@
 {"action":"route","query":"pro x 2 microphone"}
 {"action":"click_text","text":"Start microphone"}
-{"action":"assert_text","contains":["Select Logilux Microphone","Direct audio was unavailable at startup.","restart your audio session"],"absent":["Microphone effects are active on your selected input."]}
+{"action":"assert_text","contains":["Select Logilux Microphone","Direct audio was unavailable at startup.","installing or updating Logilux","sign out and back in"],"absent":["Microphone effects are active on your selected input."]}
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"microphone-policy-missing.png"}
 {"action":"click_text","text":"Stop microphone"}

@@ -340,11 +340,12 @@ impl App {
                     .small()
                     .color(MUTED),
             );
-            ui.label(
-                RichText::new("After setup, sign out and back in, then stop and start EQ.")
-                    .small()
-                    .color(MUTED),
-            );
+            let help = if self.portable_audio.available() {
+                "After setup, sign out and back in, then stop and start EQ."
+            } else {
+                "After installing or updating Logilux, sign out and back in, then start EQ again."
+            };
+            ui.label(RichText::new(help).small().color(MUTED));
             self.direct_audio_setup_link(ui);
         }
         if let Some(error) =

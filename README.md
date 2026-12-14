@@ -400,8 +400,9 @@ Pending cleanup survives a service restart. The service checks the original Pipe
 Stop first when moving from direct processing to an input that needs the
 virtual route.
 
-If the page says direct audio was unavailable at startup after a new install,
-reload the audio session, then stop and start the microphone to check again.
+An audio session can keep an older WirePlumber policy after Logilux updates.
+If the Microphone page reports direct audio was unavailable, sign out and back
+in, then start processing again. [Upgrade verification](docs/research/2026-12-14-0.27-to-0.43-audio-upgrade.md).
 
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
@@ -430,7 +431,8 @@ such as after signing out and back in. AppImage users can set up the component
 in **Settings**. When the Headphones
 page displays **Logilux Headphones**, select that output in the app you want
 to process. If the page says the direct audio component is not loaded, sign
-out and back in after setup, then stop and start EQ to retry the regular output.
+out and back in after installing, updating or setting it up, then start EQ
+again to use the regular output.
 In the development AppImage, **Open direct audio setup** takes you to the
 setup card in Settings while the current EQ session continues.
 If WirePlumber restarts during direct stereo playback, Logilux tries to
