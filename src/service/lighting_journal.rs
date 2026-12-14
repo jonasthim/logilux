@@ -82,27 +82,25 @@ impl<'a> Journal<'a> {
         boot_id: &'a str,
         connection: &'a HidConnection,
     ) -> Result<Self> {
-        let directory = account_home()?.join(".local/state/logilux/hidpp-lighting");
-        match DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&directory)
-        {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
-        }
-        Self::acquire_in(&directory, endpoint, slot, boot_id, connection)
+        let state_directory = account_home()?.join(".local/state/logilux/hidpp-lighting");
+        Self::acquire_in(&state_directory, endpoint, slot, boot_id, connection)
     }
 
     fn acquire_in(
-        directory: &Path,
+        state_directory: &Path,
         endpoint: &Path,
         slot: u8,
         boot_id: &'a str,
         connection: &'a HidConnection,
     ) -> Result<Self> {
-        let meta = fs::symlink_metadata(directory)?;
+        // A shared account home can be mounted on multiple hosts. The boot
+        // directory keeps their locks and replies separate.
+        let directory = state_directory.join(boot_id);
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&directory)?;
+        let meta = fs::symlink_metadata(&directory)?;
         let uid = unsafe { libc::geteuid() };
         if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
             return Err(Error::Unavailable(
@@ -228,7 +226,14 @@ mod tests {
         let active = open(2, "boot", &connection).unwrap();
         assert!(matches!(open(2, "boot", &connection), Err(Error::HidBusy)));
         assert!(matches!(open(3, "boot", &connection), Err(Error::HidBusy)));
-        active.write(LightingSoftwareIds::all_reserved()).unwrap();
+        active
+            .write(LightingSoftwareIds::default().reserve_lighting())
+            .unwrap();
+        let other_host = open(2, "other-boot", &connection).unwrap();
+        assert!(other_host.read().unwrap() == LightingSoftwareIds::default());
+        other_host.write(LightingSoftwareIds::default()).unwrap();
+        assert!(active.read().unwrap().available(None).is_none());
+        assert!(active.read().unwrap().available_background().is_some());
         drop(active);
         assert!(
             open(3, "boot", &connection)

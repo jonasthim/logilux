@@ -435,14 +435,21 @@ while the last usable software ID is reserved for its reads. When IDs run out,
 the error directs users of paired gear to reconnect the receiver. The
 reserve is written to the user's shared HID++ journal before a command sends.
 The journal lives in the Linux account's home directory at
-`.local/state/logilux/hidpp-lighting`. Daemons with different launch-time
-`HOME`, `XDG_STATE_HOME` or `--state-dir` values share those reservations.
-Under the interface lock, the service rechecks the connection before reading or
-writing reservations. Paired device reads and the post-command refresh use
-tracked IDs, retiring an ID only when a reply may still arrive. A synthetic
-test delivers a delayed onboard-mode reply during the next probe and verifies
-that it uses the fresh reply. A matched identity failure and a timeout
-before sending leave the ID available. The CachyOS guest passed both
+`.local/state/logilux/hidpp-lighting/<boot-id>`. Daemons with different
+`HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
+reservations. Hosts sharing the account home use separate boot directories.
+Under the interface lock, the service rechecks the connection before accessing
+the journal. Automatic paired reads and profile activation use their own
+tracked IDs, leaving the manual read and lighting pool available even if a
+sleeping device leaves the background IDs unanswered. Before activating a
+profile, the service only needs the paired identity and device type.
+A test delivers a delayed onboard-mode reply during the next probe and
+verifies that it uses the fresh reply. A matched identity failure and a
+timeout before sending leave the ID available. A lighting refresh updates
+the observed endpoint and preserves the other devices on the receiver.
+An endpoint without onboard or lighting control reports an unavailable
+operation. A supported mode already set to the requested value still
+reports success. The CachyOS guest passed both
 control-mode changes and verified recovery after an interrupted command and
 restart under different launch environments. A separate guest case withheld
 the onboard setter acknowledgement after changing modes, then delivered

@@ -230,7 +230,7 @@ impl Service {
             .resolve_profile_endpoint(&physical, device_id)?;
         if device.kind == "UNKNOWN" {
             let endpoint = self
-                .read_hidpp_current(&connections, &device, deadline)?
+                .read_hidpp_current(&connections, &device, deadline, super::HidppRead::Profile)?
                 .into_iter()
                 .find(|reply| reply.device.id == *device_id)
                 .ok_or_else(|| Error::Unavailable("The saved receiver unit is missing".into()))?;

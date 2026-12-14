@@ -975,7 +975,8 @@ def send_lighting_takeover(stream, state, device_id):
 
 
 def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, endpoint, device_id):
-    record = UID_DIR / '.local/state/logilux/hidpp-lighting' / f'{endpoint.name}-255.json'
+    boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    record = UID_DIR / '.local/state/logilux/hidpp-lighting' / boot_id / f'{endpoint.name}-255.json'
     assert not record.exists(), 'A verified lighting change retained its software IDs'
     emulator.send_signal(signal.SIGSTOP)
     try:

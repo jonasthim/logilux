@@ -636,6 +636,35 @@ fn rgb_effect_uses_volatile_bit_without_eeprom_destination() {
     );
 }
 #[test]
+fn a_device_without_onboard_or_lighting_controls_cannot_confirm_a_change() {
+    let d = mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+            (0, 0, vec![0x80, 0x70], vec![0, 0, 0]),
+            (0, 0, vec![0x81, 0x00], vec![0, 0, 0]),
+        ],
+        12,
+        None,
+        true,
+        None,
+    );
+    let error = d
+        .set_host_mode(
+            true,
+            None,
+            &mut LightingSoftwareIds::default(),
+            |_, _| panic!("the unsupported device needs no new session"),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("does not advertise onboard or software lighting control")
+    );
+}
+
+#[test]
 fn rgb_software_control_changes_only_cluster_ownership() {
     for (enabled, before, after) in [(true, 2, 3), (false, 3, 2)] {
         let d = mock_device(
