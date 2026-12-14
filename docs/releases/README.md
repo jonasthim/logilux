@@ -12,6 +12,8 @@ units allow 30 seconds for shutdown so a lighting request can finish its
 bounded recovery before the service exits.
 The installed package checks run `logilux --version`. The AppImage check
 compares the executable version with the release version.
+The Arch audio rehearsal checks that recovery keeps an unresolved microphone
+record while its PipeWire server is alive and clears it after that server exits.
 [AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
 1. Update the version in both workspace manifests and `Cargo.lock`, and author
