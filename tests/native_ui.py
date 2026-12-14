@@ -903,12 +903,13 @@ try:
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
    dx,dy=command.get('offset',[0,0]);x+=int(dx);y+=int(dy)
    last_text_target=(x,y)
-   expect_camera_read=command.get('expect_camera_read',False)
+   expect_read=command.get('expect_read')
    request_start=len(requests)
-   if expect_camera_read:assert action=='click_text'
+   if expect_read is not None:
+    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting')
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
    if action=='click_text':
-    hold_seconds=float(command.get('hold_before_release',.06 if expect_camera_read else 0))
+    hold_seconds=float(command.get('hold_before_release',.06 if expect_read else 0))
     assert 0<=hold_seconds<=1
     if hold_seconds:time.sleep(hold_seconds)
    if action=='drag_from_text':
@@ -917,19 +918,19 @@ try:
      motion(x+round(dx*step/12),y+round(dy*step/12));x11.XFlush(display);time.sleep(.025)
    if action!='drag_from_text' or not command.get('keep_down',False):
     xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
-   if expect_camera_read:
-    # Refresh is briefly disabled while another fixture request is in flight.
-    # Retry only while no manual read has reached the service.
+   if expect_read:
+    # A read button can be briefly disabled while another request is in flight.
+    # Keep sending a click only until the fixture observes the manual read.
     for attempt in range(3):
      until=time.monotonic()+1
-     while 'CameraControls' not in requests[request_start:] and time.monotonic()<until:
+     while expect_read not in requests[request_start:] and time.monotonic()<until:
       time.sleep(.025)
-     if 'CameraControls' in requests[request_start:]:break
+     if expect_read in requests[request_start:]:break
      if attempt<2:
       motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
       time.sleep(.06)
       xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
-    else:raise AssertionError(('Manual camera read did not reach service',command,requests[request_start:]))
+    else:raise AssertionError(('Manual read did not reach service',expect_read,command,requests[request_start:]))
   elif action=='pointer_release':
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
