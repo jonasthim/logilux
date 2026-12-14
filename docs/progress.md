@@ -446,7 +446,15 @@ avoid the documented assignments in [Solaar's registry](https://github.com/pwr-S
 and [libratbag's HID++ sender](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c#L118-L128).
 Before activating a profile, the service checks the paired identity and
 device type. A unit with no recognized type can still be identified as a
-mouse through verified DPI data.
+mouse through verified DPI data. A cold profile lookup has a separate bounded
+read window before it starts the short mapping or macro-write deadline. If
+background command IDs run out, the desktop keeps its last successful manual
+read and suspends the automatic queue for that connection until reconnect.
+Lighting confirms the original device again after the last readback, and
+both forms of the desktop reply require exactly the requested endpoint.
+Generated HID++ replies and desktop events verify these boundaries. A CachyOS
+guest tested macro and native mapping activation with an empty registry and
+40 ms per background discovery reply. Both recovered on the saved units.
 A test delivers a delayed onboard-mode reply during the next probe and
 verifies that it uses the fresh reply. A matched identity failure and a
 timeout before sending leave the ID available. A lighting refresh updates

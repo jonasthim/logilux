@@ -1020,6 +1020,14 @@ impl<T: Transport> Hidpp<T> {
                 }));
             }
         }
+        if let Err(error) = verify_connection(&mut self) {
+            if !self.is_healthy() {
+                software_ids.retire(forward_id);
+            }
+            return Err(unavailable(&format!(
+                "Could not confirm the control mode on the original device: {error}"
+            )));
+        }
         Ok(verified)
     }
     /// A failed transaction gets a new handle before another independent feature is queried.

@@ -72,6 +72,7 @@ pub(super) fn validate_device_response(
                 && slots.insert(returned.index)
         })
     };
+    let original = request;
     let automatic = if let Some(Request::AutomaticReadDevice { device_id, .. }) = request {
         match known(device_id) {
             Some(device) if device.kind == "CAMERA" => Some(Request::CameraControls {
@@ -112,14 +113,30 @@ pub(super) fn validate_device_response(
                 ..
             },
         ) => device_id == returned && known(device_id).is_some_and(|d| d.usb_id == "046d:0af7"),
+        (Some(Request::ProbeDevice { device_id }), Response::HidppStates(entries)) => {
+            endpoints_match(device_id, entries)
+        }
         (
-            Some(Request::ProbeDevice { device_id } | Request::SetHostControl { device_id, .. }),
-            Response::HidppStates(entries),
-        ) => endpoints_match(device_id, entries),
+            Some(Request::ProbeDevice { device_id }),
+            Response::AutomaticHidppReadPaused {
+                device_id: returned,
+            },
+        ) => {
+            matches!(original, Some(Request::AutomaticReadDevice { .. }))
+                && device_id == returned
+                && known(device_id).is_some_and(|device| {
+                    device.hidpp.as_ref().is_some_and(|address| {
+                        address.parent_id.is_some() && address.identity.is_some()
+                    })
+                })
+        }
         (
             Some(Request::SetHostControl { device_id, .. }),
-            Response::LightingControlAcknowledged(entries),
-        ) => endpoints_match(device_id, entries),
+            Response::HidppStates(entries) | Response::LightingControlAcknowledged(entries),
+        ) => {
+            matches!(entries.as_slice(), [entry] if &entry.device.id == device_id)
+                && endpoints_match(device_id, entries)
+        }
         (
             Some(
                 Request::ApplyDevice {
@@ -155,6 +172,7 @@ pub(super) fn validate_device_response(
             Response::CameraControls { .. }
             | Response::HeadsetState { .. }
             | Response::HidppStates(_)
+            | Response::AutomaticHidppReadPaused { .. }
             | Response::LightingControlAcknowledged(_)
             | Response::Applied(_)
             | Response::CameraControl(_),
