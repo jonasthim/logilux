@@ -3614,3 +3614,11 @@ software centers. The AppImage uses the component ID for its outer launcher.
 Native packages and the portable installer use the existing desktop entry
 and remove their metadata on uninstall. Release checks validate the XML
 and compare the packaged file across distributions.
+
+## Open direct audio setup from the AppImage EQ fallback
+
+Playback EQ offers **Open direct audio setup** when stereo EQ is using
+Logilux Headphones because the direct component is unavailable. The private
+AppImage desktop fixture checks that the Settings action keeps the running EQ
+output and microphone operation. Native package and active direct-route
+fixtures cover where the setup link is absent.

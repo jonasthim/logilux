@@ -58,6 +58,12 @@ impl Setup {
 }
 
 impl App {
+    pub(super) fn direct_audio_setup_link(&mut self, ui: &mut egui::Ui) {
+        if self.portable_audio.available() && ui.button("Open direct audio setup").clicked() {
+            self.page = Page::Settings;
+        }
+    }
+
     pub(super) fn portable_audio_card(&mut self, ui: &mut egui::Ui) {
         if !self.portable_audio.available() {
             return;
