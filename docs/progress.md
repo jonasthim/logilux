@@ -527,8 +527,8 @@ use tracked commands after reconnecting the receiver or device. This keeps
 an inactive account from reserving an endpoint through the Logilux service
 or by creating an ownership file directly. The CachyOS UHID guest checks both
 accounts with the real ownership listener running under a separate UID. The
-first account applies lighting, another account is refused on the existing
-connection, and the second account can apply after reconnecting. Native
+first account applies lighting. After restarting the listener, another
+account is refused on the existing connection and can apply after reconnecting. Native
 package staging verifies the installed units and executable link. Portable
 setup verifies offline registration, policy ownership and administrator masks.
 

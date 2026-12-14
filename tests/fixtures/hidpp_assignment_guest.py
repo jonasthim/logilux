@@ -40,9 +40,11 @@ os.set_inheritable(3, True)
 os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS='1')
 os.execv(sys.argv[2], [sys.argv[2], 'device-access', 'claim-listener'])
 """
-    worker = start(cleanup, ['/usr/bin/python3', '-c', launcher, str(listener.fileno()), APP],
-                   user=owner, group=owner, extra_groups=[], pass_fds=[listener.fileno()])
-    return worker
+    def launch():
+        return start(cleanup, ['/usr/bin/python3', '-c', launcher, str(listener.fileno()), APP],
+                     user=owner, group=owner, extra_groups=[], pass_fds=[listener.fileno()])
+
+    return launch
 
 
 def start(cleanup, argv, **kwargs):
@@ -1105,7 +1107,7 @@ def check_lighting_recovery_during_shutdown():
         assert daemon.wait(timeout=4) == 0
 
 
-def test_lighting_claim_after_account_change():
+def test_lighting_claim_after_account_change(restart_claim_listener):
     other = USER + 1
     other_home = Path('/home/second')
     other_state = Path('/second-state')
@@ -1151,6 +1153,7 @@ def test_lighting_claim_after_account_change():
         assert 'Message' in request('Shutdown')['Ok']
         assert first.wait(timeout=4) == 0
 
+        restart_claim_listener()
         os.chown(path, other, other)
         device = attached(path, other_state, other)
         original = mode(device, other_state, other)
@@ -1171,13 +1174,24 @@ def test_lighting_claim_after_account_change():
 
 def main():
     with ExitStack() as claims:
-        worker = start_claim_listener(claims)
-        run_fixture()
-        if worker is not None:
-            assert worker.poll() is None, 'HID++ claim listener stopped unexpectedly'
+        launch = start_claim_listener(claims)
+        if launch is None:
+            run_fixture(None)
+            return
+        worker = launch()
+
+        def restart():
+            nonlocal worker
+            assert worker.poll() is None, 'HID++ claim listener stopped before restart'
+            worker.terminate()
+            worker.wait(timeout=3)
+            worker = launch()
+
+        run_fixture(restart)
+        assert worker.poll() is None, 'HID++ claim listener stopped unexpectedly'
 
 
-def run_fixture():
+def run_fixture(restart_claim_listener):
     macro_service = Path('/hidpp-macro-service').exists()
     focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
     kwin_guest = Path('/hidpp-kwin-profile').exists()
@@ -1265,7 +1279,7 @@ def run_fixture():
             assert ready and ready[0][1] & (select.POLLERR | select.POLLHUP), ready
         until(lambda: not path.exists(), 'hidraw node removal')
     if PROTOCOL >= 26:
-        test_lighting_claim_after_account_change()
+        test_lighting_claim_after_account_change(restart_claim_listener)
         until(lambda: hidraw() is None, 'cross-account lighting fixture removal')
     if rust is not None:
         test_replacement(rust_binary)
@@ -1291,6 +1305,7 @@ def run_fixture():
                       'lighting_reservation_shared_after_restart': PROTOCOL >= 26,
                       'lighting_restored_during_shutdown': PROTOCOL >= 26,
                       'lighting_claim_isolated_after_account_change': PROTOCOL >= 26,
+                      'lighting_claim_survived_listener_restart': PROTOCOL >= 26,
                       'saved_native_mapping': PROTOCOL >= 23,
                       'profile_native_mapping': PROTOCOL >= 24,
                       'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,
