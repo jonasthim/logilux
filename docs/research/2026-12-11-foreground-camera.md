@@ -50,3 +50,15 @@ The service fixture interrupts a restore, checks that the editor is still
 waiting, and verifies that the original values return when the helper recovers.
 Controller tests cover partial restoration and a mode write that exposes a
 previously unreadable manual control.
+
+## Dependent settings and mode changes
+
+Synthetic camera batches reproduced two writes that used an outdated mode.
+Exposure time remained writable after an outside application changed from
+shutter priority to manual, and it stayed writable when an outside change
+followed Logilux's verified mode write. A guarded batch now reads the
+relevant mode immediately before changing the dependent setting. If the
+mode is unreadable or has changed, it reports the affected setting and
+continues independent writes. Exposure time still applies when the
+baseline or the verified mode stays current. These cases use generated
+control values.

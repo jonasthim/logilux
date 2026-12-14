@@ -335,9 +335,34 @@ fn apply_controls(
                 .push(format!("Control {id:08x} is no longer available"));
             continue;
         };
+        let mode = camera_dependency(id);
+        let mode_applied = mode.is_some_and(|mode| confirmed_modes.contains(&mode));
+        if let Some(guard) = guard
+            && let Some(mode) = mode
+        {
+            let live_mode = live
+                .iter()
+                .find(|entry| entry.id == mode)
+                .and_then(|entry| entry.current);
+            let requested_mode_unavailable = desired
+                .get(&mode)
+                .is_some_and(|&expected| live_mode != Some(expected));
+            let mode_changed = !mode_applied
+                && guard
+                    .expected
+                    .iter()
+                    .any(|&(target, expected)| target == mode && live_mode != Some(expected));
+            if requested_mode_unavailable || mode_changed {
+                report.errors.push(format!(
+                    "{} could not be changed because its camera mode changed or is unavailable",
+                    control.name
+                ));
+                continue;
+            }
+        }
         if let Some(guard) = guard
             && let Some((_, expected)) = guard.expected.iter().find(|(target, _)| *target == id)
-            && !camera_dependency(id).is_some_and(|mode| confirmed_modes.contains(&mode))
+            && !mode_applied
             && control.current != Some(*expected)
         {
             report.errors.push(format!(
@@ -494,6 +519,7 @@ mod tests {
         drift: bool,
         immediate_failure: Option<u32>,
         unreadable: Option<u32>,
+        mode_after_readback: Option<i32>,
     }
 
     impl BatchCamera {
@@ -506,6 +532,7 @@ mod tests {
                 drift: false,
                 immediate_failure: None,
                 unreadable: None,
+                mode_after_readback: None,
             }
         }
     }
@@ -524,7 +551,7 @@ mod tests {
                     step: 1,
                     default: 10,
                     current: (self.unreadable != Some(id)).then_some(value),
-                    flags: if id == EXPOSURE && self.values[&AUTO_EXPOSURE] != 1 {
+                    flags: if id == EXPOSURE && !matches!(self.values[&AUTO_EXPOSURE], 1 | 2) {
                         0x10
                     } else {
                         0
@@ -557,7 +584,13 @@ mod tests {
             if self.immediate_failure == Some(id) {
                 return Err(Error::Timeout);
             }
-            Ok(self.values[&id])
+            let value = self.values[&id];
+            if id == AUTO_EXPOSURE
+                && let Some(next) = self.mode_after_readback.take()
+            {
+                self.values.insert(id, next);
+            }
+            Ok(value)
         }
     }
 
@@ -597,6 +630,68 @@ mod tests {
         assert_eq!(driver.values, saved());
         assert_eq!(report.applied.len(), 3);
         assert!(report.errors.is_empty());
+    }
+
+    #[test]
+    fn guarded_exposure_write_respects_the_observed_mode() {
+        let guard = ApplyGuard {
+            connection: "connection-1".into(),
+            expected: vec![(AUTO_EXPOSURE, 2), (EXPOSURE, 20), (BRIGHTNESS, 10)],
+        };
+        for (live_mode, expected_writes) in [(1, vec![BRIGHTNESS]), (2, vec![BRIGHTNESS, EXPOSURE])]
+        {
+            let mut driver = BatchCamera::new();
+            driver.values.insert(AUTO_EXPOSURE, live_mode);
+            let batch = apply_controls(
+                &mut driver,
+                "synthetic-camera",
+                &[(EXPOSURE, 30), (BRIGHTNESS, 75)].into(),
+                Some(&guard),
+            )
+            .unwrap();
+            assert_eq!(batch.written, expected_writes);
+            assert_eq!(driver.values[&AUTO_EXPOSURE], live_mode);
+            if live_mode == 1 {
+                assert_eq!(driver.values[&EXPOSURE], 20);
+                assert!(batch.report.errors[0].contains("camera mode"));
+            } else {
+                assert_eq!(driver.values[&EXPOSURE], 30);
+                assert!(batch.report.errors.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn guarded_exposure_write_rechecks_a_mode_after_its_own_write() {
+        let guard = ApplyGuard {
+            connection: "connection-1".into(),
+            expected: vec![(AUTO_EXPOSURE, 3), (BRIGHTNESS, 10)],
+        };
+        for mode_after_readback in [Some(2), None] {
+            let mut driver = BatchCamera::new();
+            driver.mode_after_readback = mode_after_readback;
+            let batch =
+                apply_controls(&mut driver, "synthetic-camera", &saved(), Some(&guard)).unwrap();
+            assert_eq!(
+                driver.values[&AUTO_EXPOSURE],
+                mode_after_readback.unwrap_or(1)
+            );
+            if mode_after_readback.is_some() {
+                assert_eq!(batch.written, [AUTO_EXPOSURE, BRIGHTNESS]);
+                assert_eq!(driver.values[&EXPOSURE], 20);
+                assert!(
+                    batch
+                        .report
+                        .errors
+                        .iter()
+                        .any(|issue| issue.contains("camera mode"))
+                );
+            } else {
+                assert_eq!(batch.written, [AUTO_EXPOSURE, BRIGHTNESS, EXPOSURE]);
+                assert_eq!(driver.values[&EXPOSURE], 30);
+                assert!(batch.report.errors.is_empty());
+            }
+        }
     }
 
     #[test]

@@ -21,6 +21,15 @@ or a recipe that would drop the AUR epoch leaves the remote commit intact.
 Live AUR publication requires the repository's configured
 AUR account. [Release workflow](releases/README.md#optional-aur-publication).
 
+## Recheck camera modes immediately before dependent profile writes
+
+A guarded camera batch now skips a dependent write when the relevant mode
+changed or became unreadable. The worker also rechecks a mode after it
+sets and verifies that mode itself. A synthetic shutter-priority to manual
+change left exposure writable under both modes. Logilux kept the exposure
+value in that changed mode and continued the independent brightness write.
+[Foreground camera verification](research/2026-12-11-foreground-camera.md#dependent-settings-and-mode-changes).
+
 ## Keep large service replies from delaying other clients
 
 The service sends replies in short, nonblocking passes and resumes each reply
