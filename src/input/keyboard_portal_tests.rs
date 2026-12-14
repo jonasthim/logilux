@@ -1,7 +1,7 @@
 //! Exercise keyboard consent over a private bus, including asynchronous portal responses.
 use super::*;
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     process::{Child, Command, Stdio},
     sync::Mutex,
 };
@@ -27,6 +27,7 @@ struct State {
     pending: AtomicBool,
     request_closed: Arc<AtomicBool>,
     session_closed: Arc<AtomicBool>,
+    session: Mutex<Option<OwnedObjectPath>>,
     events: Mutex<Vec<(i32, u32)>>,
 }
 
@@ -69,6 +70,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         let session = path(&header, &options, "session", "session_handle_token");
+        *self.0.session.lock().unwrap() = Some(session.clone());
         connection
             .object_server()
             .at(session.clone(), SessionClose(self.0.session_closed.clone()))
@@ -190,6 +192,7 @@ impl Fixture {
             pending: AtomicBool::new(false),
             request_closed: Default::default(),
             session_closed: Default::default(),
+            session: Default::default(),
             events: Default::default(),
         });
         let server = block_on(
@@ -309,4 +312,40 @@ fn a_closed_or_revoked_session_stops_later_keys() {
     assert!(Fixture::condition_reached(|| !lost.active()));
     assert!(lost.tap(67).is_err());
     assert_eq!(*fixture.state.events.lock().unwrap(), [(64, 1), (64, 0)]);
+}
+
+// The emulated receiver guest reuses this portal across process boundaries.
+pub(super) fn serve_emulated_receiver_guest() {
+    assert!(
+        std::fs::read_to_string("/proc/cmdline")
+            .unwrap()
+            .split_whitespace()
+            .any(|argument| argument == "logilux_uinput_qa=1")
+    );
+    let fixture = Fixture::new();
+    println!("PORTAL {}", fixture.address);
+    std::io::stdout().flush().unwrap();
+    for line in std::io::stdin().lock().lines() {
+        match line.unwrap().as_str() {
+            "keys" => println!(
+                "{}",
+                serde_json::to_string(&*fixture.state.events.lock().unwrap()).unwrap()
+            ),
+            "close" => {
+                let session = fixture.state.session.lock().unwrap().clone().unwrap();
+                block_on(fixture.server.emit_signal(
+                    None::<&str>,
+                    session,
+                    SESSION,
+                    "Closed",
+                    &(Reply::new(),),
+                ))
+                .unwrap();
+                println!("closed");
+            }
+            "quit" => return,
+            command => panic!("unexpected portal fixture command {command}"),
+        }
+        std::io::stdout().flush().unwrap();
+    }
 }

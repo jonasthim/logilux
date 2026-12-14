@@ -255,13 +255,18 @@ impl KeyboardSession {
             .await
             .map_err(portal_error)?;
         let destination = zbus::names::WellKnownName::try_from(DESKTOP).map_err(portal_error)?;
-        bus.start_service_by_name(destination.clone(), 0)
-            .await
-            .map_err(portal_error)?;
-        let owner = bus
-            .get_name_owner(destination.into())
-            .await
-            .map_err(portal_error)?;
+        let owner = match bus.get_name_owner(destination.clone().into()).await {
+            Ok(owner) => owner,
+            Err(zbus::fdo::Error::NameHasNoOwner(_)) => {
+                bus.start_service_by_name(destination.clone(), 0)
+                    .await
+                    .map_err(portal_error)?;
+                bus.get_name_owner(destination.into())
+                    .await
+                    .map_err(portal_error)?
+            }
+            Err(error) => return Err(portal_error(error)),
+        };
         let registry = Proxy::new(
             &connection,
             owner.as_str(),
@@ -548,3 +553,12 @@ mod tests {
 #[cfg(test)]
 #[path = "keyboard_portal_tests.rs"]
 mod transport_tests;
+
+#[cfg(test)]
+mod receiver_guest {
+    #[test]
+    #[ignore = "test portal for the isolated HID++ guest"]
+    fn serve_portal() {
+        super::transport_tests::serve_emulated_receiver_guest();
+    }
+}

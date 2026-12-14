@@ -6,7 +6,11 @@ Return with matching releases. Playback required consent. Revoking it stopped
 a macro during its delay, and dismissing a new prompt left the target intact.
 Private D-Bus tests verify keyboard-only grants, cancellation while waiting
 for consent and key delivery ending when the portal closes the session.
-IPC 29 carries the permission state. X11 retains its active-layout playback.
+In a separate Linux guest, an emulated HID++ mouse activated held text
+playback through the kernel hidraw path. On release the text stopped. Revoking
+keyboard access restored the text trigger and left a key-only macro on the
+same device armed. IPC 29 carries the permission state. X11 retains its
+active-layout playback.
 [KDE Wayland text verification](research/2026-12-15-kde-wayland-text-macros.md).
 
 ## Verify text keystrokes on the X11 macro keyboard

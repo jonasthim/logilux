@@ -730,14 +730,39 @@ impl Service {
     }
 
     fn stop_portal_macros(&mut self) -> Result<()> {
-        let groups = self
-            .stop_button_groups(|group| group.bindings.values().any(crate::macros::portal_text));
         let playback = if self.macro_uses_portal {
             self.stop_macro()
         } else {
             Ok(())
         };
-        groups.and(playback)
+        let groups = self
+            .stop_button_groups(|group| group.bindings.values().all(crate::macros::portal_text));
+        let removed: BTreeMap<_, _> = self
+            .button_macros
+            .values_mut()
+            .filter_map(|group| {
+                let controls = group.remove_bindings(crate::macros::portal_text);
+                (!controls.is_empty()).then(|| (group.device.id.clone(), controls))
+            })
+            .collect();
+        let restored = if removed.is_empty() {
+            Ok(())
+        } else {
+            self.restore_button_diversions(|record| {
+                let (device, control) = record.target();
+                removed
+                    .get(device)
+                    .is_some_and(|controls| controls.contains(&control))
+            })
+        };
+        if restored.is_err() {
+            for (device, controls) in removed {
+                for control in controls {
+                    self.profile_buttons.retry_restore(device.clone(), control);
+                }
+            }
+        }
+        groups.and(restored).and(playback)
     }
 
     fn poll_button_macro(&mut self) {

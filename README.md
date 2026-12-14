@@ -639,9 +639,10 @@ On KDE Plasma Wayland, choose **Allow text playback** in Macros and grant
 keyboard access in the desktop prompt before starting the countdown. The
 session needs the KDE desktop portal and an installed Logilux desktop entry.
 Logilux requests keyboard access, and KDE presents its remote-control prompt.
-**Remove keyboard access** stops text playback and closes the permission for
-the current service session. When playback includes key steps, those steps
-still use `/dev/uinput`. On other Wayland desktops, use key steps.
+**Remove keyboard access** stops text playback and restores the buttons armed
+for text macros. Button assignments for macros made entirely of key steps
+stay armed. Key steps use `/dev/uinput`. On other Wayland desktops, use key
+steps.
 From the CLI, use `logilux macros authorize-text`, then check for `"ready"`
 with `logilux macros text-status`. Use `logilux macros revoke-text` to
 remove access.

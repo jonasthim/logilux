@@ -225,7 +225,7 @@ def stage_hidpp_kwin(root, shell_protocol):
 def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
                     weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary,
                     hidpp_macro_service, hidpp_profile_x11, hidpp_profile_kwin,
-                    onboard_shift_write_binary):
+                    onboard_shift_write_binary, portal_test_binary):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -287,6 +287,17 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         modules = ['evdev', 'uinput']
         if weston_runtime:
             modules.append('vkms')
+    if portal_test_binary:
+        guest = 'hidpp_portal_guest.py'
+        shutil.copy2(FIXTURES / guest, root / guest)
+        for source, target in (
+            (portal_test_binary, root / 'usr/bin/logilux-portal-fixture'),
+            (Path('/usr/bin/dbus-daemon'), root / 'usr/bin/dbus-daemon'),
+            (Path('/usr/share/dbus-1/session.conf'), root / 'usr/share/dbus-1/session.conf'),
+        ):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        desktop.extend([portal_test_binary, Path('/usr/bin/dbus-daemon')])
     if hidpp_events_binary:
         observer = root / 'usr/bin/hidpp-assignment-events'
         shutil.copy2(hidpp_events_binary, observer)
@@ -332,12 +343,19 @@ def main():
                             help='Also test HID++ profiles with private X11 windows')
     foreground.add_argument('--hidpp-profile-kwin', action='store_true',
                             help='Also test HID++ profiles in a private KWin Wayland session')
+    mode.add_argument('--hidpp-text-portal-test', type=Path,
+                      help='Run receiver text macros against the private portal in this Rust test executable')
     parser.add_argument('--hidpp-events-binary', type=Path,
                         help='Also verify the Rust observer using the hidpp_assignment_events example')
     parser.add_argument('--xdg-shell-protocol', type=Path,
                         default=Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'),
                         help='xdg-shell XML for the Weston or KWin guest')
     args = parser.parse_args()
+    if args.hidpp_text_portal_test:
+        args.hidpp_text_portal_test = args.hidpp_text_portal_test.resolve(strict=True)
+        args.hidpp_assignment_read = True
+        if args.hidpp_profile_x11 or args.hidpp_profile_kwin:
+            parser.error('--hidpp-text-portal-test runs without a desktop')
     if args.hidpp_macro_service and not args.hidpp_assignment_read:
         parser.error('--hidpp-macro-service requires --hidpp-assignment-read')
     if (args.hidpp_profile_x11 or args.hidpp_profile_kwin) and not args.hidpp_macro_service:
@@ -370,14 +388,14 @@ def main():
                                          args.xdg_shell_protocol, args.hidpp_assignment_read,
                                          args.hidpp_events_binary, args.hidpp_macro_service,
                                          args.hidpp_profile_x11, args.hidpp_profile_kwin,
-                                         args.onboard_shift_write_binary)
+                                         args.onboard_shift_write_binary, args.hidpp_text_portal_test)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'
         if args.weston_runtime:
             kernel_args += ' i8042.nokbd i8042.noaux'
         # The KWin and Mesa libraries make a larger initramfs than the X11 suite.
-        memory = '2048' if args.hidpp_profile_kwin else '768'
+        memory = '2048' if args.hidpp_profile_kwin else '1024' if args.hidpp_text_portal_test else '768'
         result = subprocess.run(
             ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2',
              '-m', memory, '-nodefaults', '-display', 'none', '-serial', 'stdio', '-monitor', 'none',

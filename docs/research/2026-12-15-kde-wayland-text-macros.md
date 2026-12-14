@@ -31,7 +31,20 @@ absent and invalid masks, denied consent and cancellation during Start. It
 also checks that session closure, removal of permission and portal owner
 loss prevent subsequent key events. [Run the fixture](../../CONTRIBUTING.md#kernel-level-macro-playback).
 
+## Emulated device triggers
+
+A separate QEMU fixture on CachyOS uses the Linux UHID and hidraw interfaces
+and an isolated test portal on a private D-Bus session. The fixture emulates
+a Logitech G502 HID++ mouse. The daemon refused to divert the trigger before
+keyboard consent. After consent, holding the trigger delivered three `€`
+press and release pairs through the portal. Releasing it during the delay
+cancelled the rest of the text. Explicit revocation and closing the portal
+session restored the original HID++ reporting flags and prevented subsequent
+text events. With uinput enabled for a second assignment on the same mouse,
+revoking text access kept its held Ctrl active. Releasing that trigger sent
+Ctrl up through the same virtual keyboard.
+[Run the guest fixture](../../CONTRIBUTING.md#kernel-level-macro-playback).
+
 The earlier GNOME probe lost the initial letter and emoji, so the development
-build makes the portal workflow available on KDE. Hardware-triggered text,
-GNOME and other Wayland compositors remain open. The verification covered an
-isolated keyboard target and synthetic data.
+build makes the portal workflow available on KDE. Physical device triggers,
+GNOME and other Wayland compositors remain open.
