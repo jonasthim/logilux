@@ -2,12 +2,15 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/input.h>
 #include <linux/uhid.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 static const uint8_t descriptor[] = {
@@ -40,6 +43,7 @@ static uint8_t back_target = 0x53;
 static uint8_t back_analytics;
 static uint8_t held_buttons[2];
 static uint8_t onboard_mode = 1;
+static int shutdown_pidfd = -1;
 static int macro_service;
 static int receiver_service;
 static int corrupt_restore_ack;
@@ -167,6 +171,18 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         }
     } else if (request[2] == 8 && function == 1 && (request[4] == 1 || request[4] == 2)) {
         onboard_mode = request[4];
+        if (shutdown_pidfd >= 0 && onboard_mode == 2) {
+            /* Stop the exact guest daemon while its setter is unanswered. */
+            if (syscall(SYS_pidfd_send_signal, shutdown_pidfd, SIGTERM, NULL, 0) < 0) {
+                perror("signal guest lighting daemon");
+                exit(1);
+            }
+            close(shutdown_pidfd);
+            shutdown_pidfd = -1;
+            uint8_t notice[20] = {0x11, endpoint, 0x7c, 0, onboard_mode};
+            send_report(fd, notice, sizeof(notice));
+            return;
+        }
     } else if (request[2] == 8 && function == 2) {
         reply[4] = onboard_mode;
     } else if (request[2] == 7 && function == 0) {
@@ -277,6 +293,16 @@ int main(int argc, char **argv) {
     receiver_service = argc == 2 && strcmp(argv[1], "--macro-receiver") == 0;
     macro_service = receiver_service || (argc >= 2 && strcmp(argv[1], "--macro-service") == 0);
     const char *serial = argc == 3 && macro_service ? argv[2] : "logilux-hidraw-fixture";
+    if (argc == 3 && strcmp(argv[1], "--shutdown-on-mode-write") == 0) {
+        char *end;
+        long fd_value = strtol(argv[2], &end, 10);
+        if (end == argv[2] || *end != '\0' || fd_value < 3 || fd_value > INT_MAX ||
+            fcntl((int)fd_value, F_GETFD) < 0) {
+            fputs("Expected an inherited guest daemon descriptor\n", stderr);
+            return 1;
+        }
+        shutdown_pidfd = (int)fd_value;
+    }
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");

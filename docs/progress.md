@@ -488,8 +488,10 @@ consume its response or issue another command.
 [Linux USB HID output](https://github.com/torvalds/linux/blob/master/drivers/hid/usbhid/hid-core.c#L853-L920).
 
 Cold profile discovery and optional paired readback after Apply return promptly
-if another command holds the HID interface. Optional readback uses background
-command IDs, leaving the manual pool available. An automatic paired read that
+if another command holds the HID interface. A CachyOS guest held the kernel
+lock during cold discovery. The service reported contention, then activated the
+saved receiver mappings after the fixture released the lock. Optional readback
+uses background command IDs, leaving the manual pool available. An automatic paired read that
 fails leaves the previous values visible as stale and clears their write proof.
 Retries can reach the background pool's paused response, and a fresh manual read
 restores proof. Reconnect clears stale values for the previous connection.
@@ -525,8 +527,8 @@ use tracked commands after reconnecting the receiver or device. This keeps
 an inactive account from reserving an endpoint through the Logilux service
 or by creating an ownership file directly. The CachyOS UHID guest checks both
 accounts with the real ownership listener running under a separate UID. The
-first account applies lighting, another account is refused on the existing
-connection, and the second account can apply after reconnecting. Native
+first account applies lighting. After restarting the listener, another
+account is refused on the existing connection and can apply after reconnecting. Native
 package staging verifies the installed units and executable link. Portable
 setup verifies offline registration, policy ownership and administrator masks.
 
@@ -560,7 +562,12 @@ An endpoint without onboard or lighting control reports an unavailable
 operation. A supported mode already set to the requested value still
 reports success. The CachyOS guest passed both
 control-mode changes and verified recovery after an interrupted command and
-restart under different launch environments.
+restart under different launch environments. In a separate guest case,
+the emulator sent SIGTERM through the daemon's process descriptor inside
+the onboard setter, before posting the observer notification or replying.
+The service restored the original mode before exiting. The replacement
+service independently read back that mode on CachyOS 7.3.8, Debian 13
+with kernel 6.12.117 and Ubuntu 22.04 with kernel 5.15.0-208.
 Fixtures cover a stray RGB setter echo before the current
 readback, contention before a recovery session sends, and a legacy deadline
 expiring before its setter. On devices with a readable legacy lighting
