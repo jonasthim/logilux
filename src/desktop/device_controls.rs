@@ -258,12 +258,26 @@ impl App {
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
-        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let ready = self.connected
+            && !self.topology_pending
+            && self.pending == 0
+            && self.firmware_check_pending.is_none();
+        let checking = self
+            .firmware_check_pending
+            .as_ref()
+            .is_some_and(|(id, started_epoch)| id == &device.id && *started_epoch == epoch);
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
             ui.label("Firmware updates");
             refresh = ui
-                .add_enabled(ready, egui::Button::new("Check for updates"))
+                .add_enabled(
+                    ready,
+                    egui::Button::new(if checking {
+                        "Checking…"
+                    } else {
+                        "Check for updates"
+                    }),
+                )
                 .clicked();
         });
         match self.firmware_updates.result(&device.id, epoch) {

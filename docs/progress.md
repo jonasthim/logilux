@@ -28,6 +28,18 @@ it acknowledges retirement. Legacy export recovery tracks its own cleanup
 failures independently of microphone processing errors.
 [Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
 
+## Keep microphone endpoint recovery in release verification
+
+A private dual-server test now runs in the Arch release rehearsal. It
+retains the startup recording and finds Robot in that capture. The check
+keeps the processed window even when timeout cleanup restores the dry input
+before the recording is analyzed.
+The service connects through an ordered fallback, retains the original
+socket record while that server is alive and detach is unconfirmed, and
+clears it after the server and socket disappear. The local rehearsal used generated audio and the
+default test server stayed up.
+[Running the audio check](../CONTRIBUTING.md#microphone-endpoint-recovery).
+
 ## Keep a ready direct microphone during input handoff
 
 Restart timed out after starting the new input when the previous helper
@@ -48,6 +60,16 @@ The generated full-chain RMS error fell from 0.004089 to 0.0000523.
 A three-window regression covers the normal microphone pipeline with
 small reads. The other factory outputs matched the earlier measurements.
 [AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
+
+## Keep the AppImage audio warning after updating the files
+
+On a host with Logilux 0.27.0 installed, the 0.41.0 AppImage reported a
+mismatched native WirePlumber policy. Settings now tells users to match the
+native package to the AppImage before signing out. After the staged files
+match, the update notification still reports native policy precedence.
+Isolated X11 and Wayland flows verified the warning with a synthetic older
+policy. The ordinary update and removal flow passed with a matching policy.
+[Settings screenshot](images/appimage-audio-setup/settings-direct-audio.png).
 
 ## Detect stale AppImage audio setup
 
@@ -83,6 +105,16 @@ WirePlumber restart. It kept the original output and restored the applied
 original input and output while measuring each character voice and Off.
 All nine public downloads matched the published digests.
 [Release verification](research/2026-12-13-0.39.0-release-acceptance.md).
+
+## Keep the service responsive during firmware lookup
+
+The firmware lookup now runs on a separate worker. A private service
+test held fwupd's inventory response and confirmed that macro cancellation
+still completed. A generated USB replacement invalidated the pending check.
+The desktop command queue stays available too. X11 and Wayland verified the
+pending label and results. The connected StreamCam and PRO X 2 returned the
+same fwupd result in 0.40.0 and in the candidate.
+[Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
 ## Report the executable build during upgrades
 
@@ -164,6 +196,14 @@ Leaving a linked game or stopping the service preserves a steering range
 changed by another tool. The restoration checks both the connection and the
 range the profile could have written before applying the fallback.
 [Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+
+## Keep independent HID++ settings available after a timeout
+
+Manual Apply keeps the outcome of each setting and can continue after a
+transport error on the verified original device. It checks onboard mode
+again and never repeats the uncertain command. Wire fixtures verify partial
+success and refusal when the connection or control mode changes.
+[Apply verification](research/device-families.md#user-flow).
 
 ## Wait for current devices before hardware actions
 
@@ -345,6 +385,14 @@ helper and DSP matched the preview used in Dilla’s private mic test. The
 public files passed all four character voices and Off on the original input
 with PulseAudio and ALSA PipeWire PCM recorders.
 [Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Read the full range on extended DPI mice
+
+Logilux now reads the complete advertised range stream for each supported
+axis. A generated wire test covers a range word split between replies and a
+DPI change that retains the High lift-off distance. The setter is withheld
+when a reply identifies another axis or page, or the stream has no terminator.
+[Verification and device reference](research/2026-12-13-extended-dpi-pages.md).
 
 ## Edit DPI using the mouse’s advertised steps
 

@@ -14,6 +14,7 @@ name: Release packages
       - 'tests/private_audio.py'
       - 'tests/in_place_audio.py'
       - 'tests/microphone_leases.py'
+      - 'tests/microphone_endpoint_recovery.py'
       - 'tests/wireplumber_eq_recovery.py'
       - 'examples/pipewire_policy_client.rs'
       - 'tests/test_private_audio.py'
@@ -219,6 +220,11 @@ jobs:
                     LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/stereo-recovery --wireplumber-eq-leases --expect-wireplumber-restart -- python3 tests/compiled_audio.py --in-place --stereo-recovery --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/stereo-recovery/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
                     audio_status=$?
                     cat /results/stereo-recovery/tests.log
+                  fi
+                  if [[ "$audio_status" == 0 ]]; then
+                    LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/microphone-endpoint --timeout 85 --wireplumber-eq-leases -- python3 tests/microphone_endpoint_recovery.py /qa/build/debug/logilux /qa/build/debug/logilux-audio
+                    audio_status=$?
+                    cat /results/microphone-endpoint/tests.log
                   fi
                 fi
                 exit "$audio_status"
