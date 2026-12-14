@@ -1,3 +1,14 @@
+## Verify the published 0.44.0 packages and Arch audio upgrade
+
+All nine public downloads matched their recorded digests. The public
+application, audio helper, DSP and WirePlumber policy matched the hosted
+preview tested in Dilla at 48 and 96 kHz. A native upgrade from 0.27.0
+replaced the idle daemon and kept the saved profile. With Robot active,
+the old daemon kept processing until explicit Stop. After WirePlumber
+loaded the new policy, the new daemon processed the original source while
+the retained recorder and audio defaults stayed the same.
+[Release verification](research/2026-12-14-0.44.0-release-acceptance.md).
+
 ## Verify the published 0.43.0 packages and microphone handoff
 
 All nine downloads matched their published digests. The AppImage runtime
