@@ -871,6 +871,16 @@ Openbox exited because its extracted theme directory was outside the search path
 With the theme path restored, the public 0.28.0 executable passed the
 18-command preview visibility fixture and released both reservations.
 
+## Verify the selected system output volume
+
+The public 0.42.0 AppImage sent 65% after the fixture's external level moved
+to 82%. The development Settings card follows the latest reading until
+the user edits the slider and asks for another selection when the output
+disappears. Both desktop fixtures applied 82% to the first output and 44%
+after explicitly choosing the replacement. A private audio service changed
+asymmetric stereo levels to 73% on each channel and verified that another
+output and the session default stayed the same.
+
 ## Keep the normal default when the virtual microphone starts
 
 WirePlumber selected the optional Logilux Microphone over an existing input

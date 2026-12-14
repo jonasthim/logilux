@@ -40,7 +40,7 @@ impl App {
             dialog_focus: None,
             state_dir: state,
             audio_selection: String::new(),
-            audio_volume: 0,
+            audio_volume: None,
             playback_ui: Default::default(),
             preview,
             camera_live: Default::default(),

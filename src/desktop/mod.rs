@@ -102,7 +102,7 @@ struct App {
     dialog_focus: Option<uuid::Uuid>,
     state_dir: PathBuf,
     audio_selection: String,
-    audio_volume: u8,
+    audio_volume: Option<u8>,
     playback_ui: playback::State,
     preview: camera_preview::State,
     camera_live: camera_live::State,
@@ -843,6 +843,12 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;
+                            if let Some(Request::SetAudioVolume { sink, percent }) = &request
+                                && self.audio_selection == *sink
+                                && self.audio_volume == Some(*percent)
+                            {
+                                self.audio_volume = None;
+                            }
                             if self.editor.snapshot.button_macros != snapshot.button_macros
                                 || self.editor.snapshot.button_restore_pending
                                     != snapshot.button_restore_pending

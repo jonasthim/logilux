@@ -120,14 +120,14 @@ impl App {
         ui.label(title("Audio output", 14.));
         let outputs = self.editor.snapshot.audio.clone();
         if outputs.is_empty() {
+            self.audio_volume = None;
             ui.label("No audio outputs could be read from the session audio server.");
             return;
         }
-        if !outputs.iter().any(|s| s.name == self.audio_selection)
+        if self.audio_selection.is_empty()
             && let Some(first) = outputs.first()
         {
             self.audio_selection = first.name.clone();
-            self.audio_volume = first.volume;
         }
         egui::ComboBox::from_id_salt("audio_output")
             .width(ui.available_width().min(360.))
@@ -136,7 +136,7 @@ impl App {
                     .iter()
                     .find(|s| s.name == self.audio_selection)
                     .map(|s| s.description.as_str())
-                    .unwrap_or("Choose output"),
+                    .unwrap_or("Selected output unavailable"),
             )
             .show_ui(ui, |ui| {
                 ui.set_max_width(360.);
@@ -144,22 +144,40 @@ impl App {
                     if ui
                         .selectable_label(self.audio_selection == sink.name, &sink.description)
                         .clicked()
+                        && self.audio_selection != sink.name
                     {
                         self.audio_selection = sink.name.clone();
-                        self.audio_volume = sink.volume;
+                        self.audio_volume = None;
                     }
                 }
             });
+        let Some(sink) = outputs
+            .iter()
+            .find(|sink| sink.name == self.audio_selection)
+        else {
+            self.audio_volume = None;
+            ui.label("Choose an available output to change its volume.");
+            return;
+        };
+        let mute = if sink.muted { " · muted" } else { "" };
+        ui.label(
+            RichText::new(format!("Current volume {}%{mute}", sink.volume))
+                .small()
+                .color(MUTED),
+        );
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().slider_width = 130.;
-            widgets::value_slider(ui, &mut self.audio_volume, 0..=100, " %", false);
+            let mut volume = self.audio_volume.unwrap_or(sink.volume.min(100) as u8);
+            if widgets::value_slider(ui, &mut volume, 0..=100, " %", false) {
+                self.audio_volume = Some(volume);
+            }
             if ui
                 .add_enabled(self.pending == 0, egui::Button::new("Apply volume"))
                 .clicked()
             {
                 self.send(Request::SetAudioVolume {
                     sink: self.audio_selection.clone(),
-                    percent: self.audio_volume,
+                    percent: volume,
                 });
             }
         });
