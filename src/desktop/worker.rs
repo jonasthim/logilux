@@ -724,6 +724,7 @@ mod tests {
                 Ok(Response::FirmwareUpdates {
                     device_id,
                     updates: crate::devices::firmware::updates::UpdateCheck::NotListed,
+                    approval: None,
                 })
             }),
         };

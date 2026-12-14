@@ -237,6 +237,7 @@ fn run() -> Result<()> {
                 Response::FirmwareUpdates {
                     device_id: returned,
                     updates,
+                    ..
                 } if returned == *device_id => {
                     println!("{}", serde_json::to_string_pretty(&updates)?);
                 }

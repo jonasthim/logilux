@@ -134,5 +134,19 @@ fwupd 2.1.10 and PolicyKit inside an isolated environment with only fwupd’s te
 camera. It verified that the default trust policy rejects an untrusted cabinet
 and that a locally signed synthetic cabinet installs 1.2.4 over 1.2.2. The CLI
 verification and the real daemon rehearsal use different test devices. No
-physical firmware was written. Device-page installation and physical recovery
-remain open.
+physical firmware was written. Physical installation and recovery remain open.
+
+The Device page receives one-use approval for the observed USB connection,
+fwupd device ID, and the SHA-256 hashes of eligible upgrades. The service
+consumes approval only when the user confirms an offered version. A private
+service fixture used the actual daemon, TLS and D-Bus to reject a wrong token,
+a changed digest before download and after inspection, and a replacement on
+the same USB port. Status remained readable while the fixture held the
+installation. The daemon rejected duplicate starts and both shutdown methods
+until completion. It verified the installed version and asked for a fresh read
+when the same port re-enumerated after verification. Native X11 and Weston
+Wayland fixtures covered opening and backing out of confirmation, installing,
+checking again after a staged result and showing a verified result. Physical
+device and desktop authorization behavior remains open.
+
+[Synthetic confirmation](../images/firmware-inventory/camera-firmware-confirm.png).

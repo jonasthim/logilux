@@ -27,4 +27,25 @@
 {"action":"assert_text","contains":["Installed 1.0","Available 2.0"]}
 {"action":"capture","path":"camera-updates.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":5,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"assert_text","contains":["Install 2.0"]}
+{"action":"click_text","text":"Install 2.0"}
+{"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"]}
+{"action":"capture","path":"camera-firmware-confirm.png"}
+{"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"InstallFirmware":0}}
+{"action":"click_text","text":"Back","region":[341,648,62,41]}
+{"action":"assert_text","contains":["Install 2.0"],"absent":["Confirm firmware update"]}
+{"action":"click_text","text":"Install 2.0"}
+{"action":"click_text","text":"Confirm firmware update"}
+{"action":"assert_text","contains":["Installing firmware 2.0","Updating firmware","Keep the device connected"],"absent":["Confirm firmware update","installed and verified"]}
+{"action":"firmware_install_phase","value":"check_again"}
+{"action":"assert_text","contains":["fwupd accepted firmware 2.0","Check the installed version again"],"absent":["installed and verified"],"timeout_seconds":6}
+{"action":"firmware_update_state","value":{"state":"available","installed":"2.0","versions":["2.1"]}}
+{"action":"click_text","text":"Check for updates"}
+{"action":"assert_text","contains":["Installed 2.0","Install 2.1"],"absent":["fwupd accepted firmware 2.0"],"timeout_seconds":6}
+{"action":"click_text","text":"Install 2.1"}
+{"action":"click_text","text":"Confirm firmware update"}
+{"action":"assert_text","contains":["Installing firmware 2.1"]}
+{"action":"firmware_install_phase","value":"verified"}
+{"action":"assert_text","contains":["Firmware 2.1 installed and verified"],"timeout_seconds":6}
+{"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","InstallFirmware","FirmwareUpdates","InstallFirmware"],"counts":{"FirmwareUpdates":6,"InstallFirmware":2,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"quit"}

@@ -219,7 +219,17 @@ cabinet and the USB and fwupd device before requesting system authorization.
 The private CLI fixture exercises verified installation and a staged result,
 and rejects unsigned details, a changed offer and a wrong checksum before it
 requests installation. A separate real fwupd test upgraded its emulated camera
-from 1.2.2 to 1.2.4. The Device page and physical acceptance are open.
+from 1.2.2 to 1.2.4. Physical installation acceptance is open.
+[Firmware installation evidence](research/2026-12-11-firmware-inventory.md#install-one-fwupd-upgrade).
+
+## Confirm and follow an update from the Device page
+
+The Device page offers a confirmation for one eligible version. The service
+binds approval to the checked USB connection, fwupd device ID and upgrade
+checksum, then exposes progress without keeping the UI waiting for the update
+reply. Private system-bus tests cover changed offers, re-enumeration, duplicate
+requests, restart protection and verified readback. The desktop uses IPC 28
+for firmware approval and progress.
 [Firmware installation evidence](research/2026-12-11-firmware-inventory.md#install-one-fwupd-upgrade).
 
 ## Keep explicit service restart approval with the queued action

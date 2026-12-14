@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 27;
+pub const VERSION: u32 = 28;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -65,6 +65,30 @@ pub struct Snapshot {
     pub button_restore_pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing: Option<PairingProgress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware_install: Option<FirmwareInstallProgress>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct FirmwareApproval {
+    pub token: Uuid,
+    pub versions: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FirmwareInstallPhase {
+    Running,
+    Verified,
+    CheckAgain,
+    Failed(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct FirmwareInstallProgress {
+    pub device_id: String,
+    pub requested_version: String,
+    pub phase: FirmwareInstallPhase,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -176,6 +200,11 @@ pub enum Request {
     FirmwareUpdates {
         device_id: String,
         connection_epoch: u64,
+    },
+    InstallFirmware {
+        device_id: String,
+        approval: Uuid,
+        version: String,
     },
     PairingInventory {
         device_id: String,
@@ -318,6 +347,8 @@ pub struct ServiceInfo {
     pub button_mapping_active: bool,
     #[serde(default)]
     pub pairing_active: bool,
+    #[serde(default)]
+    pub firmware_install_active: bool,
 }
 impl ServiceInfo {
     pub fn idle(&self) -> bool {
@@ -330,6 +361,7 @@ impl ServiceInfo {
             && !self.wheel_range_active
             && !self.button_mapping_active
             && !self.pairing_active
+            && !self.firmware_install_active
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -359,7 +391,10 @@ pub enum Response {
     FirmwareUpdates {
         device_id: String,
         updates: crate::devices::firmware::updates::UpdateCheck,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval: Option<FirmwareApproval>,
     },
+    FirmwareInstall(FirmwareInstallProgress),
     PairingInventory {
         device_id: String,
         slots: Vec<crate::devices::pairing::LegacyPairedSlot>,

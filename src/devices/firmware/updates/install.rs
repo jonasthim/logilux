@@ -10,6 +10,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs::File,
     io::{Read, Seek, Write},
     path::Path,
@@ -44,12 +45,24 @@ struct Offer {
     locations: Vec<Uri>,
 }
 
+pub(crate) struct ConfirmedOffer<'a> {
+    pub target_id: &'a str,
+    pub checksum: &'a str,
+}
+
+struct Selection<'a> {
+    installed: &'a str,
+    selected: &'a str,
+    checked: Option<ConfirmedOffer<'a>>,
+}
+
 pub(crate) fn install(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
     installed: &str,
     selected: &str,
+    checked: Option<ConfirmedOffer<'_>>,
 ) -> Result<InstallResult> {
     let lookup = system_connection(Duration::from_secs(3))?;
     let installer = system_connection(INSTALL_TIMEOUT)?;
@@ -74,8 +87,11 @@ pub(crate) fn install(
         sysfs,
         connections,
         device,
-        installed,
-        selected,
+        Selection {
+            installed,
+            selected,
+            checked,
+        },
         &bus,
         download,
     )
@@ -100,11 +116,15 @@ fn install_with(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
-    installed: &str,
-    selected: &str,
+    selection: Selection<'_>,
     bus: &FirmwareBus<'_>,
     download: impl FnOnce(&Offer) -> Result<File>,
 ) -> Result<InstallResult> {
+    let Selection {
+        installed,
+        selected,
+        checked,
+    } = selection;
     if !supported(device) || installed == selected {
         return Err(Error::Unavailable(
             "Select a newer release for a direct Logitech USB device".into(),
@@ -126,6 +146,11 @@ fn install_with(
     check_usb()?;
     let target = install_target(fwupd, guid, installed)?;
     let offer = find_offer(fwupd, &target.id, selected)?;
+    if checked.is_some_and(|approved| {
+        target.id != approved.target_id || offer.checksum != approved.checksum
+    }) {
+        return Err(offer_changed());
+    }
     let mut cabinet = download(&offer)?;
     // Pin the bytes of the freshly selected offer. Ask fwupd to inspect them
     // before submitting the same open file for authorization and installation.
@@ -216,19 +241,9 @@ fn find_offer(fwupd: &Proxy<'_>, id: &str, selected: &str) -> Result<Offer> {
 }
 
 fn parse_offer(row: &Row, remotes: &[Row]) -> Result<Offer> {
-    let mut checksums: Vec<_> = string(row, "Checksum")
-        .unwrap_or_default()
-        .split(',')
-        .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .map(str::to_ascii_lowercase)
-        .collect();
-    checksums.sort_unstable();
-    checksums.dedup();
-    let [checksum] = checksums.as_slice() else {
-        return Err(Error::Unavailable(
-            "fwupd did not provide one SHA-256 checksum for this upgrade".into(),
-        ));
-    };
+    let checksum = offer_checksum(row).ok_or_else(|| {
+        Error::Unavailable("fwupd did not provide one SHA-256 checksum for this upgrade".into())
+    })?;
     let mirror = download_mirror(row, remotes)?;
     let mut locations: Vec<_> = row
         .get("Locations")
@@ -247,9 +262,46 @@ fn parse_offer(row: &Row, remotes: &[Row]) -> Result<Offer> {
         ));
     }
     Ok(Offer {
-        checksum: checksum.clone(),
+        checksum,
         locations,
     })
+}
+
+fn offer_checksum(row: &Row) -> Option<String> {
+    let mut checksums: Vec<_> = string(row, "Checksum")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+        .collect();
+    checksums.sort_unstable();
+    checksums.dedup();
+    let [checksum] = checksums.as_slice() else {
+        return None;
+    };
+    Some(checksum.clone())
+}
+
+pub(super) fn offer_checksums(rows: &[Row]) -> BTreeMap<String, String> {
+    let mut checksums = BTreeMap::<String, Option<String>>::new();
+    for row in rows {
+        let Some(version) = version(row) else {
+            continue;
+        };
+        let digest = offer_checksum(row);
+        checksums
+            .entry(version)
+            .and_modify(|previous| {
+                if *previous != digest {
+                    *previous = None;
+                }
+            })
+            .or_insert(digest);
+    }
+    checksums
+        .into_iter()
+        .filter_map(|(version, digest)| digest.map(|digest| (version, digest)))
+        .collect()
 }
 
 fn download_mirror(row: &Row, remotes: &[Row]) -> Result<Option<Uri>> {
@@ -717,9 +769,18 @@ mod tests {
                 lookup: super::super::proxy(&connection).unwrap(),
                 installer: super::super::proxy(&connection).unwrap(),
             };
-            let actual = install_with(root, &connections, device, "1.0", "2.0", &bus, |offer| {
-                verify_download(CONTENTS, &offer.checksum, 64)
-            });
+            let actual = install_with(
+                root,
+                &connections,
+                device,
+                Selection {
+                    installed: "1.0",
+                    selected: "2.0",
+                    checked: None,
+                },
+                &bus,
+                |offer| verify_download(CONTENTS, &offer.checksum, 64),
+            );
             match expected {
                 Ok(expected) => assert_eq!(actual.unwrap(), expected),
                 Err(message) => assert!(actual.unwrap_err().to_string().contains(message)),

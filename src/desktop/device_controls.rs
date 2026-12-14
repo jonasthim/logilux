@@ -6,6 +6,19 @@ use presentation::Feature;
 
 type ReadResult<T> = std::result::Result<T, String>;
 
+pub(super) struct FirmwareOffers {
+    pub updates: crate::devices::firmware::updates::UpdateCheck,
+    pub approval: Option<crate::protocol::FirmwareApproval>,
+}
+
+pub(super) struct FirmwareConfirmation {
+    device_id: String,
+    epoch: u64,
+    approval: uuid::Uuid,
+    installed: String,
+    selected: String,
+}
+
 pub(super) struct PairingInventory {
     pub slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
     pub approval: Option<uuid::Uuid>,
@@ -159,6 +172,16 @@ impl<T> ConnectionRead<T> {
         });
     }
 
+    pub fn clear(&mut self, device_id: &str) {
+        if self
+            .0
+            .as_ref()
+            .is_some_and(|read| read.device_id == device_id)
+        {
+            self.0 = None;
+        }
+    }
+
     pub fn result(&self, device_id: &str, epoch: u64) -> Option<&ReadResult<T>> {
         self.0
             .as_ref()
@@ -250,7 +273,10 @@ impl App {
     }
 
     fn firmware_updates(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        use crate::devices::firmware::updates::{self, UpdateCheck};
+        use crate::{
+            devices::firmware::updates::{self, UpdateCheck},
+            protocol::FirmwareInstallPhase,
+        };
 
         if !updates::supported(device) {
             return;
@@ -261,7 +287,8 @@ impl App {
         let ready = self.connected
             && !self.topology_pending
             && self.pending == 0
-            && self.firmware_check_pending.is_none();
+            && self.firmware_check_pending.is_none()
+            && !self.firmware_install_active();
         let checking = self
             .firmware_check_pending
             .as_ref()
@@ -280,39 +307,128 @@ impl App {
                 )
                 .clicked();
         });
-        match self.firmware_updates.result(&device.id, epoch) {
-            Some(Ok(UpdateCheck::NotListed)) => {
-                ui.label("fwupd does not list this USB model");
-            }
-            Some(Ok(UpdateCheck::Ambiguous)) => {
-                ui.colored_label(
-                    CAUTION,
-                    "More than one USB device or firmware entry matches this model",
-                );
-            }
-            Some(Ok(UpdateCheck::NoUpgrades { installed })) => {
-                if let Some(version) = installed {
-                    ui.label(format!("Installed {version}"));
+        if let Some(install) = self
+            .editor
+            .snapshot
+            .firmware_install
+            .as_ref()
+            .filter(|progress| progress.device_id == device.id)
+        {
+            let version = &install.requested_version;
+            match &install.phase {
+                FirmwareInstallPhase::Running => {
+                    ui.colored_label(CAUTION, format!("Installing firmware {version}…"));
+                    ui.label("Keep the device connected and follow any system prompts.");
                 }
-                ui.label("No upgrades reported by fwupd");
-            }
-            Some(Ok(UpdateCheck::Available {
-                installed,
-                versions,
-            })) => {
-                if let Some(version) = installed {
-                    ui.label(format!("Installed {version}"));
+                FirmwareInstallPhase::Verified => {
+                    ui.colored_label(OK, format!("Firmware {version} installed and verified"));
                 }
-                for version in versions {
-                    ui.label(format!("Available {version}"));
+                FirmwareInstallPhase::CheckAgain => {
+                    ui.colored_label(CAUTION, format!("fwupd accepted firmware {version}. Check the installed version again after any requested restart or reconnect."));
+                }
+                FirmwareInstallPhase::Failed(message) => {
+                    ui.colored_label(CAUTION, message);
                 }
             }
+        }
+        let result = self.firmware_updates.result(&device.id, epoch);
+        if self.firmware_confirmation.as_ref().is_some_and(|confirmation| {
+            confirmation.device_id != device.id || confirmation.epoch != epoch
+                || !matches!(result, Some(Ok(offers)) if offers.approval.as_ref().is_some_and(|approval| approval.token == confirmation.approval))
+        }) || refresh {
+            self.firmware_confirmation = None;
+        }
+        let mut select = None;
+        match result {
+            Some(Ok(offers)) => match &offers.updates {
+                UpdateCheck::NotListed => {
+                    ui.label("fwupd does not list this USB model");
+                }
+                UpdateCheck::Ambiguous => {
+                    ui.colored_label(
+                        CAUTION,
+                        "More than one USB device or firmware entry matches this model",
+                    );
+                }
+                UpdateCheck::NoUpgrades { installed } => {
+                    if let Some(version) = installed {
+                        ui.label(format!("Installed {version}"));
+                    }
+                    ui.label("No upgrades reported by fwupd");
+                }
+                UpdateCheck::Available {
+                    installed,
+                    versions,
+                } => {
+                    if let Some(version) = installed {
+                        ui.label(format!("Installed {version}"));
+                    }
+                    for version in versions {
+                        if let Some(approval) = &offers.approval
+                            && approval.versions.contains(version)
+                            && let Some(installed) = installed
+                        {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(format!("Available {version}"));
+                                if ui
+                                    .add_enabled(
+                                        ready && self.firmware_confirmation.is_none(),
+                                        egui::Button::new(format!("Install {version}")),
+                                    )
+                                    .clicked()
+                                {
+                                    select = Some(FirmwareConfirmation {
+                                        device_id: device.id.clone(),
+                                        epoch,
+                                        approval: approval.token,
+                                        installed: installed.clone(),
+                                        selected: version.clone(),
+                                    });
+                                }
+                            });
+                        } else {
+                            ui.label(format!("Available {version}"));
+                        }
+                    }
+                }
+            },
             Some(Err(issue)) => {
                 ui.colored_label(CAUTION, issue);
             }
             None => {}
         }
+        if select.is_some() {
+            self.firmware_confirmation = select;
+        }
+        let mut install = None;
+        let mut cancel = false;
+        if let Some(confirmation) = &self.firmware_confirmation {
+            ui.label(format!(
+                "Update {} from {} to {}?",
+                device.name, confirmation.installed, confirmation.selected
+            ));
+            ui.label("Keep the device connected until fwupd finishes.");
+            ui.horizontal_wrapped(|ui| {
+                cancel = ui.button("Back").clicked();
+                if ui
+                    .add_enabled(ready, egui::Button::new("Confirm firmware update"))
+                    .clicked()
+                {
+                    install = Some(Request::InstallFirmware {
+                        device_id: device.id.clone(),
+                        approval: confirmation.approval,
+                        version: confirmation.selected.clone(),
+                    });
+                }
+            });
+        }
         ui.separator();
+        if let Some(request) = install {
+            self.firmware_confirmation = None;
+            self.send(request);
+        } else if cancel {
+            self.firmware_confirmation = None;
+        }
         if refresh {
             self.send(Request::FirmwareUpdates {
                 device_id: device.id.clone(),

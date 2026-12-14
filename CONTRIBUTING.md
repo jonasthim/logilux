@@ -998,7 +998,8 @@ versions must unload the exact owned modules and preserve unrelated exports.
 
 For fwupd update discovery, run `cargo test --locked --lib devices::firmware::updates`.
 The native fixture in `tests/firmware_updates_ui.jsonl` checks the update list,
-permission errors and ambiguous matches. Use `QA_MODE=firmware_updates` with
+permission errors, ambiguous matches and device-bound installation confirmation.
+It simulates a staged flash and a verified result. Use `QA_MODE=firmware_updates` with
 `tests/native_ui.py` and an isolated display, as in the firmware commands below.
 Run `python3 tests/firmware_updates_concurrency.py target/debug/logilux` after
 building to test rechecks on a private D-Bus service and generated USB records.

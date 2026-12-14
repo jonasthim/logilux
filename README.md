@@ -715,7 +715,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.44.0 uses database and profile schema 11 and IPC 27. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.44.0 uses database and profile schema 11 and IPC 27. Development IPC 28 carries firmware offers and installation status. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -787,15 +787,21 @@ again to get the current list. The button shows
 including Stop for running macros. The CLI equivalent is
 `logilux firmware-updates DEVICE_ID`.
 
-The development CLI can install one upgrade offered by fwupd for a direct
-Logitech USB device. Use the installed and target versions from the check.
+In the development build, **Device → Check for updates** offers an install
+button when fwupd supplies a supported upgrade for a direct Logitech USB
+device. Review the installed and target versions and choose **Confirm firmware
+update**. Keep the device connected and follow any system prompts. Logilux
+shows the operation in the title bar and verifies the installed version after
+updating. If fwupd stages the upgrade or the device reconnects, run **Check for
+updates** again after any requested restart or reconnect.
+
+The CLI also installs a selected upgrade. Use the installed and target versions from the check.
 For example, `logilux firmware-install DEVICE_ID 1.0 2.0 --confirm` asks the
 system firmware service to install 2.0 from 1.0. Stop active Logilux sessions
 first. The CLI reserves the device service during installation. Keep the
 USB device connected and follow any prompts from the system. If the device
 reconnects or fwupd stages the upgrade, check the installed version again.
-The Device page currently checks availability. Firmware installation from its
-UI and physical acceptance remain open.
+Physical firmware installation and recovery still require hardware acceptance.
 [Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.

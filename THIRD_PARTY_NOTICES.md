@@ -24,7 +24,7 @@ Its MIT license and William Venner's copyright notice are included in
 
 ## Firmware downloads
 
-The firmware CLI uses ureq 3.4.2 (MIT OR Apache-2.0) with Rustls and the Linux
+Firmware updates use ureq 3.4.2 (MIT OR Apache-2.0) with Rustls and the Linux
 certificate store for HTTPS. RustCrypto sha2 0.10.9 (MIT OR Apache-2.0) checks
 the downloaded cabinet against fwupd’s SHA-256 metadata. The host fwupd service
 checks cabinet trust and authorizes installation. Exact dependency versions
