@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a 0.35.0 to 0.36.0 microphone upgrade with a retained recorder."""
+"""Verify a microphone upgrade between Logilux builds with a retained recorder."""
 
 import argparse
 import itertools
@@ -56,9 +56,9 @@ def verify(old, new):
         assert (call.returncode == 0) == allowed, (args, call.stderr)
         return call.stdout if allowed else call.stderr
 
-    def request(version, op, data=None):
+    def exchange(version, protocol, op, data=None):
         sequence = next(requests)
-        body = dict(request=dict(op=op), version=24, id=sequence, client_version=version)
+        body = dict(request=dict(op=op), version=protocol, id=sequence, client_version=version)
         if data is not None:
             body['request']['data'] = data
         with socket.socket(socket.AF_UNIX) as connection:
@@ -67,9 +67,21 @@ def verify(old, new):
             connection.sendall(json.dumps(body).encode() + b'\n')
             with connection.makefile('rb') as lines:
                 reply = json.loads(lines.readline())
-        assert reply['id'] == sequence and reply['service_version'] == version, reply
+        assert (reply['id'], reply['version']) == (sequence, protocol), reply
+        if version is not None:
+            assert reply['service_version'] == version, reply
         assert 'Ok' in reply['result'], reply
-        return reply['result']['Ok']['Snapshot']
+        return reply['result']['Ok']
+
+    def identify():
+        info = exchange(None, 1, 'ServiceInfo')['ServiceInfo']
+        version, protocol = info['build_version'], info['protocol_version']
+        assert isinstance(version, str) and version, info
+        assert isinstance(protocol, int) and protocol > 1, info
+        return version, protocol
+
+    def snapshot(service_identity, op, data=None):
+        return exchange(*service_identity, op, data)['Snapshot']
 
     def properties(name):
         return node_record(name)['info']['props']
@@ -82,6 +94,8 @@ def verify(old, new):
         original_defaults = default_names()
         source_serial = properties(source)['object.serial']
         cli(old, 'profiles', 'create', 'Private microphone upgrade')
+        old_identity = identify()
+        old_version = old_identity[0]
         profile = json.loads(cli(old, 'profiles', 'list'))[0]
         voice = voice_config(0.)
         voice['character'] = 'robot'
@@ -91,7 +105,7 @@ def verify(old, new):
             headset=dict(sidetone=0, sleep_minutes=15, volume=70, microphone_gain=100, microphone_muted=False),
             eq=[0] * 10, voice=voice,
         )
-        profile = request('0.35.0', 'SaveProfile', dict(
+        profile = snapshot(old_identity, 'SaveProfile', dict(
             profile=profile, expected_revision=profile['revision'],
         ))['profiles'][0]
         start = dict(source=source, profile_id=profile['id'], device_id=device)
@@ -109,7 +123,7 @@ def verify(old, new):
 
                 levels = {'dry_before': spectrum(recording, (375, 305, 445))}
                 assert levels['dry_before']['375.00'] > 3200, levels
-                first = request('0.35.0', 'StartMicrophone', start)['voice']
+                first = snapshot(old_identity, 'StartMicrophone', start)['voice']
                 assert first['in_place'] and first['output'] == source, first
                 levels['old_robot'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['old_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
@@ -117,7 +131,7 @@ def verify(old, new):
                 first_inode = service.stat().st_ino
                 rejection = cli(new, 'profiles', 'list', allowed=False)
                 assert 'microphone' in rejection.lower() and service.stat().st_ino == first_inode, rejection
-                assert request('0.35.0', 'Snapshot')['voice']['phase'] == 'Processing'
+                assert snapshot(old_identity, 'Snapshot')['voice']['phase'] == 'Processing'
                 levels['after_refusal'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['after_refusal'][hz] for hz in ('305.00', '445.00')) > 600, levels
                 assert_route()
@@ -129,20 +143,25 @@ def verify(old, new):
                 assert max(levels['after_stop'][hz] for hz in ('305.00', '445.00')) < 100, levels
                 assert_route()
                 assert json.loads(cli(new, 'profiles', 'list')) == [profile]
+                new_identity = identify()
+                new_version = new_identity[0]
+                assert old_version != new_version, 'The fixture requires two different Logilux builds'
                 assert service.stat().st_ino != first_inode
-                after = request('0.36.0', 'StartMicrophone', start)['voice']
+                after = snapshot(new_identity, 'StartMicrophone', start)['voice']
                 assert after['in_place'] and after['output'] == source, after
-                wait_for(lambda: request('0.36.0', 'Snapshot')['voice']['phase'] == 'Processing',
+                wait_for(lambda: snapshot(new_identity, 'Snapshot')['voice']['phase'] == 'Processing',
                          'New service did not detect the retained recording')
                 levels['new_robot'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['new_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
                 assert_route()
-                request('0.36.0', 'StopMicrophone')
+                snapshot(new_identity, 'StopMicrophone')
                 levels['dry_after'] = spectrum(recording, (375, 305, 445))
                 assert levels['dry_after']['375.00'] > 3200, levels
                 assert max(levels['dry_after'][hz] for hz in ('305.00', '445.00')) < 100, levels
                 assert_route()
-                print(json.dumps(dict(old='0.35.0', new='0.36.0', retained_recorder=stream_serial,
+                print(json.dumps(dict(old=old_version, new=new_version,
+                                      old_protocol=old_identity[1], new_protocol=new_identity[1],
+                                      retained_recorder=stream_serial,
                                       source=source_serial, defaults_unchanged=True, levels=levels)))
         finally:
             if service.exists():
@@ -152,7 +171,7 @@ def verify(old, new):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('old', type=Path, help='Path to the extracted 0.35.0 executable')
-    parser.add_argument('new', type=Path, help='Path to the extracted 0.36.0 executable')
+    parser.add_argument('old', type=Path, help='Path to the older Logilux executable')
+    parser.add_argument('new', type=Path, help='Path to the newer Logilux executable')
     args = parser.parse_args()
     verify(args.old.resolve(), args.new.resolve())
