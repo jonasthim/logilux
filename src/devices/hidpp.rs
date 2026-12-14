@@ -408,11 +408,13 @@ mod tests {
         writes: usize,
         reply: Option<Vec<u8>>,
         expire_reply: bool,
+        send_delay: Duration,
     }
 
     impl Transport for PingFixture {
         fn send(&mut self, frame: &[u8]) -> Result<()> {
             self.writes += 1;
+            std::thread::sleep(self.send_delay);
             self.reply = Some(vec![16, 255, frame[2], frame[3], 2, 0, frame[6]]);
             Ok(())
         }
@@ -460,6 +462,21 @@ mod tests {
 
         client.set_operation_deadline(Some(Instant::now() + Duration::from_secs(1)));
         assert!(client.request(2, 0, &[]).is_ok());
+        assert_eq!(client.transport.writes, 2);
+    }
+
+    #[test]
+    fn stalled_send_discards_the_late_reply_and_fences_the_handle() {
+        let mut client = Hidpp::connect(PingFixture::default(), 255, reports()).unwrap();
+        client.transport.send_delay = Duration::from_millis(100);
+        client.set_operation_deadline(Some(Instant::now() + Duration::from_millis(50)));
+        assert!(matches!(client.request(2, 0, &[]), Err(Error::Timeout)));
+        assert!(
+            client.transport.reply.is_some(),
+            "no reply is consumed after the blocked send"
+        );
+        assert!(!client.is_healthy());
+        assert!(client.request(3, 0, &[]).is_err());
         assert_eq!(client.transport.writes, 2);
     }
 

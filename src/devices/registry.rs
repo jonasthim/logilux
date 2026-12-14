@@ -194,6 +194,7 @@ pub(crate) fn open_lighting_verified(
     deadline: Instant,
     software_id: u8,
     software_ids: &mut super::hidpp_controls::LightingSoftwareIds,
+    wait_for_interface: bool,
 ) -> Result<Hidpp<Hidraw>> {
     verify_current_interface(sysfs, connections, device)?;
     let address = device
@@ -204,7 +205,7 @@ pub(crate) fn open_lighting_verified(
         .hid_path
         .as_deref()
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
-    let handle = Hidraw::open_command(path, deadline, true)?;
+    let handle = Hidraw::open_command(path, deadline, wait_for_interface)?;
     let mut client = Hidpp::connect_bus_with_reply_status(
         handle,
         address.index,
@@ -346,8 +347,8 @@ pub fn verify_identity<T: Transport>(client: &mut Hidpp<T>, address: &HidppAddre
     }
     let actual = client.identity()?;
     if address.identity.is_some() && actual != address.identity {
-        return Err(Error::Unavailable(
-            "Receiver slot/device changed. Read devices again before applying settings.".into(),
+        return Err(Error::HidDeviceChanged(
+            "Receiver slot/device changed. Read devices again before applying settings.",
         ));
     }
     Ok(())

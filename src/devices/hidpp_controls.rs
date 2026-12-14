@@ -943,7 +943,7 @@ impl<T: Transport> Hidpp<T> {
                 result?;
             }
             if let Err(error) = verify_connection(&mut self) {
-                if self.is_healthy() && !matches!(&error, Error::Timeout) {
+                if matches!(error, Error::HidDeviceChanged(_)) {
                     last_attempted = None;
                 }
                 return Err(unavailable(&format!(
