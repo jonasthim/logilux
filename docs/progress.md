@@ -466,6 +466,13 @@ Automatic input selected, and a successful Start clears an earlier Start
 error. The fixture used no physical microphone.
 [Restart screenshot](images/microphone-restart/restart-input-mismatch.png)
 
+## Verify AppImage startup timeout with an active helper
+
+The launcher fixture publishes its process IDs after it starts the helper and
+checks that the launcher returned a timeout. It gives the fake AppImage time
+to start on a loaded runner before checking that the helper exited. The earlier
+fixture could hit the deadline after opening an empty PID file.
+
 ## Restore hardware control after rejected lighting takeover
 
 The control action reads the original onboard mode and RGB ownership before
