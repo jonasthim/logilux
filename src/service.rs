@@ -2352,16 +2352,28 @@ impl Service {
                         check_connection()?;
                         Ok(entries)
                     })().map_err(|error: Error| {
+                        let outcome = if verified {
+                            "The control mode was verified."
+                        } else {
+                            "The device acknowledged the change. Lighting ownership remains unverified."
+                        };
                         Error::Unavailable(format!(
-                            "Control command completed, but refreshing device settings failed: {error}. Read the current control mode before retrying."
+                            "{outcome} The settings refresh failed: {error}. Read live settings to refresh available controls."
                         ))
                     })?;
                     Ok((refresh, verified))
                 };
                 let result = switch_and_read();
-                check_connection()?;
+                if let Err(connection_error) = check_connection() {
+                    return Err(match result {
+                        Err(command_error) => {
+                            Error::Unavailable(format!("{command_error}\n{connection_error}"))
+                        }
+                        Ok(_) => connection_error,
+                    });
+                }
                 journal.write(software_ids).map_err(|error| Error::Unavailable(format!(
-                    "The lighting recovery record could not be updated: {error}. Read the control mode before retrying. {RECONNECT_LIGHTING_DEVICE}"
+                    "The lighting recovery record could not be updated: {error}. Read live settings to refresh available controls. {RECONNECT_LIGHTING_DEVICE}"
                 )))?;
                 drop(journal);
                 let (entries, verified) = result?;
