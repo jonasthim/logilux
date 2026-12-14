@@ -620,7 +620,8 @@ LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/headset-mic-wayland" pyth
 ```
 
 Run the automatic microphone selection tests against fake USB and source
-metadata and the two private desktop fixtures.
+metadata and the two private desktop fixtures. The desktop checks wait for the
+input list to reflect each synthetic inventory change before selecting a source.
 
 ```bash
 cargo test --locked --lib capture_association_tests
