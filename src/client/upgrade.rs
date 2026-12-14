@@ -752,7 +752,7 @@ mod tests {
         let script = t.path().join("fake.AppImage");
         fs::write(
             &script,
-            b"#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > \"$4/children\"\nwait\n",
+            b"#!/bin/sh\nsleep 60 &\nprintf '%s %s\\n' \"$$\" \"$!\" > \"$4/children.tmp\"\nmv \"$4/children.tmp\" \"$4/children\"\nwait\n",
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
@@ -760,19 +760,17 @@ mod tests {
             executable: script,
             appimage: true,
         };
-        let result = launch_with(
-            t.path(),
-            &launch,
-            Instant::now() + Duration::from_millis(150),
-        );
-        let ids = fs::read_to_string(t.path().join("children")).unwrap();
+        let result = launch_with(t.path(), &launch, Instant::now() + Duration::from_secs(2));
+        let ids = fs::read_to_string(t.path().join("children"))
+            .expect("fake AppImage must finish starting its child before the deadline");
         let ids: Vec<i32> = ids
             .split_whitespace()
             .map(|id| id.parse().unwrap())
             .collect();
+        let [_, child_id]: [i32; 2] = ids.try_into().expect("launcher and helper PIDs");
         let until = Instant::now() + Duration::from_millis(200);
         let was_running = loop {
-            let state = fs::read_to_string(format!("/proc/{}/stat", ids[1])).unwrap_or_default();
+            let state = fs::read_to_string(format!("/proc/{}/stat", child_id)).unwrap_or_default();
             let running = state
                 .rsplit_once(") ")
                 .is_some_and(|(_, state)| !state.starts_with('Z'));
@@ -783,9 +781,9 @@ mod tests {
         };
         // Cleanup this test-owned PID even when the regression fails.
         unsafe {
-            libc::kill(ids[1], libc::SIGKILL);
+            libc::kill(child_id, libc::SIGKILL);
         }
-        assert!(result.is_err());
+        assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
         assert!(
             !was_running,
             "launcher timeout left its extraction/helper child alive"
