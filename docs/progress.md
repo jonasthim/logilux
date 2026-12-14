@@ -403,15 +403,23 @@ waiting for dispatch and an Apply with too little time left to finish. A slow pa
 the longer forward budget, and a command that needs no setter succeeds
 while the last usable software ID is reserved for its reads. When IDs run out,
 the error directs users of paired gear to reconnect the receiver. The service
-verifies the paired identity again when refreshing settings. Fixtures also
-cover a stray RGB setter echo before the current readback, contention before
-a recovery session sends, and a legacy deadline expiring before its setter.
+checks the paired identity before reading settings, after opening another
+handle and before publishing the refreshed settings. A fixture swaps the
+unit after a read times out and confirms that the replacement gets no
+settings queries. Fixtures cover a stray RGB setter echo before the current
+readback, contention before a recovery session sends, and a legacy deadline
+expiring before its setter. On devices with a readable legacy lighting
+owner, takeover preserves the sync-event setting and verifies both values
+during restoration. Fixtures also cover setter timeout and getter busy.
+[Legacy lighting control reference](https://openlogi.org/hidpp/features/x8070-color-led-effects#get_sw_control-fn-7).
 IPC 26 requires deadlines on lighting control and Apply requests. After
 discovery, the service checks the remaining caller time before opening the
 lighting session or applying saved settings. The CLI service check allows
 for the bounded lighting work already on the service thread. Private socket
 checks cover missing deadlines and a healthy service that takes more than
-eight seconds to answer while work is queued.
+eight seconds to answer while work is queued. A private Linux guest with
+kernel 7.3.8 verified both lighting mode changes through the real service
+socket and an emulated HID++ endpoint.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones

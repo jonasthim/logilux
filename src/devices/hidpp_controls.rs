@@ -105,7 +105,7 @@ enum ModeChange {
     },
     Legacy {
         feature: Feature,
-        enabled: bool,
+        before: Option<[u8; 2]>,
     },
 }
 
@@ -687,6 +687,23 @@ impl<T: Transport> Hidpp<T> {
         Ok(())
     }
 
+    fn read_legacy_lighting_control(&mut self, feature: Feature) -> Result<[u8; 2]> {
+        let data = self.request(feature.index, 7, &[])?;
+        need(&data, 2)?;
+        if data[0] > 1 {
+            return Err(malformed("Invalid legacy lighting control owner"));
+        }
+        Ok([data[0], u8::from(data[1] != 0)])
+    }
+
+    fn write_legacy_lighting_control(&mut self, feature: Feature, expected: [u8; 2]) -> Result<()> {
+        self.request(feature.index, 8, &expected)?;
+        if self.read_legacy_lighting_control(feature)? != expected {
+            return Err(malformed("Legacy lighting control readback did not match"));
+        }
+        Ok(())
+    }
+
     fn restore_host_mode(
         &mut self,
         change: ModeChange,
@@ -711,10 +728,18 @@ impl<T: Transport> Hidpp<T> {
                 verify_connection(self)?;
                 self.write_rgb_clusters(feature, current, before[0] & SOFTWARE_CLUSTERS)?;
             }
-            ModeChange::Legacy { .. } => {
-                return Err(unavailable(
-                    "This device does not report its legacy lighting control mode",
-                ));
+            ModeChange::Legacy { before, .. } => {
+                let before = before.ok_or_else(|| {
+                    unavailable("This device does not report its legacy lighting control mode")
+                })?;
+                let feature = self
+                    .feature(0x8070)?
+                    .ok_or_else(|| unavailable("Legacy lighting control is unavailable"))?;
+                let current = self.read_legacy_lighting_control(feature)?;
+                verify_connection(self)?;
+                if current != before {
+                    self.write_legacy_lighting_control(feature, before)?;
+                }
             }
         }
         Ok(())
@@ -750,7 +775,16 @@ impl<T: Transport> Hidpp<T> {
                 changes.push(ModeChange::Rgb { feature, before });
             }
         } else if let Some(feature) = legacy {
-            changes.push(ModeChange::Legacy { feature, enabled });
+            let before = match self.read_legacy_lighting_control(feature) {
+                Ok(state) => Some(state),
+                Err(Error::HidppRejected {
+                    code: 0x07 | 0x09, ..
+                }) => None,
+                Err(error) => return Err(error),
+            };
+            if !changes.is_empty() || before.is_none_or(|state| state[0] != u8::from(enabled)) {
+                changes.push(ModeChange::Legacy { feature, before });
+            }
         }
         Ok(changes)
     }
@@ -802,11 +836,24 @@ impl<T: Transport> Hidpp<T> {
                         }
                         Ok(())
                     }
-                    ModeChange::Legacy { feature, enabled } => {
+                    ModeChange::Legacy { feature, before } => {
+                        let expected = before.map(|state| [u8::from(enabled), state[1]]);
+                        let current = if index > 0 && before.is_some() {
+                            Some(self.read_legacy_lighting_control(feature)?)
+                        } else {
+                            before
+                        };
                         verify_connection(&mut self)?;
                         before_setter = Some(self.sent_commands());
-                        self.request(feature.index, 8, &[u8::from(enabled)])?;
-                        Ok(())
+                        match expected {
+                            Some(expected) if Some(expected) != current => {
+                                self.write_legacy_lighting_control(feature, expected)
+                            }
+                            Some(_) => Ok(()),
+                            None => self
+                                .request(feature.index, 8, &[u8::from(enabled)])
+                                .map(|_| ()),
+                        }
                     }
                 }
             })();
@@ -825,10 +872,19 @@ impl<T: Transport> Hidpp<T> {
                 // Keep the command lock when the reply was complete. A failed
                 // transport needs a new handle with a different software ID.
                 let mut problems = Vec::new();
-                // Restore onboard before RGB since it can reset RGB control
-                // even when the forward RGB setter was never reached.
+                // Changing onboard mode can reset the lighting controls even
+                // before the forward lighting setter is reached.
                 for (step, attempted) in changes.iter().copied().enumerate() {
-                    if step > last_attempted && !matches!(attempted, ModeChange::Rgb { .. }) {
+                    if step > last_attempted
+                        && !matches!(
+                            attempted,
+                            ModeChange::Rgb { .. }
+                                | ModeChange::Legacy {
+                                    before: Some(_),
+                                    ..
+                                }
+                        )
+                    {
                         break;
                     }
                     if recovery
@@ -890,20 +946,49 @@ impl<T: Transport> Hidpp<T> {
         Ok(())
     }
     /// A failed transaction gets a new handle before another independent feature is queried.
-    pub fn state_with_reconnect(mut self, mut reopen: impl FnMut() -> Result<Self>) -> HidppState {
+    pub fn state_with_reconnect(self, reopen: impl FnMut() -> Result<Self>) -> HidppState {
         let mut state = HidppState::default();
+        if let Err(error) = self.read_state(&mut state, reopen) {
+            state.diagnostics.push(format!("Reconnect: {error}"));
+        }
+        state
+    }
+
+    pub(crate) fn state_with_verified_reconnect(
+        mut self,
+        identity: &str,
+        mut reopen: impl FnMut() -> Result<Self>,
+        mut verify: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<HidppState> {
+        verify(&mut self)?;
+        let mut state = HidppState {
+            identity: Some(identity.into()),
+            ..Default::default()
+        };
+        let mut client = self.read_state(&mut state, || {
+            let mut client = reopen()?;
+            verify(&mut client)?;
+            Ok(client)
+        })?;
+        if !client.is_healthy() {
+            drop(client);
+            client = reopen()?;
+        }
+        verify(&mut client)?;
+        Ok(state)
+    }
+
+    fn read_state(
+        mut self,
+        state: &mut HidppState,
+        mut reopen: impl FnMut() -> Result<Self>,
+    ) -> Result<Self> {
         macro_rules! read {
             ($field:ident,$method:ident,$label:literal) => {
                 if !self.is_healthy() {
                     // Close the failed session before acquiring a new command lock.
                     drop(self);
-                    match reopen() {
-                        Ok(client) => self = client,
-                        Err(e) => {
-                            state.diagnostics.push(format!("Reconnect: {e}"));
-                            return state;
-                        }
-                    }
+                    self = reopen()?;
                 }
                 match self.$method() {
                     Ok(value) => state.$field = value,
@@ -911,7 +996,9 @@ impl<T: Transport> Hidpp<T> {
                 }
             };
         }
-        read!(identity, identity, "Identity");
+        if state.identity.is_none() {
+            read!(identity, identity, "Identity");
+        }
         read!(kind, device_kind, "Type");
         read!(name, device_name, "Name");
         read!(battery, battery, "Battery");
@@ -919,7 +1006,7 @@ impl<T: Transport> Hidpp<T> {
         read!(report_rate, report_rate, "Report rate");
         read!(lighting, lighting, "Lighting");
         read!(onboard_mode, onboard_mode, "Onboard mode");
-        state
+        Ok(self)
     }
     pub fn apply_settings(
         mut self,

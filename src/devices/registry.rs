@@ -69,8 +69,15 @@ pub fn probe_with<T: Transport>(
     let reports = address.reports;
     if let Some(parent_id) = &address.parent_id {
         let index = address.index;
-        let client = open(index, reports)?;
-        let state = client.state_with_reconnect(|| open(index, reports));
+        let mut reopen = || open(index, reports);
+        let client = reopen()?;
+        let state = if let Some(identity) = address.identity.as_deref() {
+            client.state_with_verified_reconnect(identity, reopen, |client| {
+                verify_identity(client, address)
+            })?
+        } else {
+            client.state_with_reconnect(reopen)
+        };
         let mut physical = parent.clone();
         physical.id = parent_id.clone();
         return Ok(vec![ProbedDevice {

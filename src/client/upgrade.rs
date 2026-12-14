@@ -612,7 +612,10 @@ mod tests {
             ("0.8.3", false, false),
             (BUILD_VERSION, true, true),
         ] {
-            let t = tempfile::tempdir().unwrap();
+            let t = tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir()
+                .unwrap();
             let path = t.path().join("service.sock");
             let socket = UnixListener::bind(&path).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -653,12 +656,12 @@ mod tests {
             } else {
                 wait_owned(t.path(), Instant::now() + Duration::from_secs(1))
             };
-            server.join().unwrap();
             assert_eq!(
                 result.is_ok(),
                 accepted,
-                "replacement build {build} was not checked"
+                "replacement build {build} was not checked: {result:?}"
             );
+            server.join().unwrap();
         }
     }
     #[test]

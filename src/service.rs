@@ -2226,11 +2226,6 @@ impl Service {
                     .and_then(|()| crate::devices::registry::probe_until(&device, deadline))
                     .and_then(|entries| {
                         check_connection()?;
-                        if address.parent_id.is_some()
-                            && !entries.iter().any(|entry| entry.device.id == device.id)
-                        {
-                            return Err(Error::Unavailable("Receiver slot changed or the unit identity could not be read".into()));
-                        }
                         Ok(entries)
                     })
                     .map_err(|error| {

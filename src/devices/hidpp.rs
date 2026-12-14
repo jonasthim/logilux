@@ -159,10 +159,19 @@ fn match_reply(report: &[u8], device: u8, feature: u8, function_swid: u8) -> Res
     }
     if matches!(report[2], 0xff | 0x8f) {
         if report[3] == feature && report[4] == function_swid {
-            return Ok(Reply::Rejected(malformed(&format!(
-                "HID++ feature {feature:02x} function {function_swid:02x} rejected: error {:02x}",
-                report[5]
-            ))));
+            let code = report[5];
+            let error = if report[2] == 0xff {
+                Error::HidppRejected {
+                    feature,
+                    function: function_swid,
+                    code,
+                }
+            } else {
+                malformed(&format!(
+                    "HID++ feature {feature:02x} function {function_swid:02x} rejected: error {code:02x}"
+                ))
+            };
+            return Ok(Reply::Rejected(error));
         }
         return Ok(Reply::Unrelated);
     }

@@ -599,6 +599,7 @@ fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
         (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
         (0, 0, vec![0x81, 0], vec![10, 0, 0]),
         (10, 2, vec![], vec![1]),
+        (6, 7, vec![], vec![0xff, 0x07]),
         (10, 1, vec![2], vec![]),
         (10, 2, vec![], vec![2]),
         (6, 8, vec![1], vec![]),
@@ -947,6 +948,75 @@ fn contention_before_opening_a_recovery_session_does_not_retire_its_id() {
     }
 }
 
+fn readable_legacy_lighting_steps() -> Vec<Step> {
+    vec![
+        (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
+        (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+        (6, 7, vec![], vec![0, 1]),
+    ]
+}
+
+#[test]
+fn legacy_takeover_preserves_and_checks_the_sync_event_setting() {
+    let mut steps = readable_legacy_lighting_steps();
+    steps.extend([(6, 8, vec![1, 1], vec![]), (6, 7, vec![], vec![1, 1])]);
+    mock_device(steps, 12, None, true, None)
+        .set_host_mode(
+            true,
+            None,
+            &mut LightingSoftwareIds::default(),
+            |_, _| panic!("the first session succeeds"),
+            |_| Ok(()),
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_timed_out_legacy_takeover_restores_ownership_and_sync_events() {
+    let mut steps = readable_legacy_lighting_steps();
+    steps.push((6, 8, vec![1, 1], vec![]));
+    let error = mock_device(steps, 12, Some((6, 8)), true, None)
+        .set_host_mode(
+            true,
+            None,
+            &mut LightingSoftwareIds::default(),
+            |id, _| {
+                Ok(mock_device(
+                    vec![
+                        (0, 0, vec![0x80, 0x70], vec![7, 0, 4]),
+                        (7, 7, vec![], vec![1, 0]),
+                        (7, 8, vec![0, 1], vec![]),
+                        (7, 7, vec![], vec![0, 1]),
+                    ],
+                    id,
+                    None,
+                    true,
+                    None,
+                ))
+            },
+            |_| Ok(()),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("Previous control restored"));
+}
+
+#[test]
+fn a_busy_legacy_owner_read_leaves_lighting_untouched() {
+    let mut steps = readable_legacy_lighting_steps();
+    steps.last_mut().unwrap().3 = vec![0xff, 0x08];
+    let error = mock_device(steps, 12, None, true, None)
+        .set_host_mode(
+            true,
+            None,
+            &mut LightingSoftwareIds::default(),
+            |_, _| panic!("no setter was attempted"),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+    assert!(matches!(error, Error::HidppRejected { code: 0x08, .. }));
+}
+
 #[test]
 fn legacy_deadline_before_the_setter_only_restores_the_earlier_onboard_write() {
     let cutoff = Instant::now() + Duration::from_millis(250);
@@ -958,6 +1028,7 @@ fn legacy_deadline_before_the_setter_only_restores_the_earlier_onboard_write() {
                 (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
                 (0, 0, vec![0x81, 0], vec![10, 0, 0]),
                 (10, 2, vec![], vec![1]),
+                (6, 7, vec![], vec![0xff, 0x07]),
                 (10, 1, vec![2], vec![]),
                 (10, 2, vec![], vec![2]),
                 (0, 0, vec![0x81, 0], vec![10, 0, 0]),
