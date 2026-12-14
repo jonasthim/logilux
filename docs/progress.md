@@ -82,6 +82,16 @@ read. The peer check, request size limit and dispatch deadlines still apply. A l
 a reply while a second client's earlier request is incomplete, then both clients
 receive their own results when the earlier request finishes.
 
+## Measure fractional alignment at 44.1 kHz
+
+A conversion impulse comparison predicted the fractional correction used
+for each isolated Blue VO!CE stage and for Broadcaster 1. Applying those
+corrections to the packaged Logilux replay reduced the measured difference
+on both synthetic stereo inputs. The existing EQ position had the lowest
+or tied RMS error among six positions at both 44.1 and 48 kHz. Full-chain
+waveform agreement and physical speech remain open.
+[Alignment and EQ-order measurements](research/2026-12-13-microphone-capture-formats.md#conversion-delay-and-eq-order).
+
 ## Keep the direct microphone dry when all effects are off
 
 At graph rates that need conversion, the old direct plugin still reshaped

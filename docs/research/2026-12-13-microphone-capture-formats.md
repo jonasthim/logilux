@@ -124,22 +124,24 @@ rate converters are active.
 
 We ran the 0.46.0 package preview's LADSPA module on the retained stereo dry
 inputs in 157-frame calls. For the rich stimulus, the table aligns reference
-frames 2,048 through 48,127 with the documented whole-frame shifts and a
-fractional correction predicted from the impulse comparison. For stages
-with additional latency, the correction also uses the fractional part of
-the delay measured at 48 kHz converted by 147/160. Each correction is
-relative to the whole-frame alignment. The offline comparison applies it
-to the replay with a Fourier phase shift.
+frames 2,048 through 48,127 with a whole-frame offset and a fractional
+correction predicted from the impulse comparison. For stages with additional
+latency, the correction also uses the fractional part of the 48 kHz delay
+converted by 147/160. The offline comparison pairs reference frame `n` with
+replay frame `n + offset + correction`. Positive values advance the replay
+on the comparison timeline by selecting later samples from the replay buffer.
+The fractional part uses a Fourier phase shift on the whole replay buffer
+before slicing the comparison window.
 
-| Enabled stages at 44.1 kHz | Extra shift, frames | Whole-frame RMS L / R | Fractional RMS L / R |
-| --- | ---: | ---: | ---: |
-| High-pass | +0.4216 | 0.020573 / 0.016649 | 0.000384 / 0.000264 |
-| Noise reduction | −0.3784 | 0.017284 / 0.014242 | 0.000230 / 0.000269 |
-| Gate and compressor | −0.1784 | 0.006189 / 0.007654 | 0.000475 / 0.000376 |
-| EQ | +0.4216 | 0.045309 / 0.016951 | 0.000484 / 0.000278 |
-| Band cleanup | −0.1784 | 0.008653 / 0.006951 | 0.000298 / 0.000233 |
-| Limiter | −0.1784 | 0.013296 / 0.014145 | 0.002089 / 0.001320 |
-| Broadcaster 1 | −0.1784 | 0.021099 / 0.011982 | 0.004569 / 0.002582 |
+| Enabled stages at 44.1 kHz | Whole-frame offset | Fractional correction, frames | Whole-frame RMS L / R | Fractional RMS L / R |
+| --- | ---: | ---: | ---: | ---: |
+| High-pass | −213 | +0.4216 | 0.020573 / 0.016649 | 0.000384 / 0.000264 |
+| Noise reduction | +23 | −0.3784 | 0.017284 / 0.014242 | 0.000230 / 0.000269 |
+| Gate and compressor | −183 | −0.1784 | 0.006189 / 0.007654 | 0.000475 / 0.000376 |
+| EQ | −213 | +0.4216 | 0.045309 / 0.016951 | 0.000484 / 0.000278 |
+| Band cleanup | −183 | −0.1784 | 0.008653 / 0.006951 | 0.000298 / 0.000233 |
+| Limiter | −183 | −0.1784 | 0.013296 / 0.014145 | 0.002089 / 0.001320 |
+| Broadcaster 1 | +111 | −0.1784 | 0.021099 / 0.011982 | 0.004569 / 0.002582 |
 
 The same predicted full-chain correction on the earlier stereo input
 measured 0.005701/0.004232 RMS. The measured 48 kHz rich-stimulus result was
