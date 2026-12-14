@@ -69,10 +69,17 @@ struct Record {
 }
 
 pub(super) struct Journal<'a> {
-    _lock: File,
+    lock: File,
     record: PathBuf,
     boot_id: &'a str,
     connection: &'a HidConnection,
+}
+
+impl Drop for Journal<'_> {
+    fn drop(&mut self) {
+        // A fork can briefly retain this descriptor even when it closes at exec.
+        let _ = self.lock.unlock();
+    }
 }
 
 impl<'a> Journal<'a> {
@@ -138,7 +145,7 @@ impl<'a> Journal<'a> {
             Err(TryLockError::Error(error)) => return Err(error.into()),
         }
         Ok(Self {
-            _lock: lock,
+            lock,
             record: directory.join(format!("{device}-{slot}.json")),
             boot_id,
             connection,
@@ -232,6 +239,7 @@ mod tests {
         let other_host = open(2, "other-boot", &connection).unwrap();
         assert!(other_host.read().unwrap() == LightingSoftwareIds::default());
         other_host.write(LightingSoftwareIds::default()).unwrap();
+        drop(other_host);
         assert!(active.read().unwrap().available(None).is_none());
         assert!(active.read().unwrap().available_background().is_some());
         drop(active);
@@ -256,6 +264,7 @@ mod tests {
         let mut ids = LightingSoftwareIds::default();
         ids.retire(ids.available(None).unwrap());
         restarted.write(ids).unwrap();
+        let inherited_lock = restarted.lock.try_clone().unwrap();
         drop(restarted);
         assert_eq!(
             open(2, "boot", &connection)
@@ -265,6 +274,7 @@ mod tests {
                 .available(None),
             Some(0x09)
         );
+        drop(inherited_lock);
         fs::rename(&observation, fixture.path().join("old-hid")).unwrap();
         fs::create_dir(&observation).unwrap();
         fs::write(observation.join("uevent"), "HID_NAME=Lighting fixture\n").unwrap();

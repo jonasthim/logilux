@@ -1965,10 +1965,16 @@ mod tests {
     }
     #[test]
     fn legacy_lighting_acknowledgement_is_visible_and_bound_to_the_control_request() {
-        use crate::devices::registry::{ProbedDevice, endpoint_device};
+        use crate::devices::{
+            hidpp_controls::HidppState,
+            registry::{ProbedDevice, endpoint_device},
+        };
 
         let source = review_hidpp_source("receiver");
-        let state = receiver_entry("child", "receiver").state;
+        let state = HidppState {
+            identity: Some("unit".into()),
+            ..Default::default()
+        };
         let entry = ProbedDevice {
             device: endpoint_device(&source, 1, &state),
             state,
@@ -1976,20 +1982,20 @@ mod tests {
         for (request, matched) in [
             (
                 Request::SetHostControl {
-                    device_id: source.id.clone(),
+                    device_id: entry.device.id.clone(),
                     enabled: true,
                 },
                 true,
             ),
             (
                 Request::ProbeDevice {
-                    device_id: source.id.clone(),
+                    device_id: entry.device.id.clone(),
                 },
                 false,
             ),
         ] {
             let (mut app, _requests, events, _t) = app();
-            app.editor.snapshot.devices = vec![source.clone()];
+            app.editor.snapshot.devices = vec![source.clone(), entry.device.clone()];
             events
                 .send(worker::Event::Reply {
                     request: Some(request),
