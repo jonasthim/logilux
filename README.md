@@ -181,9 +181,10 @@ audio setup → Set up direct audio** to install the same component for
 your account. Settings identifies staged audio files that need an update
 to match this AppImage. **Update direct audio setup** replaces those files
 and **Remove setup** removes them. Sign out and back in to load the
-change. If Settings reports a different native Logilux audio policy,
-update your native package too, since the system audio session can use it
-first.
+change. If Settings reports a different system-installed audio policy,
+install a native Logilux package that matches the AppImage before signing
+out. The native policy takes precedence in the standard setup, even after
+the AppImage audio files have been updated.
 
 ## Editing profiles
 

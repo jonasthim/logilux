@@ -41,6 +41,16 @@ A three-window regression covers the normal microphone pipeline with
 small reads. The other factory outputs matched the earlier measurements.
 [AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
 
+## Keep the AppImage audio warning after updating the files
+
+On a host with Logilux 0.27.0 installed, the 0.41.0 AppImage reported a
+mismatched native WirePlumber policy. Settings now tells users to match the
+native package to the AppImage before signing out. After the staged files
+match, the update notification still reports native policy precedence.
+Isolated X11 and Wayland flows verified the warning with a synthetic older
+policy. The ordinary update and removal flow passed with a matching policy.
+[Settings screenshot](images/appimage-audio-setup/settings-direct-audio.png).
+
 ## Detect stale AppImage audio setup
 
 The 0.38.0 AppImage reported audio setup as installed after the staged

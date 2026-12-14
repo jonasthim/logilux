@@ -693,11 +693,12 @@ the bundled PipeWire and WirePlumber component for the current user
 in a local job. The same card reports whether the staged audio files
 match this AppImage. It checks in the background when Settings opens or
 the window regains focus. If a staged file is missing or different, it asks
-the user to update the setup. It also names a different policy installed
-by a native package, since the standard search paths can load that policy
-first. Users can remove the setup from the same card. Signing out and back
-in loads staged changes. Headphones and Microphone report the route
-actually used by the running effect.
+the user to update the setup. When a different system-installed policy
+takes precedence, the card asks for a matching native package before
+signing out. The update confirmation keeps the native-policy warning visible
+after the staged files match. Users can remove the setup from the same card.
+Signing out and back in loads staged changes. Headphones and Microphone
+report the route actually used by the running effect.
 
 ![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
 
