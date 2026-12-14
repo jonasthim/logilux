@@ -82,7 +82,8 @@ pub struct LightingSoftwareIds(u16);
 
 impl LightingSoftwareIds {
     const LIGHTING_IDS: [u8; 3] = [0x0e, 0x09, 0x06];
-    const BACKGROUND_IDS: [u8; 5] = [0x05, 0x07, 0x08, 0x0a, 0x0b];
+    // Avoid the assignments documented by Solaar and used by libratbag.
+    const BACKGROUND_IDS: [u8; 4] = [0x05, 0x04, 0x03, 0x02];
 
     pub(crate) fn reserve_lighting(mut self) -> Self {
         for id in Self::LIGHTING_IDS {
@@ -1064,6 +1065,9 @@ impl<T: Transport> Hidpp<T> {
             state.kind = self
                 .device_kind()
                 .map_err(|error| (error, !self.is_healthy()))?;
+            if state.kind.as_deref().is_none_or(|kind| kind == "UNKNOWN") {
+                state.dpi = self.dpi().map_err(|error| (error, !self.is_healthy()))?;
+            }
             self
         };
         if !client.is_healthy() {

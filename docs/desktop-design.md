@@ -59,8 +59,11 @@ A failed **Enable software control** or **Return control to device** reports
 whether the previous control mode was restored. When a legacy device
 acknowledges the change and lacks readback, the desktop reports its
 acknowledgement and marks lighting ownership as unverified. If the command
-completed and the refresh failed, read the current control mode before retrying. If the
-service cannot safely reuse a command ID, the error asks you to reconnect
+completed and the refresh failed, the notice says whether the device
+acknowledged the change or Logilux verified it. **Read live settings** can
+refresh available controls. Lighting ownership remains unverified on devices
+that lack readback. A disconnect during recovery keeps the recovery result in
+the notice. If the service cannot safely reuse a command ID, the error asks you to reconnect
 the receiver or the directly connected device. Restarting the service keeps
 the affected IDs reserved on the same connection. A lighting change refreshes
 the selected endpoint and keeps other paired devices visible. Automatic reads
