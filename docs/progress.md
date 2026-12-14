@@ -167,6 +167,14 @@ changed by another tool. The restoration checks both the connection and the
 range the profile could have written before applying the fallback.
 [Live range verification](research/2026-12-13-wheel-range-outside-change.md).
 
+## Keep independent HID++ settings available after a timeout
+
+Manual Apply keeps the outcome of each setting and can continue after a
+transport error on the verified original device. It checks onboard mode
+again and never repeats the uncertain command. Wire fixtures verify partial
+success and refusal when the connection or control mode changes.
+[Apply verification](research/device-families.md#user-flow).
+
 ## Wait for current devices before hardware actions
 
 Apply and lighting mode controls wait for current inventory. The worker

@@ -1859,14 +1859,21 @@ impl Service {
                 } else if device.hidpp.is_some() {
                     // Leave room in the eight-second IPC window for request handling.
                     let deadline = Instant::now() + Duration::from_secs(6);
-                    let mut client = crate::devices::registry::open_current_verified(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                        deadline,
+                    let open = || {
+                        crate::devices::registry::open_current_verified(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                            deadline,
+                        )
+                    };
+                    let client = open()?;
+                    report = client.apply_settings(
+                        &device_id,
+                        settings,
+                        device.kind == "MOUSE",
+                        open,
                     )?;
-                    report = client.apply_settings(&device_id, settings, device.kind == "MOUSE")?;
-                    drop(client);
                     if connections.owns_hid(&self.sysfs, &device)
                         && let Ok(entries) =
                             crate::devices::registry::probe_until(&device, deadline)

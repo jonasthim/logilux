@@ -681,45 +681,83 @@ impl<T: Transport> Hidpp<T> {
         state
     }
     pub fn apply_settings(
-        &mut self,
+        mut self,
         device_id: &str,
         settings: &DeviceSettings,
         is_mouse: bool,
+        mut reopen: impl FnMut() -> Result<Self>,
     ) -> Result<ApplyReport> {
+        const ONBOARD: &str = "Device is in onboard mode. Enable software control before Apply.";
         settings.validate()?;
         let mut report = ApplyReport {
             device_id: device_id.into(),
             ..Default::default()
         };
         if self.onboard_mode()? == Some(1) {
-            report
-                .unavailable
-                .push("Device is in onboard mode. Enable software control before Apply.".into());
+            report.unavailable.push(ONBOARD.into());
             return Ok(report);
         }
         if is_mouse {
-            match self.set_dpi(settings.dpi[settings.active_dpi]) {
-                Ok(value) => report
-                    .applied
-                    .push(format!("Active DPI {value} (readback verified)")),
-                Err(e) => report.errors.push(format!("DPI: {e}")),
-            }
             report.unavailable.push("DPI stage storage and physical button assignments are not programmed by this adapter.".into());
         }
-        match self.set_report_rate(settings.report_rate) {
-            Ok(value) => report
-                .applied
-                .push(format!("Report rate {value} Hz (readback verified)")),
-            Err(e) => report.errors.push(format!("Report rate: {e}")),
+        enum Setting {
+            Dpi,
+            ReportRate,
+            Lighting,
         }
-        match self.set_lighting(&settings.lighting) {
-            Ok(true) => report
-                .applied
-                .push("Lighting (RAM only, readback verified)".into()),
-            Ok(false) => report
-                .applied
-                .push("Lighting acknowledged (RAM only; no readback available)".into()),
-            Err(e) => report.errors.push(format!("Lighting: {e}")),
+        let mut operations = vec![
+            ("Report rate", Setting::ReportRate),
+            ("Lighting", Setting::Lighting),
+        ];
+        if is_mouse {
+            operations.insert(0, ("DPI", Setting::Dpi));
+        }
+        for (label, setting) in operations {
+            if !self.is_healthy() {
+                // A failed transaction invalidates its session. Resume only at the
+                // next independent setting after checking the original connection.
+                drop(self);
+                let mut next = match reopen() {
+                    Ok(client) => client,
+                    Err(error) => {
+                        report.errors.push(format!("Remaining settings: {error}"));
+                        break;
+                    }
+                };
+                match next.onboard_mode() {
+                    Ok(Some(1)) => {
+                        report.unavailable.push(ONBOARD.into());
+                        break;
+                    }
+                    Ok(_) => self = next,
+                    Err(error) => {
+                        report
+                            .errors
+                            .push(format!("Could not recheck control mode: {error}"));
+                        break;
+                    }
+                }
+            }
+            let result = match setting {
+                Setting::Dpi => self
+                    .set_dpi(settings.dpi[settings.active_dpi])
+                    .map(|value| format!("Active DPI {value} (readback verified)")),
+                Setting::ReportRate => self
+                    .set_report_rate(settings.report_rate)
+                    .map(|value| format!("Report rate {value} Hz (readback verified)")),
+                Setting::Lighting => self.set_lighting(&settings.lighting).map(|verified| {
+                    if verified {
+                        "Lighting (RAM only, readback verified)"
+                    } else {
+                        "Lighting acknowledged (RAM only; no readback available)"
+                    }
+                    .into()
+                }),
+            };
+            match result {
+                Ok(message) => report.applied.push(message),
+                Err(error) => report.errors.push(format!("{label}: {error}")),
+            }
         }
         Ok(report)
     }

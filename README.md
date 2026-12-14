@@ -224,7 +224,9 @@ detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
-settings passed readback. To switch settings automatically on a supported HID++
+settings passed readback. If a hardware request times out, Logilux can try the
+remaining settings after rechecking the same connection. The timed-out setting
+requires a new Apply. To switch settings automatically on a supported HID++
 mouse or keyboard, save settings for that device in both profiles, set the
 fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
 on the linked profile and save. This applies differences in DPI, polling rate and
