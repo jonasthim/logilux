@@ -24,7 +24,7 @@ build_version=os.environ.get('LOGILUX_UI_FIXTURE_VERSION',build_version)
 protocol_version=int(os.environ.get('LOGILUX_UI_FIXTURE_IPC',protocol_version))
 qa=root/os.environ.get('LOGILUX_UI_OUT','target/native-ui');qa.mkdir(parents=True,exist_ok=True);state=Path(tempfile.mkdtemp(prefix='logilux-ui-',dir='/tmp'));state.chmod(0o700)
 # All values in this private IPC fixture are synthetic, never user inventory.
-snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False,'device_id':'qa-headset'}],'macro_status':None}
+snapshot={'audio':[{'name':'qa_output','description':'Headset output (fixture)','volume':65,'muted':False,'device_id':'qa-headset','volume_target':{'index':7,'serial':91}}],'macro_status':None}
 profile={'schema_version':profile_schema,'id':str(uuid.uuid4()),'name':'Desktop','application':None,'persistent':False,'revision':1,'devices':{},'bindings':{}}
 settings={'dpi':[400,800,1600,3200],'active_dpi':1,'report_rate':1000,'lighting':{'effect':'Static','color':[210,246,90],'brightness':100,'period_ms':3000},'headset':{'sidetone':40,'sleep_minutes':15,'volume':70,'microphone_gain':70,'microphone_muted':False},'eq':[0.]*10,'onboard_eq':[0]*5,'camera':{},'voice':{'blue_voice':next(p['settings'] for p in json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text()) if p['name']=='Broadcaster 1'),'high_pass':{'enabled':False,'cutoff_hz':60.},'eq':[0.]*10,'gate_db':-48.,'threshold_db':-18.,'ratio':3.,'bypass':False}}
 models=json.loads((root/'data/device-catalog.json').read_text())['models']
@@ -213,6 +213,7 @@ def serve():
     elif op=='SetAudioVolume':
      data=req['request']['data']
      sink=next(row for row in snapshot['audio'] if row['name']==data['sink'])
+     assert data['target']==sink['volume_target'], data
      sink['volume']=data['percent']
      result={'Snapshot':snapshot}
     elif op=='AutomaticReadDevice':

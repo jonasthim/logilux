@@ -2099,7 +2099,13 @@ impl Service {
                     controls,
                 });
             }
-            Request::SetAudioVolume { sink, percent } => crate::audio::set_volume(&sink, percent)?,
+            Request::SetAudioVolume {
+                sink,
+                target,
+                percent,
+            } => {
+                crate::audio::set_volume(&sink, target, percent)?;
+            }
             Request::AutomaticReadDevice { device_id, .. } | Request::ProbeDevice { device_id } => {
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;

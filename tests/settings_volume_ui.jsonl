@@ -1,14 +1,21 @@
 {"action":"route","query":"settings"}
 {"action":"assert_text","contains":["Headset output (fixture)","Current volume 65%"]}
-{"action":"fixture","values":{"audio":[{"name":"qa_output","description":"Headset output (fixture)","volume":82,"muted":false,"device_id":"qa-headset"}]}}
+{"action":"fixture","values":{"audio":[{"name":"qa_output","description":"Headset output (fixture)","volume":82,"muted":false,"device_id":"qa-headset","volume_target":{"index":7,"serial":91}}]}}
 {"action":"assert_text","contains":["Current volume 82%"],"absent":["Current volume 65%"]}
+{"action":"capture","path":"settings-audio-volume.png"}
 {"action":"click_text","text":"Apply volume"}
-{"action":"assert_ops","sequence":["SetAudioVolume"],"volume_requests":[{"sink":"qa_output","percent":82}]}
-{"action":"fixture","values":{"audio":[{"name":"backup","description":"Backup speakers","volume":44,"muted":false,"device_id":null}]}}
+{"action":"assert_ops","sequence":["SetAudioVolume"],"volume_requests":[{"sink":"qa_output","target":{"index":7,"serial":91},"percent":82}]}
+{"action":"fixture","values":{"audio":[{"name":"qa_output","description":"Headset output (fixture)","volume":31,"muted":false,"device_id":"qa-headset","volume_target":{"index":7,"serial":92}}]}}
+{"action":"assert_text","contains":["Current volume 31%","Apply volume"],"absent":["Current volume 82%"]}
+{"action":"click_text","text":"Apply volume"}
+{"action":"assert_ops","sequence":["SetAudioVolume","SetAudioVolume"],"volume_requests":[{"sink":"qa_output","target":{"index":7,"serial":91},"percent":82},{"sink":"qa_output","target":{"index":7,"serial":92},"percent":31}]}
+{"action":"fixture","values":{"audio":[{"name":"backup","description":"Backup speakers","volume":44,"muted":false,"device_id":null,"volume_target":{"index":22,"serial":null}}]}}
 {"action":"assert_text","contains":["Selected output unavailable","Choose an available output"],"absent":["Apply volume","Current volume 44%"]}
 {"action":"click_text","text":"Selected output unavailable"}
 {"action":"click_text","text":"Backup speakers"}
 {"action":"assert_text","contains":["Current volume 44%","Apply volume"],"absent":["Selected output unavailable"]}
 {"action":"click_text","text":"Apply volume"}
-{"action":"assert_ops","sequence":["SetAudioVolume","SetAudioVolume"],"volume_requests":[{"sink":"qa_output","percent":82},{"sink":"backup","percent":44}],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"assert_ops","sequence":["SetAudioVolume","SetAudioVolume","SetAudioVolume"],"volume_requests":[{"sink":"qa_output","target":{"index":7,"serial":91},"percent":82},{"sink":"qa_output","target":{"index":7,"serial":92},"percent":31},{"sink":"backup","target":{"index":22,"serial":null},"percent":44}],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"fixture","values":{"audio":[{"name":"backup","description":"Backup speakers","volume":44,"muted":false,"device_id":null}]}}
+{"action":"assert_text","contains":["Current volume 44%","Volume control unavailable"],"absent":["Apply volume"]}
 {"action":"quit"}

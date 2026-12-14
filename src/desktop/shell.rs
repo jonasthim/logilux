@@ -1451,10 +1451,14 @@ mod tests {
             muted: false,
             device_id: None,
             playback_error: None,
+            volume_target: Some(crate::audio::VolumeTarget {
+                index: 7,
+                serial: Some(91),
+            }),
         };
         app.editor.snapshot.audio = vec![sink.clone()];
         app.audio_selection = sink.name.clone();
-        app.audio_volume = Some(25);
+        app.audio_volume = Some((sink.volume_target.unwrap(), 25));
         app.page = Page::Devices;
         let mut reconnected = app.editor.snapshot.clone();
         reconnected.audio[0].volume = 82;
@@ -1470,6 +1474,36 @@ mod tests {
         }
         app.receive();
         assert_eq!(app.audio_selection, sink.name);
+        assert_eq!(app.editor.snapshot.audio[0].volume, 82);
+        assert_eq!(app.audio_volume, None);
+    }
+
+    #[test]
+    fn a_same_named_replacement_clears_the_previous_outputs_volume_edit() {
+        let (mut app, _, events, _t) = app();
+        let output = |serial, volume| {
+            serde_json::from_value::<crate::audio::AudioSink>(serde_json::json!({
+                "name": "headset", "description": "Fixture headphones", "volume": volume,
+                "muted": false, "device_id": null, "playback_error": null,
+                "volume_target": { "index": 7, "serial": serial }
+            }))
+            .unwrap()
+        };
+        let original = output(91, 65);
+        app.audio_volume = Some((original.volume_target.unwrap(), 25));
+        app.editor.snapshot.audio = vec![original];
+        app.audio_selection = "headset".into();
+        app.page = Page::Devices;
+        let mut replacement = app.editor.snapshot.clone();
+        replacement.audio = vec![output(92, 82)];
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::Snapshot),
+                result: Ok(Response::Snapshot(Box::new(replacement))),
+            })
+            .unwrap();
+        app.receive();
+        assert_eq!(app.audio_selection, "headset");
         assert_eq!(app.editor.snapshot.audio[0].volume, 82);
         assert_eq!(app.audio_volume, None);
     }

@@ -308,10 +308,11 @@ Report preview with synthetic fixture data.
 
 In **Settings → Audio output**, choose an output, adjust the level and select
 **Apply volume**. The app shows the current server level alongside your
-edit. If the selected output disappears, Logilux clears the edit even while
-another page is open. If the output returns, the slider follows its current
-level. You can also choose another available output. Logilux verifies the
-result on each channel.
+edit. If the selected output disconnects or is replaced, Logilux clears the
+edit even while another page is open. If an output returns under the same name,
+the slider shows its current level. Logilux checks that the output you edited
+is still present before applying the volume and verifies the result on each
+channel.
 
 Create a profile and open a device. **Save profile** persists settings;
 **Apply to device** separately writes saved hardware settings. Camera controls
@@ -714,7 +715,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.43.0 uses database and profile schema 11 and IPC 26. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.44.0 uses database and profile schema 11 and IPC 27. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
