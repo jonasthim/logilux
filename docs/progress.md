@@ -1,3 +1,21 @@
+## Verify the published 0.41.0 packages and Dilla microphone
+
+All nine public downloads matched the published digests. The AppImage
+passed Dilla's generated-audio microphone check at 48 and 96 kHz on the
+existing input and output. A read-only candidate check read mixer gain and
+mute on the physical PRO X 2 receiver while the headset was disconnected.
+[Release verification](research/2026-12-14-0.41.0-release-acceptance.md).
+
+## Release the service instance lock after shutdown
+
+Hosted headless CI reported that a replacement service could not open the same
+state directory after its predecessor stopped. Keeping a duplicate of the
+predecessor's lock descriptor reproduced the failure. The daemon now explicitly
+unlocks after the socket, store and service-owned workers have been released,
+including when a concurrently started helper still shares the old descriptor.
+The microphone recovery check keeps the duplicate open while it starts the
+replacement and verifies that the replacement sees the pending cleanup.
+
 ## Published 0.22.0 and 0.25.0 package records
 
 The archived releases each still serve all nine named files. A fresh download

@@ -8,7 +8,7 @@ use crate::{
 };
 use std::{
     collections::BTreeMap,
-    fs::{self, File, OpenOptions},
+    fs::{self, File, OpenOptions, TryLockError},
     io::{BufReader, Write},
     os::{
         fd::AsRawFd,
@@ -64,11 +64,39 @@ enum ProfileConnection {
     WheelRange([u64; 6]),
 }
 
+struct ServiceLock(File);
+
+impl ServiceLock {
+    fn acquire(path: &Path) -> Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self(file)),
+            Err(TryLockError::WouldBlock) => Err(Error::Unavailable(
+                "The device service is already running".into(),
+            )),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+}
+
+impl Drop for ServiceLock {
+    fn drop(&mut self) {
+        // A concurrent child can still share this file description before exec.
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
     state_dir: PathBuf,
-    _lock: File,
     application_focus: Option<application_focus::Monitor>,
     application_profiles: Vec<crate::model::Profile>,
     profile_devices: profile_device_settings::Controller,
@@ -107,6 +135,8 @@ pub struct Service {
     observe_native_cameras: bool,
     control_inventory: Box<dyn Fn() -> Vec<crate::devices::Device> + Send>,
     shutdown_requested: bool,
+    // Release the instance lock after dropping the listener and remaining owners.
+    _lock: ServiceLock,
 }
 impl Service {
     /// Alternate control backends provide fresh inventory and owned children.
@@ -178,20 +208,7 @@ impl Service {
             let mut builder = fs::DirBuilder::new();
             builder.recursive(true).mode(0o700).create(state)?;
         }
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(state.join("service.lock"))?;
-        // SAFETY: the lock file descriptor remains alive for this service's lifetime.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(Error::Unavailable(
-                "The device service is already running".into(),
-            ));
-        }
+        let lock = ServiceLock::acquire(&state.join("service.lock"))?;
         let socket = state.join("service.sock");
         if let Ok(metadata) = fs::symlink_metadata(&socket) {
             if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
@@ -234,9 +251,9 @@ impl Service {
             )?,
             control_inventory: Box::new(move || crate::devices::discover(&control_sysfs)),
             shutdown_requested: false,
+            _lock: lock,
             store,
             state_dir: state.into(),
-            _lock: lock,
             application_focus: None,
             application_profiles: Vec::new(),
             profile_devices: Default::default(),
@@ -2891,9 +2908,17 @@ printf 'Detached\n'
         }
         .write(&state)
         .unwrap();
+        // Duplication keeps the same open-file description alive, just as a
+        // concurrent fork does during the interval before close-on-exec.
+        let inherited_lock = first._lock.0.try_clone().unwrap();
+        assert!(matches!(
+            Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs),
+            Err(Error::Unavailable(message)) if message == "The device service is already running"
+        ));
         drop(first);
         let mut replacement =
             Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        drop(inherited_lock);
         assert_eq!(replacement.last_voice_status.phase, "Failed");
         assert!(replacement.info().voice_active);
         assert!(replacement.dispatch(Request::ShutdownIfIdle).is_err());
