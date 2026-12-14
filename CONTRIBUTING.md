@@ -1000,6 +1000,11 @@ For fwupd update discovery, run `cargo test --locked --lib devices::firmware::up
 The native fixture in `tests/firmware_updates_ui.jsonl` checks the update list,
 permission errors and ambiguous matches. Use `QA_MODE=firmware_updates` with
 `tests/native_ui.py` and an isolated display, as in the firmware commands below.
+Run `python3 tests/firmware_updates_concurrency.py target/debug/logilux` after
+building to test rechecks on a private D-Bus service and generated USB records.
+This fixture needs Bubblewrap, a D-Bus session runner and Python D-Bus and
+PyGObject bindings. It keeps macro Stop available during the lookup and tests
+USB replacement, changed fwupd entries, ambiguity and retry.
 
 ```sh
 cargo test --locked --lib devices::firmware
