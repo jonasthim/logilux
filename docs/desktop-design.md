@@ -50,7 +50,9 @@ The number field accepts those same values. A saved stage the mouse cannot
 apply stays visible with a button to use the closest advertised value. Adding
 a stage uses a value from the reported list. On two-axis mice, the slider,
 value field, replacement and **Use current DPI** require a value supported on
-both axes. Apply sends the selected saved stage to the mouse.
+both axes. Apply sends the selected saved stage to the mouse. If the paired device
+changes during Apply, the report keeps the settings already confirmed and
+asks you to refresh the device.
 [Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png) · [Two-axis mouse fixture](images/advertised-dpi/dpi-dual-axis.png)
 
 Lighting lists the effects that the device advertises on every zone and shows

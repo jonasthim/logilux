@@ -27,9 +27,15 @@ and fallback profiles. It waits for the focus target to settle for 350 ms.
 One control is attempted at a time through the same bounded HID++ path.
 Existing onboard mode prevents an automatic write. An unavailable or
 failed setting is reported in Diagnostics and backs off before retry.
-An uncertain write is still eligible for restoration. Connection changes
-invalidate confirmed values. When the linked app loses focus or the
-service exits cleanly, it attempts to restore the saved fallback.
+Connection changes invalidate confirmed values. On focus loss or service
+shutdown, the service checks the live DPI and polling rate on the same
+locked HID++ connection before restoring the saved fallback. It preserves
+a changed value, including an independently changed Y axis. After an
+ambiguous write it can restore a matching attempted value or a preceding
+readback already owned by the profile. The service rechecks the physical
+connection and paired unit immediately before each numeric write and
+before each lighting zone. An unreadable identity defers the write. A
+confirmed replacement releases the displaced unit's control record.
 
 A service fixture with a recording backend verifies that rapid focus
 changes cause zero writes, a settled focus sends a single DPI change, and
@@ -43,3 +49,38 @@ remained intact.
 Automatic hardware acceptance on physical mice and keyboards, restoring
 disconnected hardware after service exit, and automatic audio and camera
 settings remain open.
+
+
+## DPI and polling rate release verification
+
+A simulated HID++ mouse switched from 800 DPI and 1000 Hz to 1600 DPI and
+500 Hz through the existing profile controller and transport. One run
+restored both axes and the polling rate during shutdown. In another run,
+outside changes to Y and the polling rate remained after loss of focus.
+The test records each setter and verifies that the two outside values
+receive no restore packets even when the saved fallback is unsupported.
+When a value is still owned, the fallback must be supported before the
+service verifies the connection and sends the write.
+
+```sh
+cargo test --locked --lib foreground_mouse_restores_only_still_owned_axes_and_polling_rate
+```
+
+A generated transport loses DPI and polling-rate setter replies and returns
+incorrect readback in separate runs. Releasing the profile restores the
+attempted values and any still-owned preceding values. An unrelated prior
+value, an outside polling-rate change, and a change to only the DPI Y axis
+are preserved.
+
+```sh
+cargo test --locked --lib uncertain_mouse_writes_restore_only_values_the_profile_may_own
+```
+
+A second simulated receiver changes its unit after the DPI or polling-rate
+read and between two lighting zone writes. The replacement receives no
+setter. The fixture checks the guard after the current-value read and again
+before sending the second zone.
+
+```sh
+cargo test --locked --lib automatic_mouse_profile_checks_the_paired_unit_after_reads_and_between_zones
+```
