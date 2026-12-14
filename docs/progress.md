@@ -451,11 +451,12 @@ An endpoint without onboard or lighting control reports an unavailable
 operation. A supported mode already set to the requested value still
 reports success. The CachyOS guest passed both
 control-mode changes and verified recovery after an interrupted command and
-restart under different launch environments. A separate guest case withheld
-the onboard setter acknowledgement after changing modes, then delivered
-SIGTERM to Logilux. The service restored the original mode before exiting.
-The replacement service independently read back that mode on CachyOS 7.3.8,
-Debian 13 with kernel 6.12.117 and Ubuntu 22.04 with kernel 5.15.0-208.
+restart under different launch environments. In a separate guest case,
+the emulator sent SIGTERM through the daemon's process descriptor inside
+the onboard setter, before posting the observer notification or replying.
+The service restored the original mode before exiting. The replacement
+service independently read back that mode on CachyOS 7.3.8, Debian 13
+with kernel 6.12.117 and Ubuntu 22.04 with kernel 5.15.0-208.
 Fixtures cover a stray RGB setter echo before the current
 readback, contention before a recovery session sends, and a legacy deadline
 expiring before its setter. On devices with a readable legacy lighting

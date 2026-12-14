@@ -53,10 +53,10 @@ def wait_line(process, expected):
     assert process.stdout.readline().strip() == expected
 
 
-def start_emulator(cleanup, *args, serial='logilux-hidraw-fixture'):
+def start_emulator(cleanup, *args, serial='logilux-hidraw-fixture', pass_fds=()):
     if serial != 'logilux-hidraw-fixture':
         args = (*args, serial)
-    emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture', *args])
+    emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture', *args], pass_fds=pass_fds)
     path = until(lambda: hidraw(serial), 'emulated hidraw device')
     os.chown(path, USER, USER)
     os.chmod(path, 0o600)
@@ -1013,9 +1013,6 @@ def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, end
 
 def check_lighting_recovery_during_shutdown():
     with ExitStack() as cleanup:
-        _, endpoint = start_emulator(cleanup)
-        control = os.open(endpoint, os.O_RDWR | os.O_NONBLOCK)
-        cleanup.callback(os.close, control)
         state = STATE / 'lighting-shutdown'
 
         def start_daemon():
@@ -1025,23 +1022,29 @@ def check_lighting_recovery_during_shutdown():
             return process
 
         daemon = start_daemon()
+        pidfd = os.pidfd_open(daemon.pid)
+        try:
+            _, endpoint = start_emulator(
+                cleanup, '--shutdown-on-mode-write', str(pidfd), pass_fds=(pidfd,),
+            )
+        finally:
+            os.close(pidfd)
+        observer = os.open(endpoint, os.O_RDONLY | os.O_NONBLOCK)
+        cleanup.callback(os.close, observer)
         devices = request('Snapshot', state=state)['Ok']['Snapshot']['devices']
         device = next(device for device in devices if device['usb_id'] == '046d:c099')
 
-        # The fixture toggles the onboard mode, emits a notification for this
-        # observer, and leaves the setter unanswered so Logilux must recover.
-        command = bytes((0x11, 0xff, 0x7c)).ljust(20, b'\0')
-        assert os.write(control, command) == len(command)
+        # The emulator sends SIGTERM before notifying this observer and before
+        # returning from the still-unanswered mode write.
         with socket.socket(socket.AF_UNIX) as stream:
             stream.settimeout(8)
             send_lighting_takeover(stream, state, device['id'])
 
             def onboard_write_observed():
-                data = receive(control)
+                data = receive(observer)
                 return data[:5] == bytes((0x11, 0xff, 0x7c, 0, 2))
 
-            until(onboard_write_observed, 'onboard mode changed without acknowledgement')
-            daemon.terminate()
+            until(onboard_write_observed, 'guest daemon signaled during an unanswered mode write')
             with stream.makefile('rb') as lines:
                 reply = json.loads(lines.readline())
             assert reply['id'] == 32767, reply
