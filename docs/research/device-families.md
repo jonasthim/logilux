@@ -85,8 +85,20 @@ in the gallery and receiver links. Enable software control where needed, save
 DPI/rate/lighting preferences, then Apply. The selected DPI stage becomes the
 active setting. Saved effects that the device cannot apply stay in the profile
 until replaced and produce an unavailable result on Apply. Discovery and opening
-a profile leave the hardware unchanged. Apply can partially succeed. Results
-distinguish each setting, errors and unavailable features.
+a profile leave the hardware unchanged. Apply can partially succeed. A failed hardware transaction closes its HID++
+session without replaying the failed setting. The service rechecks the original
+interface, receiver identity and onboard mode before trying the remaining
+settings within the same request deadline. The report keeps any earlier
+verified writes and shows when an interface change prevented the remaining
+settings.
+
+Generated wire replies cover a DPI timeout followed by verified report rate
+readback, a changed interface after a verified DPI write, and a switch to
+onboard mode before the next write. Physical device acceptance remains open.
+
+```sh
+cargo test --locked --test hidpp_controls
+```
 
 ### Advertised DPI steps
 

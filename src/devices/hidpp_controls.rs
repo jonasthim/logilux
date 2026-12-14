@@ -191,9 +191,7 @@ pub fn parse_dpi_list(bytes: &[u8]) -> Result<Vec<u16>> {
         }
     }
     if !terminated {
-        return Err(malformed(
-            "DPI list requires a complete terminated page; pagination is not yet supported",
-        ));
+        return Err(malformed("DPI list has no terminator"));
     }
     values.sort_unstable();
     values.dedup();
@@ -278,6 +276,27 @@ impl<T: Transport> Hidpp<T> {
         }
         Ok(None)
     }
+    fn extended_dpi_ranges(&mut self, feature: u8, axis: u8) -> Result<Vec<u16>> {
+        const PAGE_BYTES: usize = 13;
+        let mut ranges = Vec::new();
+        for page in 0..=u8::MAX {
+            let identity = [0, axis, page];
+            let data = self.request(feature, 2, &identity)?;
+            need(&data, 3 + PAGE_BYTES)?;
+            if data[..3] != identity {
+                return Err(malformed("DPI range page identity mismatch"));
+            }
+            // A word can straddle two replies, so keep the full byte stream.
+            ranges.extend_from_slice(&data[3..3 + PAGE_BYTES]);
+            if ranges.as_chunks::<2>().0.contains(&[0, 0]) {
+                return parse_dpi_list(&ranges);
+            }
+        }
+        Err(malformed(
+            "DPI ranges exceeded the page limit without a terminator",
+        ))
+    }
+
     fn dpi_info(&mut self) -> Result<Option<(Feature, DpiState)>> {
         if let Some(f) = self.feature(0x2202)? {
             let caps = self.request(f.index, 1, &[0])?;
@@ -285,15 +304,13 @@ impl<T: Transport> Hidpp<T> {
             if caps[0] != 0 {
                 return Err(malformed("DPI capabilities returned a different sensor"));
             }
-            let mut axes = Vec::new();
-            for axis in 0..if caps[2] & 1 != 0 { 2 } else { 1 } {
-                let data = self.request(f.index, 2, &[0, axis, 0])?;
-                need(&data, 5)?;
-                if data[..3] != [0, axis, 0] {
-                    return Err(malformed("DPI range page identity mismatch"));
-                }
-                axes.push(parse_dpi_list(&data[3..])?);
-            }
+            let has_y_axis = caps[2] & 1 != 0;
+            let values = self.extended_dpi_ranges(f.index, 0)?;
+            let y_values = if has_y_axis {
+                self.extended_dpi_ranges(f.index, 1)?
+            } else {
+                Vec::new()
+            };
             let data = self.request(f.index, 5, &[0])?;
             need(&data, 10)?;
             if data[0] != 0 {
@@ -302,14 +319,14 @@ impl<T: Transport> Hidpp<T> {
             let default = word(&data, 3)?;
             let raw = word(&data, 1)?;
             let current = if raw == 0 { default } else { raw };
-            let y_current = if caps[2] & 1 != 0 {
+            let y_current = if has_y_axis {
                 let raw = word(&data, 5)?;
                 Some(if raw == 0 { word(&data, 7)? } else { raw })
             } else {
                 None
             };
             let lift_off_distance = (caps[2] & 2 != 0).then_some(data[9]);
-            if lift_off_distance.is_some_and(|v| v > 2) {
+            if lift_off_distance.is_some_and(|v| v > 3) {
                 return Err(malformed(
                     "Unsupported lift-off distance; DPI writes disabled",
                 ));
@@ -319,11 +336,11 @@ impl<T: Transport> Hidpp<T> {
                 DpiState {
                     current,
                     default,
-                    values: axes.remove(0),
+                    values,
                     sensor_count: 1,
                     extended: true,
                     y_current,
-                    y_values: axes.pop().unwrap_or_default(),
+                    y_values,
                     lift_off_distance,
                 },
             )));
@@ -905,45 +922,83 @@ impl<T: Transport> Hidpp<T> {
         state
     }
     pub fn apply_settings(
-        &mut self,
+        mut self,
         device_id: &str,
         settings: &DeviceSettings,
         is_mouse: bool,
+        mut reopen: impl FnMut() -> Result<Self>,
     ) -> Result<ApplyReport> {
+        const ONBOARD: &str = "Device is in onboard mode. Enable software control before Apply.";
         settings.validate()?;
         let mut report = ApplyReport {
             device_id: device_id.into(),
             ..Default::default()
         };
         if self.onboard_mode()? == Some(1) {
-            report
-                .unavailable
-                .push("Device is in onboard mode. Enable software control before Apply.".into());
+            report.unavailable.push(ONBOARD.into());
             return Ok(report);
         }
         if is_mouse {
-            match self.set_dpi(settings.dpi[settings.active_dpi]) {
-                Ok(value) => report
-                    .applied
-                    .push(format!("Active DPI {value} (readback verified)")),
-                Err(e) => report.errors.push(format!("DPI: {e}")),
-            }
             report.unavailable.push("DPI stage storage and physical button assignments are not programmed by this adapter.".into());
         }
-        match self.set_report_rate(settings.report_rate) {
-            Ok(value) => report
-                .applied
-                .push(format!("Report rate {value} Hz (readback verified)")),
-            Err(e) => report.errors.push(format!("Report rate: {e}")),
+        enum Setting {
+            Dpi,
+            ReportRate,
+            Lighting,
         }
-        match self.set_lighting(&settings.lighting) {
-            Ok(true) => report
-                .applied
-                .push("Lighting (RAM only, readback verified)".into()),
-            Ok(false) => report
-                .applied
-                .push("Lighting acknowledged (RAM only; no readback available)".into()),
-            Err(e) => report.errors.push(format!("Lighting: {e}")),
+        let mut operations = vec![
+            ("Report rate", Setting::ReportRate),
+            ("Lighting", Setting::Lighting),
+        ];
+        if is_mouse {
+            operations.insert(0, ("DPI", Setting::Dpi));
+        }
+        for (label, setting) in operations {
+            if !self.is_healthy() {
+                // A failed transaction invalidates its session. Resume only at the
+                // next independent setting after checking the original connection.
+                drop(self);
+                let mut next = match reopen() {
+                    Ok(client) => client,
+                    Err(error) => {
+                        report.errors.push(format!("Remaining settings: {error}"));
+                        break;
+                    }
+                };
+                match next.onboard_mode() {
+                    Ok(Some(1)) => {
+                        report.unavailable.push(ONBOARD.into());
+                        break;
+                    }
+                    Ok(_) => self = next,
+                    Err(error) => {
+                        report
+                            .errors
+                            .push(format!("Could not recheck control mode: {error}"));
+                        break;
+                    }
+                }
+            }
+            let result = match setting {
+                Setting::Dpi => self
+                    .set_dpi(settings.dpi[settings.active_dpi])
+                    .map(|value| format!("Active DPI {value} (readback verified)")),
+                Setting::ReportRate => self
+                    .set_report_rate(settings.report_rate)
+                    .map(|value| format!("Report rate {value} Hz (readback verified)")),
+                Setting::Lighting => self.set_lighting(&settings.lighting).map(|verified| {
+                    if verified {
+                        "Lighting (RAM only, readback verified)"
+                    } else {
+                        "Lighting acknowledged (RAM only; no readback available)"
+                    }
+                    .into()
+                }),
+            };
+            match result {
+                Ok(message) => report.applied.push(message),
+                Err(error) => report.errors.push(format!("{label}: {error}")),
+            }
         }
         Ok(report)
     }

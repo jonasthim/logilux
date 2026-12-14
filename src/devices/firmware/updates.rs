@@ -78,6 +78,18 @@ fn check_with(
     if connections.current_usb_path(sysfs, device) != Some(path) {
         return Err(changed());
     }
+    verify_result(sysfs, connections, device, updates)
+}
+
+pub(crate) fn verify_result(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    updates: UpdateCheck,
+) -> Result<UpdateCheck> {
+    let path = connections.current_usb_path(sysfs, device).ok_or_else(|| {
+        Error::Unavailable("Device connection changed during the firmware check".into())
+    })?;
     if !unique_usb_model(sysfs, path, &device.usb_id)? {
         return Ok(UpdateCheck::Ambiguous);
     }

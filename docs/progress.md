@@ -1,3 +1,12 @@
+## Verify the published 0.40.0 packages and Dilla microphone
+
+All nine public downloads matched the release digests. The AppImage
+recognized an older staged policy, updated the three audio files and then
+removed the portable setup in a private home. The published build switched
+among the character voices and Off in Dilla at 48 and 96 kHz on the regular
+audio input and output.
+[Release verification](research/2026-12-13-0.40.0-release-acceptance.md).
+
 ## Verify cleanup when direct microphone startup fails
 
 A direct microphone helper can attach effects before sending readiness.
@@ -66,6 +75,16 @@ WirePlumber restart. It kept the original output and restored the applied
 original input and output while measuring each character voice and Off.
 All nine public downloads matched the published digests.
 [Release verification](research/2026-12-13-0.39.0-release-acceptance.md).
+
+## Keep the service responsive during firmware lookup
+
+The firmware lookup now runs on a separate worker. A private service
+test held fwupd's inventory response and confirmed that macro cancellation
+still completed. A generated USB replacement invalidated the pending check.
+The desktop command queue stays available too. X11 and Wayland verified the
+pending label and results. The connected StreamCam and PRO X 2 returned the
+same fwupd result in 0.40.0 and in the candidate.
+[Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
 ## Report the executable build during upgrades
 
@@ -147,6 +166,14 @@ Leaving a linked game or stopping the service preserves a steering range
 changed by another tool. The restoration checks both the connection and the
 range the profile could have written before applying the fallback.
 [Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+
+## Keep independent HID++ settings available after a timeout
+
+Manual Apply keeps the outcome of each setting and can continue after a
+transport error on the verified original device. It checks onboard mode
+again and never repeats the uncertain command. Wire fixtures verify partial
+success and refusal when the connection or control mode changes.
+[Apply verification](research/device-families.md#user-flow).
 
 ## Wait for current devices before hardware actions
 
@@ -328,6 +355,14 @@ helper and DSP matched the preview used in Dilla’s private mic test. The
 public files passed all four character voices and Off on the original input
 with PulseAudio and ALSA PipeWire PCM recorders.
 [Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Read the full range on extended DPI mice
+
+Logilux now reads the complete advertised range stream for each supported
+axis. A generated wire test covers a range word split between replies and a
+DPI change that retains the High lift-off distance. The setter is withheld
+when a reply identifies another axis or page, or the stream has no terminator.
+[Verification and device reference](research/2026-12-13-extended-dpi-pages.md).
 
 ## Edit DPI using the mouse’s advertised steps
 
