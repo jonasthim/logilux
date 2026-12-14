@@ -383,6 +383,15 @@ the first edit does not shift a slider during a drag.
 The card appears even without a profile, successful control read or any returned
 controls. Ordinary settings operations do not queue preview Start/Stop.
 
+When a driver enumerates a control without returning its current value,
+Image shows **Value unreadable** in that row. The count shows how many
+current values were read. **Use defaults** skips unreadable rows and modes
+that depend on an unreadable manual value. The mode row names the value to
+read first. **Refresh controls** retries the missing values. Independent
+controls can still be edited and restored.
+
+![A synthetic camera with readable contrast and an autofocus switch waiting for a focus read](images/camera-values-unreadable.png)
+
 Start begins one owned session. Starting and Live expose Stop; Stopping disables
 another Start until the worker has joined. Off/Error exposes Start/Retry.
 When the driver says the camera is busy, the preview explains that another

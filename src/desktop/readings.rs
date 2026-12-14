@@ -258,10 +258,10 @@ impl Readings {
                 self.errors.remove(device_id);
                 self.proof.insert(
                     device_id.clone(),
-                    if controls.is_empty() {
-                        BTreeSet::new()
-                    } else {
+                    if controls.iter().any(|control| control.current.is_some()) {
                         BTreeSet::from([Feature::Image])
+                    } else {
+                        BTreeSet::new()
                     },
                 );
             }
