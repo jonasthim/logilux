@@ -856,6 +856,13 @@ audio tests verified Start and Stop with and without the component. Synthetic
 desktop tests cover showing and clearing the message and preserving the
 direct-processing guidance.
 
+## Open direct audio setup from the AppImage microphone fallback
+
+When the WirePlumber component is unavailable at Start, the AppImage offers
+**Open direct audio setup** beside the virtual microphone guidance. This opens
+the existing Settings card. Synthetic X11 and Wayland flows reached the card
+and kept the active virtual input running while the user reviewed setup.
+
 ## Prevent duplicate release drafts
 
 The tag created by the stable 0.25.0 publication started an older tag

@@ -346,6 +346,12 @@ stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
 the PipeWire filters.
+
+In the development AppImage, if processing starts on **Logilux Microphone**
+because direct audio is unavailable, choose **Open direct audio setup** on the
+Microphone page. Run setup in Settings, sign out and back in, then start
+microphone processing again. The virtual input remains available during setup.
+
 [Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
 [Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
 

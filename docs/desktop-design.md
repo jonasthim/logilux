@@ -191,7 +191,9 @@ Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the
 page explains how to reload the audio session after installing Logilux and retry
-direct processing. When a running session carries unprocessed audio, its
+direct processing. In the development AppImage, **Open direct audio setup**
+opens the existing Settings card while the virtual microphone keeps running.
+When a running session carries unprocessed audio, its
 status shows **Bypassed** until the worker applies updated processing
 settings. **Stop microphone** ends either route from the same controls.
 
@@ -204,6 +206,8 @@ settings. **Stop microphone** ends either route from the same controls.
 ![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
+
+[Synthetic AppImage microphone fallback with the Settings shortcut](images/in-place-microphone/appimage-microphone-direct-setup.png)
 
 [Restart stays available after an input mismatch in the synthetic microphone fixture](images/microphone-restart/restart-input-mismatch.png)
 
